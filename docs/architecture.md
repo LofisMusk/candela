@@ -1,0 +1,85 @@
+# Architecture
+
+## Goals and constraints
+
+- A handful of users (the owner and friends) on one self-hosted server. Optimise for simplicity and low ops, not for scale.
+- Native UI on six targets without Electron. Logic shared through a Rust core so behaviour is identical everywhere.
+- Free market data only. Users bring their own provider keys. Delays and gaps in free feeds are acceptable.
+- Everything must run from one `docker compose up`.
+
+## Components
+
+```
+┌──────────────────────────── client (one per platform) ─────────────────────────────┐
+│ Platform UI (SwiftUI / Compose / WinUI 3 / GTK4 / TS)                               │
+│   ├── native views: watchlist, symbol search, dialogs, settings, trading panel ...  │
+│   └── chart surface (native view hosting a GPU surface)                             │
+│                │                                                                    │
+│ candela-ffi (UniFFI: Swift, Kotlin, C#)  |  candela-wasm (wasm-bindgen: TS)          │
+│                │                         |  GTK4 app links the crates directly        │
+│ ┌──────────────▼───────────────────────────────────────────────────────────────┐   │
+│ │ candela-client  API client, local cache, WS subscriptions, offline queue      │   │
+│ │ candela-chart   chart state, viewport, drawings, hit-testing, wgpu renderer   │   │
+│ │ candela-pine    Pine v6 compiler + runtime (client: plots, backtests)         │   │
+│ │ candela-ta      ta.* functions                                                │   │
+│ │ candela-paper   order/fill simulation (strategy tester, local preview)        │   │
+│ │ candela-model   shared types                                                  │   │
+│ └───────────────────────────────────────────────────────────────────────────────┘   │
+└──────────────────────────────────────────┬──────────────────────────────────────────┘
+                                           │ REST (JSON) + WebSocket, JWT access token
+┌──────────────────────────────────────────▼──────────────────────────────────────────┐
+│ candela-server (axum, tokio)                                                         │
+│  auth: email+password (argon2id), username, email verification, reset, passkeys     │
+│  sync: watchlists, chart layouts, drawings, indicator configs, Pine script library  │
+│  paper: accounts, orders, positions, fills (authoritative, uses candela-paper)      │
+│  journal: entries, tags, screenshots (stored on disk or S3-compatible storage)      │
+│  market gateway: provider adapters (candela-market), bar cache, tick fan-out        │
+│  alerts: price alerts + Pine alertcondition()/alert() evaluated on bar close/tick   │
+│  push: ntfy publisher, UnifiedPush (Web Push encrypted) sender, email fallback      │
+└──────────────┬───────────────────────────────┬──────────────────────────────────────┘
+          PostgreSQL                     Alpaca, Binance, Coinbase, Yahoo, ntfy, SMTP
+```
+
+## Key decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Shared core language | Rust | One implementation of Pine, indicators and rendering for every platform, plus the server. Runs as native code and as WASM. |
+| Native bindings | UniFFI (Swift, Kotlin), uniffi-bindgen-cs (C#), wasm-bindgen (web), direct linking (GTK4 app is Rust) | Mature, generates idiomatic bindings. |
+| Chart rendering | wgpu in `candela-chart`, embedded in a native view | 10k+ candles and many indicators at 120 Hz; identical look everywhere. Text via `glyphon`/`cosmic-text`. |
+| Server framework | axum + sqlx + PostgreSQL | Async, typed SQL checked at compile time, simple deploys. |
+| Data access | Server is the only component talking to data providers | Keys stay on the server, one cache, alerts can run without clients. |
+| Pine execution | Same crate on client (display, backtests) and server (alerts) | Identical results; the server never trusts client-computed signals. |
+| Auth tokens | Short-lived JWT access token + rotating refresh token (DB-backed) | Works for native apps and the web; refresh tokens can be revoked. |
+| Passkeys | `webauthn-rs` on the server. Native apps run the ceremony in a system web-auth session (ASWebAuthenticationSession, Custom Tabs, WebView2/system browser) on the server's own domain | Self-hosted domains differ per deployment, so we can't rely on app-bundled Associated Domains / Digital Asset Links. |
+| Push | ntfy (all platforms; iOS through the ntfy app) and UnifiedPush (Android, no Google) | No FCM. iOS cannot get background push without APNs; ntfy's iOS app handles that through its own relay. |
+
+## Platform surface hosting (chart)
+
+| Platform | Host view | wgpu backend |
+|---|---|---|
+| iOS / macOS | `UIViewRepresentable` / `NSViewRepresentable` wrapping a `CAMetalLayer`-backed view | Metal |
+| Android | `AndroidView` with `SurfaceView` (ANativeWindow) | Vulkan, GLES fallback |
+| Windows | `SwapChainPanel` in WinUI 3 | DX12 |
+| Linux | GTK4 widget. Approach to confirm in the chart workstream: wgpu into a texture shown through `GdkTexture`/dmabuf, or a `GtkGLArea` with the GL backend | Vulkan / GL |
+| Web | `<canvas>` | WebGPU, WebGL2 fallback |
+
+The chart crate owns: viewport (time/price scales, zoom, pan, auto-scale, log/percent), series rendering, panes, crosshair, drawings and their hit-testing and handles, indicator plot rendering (`plot`, `plotshape`, `fill`, `bgcolor`, `hline`, `line.*`, `label.*`, `box.*`, `table.*`). Platform code forwards input events (pointer, scroll, pinch, keys) and renders the native chrome around the chart.
+
+## Data model (server, high level)
+
+`users`, `sessions` (refresh tokens), `passkeys`, `email_tokens`, `provider_credentials` (encrypted with a server key), `watchlists` + `watchlist_items`, `layouts` (JSON chart state per layout), `drawings`, `scripts` (user Pine library, versions), `paper_accounts` (currency, starting balance, commission model, leverage, margin rules), `orders`, `fills`, `positions` (derived/materialised), `journal_entries` + `journal_attachments`, `alerts` + `alert_events`, `push_targets` (ntfy topics, UnifiedPush endpoints + keys), `bars_cache`.
+
+Schemas are owned by the server workstream; see `server/migrations`.
+
+## API
+
+- REST under `/api/v1`, JSON, documented with OpenAPI (generated with `utoipa`, served at `/api/v1/openapi.json`).
+- WebSocket at `/api/v1/ws`: multiplexed subscriptions (`bars:{symbol}:{tf}`, `quotes:{symbol}`, `paper:{account}`, `alerts`).
+- The web app and `candela-client` are generated or hand-written against that spec. **API changes go through the server workstream** and must update the spec.
+
+## Security notes
+
+- Passwords: argon2id. Rate limiting on auth endpoints. Email enumeration-safe responses.
+- Provider keys: encrypted at rest with XChaCha20-Poly1305 using a key from `CANDELA_SECRET_KEY`; never returned to clients after saving (only masked).
+- Registration can be disabled or invite-only (it's a private server for friends).

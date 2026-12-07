@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  server-binaries:
+    name: Server binary (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "" }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: "" }
+          - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p candela-server
+      - name: Rename artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/release/candela-server${{ matrix.ext }}" "dist/candela-server-${{ matrix.target }}${{ matrix.ext }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.target }}
+          path: dist/*
+
+  # >>> apple    (macOS .dmg + unsigned .ipa; Sparkle appcast)   — apps/apple/AGENTS.md
+  # >>> android  (signed APKs)                                    — apps/android/AGENTS.md
+  # >>> windows  (MSIX / installer, x64 + arm64)                  — apps/windows/AGENTS.md
+  # >>> linux    (AppImage + Flatpak bundle)                      — apps/linux/AGENTS.md
+  # Each job uploads its files with actions/upload-artifact and must be added
+  # to `needs` of the publish job below.
+
+  publish:
+    name: Publish GitHub Release
+    needs: [server-binaries]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

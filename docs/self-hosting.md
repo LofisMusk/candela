@@ -1,0 +1,97 @@
+# Self-hosting
+
+Candela runs as one server binary plus PostgreSQL. Optional: an ntfy server for push and an SMTP account for emails.
+
+> The server is in early development. This guide describes the target setup; options marked *(planned)* aren't implemented yet.
+
+## Requirements
+
+- A Linux host (x86_64 or arm64) with 1 GB RAM or more.
+- A domain name with HTTPS (needed for passkeys and secure cookies), e.g. `candela.example.com`.
+- SMTP credentials for verification and password-reset emails.
+
+## Option A: Docker Compose (recommended)
+
+```bash
+git clone https://github.com/LofisMusk/candela.git
+cd candela/deploy
+cp .env.example .env
+```
+
+Edit `.env`:
+- `CANDELA_PUBLIC_URL`: the public HTTPS URL.
+- `POSTGRES_PASSWORD`: a long random value.
+- `CANDELA_SECRET_KEY`: 32 random bytes as base64 (`openssl rand -base64 32`). It encrypts stored provider keys; **back it up**, because losing it means users must re-enter their keys.
+- `CANDELA_JWT_SECRET`: another random value.
+- SMTP settings.
+
+```bash
+docker compose up -d
+docker compose logs -f server
+```
+
+Put a reverse proxy with TLS in front (Caddy example):
+
+```
+candela.example.com {
+    reverse_proxy localhost:8080
+}
+```
+
+To enable the bundled ntfy server, start with the profile: `docker compose --profile ntfy up -d` and proxy `ntfy.example.com` to port 8081.
+
+Updating:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Migrations run automatically on start *(planned)*.
+
+## Option B: bare metal (systemd)
+
+1. Install PostgreSQL 16+ and create a database and user:
+   ```bash
+   sudo -u postgres createuser -P candela
+   sudo -u postgres createdb -O candela candela
+   ```
+2. Get the server binary: download `candela-server-<target>` from GitHub Releases, or build it:
+   ```bash
+   cargo build --release -p candela-server
+   sudo install -m 755 target/release/candela-server /usr/local/bin/
+   ```
+3. Create `/etc/candela/candela.env` with the same variables as `deploy/.env.example` (set `DATABASE_URL=postgres://candela:...@localhost/candela`). Run `chmod 600` on it.
+4. Create a system user and unit `/etc/systemd/system/candela.service`:
+   ```ini
+   [Unit]
+   Description=Candela server
+   After=network-online.target postgresql.service
+   Wants=network-online.target
+
+   [Service]
+   User=candela
+   EnvironmentFile=/etc/candela/candela.env
+   ExecStart=/usr/local/bin/candela-server
+   Restart=on-failure
+   NoNewPrivileges=true
+   ProtectSystem=strict
+   ProtectHome=true
+   StateDirectory=candela
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+   ```bash
+   sudo useradd --system --home /var/lib/candela candela
+   sudo systemctl daemon-reload && sudo systemctl enable --now candela
+   ```
+5. Add a reverse proxy with TLS (Caddy/nginx) as in option A.
+
+## Backups
+
+Back up the PostgreSQL database (`pg_dump`), the journal attachments directory/volume, and the `CANDELA_SECRET_KEY`.
+
+## Push notifications
+
+- **ntfy:** use the bundled ntfy, your own, or ntfy.sh. Users subscribe to their personal topic shown in Settings → Notifications. On iOS, install the ntfy app. Self-hosted ntfy needs `upstream-base-url: https://ntfy.sh` for iOS instant delivery (Apple push requirement).
+- **UnifiedPush (Android):** install a distributor (e.g. the ntfy app) and pick it in the Candela app; no extra server setup needed.

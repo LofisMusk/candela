@@ -1,0 +1,64 @@
+# Keyboard shortcuts
+
+Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on macOS, `Ctrl` elsewhere; `Alt` = `⌥` on macOS. Shortcuts are defined once in `candela-chart` (`keymap` module, planned) and mapped to native menu items/accelerators on each platform. Users can rebind them (stored on the server, synced).
+
+> Each entry should be checked against current platform conventions when the keymap is implemented. Mark verified entries in the code, not here.
+
+## Chart and navigation
+
+| Action | Shortcut |
+|---|---|
+| Symbol search | start typing any letter on the chart |
+| Change interval | type a number (e.g. `5`, `1h`, `1D`) then `Enter` |
+| Indicators dialog | `/` |
+| Reset chart view | `Alt+R` |
+| Invert scale | `Alt+I` |
+| Log scale toggle | `Alt+L` |
+| Percent scale toggle | `Alt+P` |
+| Auto-scale toggle | price scale context menu (no default shortcut; `Alt+A` is "add alert") |
+| Go to date | `Alt+G` |
+| Zoom in / out | `Mod+↑` / `Mod+↓`, mouse wheel, pinch |
+| Scroll | `←` / `→`, drag |
+| Scroll to latest bar | `Alt+Shift+→` *(tentative)* |
+| Undo / Redo | `Mod+Z` / `Mod+Y` (`⌘⇧Z` on macOS) |
+| Save layout | `Mod+S` |
+| Fullscreen chart | `Shift+F` |
+| Screenshot | `Alt+S` |
+| Add alert | `Alt+A` |
+| Close dialog / cancel tool | `Esc` |
+
+## Drawing
+
+| Tool | Shortcut |
+|---|---|
+| Trend line | `Alt+T` |
+| Horizontal line | `Alt+H` |
+| Horizontal ray | `Alt+J` |
+| Vertical line | `Alt+V` |
+| Cross line | `Alt+C` |
+| Fib retracement | `Alt+F` |
+| Rectangle | `Alt+Shift+R` |
+| Measure | `Shift+click` drag |
+| Magnet mode (hold) | `Mod` while drawing |
+| Constrain angle | `Shift` while drawing |
+| Delete selected drawing | `Delete` / `Backspace` |
+| Copy / paste drawing | `Mod+C` / `Mod+V` |
+| Hide all drawings | `Mod+Alt+H` *(tentative)* |
+
+## Panels
+
+| Action | Shortcut |
+|---|---|
+| Toggle Pine editor | `Mod+E` *(tentative)* |
+| Toggle watchlist | `Alt+W` *(tentative)* |
+| Next / previous watchlist symbol | `Space` / `Shift+Space` |
+| Paper trading: buy / sell ticket | `Shift+B` / `Shift+S` *(tentative)* |
+
+## Pine editor
+
+| Action | Shortcut |
+|---|---|
+| Add to chart / update | `Mod+Enter` |
+| Save script | `Mod+S` |
+| Toggle comment | `Mod+/` |
+| Find / replace | `Mod+F` / `Mod+H` |
