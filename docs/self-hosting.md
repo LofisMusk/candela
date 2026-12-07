@@ -22,8 +22,12 @@ Edit `.env`:
 - `CANDELA_PUBLIC_URL`: the public HTTPS URL.
 - `POSTGRES_PASSWORD`: a long random value.
 - `CANDELA_SECRET_KEY`: 32 random bytes as base64 (`openssl rand -base64 32`). It encrypts stored provider keys; **back it up**, because losing it means users must re-enter their keys.
-- `CANDELA_JWT_SECRET`: another random value.
-- SMTP settings.
+- `CANDELA_JWT_SECRET`: another random value, at least 32 characters (`openssl rand -base64 48`).
+- `CANDELA_REGISTRATION`: `open` (default; anyone can sign up and must verify their email) or `closed`.
+- `CANDELA_TRUST_PROXY`: `true` when the server is only reachable through your reverse proxy (the compose file binds it to `127.0.0.1`), so rate limiting sees real client IPs from `X-Forwarded-For`. Leave it `false` if clients can reach port 8080 directly.
+- SMTP settings: `SMTP_HOST`, `SMTP_TLS` (`starttls`, `tls` or `none`), `SMTP_PORT` (defaults to 587, or 465 with `tls`), `SMTP_USER` + `SMTP_PASSWORD` (both or neither), `SMTP_FROM`. Without `SMTP_HOST` the server writes every email, including verification and reset links, to its log at info level: handy for a first test, but anyone who can read the log can take over accounts.
+
+The server checks all variables at startup and lists every missing or invalid one before exiting.
 
 ```bash
 docker compose up -d
@@ -46,7 +50,7 @@ Updating:
 docker compose pull && docker compose up -d
 ```
 
-Migrations run automatically on start *(planned)*.
+Database migrations run automatically on start.
 
 ## Option B: bare metal (systemd)
 
@@ -85,7 +89,11 @@ Migrations run automatically on start *(planned)*.
    sudo useradd --system --home /var/lib/candela candela
    sudo systemctl daemon-reload && sudo systemctl enable --now candela
    ```
-5. Add a reverse proxy with TLS (Caddy/nginx) as in option A.
+5. Add a reverse proxy with TLS (Caddy/nginx) as in option A, and set `CANDELA_TRUST_PROXY=true` if port 8080 is not reachable from outside.
+
+## Web app routes used in emails
+
+Emails link to `<CANDELA_PUBLIC_URL>/verify-email#token=…` and `<CANDELA_PUBLIC_URL>/reset-password#token=…`. The token sits in the URL fragment, so it never reaches the server or proxy access logs. Serve the web app on the same origin as the API.
 
 ## Backups
 

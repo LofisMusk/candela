@@ -9,14 +9,43 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "candela-server"
+path = "src/main.rs"
+
+# Server-only dependencies are pinned here rather than in the root
+# `[workspace.dependencies]`, which is reserved for crates shared by several members.
 [dependencies]
 candela-model.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+argon2 = "0.6"
+base64 = "0.23"
+getrandom = { version = "0.4", features = ["std"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "rustls-native-certs", "hostname"] }
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "uuid", "time"] }
+subtle = "2.6"
+time = "0.3"
+tower-http = { version = "0.7", features = ["trace"] }
+url = "2.5"
+utoipa = { version = "6", features = ["uuid"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true

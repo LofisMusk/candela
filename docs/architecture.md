@@ -82,4 +82,4 @@ Schemas are owned by the server workstream; see `server/migrations`.
 
 - Passwords: argon2id. Rate limiting on auth endpoints. Email enumeration-safe responses.
 - Provider keys: encrypted at rest with XChaCha20-Poly1305 using a key from `CANDELA_SECRET_KEY`; never returned to clients after saving (only masked).
-- Registration can be disabled or invite-only (it's a private server for friends).
+- Registration can be disabled (`CANDELA_REGISTRATION=closed`); invite-only mode is not planned for now.

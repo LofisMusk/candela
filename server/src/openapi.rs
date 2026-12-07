@@ -1,0 +1,64 @@
+//! OpenAPI document, served at `GET /api/v1/openapi.json`.
+
+use axum::Json;
+use utoipa::{
+    Modify, OpenApi,
+    openapi::{
+        self,
+        security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
+    },
+};
+
+use crate::{auth, error};
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Candela API",
+        description = "REST API of a self-hosted Candela server. Errors are RFC 9457 problem documents with a stable `code`.",
+    ),
+    paths(
+        crate::healthz,
+        serve,
+        auth::register,
+        auth::verify_email,
+        auth::resend_verification,
+        auth::login,
+        auth::refresh,
+        auth::logout,
+        auth::forgot_password,
+        auth::reset_password,
+        auth::me,
+    ),
+    components(schemas(error::Problem, error::FieldError)),
+    modifiers(&BearerAuth),
+    tags(
+        (name = "auth", description = "Accounts, sign-in and tokens"),
+        (name = "meta", description = "Server status"),
+    ),
+)]
+pub struct ApiDoc;
+
+struct BearerAuth;
+
+impl Modify for BearerAuth {
+    fn modify(&self, openapi: &mut openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "bearer",
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("JWT")
+                    .build(),
+            ),
+        );
+    }
+}
+
+/// The OpenAPI document.
+#[utoipa::path(get, path = "/api/v1/openapi.json", tag = "meta",
+    responses((status = 200, description = "OpenAPI 3 document")))]
+pub async fn serve() -> Json<openapi::OpenApi> {
+    Json(ApiDoc::openapi())
+}
