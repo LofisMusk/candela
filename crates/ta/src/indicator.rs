@@ -52,6 +52,22 @@ pub fn run3<I: Indicator<Input = (f64, f64, f64)>>(
         .collect()
 }
 
+/// Runs a four-input indicator over four equally long slices.
+pub fn run4<I: Indicator<Input = (f64, f64, f64, f64)>>(
+    mut ind: I,
+    a: &[f64],
+    b: &[f64],
+    c: &[f64],
+    d: &[f64],
+) -> Vec<I::Output> {
+    a.iter()
+        .zip(b)
+        .zip(c)
+        .zip(d)
+        .map(|(((&w, &x), &y), &z)| ind.update((w, x, y, z)))
+        .collect()
+}
+
 /// Fixed-capacity sliding window over the most recent values (NaNs included).
 #[derive(Clone, Debug)]
 pub(crate) struct Window {
