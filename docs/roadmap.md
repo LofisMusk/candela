@@ -19,7 +19,8 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 - [ ] `server`: market gateway (history endpoint, WS ticks, bar cache)
 - [ ] `chart`: viewport, candles, volume, crosshair, scales, wgpu on WebGPU/WebGL2
 - [ ] `ta`: core functions (sma, ema, rma, wma, rsi, macd, bb, atr, stoch, vwap, …)
-- [ ] `pine`: lexer, parser, AST, type checker, runtime for indicators (`plot*`, `input.*`, `ta.*`, `math.*`, `str.*`, `color.*`)
+- [x] `pine`: lexer, parser, AST (with spans and error recovery)
+- [ ] `pine`: type checker, runtime for indicators (`plot*`, `input.*`, `ta.*`, `math.*`, `str.*`, `color.*`)
 - [ ] `apps/web`: SolidJS app shell, design tokens, login/register/reset screens
 - [ ] `apps/web`: desktop layout: chart + watchlist + symbol search, indicators dialog, Pine editor
 - [ ] `apps/web`: mobile layout (bottom tabs: Watchlist, Chart, Trade, Alerts, More), touch gestures on the chart, safe areas

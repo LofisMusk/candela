@@ -1,0 +1,121 @@
+Annotation version "6" @1:1..1:13
+Annotation description "A small moving-average indicator used as a parser test." @2:1..2:71
+Call @3:1..3:79
+  callee: Ident indicator @3:1..3:10
+  arg: Str "MA cross" @3:11..3:21
+  arg shorttitle: Str "MAX" @3:36..3:41
+  arg overlay: Bool true @3:53..3:57
+  arg max_bars_back: Int 500 @3:75..3:78
+VarDecl fastLen @6:1..6:50
+  init: Call @6:11..6:50
+    callee: Field int @6:11..6:20
+      base: Ident input @6:11..6:16
+    arg: Int 9 @6:21..6:22
+    arg: Str "Fast length" @6:24..6:37
+    arg minval: Int 1 @6:48..6:49
+VarDecl slowLen @7:1..7:59
+  init: Call @7:11..7:59
+    callee: Field int @7:11..7:20
+      base: Ident input @7:11..7:16
+    arg: Int 21 @7:21..7:23
+    arg title: Str "Slow length" @7:33..7:46
+    arg minval: Int 1 @7:57..7:58
+VarDecl src @8:1..8:36
+  init: Call @8:7..8:36
+    callee: Field source @8:7..8:19
+      base: Ident input @8:7..8:12
+    arg: Ident close @8:20..8:25
+    arg: Str "Source" @8:27..8:35
+VarDecl fast @10:1..10:28
+  init: Call @10:8..10:28
+    callee: Field ema @10:8..10:14
+      base: Ident ta @10:8..10:10
+    arg: Ident src @10:15..10:18
+    arg: Ident fastLen @10:20..10:27
+VarDecl slow @11:1..11:28
+  init: Call @11:8..11:28
+    callee: Field sma @11:8..11:14
+      base: Ident ta @11:8..11:10
+    arg: Ident src @11:15..11:18
+    arg: Ident slowLen @11:20..11:27
+VarDecl diff @12:1..12:36
+  init: Binary * @12:8..12:36
+    lhs: Binary / @12:8..12:28
+      lhs: Binary - @12:8..12:21
+        lhs: Ident fast @12:9..12:13
+        rhs: Ident slow @12:16..12:20
+      rhs: Ident slow @12:24..12:28
+    rhs: Float 100.0 @12:31..12:36
+VarDecl up @13:1..13:50
+  init: Binary and @13:6..13:50
+    lhs: Call @13:6..13:30
+      callee: Field crossover @13:6..13:18
+        base: Ident ta @13:6..13:8
+      arg: Ident fast @13:19..13:23
+      arg: Ident slow @13:25..13:29
+    rhs: Unary not @13:35..13:50
+      operand: Call @13:39..13:50
+        callee: Ident na @13:39..13:41
+        arg: Index @13:42..13:49
+          base: Ident fast @13:42..13:46
+          offset: Int 1 @13:47..13:48
+VarDecl bias @14:1..14:46
+  init: Ternary @14:8..14:46
+    cond: Binary > @14:8..14:19
+      lhs: Ident fast @14:8..14:12
+      rhs: Ident slow @14:15..14:19
+    then: Int 1 @14:22..14:23
+    else: Ternary @14:26..14:46
+      cond: Binary < @14:26..14:37
+        lhs: Ident fast @14:26..14:30
+        rhs: Ident slow @14:33..14:37
+      then: Unary - @14:40..14:42
+        operand: Int 1 @14:41..14:42
+      else: Int 0 @14:45..14:46
+VarDecl mid @15:1..15:28
+  init: Binary % @15:7..15:28
+    lhs: Binary / @15:7..15:24
+      lhs: Unary - @15:7..15:20
+        operand: Binary + @15:8..15:20
+          lhs: Ident high @15:9..15:13
+          rhs: Ident low @15:16..15:19
+      rhs: Int 2 @15:23..15:24
+    rhs: Int 3 @15:27..15:28
+VarDecl ratio @16:1..16:31
+  init: Binary + @16:9..16:31
+    lhs: Binary + @16:9..16:22
+      lhs: Binary + @16:9..16:16
+        lhs: Float 0.5 @16:9..16:11
+        rhs: Float 1.0 @16:14..16:16
+      rhs: Float 1000.0 @16:19..16:22
+    rhs: Float 0.025 @16:25..16:31
+VarDecl label @17:1..17:45
+  init: Str "Line 1\nLine 2 \"quoted\" 'single'" @17:9..17:45
+VarDecl other @18:1..18:16
+  init: Str "it's" @18:9..18:16
+VarDecl transparent @19:1..19:24
+  init: Color #ff000080 @19:15..19:24
+VarDecl none @20:1..20:10
+  init: Na @20:8..20:10
+Call @22:1..22:70
+  callee: Ident plot @22:1..22:5
+  arg: Ident fast @22:6..22:10
+  arg: Str "Fast" @22:12..22:18
+  arg color: Ternary @22:28..22:54
+    cond: Ident up @22:28..22:30
+    then: Field green @22:33..22:44
+      base: Ident color @22:33..22:38
+    else: Color #2962ffff @22:47..22:54
+  arg linewidth: Int 2 @22:68..22:69
+Call @23:1..23:51
+  callee: Ident plot @23:1..23:5
+  arg: Index @23:6..23:13
+    base: Ident slow @23:6..23:10
+    offset: Int 1 @23:11..23:12
+  arg: Str "Slow" @23:15..23:21
+  arg: Call @23:23..23:50
+    callee: Field new @23:23..23:32
+      base: Ident color @23:23..23:28
+    arg: Field orange @23:33..23:45
+      base: Ident color @23:33..23:38
+    arg: Int 50 @23:47..23:49

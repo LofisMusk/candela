@@ -1,0 +1,152 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:26
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Control flow" @2:11..2:25
+If @4:1..9:7
+  cond: Binary > @4:4..4:16
+    lhs: Ident close @4:4..4:9
+    rhs: Ident open @4:12..4:16
+  then: Block @5:5..5:37
+    Call @5:5..5:37
+      callee: Field new @5:5..5:14
+        base: Ident label @5:5..5:10
+      arg: Ident bar_index @5:15..5:24
+      arg: Ident high @5:26..5:30
+      arg: Str "up" @5:32..5:36
+  cond: Binary < @6:9..6:21
+    lhs: Ident close @6:9..6:14
+    rhs: Ident open @6:17..6:21
+  then: Block @7:5..7:38
+    Call @7:5..7:38
+      callee: Field new @7:5..7:14
+        base: Ident label @7:5..7:10
+      arg: Ident bar_index @7:15..7:24
+      arg: Ident low @7:26..7:29
+      arg: Str "down" @7:31..7:37
+  else: Block @9:5..9:7
+    Na @9:5..9:7
+VarDecl direction @11:1..14:7
+  init: If @11:13..14:7
+    cond: Binary > @11:16..11:28
+      lhs: Ident close @11:16..11:21
+      rhs: Ident open @11:24..11:28
+    then: Block @12:5..12:6
+      Int 1 @12:5..12:6
+    else: Block @14:5..14:7
+      Unary - @14:5..14:7
+        operand: Int 1 @14:6..14:7
+VarDecl ma @16:1..21:15
+  init: Switch @16:6..21:15
+    subject: Call @16:13..16:32
+      callee: Field string @16:13..16:25
+        base: Ident input @16:13..16:18
+      arg: Str "EMA" @16:26..16:31
+    case: Case @17:5..17:31
+      pattern: Str "EMA" @17:5..17:10
+      body: Block @17:14..17:31
+        Call @17:14..17:31
+          callee: Field ema @17:14..17:20
+            base: Ident ta @17:14..17:16
+          arg: Ident close @17:21..17:26
+          arg: Int 10 @17:28..17:30
+    case: Case @18:5..18:31
+      pattern: Str "SMA" @18:5..18:10
+      body: Block @18:14..18:31
+        Call @18:14..18:31
+          callee: Field sma @18:14..18:20
+            base: Ident ta @18:14..18:16
+          arg: Ident close @18:21..18:26
+          arg: Int 10 @18:28..18:30
+    case: Default @19:5..21:15
+      body: Block @20:9..21:15
+        VarDecl float result @20:9..20:41
+          init: Call @20:24..20:41
+            callee: Field wma @20:24..20:30
+              base: Ident ta @20:24..20:26
+            arg: Ident close @20:31..20:36
+            arg: Int 10 @20:38..20:40
+        Ident result @21:9..21:15
+Switch @23:1..25:52
+  case: Case @24:5..24:49
+    pattern: Call @24:5..24:28
+      callee: Field crossover @24:5..24:17
+        base: Ident ta @24:5..24:7
+      arg: Ident close @24:18..24:23
+      arg: Ident ma @24:25..24:27
+    body: Block @24:32..24:49
+      Call @24:32..24:49
+        callee: Ident alert @24:32..24:37
+        arg: Str "cross up" @24:38..24:48
+  case: Case @25:5..25:52
+    pattern: Call @25:5..25:29
+      callee: Field crossunder @25:5..25:18
+        base: Ident ta @25:5..25:7
+      arg: Ident close @25:19..25:24
+      arg: Ident ma @25:26..25:28
+    body: Block @25:33..25:52
+      Call @25:33..25:52
+        callee: Ident alert @25:33..25:38
+        arg: Str "cross down" @25:39..25:51
+VarDecl sum @27:1..27:10
+  init: Float 0.0 @27:7..27:10
+For i @28:1..31:20
+  from: Int 0 @28:9..28:10
+  to: Int 9 @28:14..28:15
+  body: Block @29:5..31:20
+    If @29:5..30:17
+      cond: Call @29:8..29:20
+        callee: Ident na @29:8..29:10
+        arg: Index @29:11..29:19
+          base: Ident close @29:11..29:16
+          offset: Ident i @29:17..29:18
+      then: Block @30:9..30:17
+        Continue @30:9..30:17
+    Assign += @31:5..31:20
+      target: Ident sum @31:5..31:8
+      value: Index @31:12..31:20
+        base: Ident close @31:12..31:17
+        offset: Ident i @31:18..31:19
+For i @33:1..35:14
+  from: Int 10 @33:9..33:11
+  to: Int 0 @33:15..33:16
+  by: Unary - @33:20..33:22
+    operand: Int 2 @33:21..33:22
+  body: Block @34:5..35:14
+    If @34:5..35:14
+      cond: Binary == @34:8..34:14
+        lhs: Ident i @34:8..34:9
+        rhs: Int 4 @34:13..34:14
+      then: Block @35:9..35:14
+        Break @35:9..35:14
+VarDecl total @37:1..38:6
+  init: ForIn x @37:9..38:6
+    in: Call @37:18..37:37
+      callee: Field from @37:18..37:28
+        base: Ident array @37:18..37:23
+      arg: Int 1 @37:29..37:30
+      arg: Int 2 @37:32..37:33
+      arg: Int 3 @37:35..37:36
+    body: Block @38:5..38:6
+      Ident x @38:5..38:6
+ForIn [i, v] @40:1..41:17
+  in: Call @40:15..40:31
+    callee: Field from @40:15..40:25
+      base: Ident array @40:15..40:20
+    arg: Int 4 @40:26..40:27
+    arg: Int 5 @40:29..40:30
+  body: Block @41:5..41:17
+    Assign += @41:5..41:17
+      target: Ident sum @41:5..41:8
+      value: Binary * @41:12..41:17
+        lhs: Ident i @41:12..41:13
+        rhs: Ident v @41:16..41:17
+VarDecl n @43:1..43:6
+  init: Int 0 @43:5..43:6
+While @44:1..45:11
+  cond: Binary < @44:7..44:13
+    lhs: Ident n @44:7..44:8
+    rhs: Int 10 @44:11..44:13
+  body: Block @45:5..45:11
+    Assign += @45:5..45:11
+      target: Ident n @45:5..45:6
+      value: Int 1 @45:10..45:11

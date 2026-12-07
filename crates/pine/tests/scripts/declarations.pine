@@ -1,0 +1,22 @@
+//@version=6
+indicator("Declarations")
+
+var int count = 0
+varip float lastPrice = na
+var line l = na
+const int LEN = 14
+simple float mult = 2.0
+series float basis = ta.sma(close, LEN)
+float[] legacy = array.new_float(0)
+array<float> values = array.new<float>(10, 0.0)
+map<string, float> lookup = map.new<string, float>()
+matrix<int> grid = matrix.new<int>(2, 2, 0)
+array<chart.point> points = array.new<chart.point>()
+chart.point p = chart.point.now(close)
+[middle, upper, lower] = ta.bb(close, 20, 2)
+
+count += 1
+count := count * 2
+lastPrice -= 1, basis *= 2, mult /= 3
+count %= 7
+p.price := high

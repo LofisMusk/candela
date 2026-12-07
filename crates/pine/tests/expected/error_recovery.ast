@@ -1,0 +1,27 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:20
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Errors" @2:11..2:19
+VarDecl b @5:1..5:6
+  init: Int 3 @5:5..5:6
+VarDecl d @7:1..7:6
+  init: Int 5 @7:5..7:6
+Assign := @9:1..9:14
+  target: Index @9:1..9:9
+    base: Ident close @9:1..9:6
+    offset: Int 1 @9:7..9:8
+  value: Int 2 @9:13..9:14
+VarDecl f @11:1..11:6
+  init: Int 6 @11:5..11:6
+VarDecl h @13:1..13:6
+  init: Int 8 @13:5..13:6
+VarDecl i @18:1..18:6
+  init: Int 9 @18:5..18:6
+-- diagnostics --
+error @4:11..4:11: expected `)`, found end of line
+error @6:18..6:20: expected `)` or `,`, found integer literal `14`
+error @8:9..8:10: `=` declares a new variable; use `:=` to assign to an existing one
+error @9:1..9:9: only variables and fields can be assigned to
+error @10:5..10:6: expected an expression, found `*`
+error @12:1..12:9: unexpected indentation
+error @14:7..14:7: expected an expression, found end of line

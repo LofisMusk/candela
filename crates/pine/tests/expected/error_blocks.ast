@@ -1,0 +1,41 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:26
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Block errors" @2:11..2:25
+If @4:1..4:16
+  cond: Binary > @4:4..4:16
+    lhs: Ident close @4:4..4:9
+    rhs: Ident open @4:12..4:16
+  then: Block @4:16..4:16
+VarDecl x @5:1..5:6
+  init: Int 1 @5:5..5:6
+Switch @8:1..10:9
+  subject: Ident x @8:8..8:9
+  case: Default @10:5..10:9
+    body: Block @10:8..10:9
+      Int 3 @10:8..10:9
+FnDef f @11:1..11:11
+  param: Param a @11:3..11:4
+  param: Param b @11:6..11:7
+  body: Block @11:11..11:11
+TypeDef Empty @12:1..12:11
+VarDecl export y @15:1..15:13
+  init: Int 2 @15:12..15:13
+VarDecl q @16:1..17:6
+  init: If @16:5..17:6
+    cond: Binary > @16:8..16:20
+      lhs: Ident close @16:8..16:13
+      rhs: Ident open @16:16..16:20
+    then: Block @17:5..17:6
+      Int 1 @17:5..17:6
+VarDecl done @21:1..21:12
+  init: Bool true @21:8..21:12
+-- diagnostics --
+error @5:1..5:2: expected an indented block of statements
+error @6:1..6:5: `else` without a matching `if`
+error @9:7..9:8: expected `=>`, found integer literal `2`
+error @12:1..12:5: expected an indented block of statements
+error @13:1..13:4: expected an indented block of fields
+error @13:11..13:13: expected `to`, found integer literal `10`
+error @18:9..18:11: `if` must start a statement or come right after `=`, `:=` or `=>`
+error @20:8..20:18: expected a library path like `username/library/1`

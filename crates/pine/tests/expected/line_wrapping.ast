@@ -1,0 +1,51 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:27
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Line wrapping" @2:11..2:26
+VarDecl longSum @5:1..8:12
+  init: Binary + @5:11..8:12
+    lhs: Binary + @5:11..7:9
+      lhs: Binary + @5:11..6:7
+        lhs: Ident open @5:11..5:15
+        rhs: Ident high @6:3..6:7
+      rhs: Ident low @7:6..7:9
+    rhs: Ident close @8:7..8:12
+VarDecl cond @10:1..11:33
+  init: Binary and @10:8..11:33
+    lhs: Binary > @10:8..10:20
+      lhs: Ident close @10:8..10:13
+      rhs: Ident open @10:16..10:20
+    rhs: Binary > @11:6..11:33
+      lhs: Ident volume @11:6..11:12
+      rhs: Call @11:15..11:33
+        callee: Field sma @11:15..11:21
+          base: Ident ta @11:15..11:17
+        arg: Ident volume @11:22..11:28
+        arg: Int 20 @11:30..11:32
+Call @15:1..20:2
+  callee: Ident plot @15:1..15:5
+  arg: Binary / @16:5..16:16
+    lhs: Ident longSum @16:5..16:12
+    rhs: Int 4 @16:15..16:16
+  arg title: Str "Average" @17:13..17:22
+  arg color: Field blue @19:13..19:23
+    base: Ident color @19:13..19:18
+If @22:1..26:12
+  cond: Ident cond @22:4..22:8
+  then: Block @23:5..26:12
+    VarDecl x @23:5..25:16
+      init: Call @23:9..25:16
+        callee: Field max @23:9..23:17
+          base: Ident math @23:9..23:13
+        arg: Ident open @24:10..24:14
+        arg: Ident close @25:10..25:15
+    Call @26:5..26:12
+      callee: Ident plot @26:5..26:9
+      arg: Ident x @26:10..26:11
+VarDecl values @28:1..29:11
+  init: Call @28:10..29:11
+    callee: Field from @28:10..28:20
+      base: Ident array @28:10..28:15
+    arg: Int 1 @28:21..28:22
+    arg: Int 2 @29:6..29:7
+    arg: Int 3 @29:9..29:10

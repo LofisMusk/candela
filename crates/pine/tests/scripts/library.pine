@@ -1,0 +1,27 @@
+//@version=6
+// @description is not an annotation without the leading `//@`.
+//@description Helpers shared by other scripts.
+library("Helpers", overlay = true)
+
+import TradingView/ta/7 as tvta
+import someone/Utils/2
+
+export const int DEFAULT_LEN = 14
+
+//@function Returns the average of two values.
+//@param a First value.
+//@param b Second value.
+//@returns The mean.
+export mean(float a, float b) => (a + b) / 2
+
+export type Box
+    float top
+    float bottom
+
+export enum Side
+    long
+    short
+
+export method height(Box self) => self.top - self.bottom
+
+x = tvta.cci(close, DEFAULT_LEN)

@@ -1,0 +1,21 @@
+//@version=6
+indicator("Block errors")
+
+if close > open
+x = 1
+else
+    y = 2
+switch x
+    1 2
+    => 3
+f(a, b) =>
+type Empty
+for i = 0 10
+    z = 1
+export y = 2
+q = if close > open
+    1
+r = 1 + if true
+    2
+import nobody/lib
+done = true
