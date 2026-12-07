@@ -1,0 +1,68 @@
+.desktop-shell {
+  display: grid;
+  height: 100dvh;
+  grid-template-columns: 40px 1fr 40px 300px;
+  grid-template-rows: var(--size-toolbar-height) 1fr 160px;
+  grid-template-areas:
+    "top top top top"
+    "left chart rail panel"
+    "bottom bottom bottom bottom";
+}
+
+.desktop-shell > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ds-top {
+  grid-area: top;
+  justify-content: flex-start !important;
+  gap: var(--space-4);
+  padding: 0 var(--space-3);
+  background: var(--c-bg-toolbar);
+  border-bottom: 1px solid var(--c-border);
+}
+.ds-brand {
+  font-weight: 600;
+}
+.ds-login {
+  margin-left: auto;
+  color: var(--c-text-secondary);
+  text-decoration: none;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+.ds-login:hover {
+  background: var(--c-bg-hover);
+  color: var(--c-text-primary);
+}
+.ds-left {
+  grid-area: left;
+  background: var(--c-bg-toolbar);
+  border-right: 1px solid var(--c-border);
+}
+.ds-chart {
+  grid-area: chart;
+  background: var(--c-bg-chart);
+}
+.ds-rail {
+  grid-area: rail;
+  background: var(--c-bg-toolbar);
+  border-left: 1px solid var(--c-border);
+}
+.ds-panel {
+  grid-area: panel;
+  background: var(--c-bg-panel);
+  border-left: 1px solid var(--c-border);
+}
+.ds-bottom {
+  grid-area: bottom;
+  background: var(--c-bg-panel);
+  border-top: 1px solid var(--c-border);
+}
+.vertical {
+  writing-mode: vertical-rl;
+}
