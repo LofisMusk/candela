@@ -32,6 +32,7 @@ pub mod logic;
 pub mod ma;
 pub mod osc;
 pub mod stats;
+pub mod trend;
 pub mod vol;
 
 pub use extra::{
@@ -49,6 +50,9 @@ pub use osc::{
 };
 pub use stats::{
     Change, Cum, Highest, Lowest, Stdev, Variance, change, cum, highest, lowest, stdev, variance,
+};
+pub use trend::{
+    Dmi, DmiOut, Obv, Sar, Supertrend, SupertrendOut, Vwap, adx, dmi, obv, sar, supertrend, vwap,
 };
 pub use vol::{Atr, Bb, BbOut, Kc, KcOut, Tr, atr, bb, bbw, kc, kcw, tr};
 
