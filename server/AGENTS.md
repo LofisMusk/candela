@@ -24,7 +24,7 @@ server/migrations/ NNNN_description.sql (forward-only)
 
 ## Configuration (env)
 
-`CANDELA_BIND` (default `0.0.0.0:8080`), `CANDELA_PUBLIC_URL`, `DATABASE_URL`, `CANDELA_SECRET_KEY` (base64, 32 bytes), `CANDELA_JWT_SECRET`, `CANDELA_REGISTRATION` (`open|invite|closed`, open decision #3), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `CANDELA_NTFY_URL`, `RUST_LOG`. Document every new variable in `deploy/.env.example` and docs/self-hosting.md.
+`CANDELA_BIND` (default `0.0.0.0:8080`), `CANDELA_PUBLIC_URL`, `DATABASE_URL`, `CANDELA_SECRET_KEY` (base64, 32 bytes), `CANDELA_JWT_SECRET`, `CANDELA_REGISTRATION` (`open|invite|closed`, default `open` with email verification), `CANDELA_VAPID_PUBLIC_KEY` + `CANDELA_VAPID_PRIVATE_KEY` (Web Push, M3), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `CANDELA_NTFY_URL`, `RUST_LOG`. Document every new variable in `deploy/.env.example` and docs/self-hosting.md.
 
 ## Rules
 

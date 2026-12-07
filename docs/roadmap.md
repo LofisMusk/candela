@@ -9,7 +9,10 @@ Work is split into **workstreams**. Each one maps to a directory and an area `AG
 - [x] Cargo workspace with crate skeletons
 - [x] CI (fmt, clippy, test), Docker image to GHCR, release workflow skeleton
 
-### M1: Core MVP (web first, to validate the core end to end)
+### M1: Web app (desktop + mobile-optimised PWA) on the core MVP
+
+M1 ships **one web client that works well on desktop and on phones**: an installable PWA. It validates the whole core end to end before any native app exists.
+
 - [ ] `model`: symbols, instruments, bars, timeframes, sessions/timezones
 - [ ] `market`: provider trait; Binance (no key needed) and Alpaca adapters; Yahoo fallback
 - [ ] `server`: config, DB, migrations, auth (email + username + password, verification, reset), JWT + refresh
@@ -17,7 +20,10 @@ Work is split into **workstreams**. Each one maps to a directory and an area `AG
 - [ ] `chart`: viewport, candles, volume, crosshair, scales, wgpu on WebGPU/WebGL2
 - [ ] `ta`: core functions (sma, ema, rma, wma, rsi, macd, bb, atr, stoch, vwap, …)
 - [ ] `pine`: lexer, parser, AST, type checker, runtime for indicators (`plot*`, `input.*`, `ta.*`, `math.*`, `str.*`, `color.*`)
-- [ ] `apps/web`: login, chart + watchlist + symbol search, indicators dialog, Pine editor
+- [ ] `apps/web`: SolidJS app shell, design tokens, login/register/reset screens
+- [ ] `apps/web`: desktop layout: chart + watchlist + symbol search, indicators dialog, Pine editor
+- [ ] `apps/web`: mobile layout (bottom tabs: Watchlist, Chart, Trade, Alerts, More), touch gestures on the chart, safe areas
+- [ ] `apps/web`: PWA (manifest, service worker, offline shell, install prompt), tested on iOS Safari and Android Chrome
 
 ### M2: Trading
 - [ ] `paper`: accounts, market/limit/stop orders, brackets (TP/SL), commission models, leverage and margin, liquidation
@@ -27,7 +33,7 @@ Work is split into **workstreams**. Each one maps to a directory and an area `AG
 
 ### M3: Alerts and push
 - [ ] Price alerts, Pine `alertcondition()` / `alert()` on the server
-- [ ] ntfy publisher, UnifiedPush sender, email fallback
+- [ ] ntfy publisher, UnifiedPush sender, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), email fallback
 - [ ] Passkeys (server + web), then native flows
 
 ### M4: Native apps (can start after M1's API stabilises; can run in parallel)
@@ -46,9 +52,7 @@ Work is split into **workstreams**. Each one maps to a directory and an area `AG
 
 | # | Question | Context |
 |---|---|---|
-| 1 | Web UI framework (proposal: SolidJS or Svelte 5; plain TS also possible) | Decide in the first `apps/web` session. |
 | 2 | Linux chart surface approach (texture via GdkTexture vs. GtkGLArea) | Spike in the `chart` workstream. |
-| 3 | Registration mode default: open, invite codes, or admin-created accounts | Server auth session. |
 | 4 | Journal attachment storage: local disk volume only, or optional S3-compatible | Server journal session. |
 | 5 | Exact provider list for v1 (Alpaca + Binance + Yahoo proposed; Coinbase, Finnhub, Twelve Data later?) | Market workstream. |
 | 6 | Windows distribution: MSIX + App Installer (auto-update) vs. Velopack-style installer | Windows workstream; signing affects SmartScreen. |
@@ -66,3 +70,8 @@ Work is split into **workstreams**. Each one maps to a directory and an area `AG
 | Apple signing | None for now (no paid developer account); unsigned builds |
 | Repo language | English; owner communication in Polish |
 | Commit attribution | No AI co-author trailers |
+| M1 scope | Web app for desktop **and** phones (installable PWA) before native apps |
+| Web UI framework | SolidJS + TypeScript + Vite (was open decision #1) |
+| PWA push | Web Push to the installed PWA (works on iOS 16.4+ without an Apple Developer account); ntfy stays available everywhere |
+| Registration | Open by default (`CANDELA_REGISTRATION=open`) with email verification; `invite` and `closed` remain options (was open decision #3) |
+| GitHub Actions versions | Keep the versions currently pinned in the workflows; Dependabot bump PRs were declined by the owner |

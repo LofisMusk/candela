@@ -71,6 +71,8 @@ Native navigation with a bottom tab bar (iOS: Liquid Glass tab bar; Android: Mat
 4. **Alerts**: list, create/edit (sheet), history.
 5. **More**: journal, Pine scripts library, account, settings, server connection.
 
+The **mobile web app (PWA, M1)** uses this same tab structure and screen split, built with our own flat tokens instead of platform materials.
+
 Tablets (iPad, Android tablets) use a sidebar plus chart, closer to the desktop layout. Settings use standard platform settings patterns (grouped lists / preference screens). Use native sheets, menus, context menus, haptics, Dynamic Type and Material You colour only for chrome, **never for chart colours**.
 
 ## Chart look

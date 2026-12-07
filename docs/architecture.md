@@ -52,7 +52,7 @@
 | Pine execution | Same crate on client (display, backtests) and server (alerts) | Identical results; the server never trusts client-computed signals. |
 | Auth tokens | Short-lived JWT access token + rotating refresh token (DB-backed) | Works for native apps and the web; refresh tokens can be revoked. |
 | Passkeys | `webauthn-rs` on the server. Native apps run the ceremony in a system web-auth session (ASWebAuthenticationSession, Custom Tabs, WebView2/system browser) on the server's own domain | Self-hosted domains differ per deployment, so we can't rely on app-bundled Associated Domains / Digital Asset Links. |
-| Push | ntfy (all platforms; iOS through the ntfy app) and UnifiedPush (Android, no Google) | No FCM. iOS cannot get background push without APNs; ntfy's iOS app handles that through its own relay. |
+| Push | ntfy (all platforms; iOS through the ntfy app), UnifiedPush (Android, no Google) and Web Push to the installed PWA | No FCM in our own code. Native iOS apps cannot get background push without APNs; ntfy's iOS app relays through it, and an iOS home-screen PWA gets Web Push without a developer account. |
 
 ## Platform surface hosting (chart)
 

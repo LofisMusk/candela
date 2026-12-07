@@ -4,7 +4,7 @@
 
 Candela is a hobby project for a small group of friends: a charting workstation that feels like the big web charting platforms, with no feature paywalls. You run it yourself and use it from native apps on every major platform.
 
-> **Status: early development.** The repository is scaffolded and the architecture is defined; most features below are planned, not yet implemented. See [docs/roadmap.md](docs/roadmap.md).
+> **Status: early development.** The repository is scaffolded and the architecture is defined; most features below are planned, not yet implemented. The first milestone is the web app for desktop and phones (installable PWA); native apps follow. See [docs/roadmap.md](docs/roadmap.md).
 
 ## Features (planned)
 
@@ -27,7 +27,7 @@ Candela is a hobby project for a small group of friends: a charting workstation 
   | Android | Jetpack Compose (Material 3) |
   | Windows | WinUI 3 (Windows App SDK) |
   | Linux | GTK 4 + libadwaita |
-  | Web | TypeScript + WebAssembly |
+  | Web (desktop + phones, installable PWA) | SolidJS + TypeScript + WebAssembly |
 
   All apps share one Rust core: Pine interpreter, indicators, chart renderer and API client.
 

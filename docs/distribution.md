@@ -19,7 +19,7 @@
 | macOS | `.dmg` (universal) | **Unsigned / ad-hoc** (no Apple Developer account) → first launch: right-click → Open, or `xattr -dr com.apple.quarantine Candela.app` | Sparkle 2 with an EdDSA key (works without an Apple account); appcast hosted on GitHub Releases/Pages |
 | iOS | `.ipa` (unsigned) | None | No OTA without a paid account. Install with Xcode (free account, 7-day signing), AltStore or SideStore |
 | Linux | AppImage + Flatpak bundle (Flathub later) | — | AppImageUpdate (zsync) / Flatpak |
-| Web | Served by `candela-server` (static assets embedded or mounted) | — | Updates with the server |
+| Web (PWA) | Served by `candela-server` (static assets embedded or mounted); installable to the home screen | — | Updates with the server; the service worker prompts a reload |
 
 ## Secrets needed (added by the owner, never committed)
 

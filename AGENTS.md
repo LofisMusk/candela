@@ -12,8 +12,6 @@ A self-hosted, non-commercial charting and paper-trading platform for a small gr
 - free market data from pluggable providers; **each user brings their own API keys** (Alpaca, Binance, Coinbase, Yahoo as fallback);
 - **native apps** on iOS, macOS, Android, Windows, Linux and the web. No Electron, no Flutter, no "one canvas for everything".
 
-Owner: **LofisMusk**. The owner speaks Polish; write code, comments, commits and docs in **English**, but talk to the owner in **Polish**.
-
 ## Architecture (short)
 
 ```

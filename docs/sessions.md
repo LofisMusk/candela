@@ -22,7 +22,15 @@ model ──► market ──► server (gateway) ──► client ──► ffi
 server auth: independent, can start immediately
 ```
 
-Sessions that can run **in parallel** right now: `model+market`, `server auth`, `ta`, `pine parser`, `chart spike`.
+### M1 waves (web + mobile PWA)
+
+- **Wave 1 (now, in parallel):** server auth · model + market · Pine front-end.
+- **Wave 2:** server market gateway · chart renderer (wgpu/WASM, touch + mouse input) · TA library · web app shell + auth screens.
+- **Wave 3:** web desktop layout + mobile layout + PWA · Pine runtime + indicator plots on the chart.
+
+Other sessions that could also run in parallel at any time: `ta`, `chart spike`.
+
+When several sessions run at once, each one ticks **only its own lines** in the roadmap to avoid merge conflicts.
 
 ## Ready-to-paste session prompts
 
@@ -32,7 +40,7 @@ Copy one into a new Claude Code session opened in the repo root.
 > Read AGENTS.md and crates/market/AGENTS.md. Implement `candela-model` (symbols, instruments, bars, timeframes, exchange sessions) and the `candela-market` provider trait with Binance and Alpaca adapters (history + live stream), with tests against recorded fixtures. Ask me about anything unclear.
 
 **2. Server auth**
-> Read AGENTS.md and server/AGENTS.md. Implement config, PostgreSQL + migrations, and auth: register (email + username + password), email verification, login by email or username, JWT access + refresh tokens, password reset via SMTP. Ask me about the open decision on the registration mode first.
+> Read AGENTS.md and server/AGENTS.md. Implement config, PostgreSQL + migrations, and auth: register (email + username + password; registration open by default via `CANDELA_REGISTRATION`), email verification, login by email or username, JWT access + refresh tokens, password reset via SMTP. Ask me about anything unclear.
 
 **3. TA library**
 > Read AGENTS.md and crates/AGENTS.md. Implement the core `candela-ta` functions listed in docs/pine.md with exact-value tests (the reference values must come from your own calculations or public formulas, not copied from TradingView output).
