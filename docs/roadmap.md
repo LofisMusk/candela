@@ -15,7 +15,7 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 
 - [ ] `model`: symbols, instruments, bars, timeframes, sessions/timezones
 - [ ] `market`: provider trait; Binance (no key needed) and Alpaca adapters; Yahoo fallback
-- [ ] `server`: config, DB, migrations, auth (email + username + password, verification, reset), JWT + refresh
+- [x] `server`: config, DB, migrations, auth (email + username + password, verification, reset), JWT + refresh
 - [ ] `server`: market gateway (history endpoint, WS ticks, bar cache)
 - [ ] `chart`: viewport, candles, volume, crosshair, scales, wgpu on WebGPU/WebGL2
 - [ ] `ta`: core functions (sma, ema, rma, wma, rsi, macd, bb, atr, stoch, vwap, …)
@@ -74,5 +74,6 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | M1 scope | Web app for desktop **and** phones (installable PWA) before native apps |
 | Web UI framework | SolidJS + TypeScript + Vite (was open decision #1) |
 | PWA push | Web Push to the installed PWA (works on iOS 16.4+ without an Apple Developer account); ntfy stays available everywhere |
-| Registration | Open by default (`CANDELA_REGISTRATION=open`) with email verification; `invite` and `closed` remain options (was open decision #3) |
+| Registration | Open by default (`CANDELA_REGISTRATION=open`) with email verification; `closed` disables sign-up. No invite mode and no admin role for now (owner, Dec 2026) (was open decision #3) |
+| Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
 | GitHub Actions versions | Keep the versions currently pinned in the workflows; Dependabot bump PRs were declined by the owner |

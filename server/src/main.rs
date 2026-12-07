@@ -1,29 +1,11 @@
-//! candela-server: the Candela backend. See `server/AGENTS.md`.
+//! candela-server binary: load config, connect the database, serve the API.
 
 #![forbid(unsafe_code)]
 
 use std::net::SocketAddr;
 
-use axum::{Json, Router, routing::get};
-use serde::Serialize;
+use candela_server::{AppState, config::Config, db, email::Mailer, rate_limit::AuthQuotas, router};
 use tracing_subscriber::EnvFilter;
-
-#[derive(Serialize)]
-struct Health {
-    status: &'static str,
-    version: &'static str,
-}
-
-async fn healthz() -> Json<Health> {
-    Json(Health {
-        status: "ok",
-        version: env!("CARGO_PKG_VERSION"),
-    })
-}
-
-fn app() -> Router {
-    Router::new().route("/healthz", get(healthz))
-}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -31,15 +13,23 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let addr: SocketAddr = std::env::var("CANDELA_BIND")
-        .unwrap_or_else(|_| "0.0.0.0:8080".into())
-        .parse()?;
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    tracing::info!(%addr, version = env!("CARGO_PKG_VERSION"), "candela-server listening");
+    let config = Config::from_env()?;
+    tracing::info!(?config, "configuration loaded");
 
-    axum::serve(listener, app())
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let pool = db::connect_and_migrate(&config.database_url).await?;
+    let mailer = Mailer::from_config(config.smtp.as_ref())?;
+    let bind = config.bind;
+    let state = AppState::new(config, pool, mailer, AuthQuotas::default())?;
+
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    tracing::info!(addr = %bind, version = env!("CARGO_PKG_VERSION"), "candela-server listening");
+
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 

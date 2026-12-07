@@ -1,0 +1,647 @@
+//! Auth endpoint handlers.
+//!
+//! Enumeration safety: responses never reveal whether an *email address* has an
+//! account (register, resend-verification and forgot-password always answer
+//! `202`, emails are sent in the background). Usernames are public, so a taken
+//! username is reported, and it is checked *before* the email so that the
+//! answer never depends on the email.
+
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+};
+use sqlx::{Postgres, Transaction};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::{
+    Accepted, AuthUser, EmailRequest, LoginRequest, RefreshRequest, RegisterRequest,
+    ResetPasswordRequest, TokenRequest, TokenResponse, UserResponse, epoch_millis, password,
+    tokens::{
+        ACCESS_TOKEN_TTL, OpaqueToken, REFRESH_TOKEN_TTL, RESET_PASSWORD_TTL, VERIFY_EMAIL_TTL,
+    },
+    validate,
+};
+use crate::{
+    AppState,
+    config::RegistrationMode,
+    email::Email,
+    error::{ApiError, ApiResult, Problem},
+    extract::{ApiJson, ClientIp},
+};
+
+const PURPOSE_VERIFY: &str = "verify_email";
+const PURPOSE_RESET: &str = "reset_password";
+const USER_AGENT_MAX: usize = 256;
+
+/// Create an account and email a verification link.
+///
+/// Answers `202` whether or not the email address already has an account; an
+/// existing account owner gets a notice email instead.
+#[utoipa::path(post, path = "/api/v1/auth/register", tag = "auth",
+    request_body = RegisterRequest,
+    responses(
+        (status = 202, description = "Verification email sent (if possible)", body = Accepted),
+        (status = 403, description = "`registration_closed`", body = Problem),
+        (status = 409, description = "`username_taken`", body = Problem),
+        (status = 422, description = "`validation_failed`", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn register(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(req): ApiJson<RegisterRequest>,
+) -> ApiResult<(StatusCode, Json<Accepted>)> {
+    if state.config.registration == RegistrationMode::Closed {
+        return Err(ApiError::RegistrationClosed);
+    }
+    state
+        .limiter
+        .check("register_ip", &ip, state.quotas.register_ip)?;
+
+    let mut errors = Vec::new();
+    validate::email(&req.email, &mut errors);
+    validate::username(&req.username, &mut errors);
+    validate::password(&req.password, &mut errors);
+    if !errors.is_empty() {
+        return Err(ApiError::Validation(errors));
+    }
+    let email = validate::normalize_email(&req.email);
+    let username = req.username;
+
+    // Hash up front so every path below costs the same.
+    let password_hash = password::hash(req.password).await?;
+
+    let mut tx = state.db.begin().await?;
+    let username_taken = sqlx::query_scalar!(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1)) AS \"taken!\"",
+        username
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if username_taken {
+        return Err(ApiError::UsernameTaken);
+    }
+
+    let existing = sqlx::query!(
+        "SELECT id, username, email_verified_at FROM users WHERE email = $1",
+        email
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    if let Some(user) = existing {
+        if user.email_verified_at.is_none() {
+            // Probably the owner retrying: send a fresh verification link.
+            let token =
+                issue_email_token(&mut tx, user.id, PURPOSE_VERIFY, VERIFY_EMAIL_TTL).await?;
+            tx.commit().await?;
+            send_verification(&state, &email, &user.username, &token);
+        } else {
+            tx.commit().await?;
+            state.mailer.send_in_background(Email {
+                to: email,
+                subject: "Candela: sign-up attempt".into(),
+                body: format!(
+                    "Someone tried to create a Candela account with this email address, \
+                     but you already have one (username: {}).\n\n\
+                     Sign in: {}\n\
+                     Forgot your password? {}\n\n\
+                     If this wasn't you, you can ignore this email.",
+                    user.username,
+                    state.config.link("/login"),
+                    state.config.link("/forgot-password"),
+                ),
+            });
+        }
+        return Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())));
+    }
+
+    let inserted = sqlx::query_scalar!(
+        "INSERT INTO users (email, username, password_hash) VALUES ($1, $2, $3) RETURNING id",
+        email,
+        username,
+        password_hash
+    )
+    .fetch_one(&mut *tx)
+    .await;
+    let user_id = match inserted {
+        Ok(id) => id,
+        Err(sqlx::Error::Database(db)) if db.constraint() == Some("users_username_key") => {
+            return Err(ApiError::UsernameTaken);
+        }
+        // Lost a race with a concurrent registration of the same email: same answer as above.
+        Err(sqlx::Error::Database(db)) if db.constraint() == Some("users_email_key") => {
+            return Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())));
+        }
+        Err(err) => return Err(err.into()),
+    };
+    let token = issue_email_token(&mut tx, user_id, PURPOSE_VERIFY, VERIFY_EMAIL_TTL).await?;
+    tx.commit().await?;
+    tracing::info!(%user_id, "user registered");
+    send_verification(&state, &email, &username, &token);
+
+    Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())))
+}
+
+/// Confirm an email address with the token from the verification link.
+#[utoipa::path(post, path = "/api/v1/auth/verify-email", tag = "auth",
+    request_body = TokenRequest,
+    responses(
+        (status = 204, description = "Email verified"),
+        (status = 401, description = "`invalid_token` (unknown, used or expired)", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn verify_email(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(req): ApiJson<TokenRequest>,
+) -> ApiResult<StatusCode> {
+    state
+        .limiter
+        .check("token_ip", &ip, state.quotas.token_ip)?;
+    let mut tx = state.db.begin().await?;
+    let user_id = consume_email_token(&mut tx, &req.token, PURPOSE_VERIFY).await?;
+    sqlx::query!(
+        "UPDATE users SET email_verified_at = coalesce(email_verified_at, now()), updated_at = now()
+         WHERE id = $1",
+        user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    tracing::info!(%user_id, "email verified");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Send a new verification link to an unverified account. Always answers `202`.
+#[utoipa::path(post, path = "/api/v1/auth/resend-verification", tag = "auth",
+    request_body = EmailRequest,
+    responses(
+        (status = 202, description = "Verification email sent (if possible)", body = Accepted),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn resend_verification(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(req): ApiJson<EmailRequest>,
+) -> ApiResult<(StatusCode, Json<Accepted>)> {
+    let email = validate::normalize_email(&req.email);
+    state
+        .limiter
+        .check("email_ip", &ip, state.quotas.email_ip)?;
+    state
+        .limiter
+        .check("email_account", &email, state.quotas.email_account)?;
+
+    let mut tx = state.db.begin().await?;
+    let user = sqlx::query!(
+        "SELECT id, username FROM users WHERE email = $1 AND email_verified_at IS NULL",
+        email
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(user) = user {
+        let token = issue_email_token(&mut tx, user.id, PURPOSE_VERIFY, VERIFY_EMAIL_TTL).await?;
+        tx.commit().await?;
+        send_verification(&state, &email, &user.username, &token);
+    }
+    Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())))
+}
+
+/// Sign in with email or username and password.
+///
+/// Unknown account and wrong password give the same `401 invalid_credentials`
+/// in the same time. `403 email_not_verified` is only returned after the
+/// password was checked.
+#[utoipa::path(post, path = "/api/v1/auth/login", tag = "auth",
+    request_body = LoginRequest,
+    responses(
+        (status = 200, description = "Signed in", body = TokenResponse),
+        (status = 401, description = "`invalid_credentials`", body = Problem),
+        (status = 403, description = "`email_not_verified`", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn login(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<LoginRequest>,
+) -> ApiResult<Json<TokenResponse>> {
+    let identifier = req.identifier.trim().to_lowercase();
+    state
+        .limiter
+        .check("login_ip", &ip, state.quotas.login_ip)?;
+    state
+        .limiter
+        .check("login_account", &identifier, state.quotas.login_account)?;
+
+    let user = if identifier.contains('@') {
+        sqlx::query_as!(
+            UserRow,
+            "SELECT id, email, username, password_hash, email_verified_at, created_at
+             FROM users WHERE email = $1",
+            identifier
+        )
+        .fetch_optional(&state.db)
+        .await?
+    } else {
+        sqlx::query_as!(
+            UserRow,
+            "SELECT id, email, username, password_hash, email_verified_at, created_at
+             FROM users WHERE lower(username) = $1",
+            identifier
+        )
+        .fetch_optional(&state.db)
+        .await?
+    };
+
+    let stored = user.as_ref().map(|u| u.password_hash.clone());
+    if !password::verify(req.password, stored).await? {
+        return Err(ApiError::InvalidCredentials);
+    }
+    let Some(user) = user else {
+        return Err(ApiError::InvalidCredentials);
+    };
+    if user.email_verified_at.is_none() {
+        return Err(ApiError::EmailNotVerified);
+    }
+
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|ua| ua.chars().take(USER_AGENT_MAX).collect::<String>());
+    let session_id = Uuid::new_v4();
+    let refresh = OpaqueToken::generate(session_id).map_err(ApiError::internal)?;
+    let now = OffsetDateTime::now_utc();
+    sqlx::query!(
+        "INSERT INTO sessions (id, user_id, token_hash, user_agent, expires_at)
+         VALUES ($1, $2, $3, $4, $5)",
+        session_id,
+        user.id,
+        refresh.hash(),
+        user_agent,
+        now + REFRESH_TOKEN_TTL
+    )
+    .execute(&state.db)
+    .await?;
+    tracing::info!(user_id = %user.id, %session_id, "login");
+
+    Ok(Json(token_response(&state, user, &refresh, now)?))
+}
+
+/// Exchange a refresh token for a new access token and a new refresh token.
+///
+/// Refresh tokens are single-use. Presenting an already-rotated token is
+/// treated as theft: the whole session is revoked. Clients must therefore
+/// serialise refreshes (e.g. one in flight per session across browser tabs).
+#[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth",
+    request_body = RefreshRequest,
+    responses(
+        (status = 200, description = "New token pair", body = TokenResponse),
+        (status = 401, description = "`invalid_token`", body = Problem),
+        (status = 403, description = "`email_not_verified`", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn refresh(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(req): ApiJson<RefreshRequest>,
+) -> ApiResult<Json<TokenResponse>> {
+    state
+        .limiter
+        .check("token_ip", &ip, state.quotas.token_ip)?;
+    let presented = OpaqueToken::parse(&req.refresh_token).ok_or(ApiError::InvalidToken)?;
+
+    let mut tx = state.db.begin().await?;
+    let session = sqlx::query!(
+        "SELECT user_id, token_hash, previous_token_hash, expires_at, revoked_at
+         FROM sessions WHERE id = $1 FOR UPDATE",
+        presented.id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::InvalidToken)?;
+
+    let now = OffsetDateTime::now_utc();
+    if session.revoked_at.is_some() || session.expires_at <= now {
+        return Err(ApiError::InvalidToken);
+    }
+    if !presented.matches(&session.token_hash) {
+        if session
+            .previous_token_hash
+            .as_deref()
+            .is_some_and(|prev| presented.matches(prev))
+        {
+            sqlx::query!(
+                "UPDATE sessions SET revoked_at = now() WHERE id = $1",
+                presented.id
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            tracing::warn!(session_id = %presented.id, user_id = %session.user_id,
+                "refresh token reuse detected, session revoked");
+        }
+        return Err(ApiError::InvalidToken);
+    }
+
+    let user = sqlx::query_as!(
+        UserRow,
+        "SELECT id, email, username, password_hash, email_verified_at, created_at
+         FROM users WHERE id = $1",
+        session.user_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if user.email_verified_at.is_none() {
+        return Err(ApiError::EmailNotVerified);
+    }
+
+    let rotated = OpaqueToken::generate(presented.id).map_err(ApiError::internal)?;
+    sqlx::query!(
+        "UPDATE sessions
+         SET previous_token_hash = token_hash, token_hash = $2, last_used_at = now(), expires_at = $3
+         WHERE id = $1",
+        presented.id,
+        rotated.hash(),
+        now + REFRESH_TOKEN_TTL
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    Ok(Json(token_response(&state, user, &rotated, now)?))
+}
+
+/// Revoke the session that owns this refresh token. Always answers `204`.
+#[utoipa::path(post, path = "/api/v1/auth/logout", tag = "auth",
+    request_body = RefreshRequest,
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn logout(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(req): ApiJson<RefreshRequest>,
+) -> ApiResult<StatusCode> {
+    state
+        .limiter
+        .check("token_ip", &ip, state.quotas.token_ip)?;
+    let Some(presented) = OpaqueToken::parse(&req.refresh_token) else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let session = sqlx::query!(
+        "SELECT token_hash FROM sessions WHERE id = $1 AND revoked_at IS NULL",
+        presented.id
+    )
+    .fetch_optional(&state.db)
+    .await?;
+    if session.is_some_and(|s| presented.matches(&s.token_hash)) {
+        sqlx::query!(
+            "UPDATE sessions SET revoked_at = now() WHERE id = $1",
+            presented.id
+        )
+        .execute(&state.db)
+        .await?;
+        tracing::info!(session_id = %presented.id, "logout");
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Email a password-reset link. Always answers `202`.
+#[utoipa::path(post, path = "/api/v1/auth/forgot-password", tag = "auth",
+    request_body = EmailRequest,
+    responses(
+        (status = 202, description = "Reset email sent (if possible)", body = Accepted),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(req): ApiJson<EmailRequest>,
+) -> ApiResult<(StatusCode, Json<Accepted>)> {
+    let email = validate::normalize_email(&req.email);
+    state
+        .limiter
+        .check("email_ip", &ip, state.quotas.email_ip)?;
+    state
+        .limiter
+        .check("email_account", &email, state.quotas.email_account)?;
+
+    let mut tx = state.db.begin().await?;
+    let user = sqlx::query!("SELECT id, username FROM users WHERE email = $1", email)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if let Some(user) = user {
+        let token = issue_email_token(&mut tx, user.id, PURPOSE_RESET, RESET_PASSWORD_TTL).await?;
+        tx.commit().await?;
+        state.mailer.send_in_background(Email {
+            to: email,
+            subject: "Candela: reset your password".into(),
+            body: format!(
+                "Hi {},\n\nUse this link to choose a new password (valid for 1 hour):\n{}\n\n\
+                 If you didn't ask for this, you can ignore this email; your password stays the same.",
+                user.username,
+                state.config.link(&format!("/reset-password#token={}", token.encode())),
+            ),
+        });
+    }
+    Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())))
+}
+
+/// Set a new password with the token from the reset link.
+///
+/// Signs out every session of the account and marks the email as verified
+/// (the link proved ownership of the address).
+#[utoipa::path(post, path = "/api/v1/auth/reset-password", tag = "auth",
+    request_body = ResetPasswordRequest,
+    responses(
+        (status = 204, description = "Password changed; all sessions revoked"),
+        (status = 401, description = "`invalid_token` (unknown, used or expired)", body = Problem),
+        (status = 422, description = "`validation_failed`", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem),
+    ))]
+pub async fn reset_password(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    ApiJson(req): ApiJson<ResetPasswordRequest>,
+) -> ApiResult<StatusCode> {
+    state
+        .limiter
+        .check("token_ip", &ip, state.quotas.token_ip)?;
+    let mut errors = Vec::new();
+    validate::password(&req.password, &mut errors);
+    if !errors.is_empty() {
+        return Err(ApiError::Validation(errors));
+    }
+    let password_hash = password::hash(req.password).await?;
+
+    let mut tx = state.db.begin().await?;
+    let user_id = consume_email_token(&mut tx, &req.token, PURPOSE_RESET).await?;
+    sqlx::query!(
+        "UPDATE users
+         SET password_hash = $2, email_verified_at = coalesce(email_verified_at, now()), updated_at = now()
+         WHERE id = $1",
+        user_id,
+        password_hash
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
+        user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    // Other outstanding reset links die with the old password.
+    sqlx::query!(
+        "UPDATE email_tokens SET used_at = now()
+         WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL",
+        user_id,
+        PURPOSE_RESET
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    tracing::info!(%user_id, "password reset, all sessions revoked");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The signed-in user.
+#[utoipa::path(get, path = "/api/v1/auth/me", tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Current user", body = UserResponse),
+        (status = 401, description = "`unauthorized`", body = Problem),
+    ))]
+pub async fn me(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<UserResponse>> {
+    let user = sqlx::query_as!(
+        UserRow,
+        "SELECT id, email, username, password_hash, email_verified_at, created_at
+         FROM users WHERE id = $1",
+        auth.user_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(ApiError::Unauthorized)?;
+    Ok(Json(user.into()))
+}
+
+// ---- helpers ----
+
+struct UserRow {
+    id: Uuid,
+    email: String,
+    username: String,
+    password_hash: String,
+    email_verified_at: Option<OffsetDateTime>,
+    created_at: OffsetDateTime,
+}
+
+impl From<UserRow> for UserResponse {
+    fn from(u: UserRow) -> Self {
+        Self {
+            id: u.id,
+            email: u.email,
+            username: u.username,
+            email_verified: u.email_verified_at.is_some(),
+            created_at: epoch_millis(u.created_at),
+        }
+    }
+}
+
+fn token_response(
+    state: &AppState,
+    user: UserRow,
+    refresh: &OpaqueToken,
+    now: OffsetDateTime,
+) -> ApiResult<TokenResponse> {
+    let access_token = state
+        .jwt
+        .issue(user.id, refresh.id, now)
+        .map_err(ApiError::internal)?;
+    Ok(TokenResponse {
+        access_token,
+        token_type: "Bearer".into(),
+        expires_in: ACCESS_TOKEN_TTL.whole_seconds(),
+        refresh_token: refresh.encode(),
+        refresh_expires_in: REFRESH_TOKEN_TTL.whole_seconds(),
+        user: user.into(),
+    })
+}
+
+/// Replaces any unused token of `purpose` for the user with a new one.
+async fn issue_email_token(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    purpose: &str,
+    ttl: time::Duration,
+) -> ApiResult<OpaqueToken> {
+    sqlx::query!(
+        "DELETE FROM email_tokens WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL",
+        user_id,
+        purpose
+    )
+    .execute(&mut **tx)
+    .await?;
+    let token = OpaqueToken::generate(Uuid::new_v4()).map_err(ApiError::internal)?;
+    sqlx::query!(
+        "INSERT INTO email_tokens (id, user_id, purpose, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4, $5)",
+        token.id,
+        user_id,
+        purpose,
+        token.hash(),
+        OffsetDateTime::now_utc() + ttl
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(token)
+}
+
+/// Validates and burns a one-time email token; returns its user id.
+async fn consume_email_token(
+    tx: &mut Transaction<'_, Postgres>,
+    raw: &str,
+    purpose: &str,
+) -> ApiResult<Uuid> {
+    let presented = OpaqueToken::parse(raw).ok_or(ApiError::InvalidToken)?;
+    let row = sqlx::query!(
+        "SELECT user_id, token_hash FROM email_tokens
+         WHERE id = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
+         FOR UPDATE",
+        presented.id,
+        purpose
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(ApiError::InvalidToken)?;
+    if !presented.matches(&row.token_hash) {
+        return Err(ApiError::InvalidToken);
+    }
+    sqlx::query!(
+        "UPDATE email_tokens SET used_at = now() WHERE id = $1",
+        presented.id
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(row.user_id)
+}
+
+fn send_verification(state: &AppState, email: &str, username: &str, token: &OpaqueToken) {
+    state.mailer.send_in_background(Email {
+        to: email.to_owned(),
+        subject: "Candela: confirm your email address".into(),
+        body: format!(
+            "Hi {username},\n\nConfirm your email address to finish creating your Candela account \
+             (link valid for 24 hours):\n{}\n\n\
+             If you didn't create an account, you can ignore this email.",
+            state
+                .config
+                .link(&format!("/verify-email#token={}", token.encode())),
+        ),
+    });
+}
