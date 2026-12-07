@@ -10,6 +10,14 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+mod align;
+mod instrument;
+mod session;
+
+pub use align::BarAligner;
+pub use instrument::{Instrument, InstrumentKind, Quote, Tick};
+pub use session::{Session, SessionWindow, Timezone};
+
 /// Milliseconds since the Unix epoch, UTC.
 pub type TimestampMs = i64;
 
@@ -30,6 +38,12 @@ pub enum ParseError {
     /// The timeframe string is not recognised.
     #[error("invalid timeframe `{0}`")]
     Timeframe(String),
+    /// The session string is not valid (see [`Session`]).
+    #[error("invalid session `{0}`")]
+    Session(String),
+    /// The timezone is not a known IANA name.
+    #[error("unknown timezone `{0}`")]
+    Timezone(String),
 }
 
 impl Symbol {
@@ -116,6 +130,30 @@ impl Timeframe {
             Self::Days(n) => i64::from(n) * 86_400 * S,
             Self::Weeks(n) => i64::from(n) * 7 * 86_400 * S,
             Self::Months(n) => i64::from(n) * 30 * 86_400 * S,
+        }
+    }
+
+    /// Whether this is a seconds or minutes timeframe.
+    pub fn is_intraday(self) -> bool {
+        matches!(self, Self::Seconds(_) | Self::Minutes(_))
+    }
+
+    /// Exact bar length in milliseconds for intraday timeframes, else `None`.
+    pub fn intraday_ms(self) -> Option<i64> {
+        self.is_intraday().then(|| self.nominal_ms())
+    }
+
+    /// Whether bars of `self` can be built by merging consecutive bars of
+    /// `base` under [`BarAligner`]'s conventions. Session alignment of
+    /// intraday bars still has to be checked against the instrument.
+    pub fn can_resample_from(self, base: Timeframe) -> bool {
+        use Timeframe::{Days, Months, Weeks};
+        match (base, self) {
+            (b, t) if b.is_intraday() && t.is_intraday() => t.nominal_ms() % b.nominal_ms() == 0,
+            (b, _) if b.is_intraday() => true,
+            (Days(b), Days(t)) | (Weeks(b), Weeks(t)) | (Months(b), Months(t)) => t % b == 0,
+            (Days(1), Weeks(_) | Months(_)) => true,
+            _ => false,
         }
     }
 }
@@ -236,5 +274,35 @@ mod tests {
         for bad in ["", "0", "5X", "-1", "1H"] {
             assert!(bad.parse::<Timeframe>().is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn timeframe_resample_rules() {
+        let tf = |s: &str| s.parse::<Timeframe>().unwrap();
+        assert!(tf("15").can_resample_from(tf("5")));
+        assert!(tf("1").can_resample_from(tf("30S")));
+        assert!(!tf("15").can_resample_from(tf("10")));
+        assert!(!tf("5").can_resample_from(tf("15")));
+        assert!(tf("1D").can_resample_from(tf("30")));
+        assert!(tf("1W").can_resample_from(tf("1D")));
+        assert!(tf("3M").can_resample_from(tf("1D")));
+        assert!(tf("3M").can_resample_from(tf("1M")));
+        assert!(!tf("1M").can_resample_from(tf("1W")));
+        assert!(!tf("1W").can_resample_from(tf("2D")));
+        assert!(!tf("1").can_resample_from(tf("1D")));
+        assert_eq!(tf("1D").intraday_ms(), None);
+        assert_eq!(tf("5").intraday_ms(), Some(300_000));
+    }
+
+    #[test]
+    fn instrument_wire_format() {
+        let json = r#"{"symbol":"ALPACA:AAPL","name":"Apple Inc.","kind":"stock","exchange":"NASDAQ","currency":"USD","tick_size":0.01,"timezone":"America/New_York","session":"0930-1600:23456"}"#;
+        let i: Instrument = serde_json::from_str(json).unwrap();
+        assert_eq!(i.kind, InstrumentKind::Stock);
+        assert_eq!(i.base_currency, None);
+        assert_eq!(serde_json::to_string(&i).unwrap(), json);
+        assert!(i.is_open_at(1_764_603_000_000)); // 2025-12-01 15:30Z
+        let k: InstrumentKind = serde_json::from_str("\"bond\"").unwrap();
+        assert_eq!(k, InstrumentKind::Other);
     }
 }
