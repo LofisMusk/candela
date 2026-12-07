@@ -1,0 +1,4 @@
+[{"id":"b0b6dd9d-8b9b-48a9-ba46-b9d54906e415","class":"us_equity","exchange":"NASDAQ","symbol":"AAPL","name":"Apple Inc. Common Stock","status":"active","tradable":true},
+{"id":"8ccae427-5dd0-45b3-b5fe-7ba5e422c766","class":"us_equity","exchange":"ARCA","symbol":"SPY","name":"SPDR S&P 500 ETF Trust","status":"active","tradable":true},
+{"id":"5b0a26f0-8d42-4a3c-8a0a-6a0e4a4bc7e3","class":"us_equity","exchange":"NASDAQ","symbol":"AAPU","name":"Direxion Daily AAPL Bull 2X Shares","status":"active","tradable":true},
+{"id":"4f5baf1e-0e9b-4d85-b88a-d874dc4a3c42","class":"us_equity","exchange":"NYSE","symbol":"IBM","name":"International Business Machines Corporation Common Stock","status":"active","tradable":true}]
