@@ -28,10 +28,14 @@
 
 mod indicator;
 pub mod ma;
+pub mod osc;
 pub mod stats;
 
 pub use indicator::{Indicator, run, run2, run3};
 pub use ma::{Ema, Hma, Rma, Sma, Vwma, Wma, ema, hma, rma, sma, vwma, wma};
+pub use osc::{
+    Cci, Macd, MacdOut, Mfi, Mom, Roc, Rsi, Stoch, Wpr, cci, macd, mfi, mom, roc, rsi, stoch, wpr,
+};
 pub use stats::{
     Change, Cum, Highest, Lowest, Stdev, Variance, change, cum, highest, lowest, stdev, variance,
 };

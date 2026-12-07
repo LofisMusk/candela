@@ -100,6 +100,13 @@ impl Window {
         self.full() && self.buf.iter().all(|v| !v.is_nan())
     }
 
+    /// Mean absolute deviation around the mean (`NaN` if any element is `NaN`).
+    pub fn mean_abs_dev(&self) -> f64 {
+        let n = self.buf.len() as f64;
+        let mean = self.sum() / n;
+        self.buf.iter().map(|v| (v - mean).abs()).sum::<f64>() / n
+    }
+
     /// Sum of the window (`NaN` if any element is `NaN`).
     pub fn sum(&self) -> f64 {
         self.buf.iter().sum()
