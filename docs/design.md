@@ -1,0 +1,81 @@
+# UI design spec
+
+**Principle: it should feel like the charting platform traders already know.** Dense, flat, calm, fast. Every pixel serves the chart. Layout, panel placement and interaction patterns follow the TradingView conventions closely; visuals (icons, logo, name) are our own.
+
+## Hard rules (no "AI slop")
+
+- No gradients, glows, glassmorphism on desktop or web, neon accents, emoji in UI, or drop shadows beyond a subtle 1px elevation on popovers.
+- No big rounded cards, no hero sections, no illustrations, no marketing copy inside the app.
+- Corner radius: 4px for controls, 6px for popovers and dialogs. Spacing on a 4px grid. Dense toolbars (36–38px high).
+- Font: the system UI font (SF Pro, Segoe UI Variable, Cantarell/Inter on Linux, `system-ui` on the web). Numbers use **tabular figures**.
+- Icons: one consistent line icon set (1.5px stroke, 18px or 24px grid). Use an open-licensed set (e.g. Lucide or Tabler, MIT) or draw our own. **Never copy TradingView icons.**
+- Motion: fast and functional only (≤150 ms), honouring "reduce motion".
+
+## Colour tokens
+
+| Token | Dark | Light |
+|---|---|---|
+| `bg.chart` | `#0F0F0F` | `#FFFFFF` |
+| `bg.panel` | `#131722` | `#FFFFFF` |
+| `bg.toolbar` | `#131722` | `#FFFFFF` |
+| `bg.hover` | `#2A2E39` | `#F0F3FA` |
+| `border` | `#2A2E39` | `#E0E3EB` |
+| `text.primary` | `#D1D4DC` | `#131722` |
+| `text.secondary` | `#787B86` | `#6A6D78` |
+| `accent` | `#2962FF` | `#2962FF` |
+| `up` | `#089981` | `#089981` |
+| `down` | `#F23645` | `#F23645` |
+| `grid` | `#1E222D` | `#F0F3FA` |
+| `crosshair` | `#9598A1` | `#9598A1` |
+
+Tokens live in one place per platform and are generated from `docs/design-tokens.json` (to be created by the first UI session). The chart renderer reads the same tokens.
+
+## Desktop and web layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Top toolbar: [symbol ▾][+ compare] [1m 5m 15m 1h 4h D ▾] [chart type ▾]      │
+│              [ƒ Indicators] [templates] [alert ⏰] [replay ⏪]   … [layout ▾] [⚙] [ ⛶ ] │
+├──┬────────────────────────────────────────────────────────┬──┬───────────────┤
+│L │                                                        │  │ Right panel   │
+│e │                                                        │R │ (one at once):│
+│f │                  CHART (panes, scales)                 │a │ watchlist,    │
+│t │                                                        │i │ details,      │
+│  │                                                        │l │ alerts,       │
+│t │                                                        │  │ object tree,  │
+│o │                                                        │i │ journal       │
+│o │                                                        │c │               │
+│l │────────────────────── indicator panes ─────────────────│o │               │
+│s │                                                        │n │               │
+│  ├────────────────────────────────────────────────────────┤s │               │
+│  │ date range [1D 5D 1M 3M 6M YTD 1Y 5Y All]  time zone   %  log  auto        │
+├──┴────────────────────────────────────────────────────────┴──┴───────────────┤
+│ Bottom panel (collapsible, tabs): Pine Editor | Strategy Tester | Paper Trading | Journal │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered.
+- **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
+- **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.
+- **Dialogs:** symbol search (opens when you start typing on the chart), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
+- **Settings and account** are separate windows or pages, never inside the chart view.
+- macOS: real menu bar, native windows/tabs, sidebar material where appropriate. Windows: Mica backdrop on the window and title bar only, Fluent controls. Linux: libadwaita header bar and adaptive layouts.
+
+## Mobile layout (iOS / Android)
+
+Native navigation with a bottom tab bar (iOS: Liquid Glass tab bar; Android: Material 3 navigation bar). Phone tabs:
+
+1. **Watchlist**: lists, quotes, sparkline, swipe actions. Tap opens the chart.
+2. **Chart**: full-bleed chart. A compact top bar (symbol, interval, chart type, indicators). Drawing tools in a bottom sheet or floating toolbar. Landscape gives a full-screen chart.
+3. **Trade**: paper accounts, positions, orders, order ticket (as a sheet).
+4. **Alerts**: list, create/edit (sheet), history.
+5. **More**: journal, Pine scripts library, account, settings, server connection.
+
+Tablets (iPad, Android tablets) use a sidebar plus chart, closer to the desktop layout. Settings use standard platform settings patterns (grouped lists / preference screens). Use native sheets, menus, context menus, haptics, Dynamic Type and Material You colour only for chrome, **never for chart colours**.
+
+## Chart look
+
+- Candles: body `up`/`down`, wick same colour, no border by default. Volume at 50% opacity in the main pane bottom 20%.
+- Price scale on the right, time scale at the bottom, last price label in candle colour, countdown to bar close under it.
+- Crosshair: dashed, with value labels on both scales. Status line (top left): symbol, interval, exchange, OHLC values, change; one line per indicator with values and eye/settings/remove icons on hover.
+- Watermark: optional symbol watermark (off by default).

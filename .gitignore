@@ -1,0 +1,43 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Env and secrets
+.env
+*.env.local
+deploy/.env
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Apple
+xcuserdata/
+DerivedData/
+*.xcframework/
+build/
+
+# Android / Gradle
+.gradle/
+local.properties
+apps/android/**/build/
+
+# Windows / .NET
+bin/
+obj/
+*.user
+.vs/
+
+# Web
+node_modules/
+dist/
+apps/web/pkg/
+
+# Claude Code local settings
+.claude/settings.local.json

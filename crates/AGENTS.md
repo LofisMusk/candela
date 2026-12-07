@@ -1,0 +1,33 @@
+# crates/: Rust core
+
+Shared logic for the server and all apps. Crate-specific guides: [market](market/AGENTS.md), [pine](pine/AGENTS.md), [paper](paper/AGENTS.md), [chart](chart/AGENTS.md). This file covers the rest and the rules for all crates.
+
+## Rules for all crates
+
+- Library crates must not depend on `tokio` unless they do I/O (`market`, `client`). `model`, `ta`, `pine`, `paper` and `chart` must compile to `wasm32-unknown-unknown`, so no threads, filesystem or system time inside them (pass time in).
+- Public APIs are contracts used across FFI. Keep them small; prefer plain data structs + `enum`s that map well to UniFFI (no generics or lifetimes on FFI-facing types).
+- `#![forbid(unsafe_code)]` everywhere except `ffi` and the platform-surface code in `chart`, where each `unsafe` gets a `// SAFETY:` comment.
+- Every public item has a doc comment.
+
+## candela-model
+Domain types used everywhere: `Symbol` (`PROVIDER:TICKER`), `Instrument` (tick size, currency, exchange, timezone, session), `Timeframe`, `Bar` (OHLCV + time in UTC ms), `Tick`/`Quote`. Serde-serialisable, stable wire format (it is part of the API).
+
+## candela-ta
+Pure functions and incremental (streaming) versions of technical indicators; Pine's `ta.*` calls into this crate. Every function needs:
+- a batch form over slices and an incremental state struct (for bar-by-bar Pine execution and real-time updates);
+- `na` handling consistent with Pine (warm-up periods produce `NaN`);
+- exact-value tests (reference values computed independently: hand calculations or published formulas; never copied from TradingView output).
+Priority list: [docs/pine.md](../docs/pine.md#built-in-ta-priority-list-for-candela-ta).
+
+## candela-client
+The API client used by every app: REST + WebSocket (tokio + reqwest + tokio-tungstenite), token refresh, reconnect with backoff, subscription multiplexing, a small local cache. It exposes an async, callback/stream-friendly API that `ffi` can wrap. It mirrors the server API: when the server API changes, update the client in the same PR or the next one.
+
+## candela-ffi
+UniFFI bindings over `client`, `chart`, `pine` (compile/check for the editor) and `paper` (local preview). It generates:
+- Swift package → consumed by `apps/apple`
+- Kotlin → consumed by `apps/android` (built with `cargo-ndk`)
+- C# (via `uniffi-bindgen-cs`) → consumed by `apps/windows`
+Build scripts live in `crates/ffi/scripts/` (to be created). Only this crate defines `#[uniffi::export]` items; other crates stay FFI-agnostic.
+
+## candela-wasm
+`wasm-bindgen` bindings for the web app: chart renderer (WebGPU/WebGL2 canvas), Pine, TA, paper preview. The web app does networking in TypeScript (the browser's fetch/WebSocket), not through `client`.

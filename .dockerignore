@@ -1,0 +1,6 @@
+target
+.git
+apps
+docs
+deploy/.env
+**/node_modules

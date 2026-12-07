@@ -1,0 +1,24 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: input
+    id: platform
+    attributes:
+      label: Platform and version
+      placeholder: "e.g. Android 16, Candela 0.2.0 / server 0.2.0"
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: pine
+    attributes:
+      label: Pine script (if relevant)
+      render: pine

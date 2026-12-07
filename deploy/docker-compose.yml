@@ -1,0 +1,53 @@
+# Candela: self-hosted stack. See docs/self-hosting.md.
+name: candela
+
+services:
+  server:
+    image: ghcr.io/lofismusk/candela-server:${CANDELA_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://candela:${POSTGRES_PASSWORD}@db:5432/candela
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/var/lib/candela
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: candela
+      POSTGRES_DB: candela
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U candela -d candela"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional self-hosted ntfy: docker compose --profile ntfy up -d
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    profiles: ["ntfy"]
+    restart: unless-stopped
+    command: serve
+    environment:
+      NTFY_BASE_URL: ${NTFY_PUBLIC_URL:-http://localhost:8081}
+      NTFY_UPSTREAM_BASE_URL: https://ntfy.sh   # needed for instant delivery to the iOS ntfy app
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_BEHIND_PROXY: "true"
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ntfy:/var/cache/ntfy
+
+volumes:
+  data:
+  db:
+  ntfy:
