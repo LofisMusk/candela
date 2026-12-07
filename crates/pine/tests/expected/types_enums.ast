@@ -1,0 +1,53 @@
+Annotation version "6" @1:1..1:13
+Annotation type "A pivot point." @4:1..4:23
+Annotation field "price The price." @5:1..5:26
+Call @2:1..2:29
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Types and enums" @2:11..2:28
+TypeDef Pivot @6:1..11:23
+  field: Field float price @7:5..7:21
+    default: Na @7:19..7:21
+  field: Field int barIdx @8:5..8:15
+  field: Field varip int updates @9:5..9:26
+    default: Int 0 @9:25..9:26
+  field: Field array<float> history @10:5..10:25
+  field: Field chart.point anchor @11:5..11:23
+EnumDef Mode @13:1..16:8
+  variant: Variant fast @14:5..14:23
+    title: Str "Fast mode" @14:12..14:23
+  variant: Variant slow @15:5..15:23
+    title: Str "Slow mode" @15:12..15:23
+  variant: Variant off @16:5..16:8
+VarDecl mode @18:1..18:37
+  init: Call @18:8..18:37
+    callee: Field enum @18:8..18:18
+      base: Ident input @18:8..18:13
+    arg: Field fast @18:19..18:28
+      base: Ident Mode @18:19..18:23
+    arg: Str "Mode" @18:30..18:36
+FnDef method bump @20:1..22:9
+  param: Param Pivot this @20:13..20:23
+  body: Block @21:5..22:9
+    Assign += @21:5..21:22
+      target: Field updates @21:5..21:17
+        base: Ident this @21:5..21:9
+      value: Int 1 @21:21..21:22
+    Ident this @22:5..22:9
+VarDecl var Pivot last @24:1..24:61
+  init: Call @24:18..24:61
+    callee: Field new @24:18..24:27
+      base: Ident Pivot @24:18..24:23
+    arg price: Ident high @24:36..24:40
+    arg barIdx: Ident bar_index @24:51..24:60
+Assign := @25:1..25:18
+  target: Field price @25:1..25:11
+    base: Ident last @25:1..25:5
+  value: Ident low @25:15..25:18
+Call @26:1..26:12
+  callee: Field bump @26:1..26:10
+    base: Ident last @26:1..26:5
+VarDecl isFast @27:1..27:27
+  init: Binary == @27:10..27:27
+    lhs: Ident mode @27:10..27:14
+    rhs: Field fast @27:18..27:27
+      base: Ident Mode @27:18..27:22

@@ -1,0 +1,100 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:23
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Functions" @2:11..2:22
+FnDef double @4:1..4:19
+  param: Param x @4:8..4:9
+  body: Block @4:14..4:19
+    Binary * @4:14..4:19
+      lhs: Ident x @4:14..4:15
+      rhs: Int 2 @4:18..4:19
+FnDef clampValue @6:1..8:25
+  param: Param float value @6:12..6:23
+  param: Param simple float lo @6:25..6:46
+    default: Float 0.0 @6:43..6:46
+  param: Param simple float hi @6:48..6:69
+    default: Float 1.0 @6:66..6:69
+  body: Block @7:5..8:25
+    VarDecl result @7:5..7:33
+      init: Call @7:14..7:33
+        callee: Field max @7:14..7:22
+          base: Ident math @7:14..7:18
+        arg: Ident lo @7:23..7:25
+        arg: Ident value @7:27..7:32
+    Call @8:5..8:25
+      callee: Field min @8:5..8:13
+        base: Ident math @8:5..8:9
+      arg: Ident hi @8:14..8:16
+      arg: Ident result @8:18..8:24
+FnDef stats @10:1..13:32
+  param: Param series float src @10:7..10:23
+  param: Param simple int len @10:25..10:39
+  body: Block @11:5..13:32
+    VarDecl avg @11:5..11:27
+      init: Call @11:11..11:27
+        callee: Field sma @11:11..11:17
+          base: Ident ta @11:11..11:13
+        arg: Ident src @11:18..11:21
+        arg: Ident len @11:23..11:26
+    VarDecl dev @12:5..12:29
+      init: Call @12:11..12:29
+        callee: Field stdev @12:11..12:19
+          base: Ident ta @12:11..12:13
+        arg: Ident src @12:20..12:23
+        arg: Ident len @12:25..12:28
+    Tuple @13:5..13:32
+      item: Ident avg @13:6..13:9
+      item: Binary + @13:11..13:20
+        lhs: Ident avg @13:11..13:14
+        rhs: Ident dev @13:17..13:20
+      item: Binary - @13:22..13:31
+        lhs: Ident avg @13:22..13:25
+        rhs: Ident dev @13:28..13:31
+FnDef pick @15:1..15:37
+  param: Param int i @15:6..15:11
+  body: Block @15:16..15:37
+    Ternary @15:16..15:37
+      cond: Binary > @15:16..15:21
+        lhs: Ident i @15:16..15:17
+        rhs: Int 0 @15:20..15:21
+      then: Str "pos" @15:24..15:29
+      else: Str "neg" @15:32..15:37
+FnDef method lastOr @17:1..18:45
+  param: Param array<float> self @17:15..17:32
+  param: Param float fallback @17:34..17:48
+  body: Block @18:5..18:45
+    Ternary @18:5..18:45
+      cond: Binary > @18:5..18:20
+        lhs: Call @18:5..18:16
+          callee: Field size @18:5..18:14
+            base: Ident self @18:5..18:9
+        rhs: Int 0 @18:19..18:20
+      then: Call @18:23..18:34
+        callee: Field last @18:23..18:32
+          base: Ident self @18:23..18:27
+      else: Ident fallback @18:37..18:45
+TupleDecl [a, b, c] @20:1..20:29
+  init: Call @20:13..20:29
+    callee: Ident stats @20:13..20:18
+    arg: Ident close @20:19..20:24
+    arg: Int 20 @20:26..20:28
+VarDecl d @21:1..21:40
+  init: Call @21:5..21:40
+    callee: Ident double @21:5..21:11
+    arg: Call @21:12..21:39
+      callee: Ident clampValue @21:12..21:22
+      arg: Ident close @21:23..21:28
+      arg hi: Float 2.0 @21:35..21:38
+VarDecl values @22:1..22:28
+  init: Call<float> @22:10..22:28
+    callee: Field new @22:10..22:19
+      base: Ident array @22:10..22:15
+Call @23:1..23:19
+  callee: Field push @23:1..23:12
+    base: Ident values @23:1..23:7
+  arg: Ident close @23:13..23:18
+VarDecl e @24:1..24:23
+  init: Call @24:5..24:23
+    callee: Field lastOr @24:5..24:18
+      base: Ident values @24:5..24:11
+    arg: Float 0.0 @24:19..24:22

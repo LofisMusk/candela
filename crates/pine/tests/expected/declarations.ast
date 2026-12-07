@@ -1,0 +1,83 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:26
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Declarations" @2:11..2:25
+VarDecl var int count @4:1..4:18
+  init: Int 0 @4:17..4:18
+VarDecl varip float lastPrice @5:1..5:27
+  init: Na @5:25..5:27
+VarDecl var line l @6:1..6:16
+  init: Na @6:14..6:16
+VarDecl const int LEN @7:1..7:19
+  init: Int 14 @7:17..7:19
+VarDecl simple float mult @8:1..8:24
+  init: Float 2.0 @8:21..8:24
+VarDecl series float basis @9:1..9:40
+  init: Call @9:22..9:40
+    callee: Field sma @9:22..9:28
+      base: Ident ta @9:22..9:24
+    arg: Ident close @9:29..9:34
+    arg: Ident LEN @9:36..9:39
+VarDecl float[] legacy @10:1..10:36
+  init: Call @10:18..10:36
+    callee: Field new_float @10:18..10:33
+      base: Ident array @10:18..10:23
+    arg: Int 0 @10:34..10:35
+VarDecl array<float> values @11:1..11:48
+  init: Call<float> @11:23..11:48
+    callee: Field new @11:23..11:32
+      base: Ident array @11:23..11:28
+    arg: Int 10 @11:40..11:42
+    arg: Float 0.0 @11:44..11:47
+VarDecl map<string, float> lookup @12:1..12:53
+  init: Call<string, float> @12:29..12:53
+    callee: Field new @12:29..12:36
+      base: Ident map @12:29..12:32
+VarDecl matrix<int> grid @13:1..13:44
+  init: Call<int> @13:20..13:44
+    callee: Field new @13:20..13:30
+      base: Ident matrix @13:20..13:26
+    arg: Int 2 @13:36..13:37
+    arg: Int 2 @13:39..13:40
+    arg: Int 0 @13:42..13:43
+VarDecl array<chart.point> points @14:1..14:53
+  init: Call<chart.point> @14:29..14:53
+    callee: Field new @14:29..14:38
+      base: Ident array @14:29..14:34
+VarDecl chart.point p @15:1..15:39
+  init: Call @15:17..15:39
+    callee: Field now @15:17..15:32
+      base: Field point @15:17..15:28
+        base: Ident chart @15:17..15:22
+    arg: Ident close @15:33..15:38
+TupleDecl [middle, upper, lower] @16:1..16:45
+  init: Call @16:26..16:45
+    callee: Field bb @16:26..16:31
+      base: Ident ta @16:26..16:28
+    arg: Ident close @16:32..16:37
+    arg: Int 20 @16:39..16:41
+    arg: Int 2 @16:43..16:44
+Assign += @18:1..18:11
+  target: Ident count @18:1..18:6
+  value: Int 1 @18:10..18:11
+Assign := @19:1..19:19
+  target: Ident count @19:1..19:6
+  value: Binary * @19:10..19:19
+    lhs: Ident count @19:10..19:15
+    rhs: Int 2 @19:18..19:19
+Assign -= @20:1..20:15
+  target: Ident lastPrice @20:1..20:10
+  value: Int 1 @20:14..20:15
+Assign *= @20:17..20:27
+  target: Ident basis @20:17..20:22
+  value: Int 2 @20:26..20:27
+Assign /= @20:29..20:38
+  target: Ident mult @20:29..20:33
+  value: Int 3 @20:37..20:38
+Assign %= @21:1..21:11
+  target: Ident count @21:1..21:6
+  value: Int 7 @21:10..21:11
+Assign := @22:1..22:16
+  target: Field price @22:1..22:8
+    base: Ident p @22:1..22:2
+  value: Ident high @22:12..22:16

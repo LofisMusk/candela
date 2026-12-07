@@ -1,0 +1,24 @@
+//@version=6
+indicator("Functions")
+
+double(x) => x * 2
+
+clampValue(float value, simple float lo = 0.0, simple float hi = 1.0) =>
+    result = math.max(lo, value)
+    math.min(hi, result)
+
+stats(series float src, simple int len) =>
+    avg = ta.sma(src, len)
+    dev = ta.stdev(src, len)
+    [avg, avg + dev, avg - dev]
+
+pick(int i) => i > 0 ? "pos" : "neg"
+
+method lastOr(array<float> self, float fallback) =>
+    self.size() > 0 ? self.last() : fallback
+
+[a, b, c] = stats(close, 20)
+d = double(clampValue(close, hi = 2.0))
+values = array.new<float>()
+values.push(close)
+e = values.lastOr(0.0)

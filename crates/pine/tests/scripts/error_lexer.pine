@@ -1,0 +1,10 @@
+//@version=6
+indicator("Lexer errors")
+
+s = "unterminated
+c = #12345
+n = 2x
+d = $
+e = !true
+big = 99999999999999999999
+ok = 1

@@ -1,0 +1,23 @@
+//@version=6
+//@description A small moving-average indicator used as a parser test.
+indicator("MA cross", shorttitle = "MAX", overlay = true, max_bars_back = 500)
+
+// Inputs
+fastLen = input.int(9, "Fast length", minval = 1)
+slowLen = input.int(21, title = "Slow length", minval = 1)
+src = input.source(close, "Source")
+
+fast = ta.ema(src, fastLen)
+slow = ta.sma(src, slowLen)
+diff = (fast - slow) / slow * 100.0
+up = ta.crossover(fast, slow) and not na(fast[1])
+bias = fast > slow ? 1 : fast < slow ? -1 : 0
+mid = -(high + low) / 2 % 3
+ratio = .5 + 1. + 1e3 + 2.5E-2
+label = "Line 1\nLine 2 \"quoted\" 'single'"
+other = 'it\'s'
+transparent = #ff000080
+none = na
+
+plot(fast, "Fast", color = up ? color.green : #2962FF, linewidth = 2)
+plot(slow[1], "Slow", color.new(color.orange, 50))

@@ -1,0 +1,27 @@
+//@version=6
+indicator("Types and enums")
+
+//@type A pivot point.
+//@field price The price.
+type Pivot
+    float price = na
+    int barIdx
+    varip int updates = 0
+    array<float> history
+    chart.point anchor
+
+enum Mode
+    fast = "Fast mode"
+    slow = "Slow mode"
+    off
+
+mode = input.enum(Mode.fast, "Mode")
+
+method bump(Pivot this) =>
+    this.updates += 1
+    this
+
+var Pivot last = Pivot.new(price = high, barIdx = bar_index)
+last.price := low
+last.bump()
+isFast = mode == Mode.fast
