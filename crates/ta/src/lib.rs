@@ -26,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod extra;
 mod indicator;
 pub mod logic;
 pub mod ma;
@@ -33,6 +34,10 @@ pub mod osc;
 pub mod stats;
 pub mod vol;
 
+pub use extra::{
+    Alma, Cog, Correlation, Dev, HighestBars, Linreg, LowestBars, Median, PercentRank, Swma, Tsi,
+    alma, cog, correlation, dev, highestbars, linreg, lowestbars, median, percentrank, swma, tsi,
+};
 pub use indicator::{Indicator, run, run2, run3, run4};
 pub use logic::{
     BarsSince, Cross, CrossKind, Falling, Pivot, Rising, ValueWhen, barssince, cross, crossover,
