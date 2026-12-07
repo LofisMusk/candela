@@ -35,7 +35,7 @@ jobs:
       # Optional Docker Hub: add DOCKERHUB_USERNAME / DOCKERHUB_TOKEN secrets and
       # an extra image name below (see docs/distribution.md).
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
           tags: |
