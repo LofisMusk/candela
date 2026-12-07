@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p dist
           cp "target/release/candela-server${{ matrix.ext }}" "dist/candela-server-${{ matrix.target }}${{ matrix.ext }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: server-${{ matrix.target }}
           path: dist/*
