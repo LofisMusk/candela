@@ -27,12 +27,17 @@
 #![forbid(unsafe_code)]
 
 mod indicator;
+pub mod logic;
 pub mod ma;
 pub mod osc;
 pub mod stats;
 pub mod vol;
 
 pub use indicator::{Indicator, run, run2, run3, run4};
+pub use logic::{
+    BarsSince, Cross, CrossKind, Falling, Pivot, Rising, ValueWhen, barssince, cross, crossover,
+    crossunder, falling, pivothigh, pivotlow, rising, valuewhen,
+};
 pub use ma::{Ema, Hma, Rma, Sma, Vwma, Wma, ema, hma, rma, sma, vwma, wma};
 pub use osc::{
     Cci, Macd, MacdOut, Mfi, Mom, Roc, Rsi, Stoch, Wpr, cci, macd, mfi, mom, roc, rsi, stoch, wpr,

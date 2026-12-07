@@ -103,6 +103,10 @@ impl Window {
         self.buf.iter().copied()
     }
 
+    pub fn get(&self, i: usize) -> f64 {
+        self.buf.get(i).copied().unwrap_or(f64::NAN)
+    }
+
     pub fn oldest(&self) -> f64 {
         self.buf.front().copied().unwrap_or(f64::NAN)
     }
