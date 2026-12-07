@@ -13,8 +13,8 @@ Work is split into **workstreams**. Each one maps to a directory and an area `AG
 
 M1 ships **one web client that works well on desktop and on phones**: an installable PWA. It validates the whole core end to end before any native app exists.
 
-- [ ] `model`: symbols, instruments, bars, timeframes, sessions/timezones
-- [ ] `market`: provider trait; Binance (no key needed) and Alpaca adapters; Yahoo fallback
+- [x] `model`: symbols, instruments, bars, timeframes, sessions/timezones
+- [x] `market`: provider trait; Binance (no key needed) and Alpaca adapters; Yahoo fallback
 - [x] `server`: config, DB, migrations, auth (email + username + password, verification, reset), JWT + refresh
 - [ ] `server`: market gateway (history endpoint, WS ticks, bar cache)
 - [ ] `chart`: viewport, candles, volume, crosshair, scales, wgpu on WebGPU/WebGL2
@@ -55,7 +55,6 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 |---|---|---|
 | 2 | Linux chart surface approach (texture via GdkTexture vs. GtkGLArea) | Spike in the `chart` workstream. |
 | 4 | Journal attachment storage: local disk volume only, or optional S3-compatible | Server journal session. |
-| 5 | Exact provider list for v1 (Alpaca + Binance + Yahoo proposed; Coinbase, Finnhub, Twelve Data later?) | Market workstream. |
 | 6 | Windows distribution: MSIX + App Installer (auto-update) vs. Velopack-style installer | Windows workstream; signing affects SmartScreen. |
 | 7 | Docker Hub namespace, once Docker Hub publishing is wanted | Owner picked GHCR-only for now. |
 
@@ -76,4 +75,5 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | PWA push | Web Push to the installed PWA (works on iOS 16.4+ without an Apple Developer account); ntfy stays available everywhere |
 | Registration | Open by default (`CANDELA_REGISTRATION=open`) with email verification; `closed` disables sign-up. No invite mode and no admin role for now (owner, Dec 2026) (was open decision #3) |
 | Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
+| v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Finnhub, Twelve Data later (was open decision #5) |
 | GitHub Actions versions | Keep the versions currently pinned in the workflows; Dependabot bump PRs were declined by the owner |

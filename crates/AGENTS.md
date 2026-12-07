@@ -10,7 +10,7 @@ Shared logic for the server and all apps. Crate-specific guides: [market](market
 - Every public item has a doc comment.
 
 ## candela-model
-Domain types used everywhere: `Symbol` (`PROVIDER:TICKER`), `Instrument` (tick size, currency, exchange, timezone, session), `Timeframe`, `Bar` (OHLCV + time in UTC ms), `Tick`/`Quote`. Serde-serialisable, stable wire format (it is part of the API).
+Domain types used everywhere: `Symbol` (`PROVIDER:TICKER`), `Instrument` (tick size, currency, exchange, timezone, session), `Timeframe`, `Bar` (OHLCV + time in UTC ms), `Tick`/`Quote`. Serde-serialisable, stable wire format (it is part of the API). `Session` uses Pine-style strings (`0930-1600:23456`, `24x7`), `Timezone` IANA names (tz data compiled in via `chrono-tz`, so it works on wasm). `BarAligner` defines which bar an instant belongs to; its conventions are documented in [docs/data-providers.md](../docs/data-providers.md#bar-time-conventions) and must match wherever bars are built (server, chart, Pine).
 
 ## candela-ta
 Pure functions and incremental (streaming) versions of technical indicators; Pine's `ta.*` calls into this crate. Every function needs:
