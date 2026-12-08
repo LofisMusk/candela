@@ -6,7 +6,7 @@ Candela implements a **Pine Script v6 compatible** interpreter from scratch (`cr
 
 1. Paste the source into the Pine editor.
 2. Upload a `.pine` / `.txt` file.
-3. Import from a URL: GitHub file, raw URL or Gist (the server fetches it).
+3. Import from a URL: GitHub file, raw URL or Gist. In M1 the web app fetches it in the browser (`raw.githubusercontent.com` and the Gist API allow CORS); a server-side fetch can come later for hosts without CORS.
 4. Built-in library: popular indicators reimplemented in Pine and shipped with Candela.
 
 **Not supported:** fetching scripts from tradingview.com (no public API; automated access breaks their terms) and protected or invite-only scripts (their source is not available).
