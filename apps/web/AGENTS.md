@@ -35,7 +35,8 @@ The web app is the **first client** and the whole of **M1**: one codebase servin
 - Chart (`src/chart/`): `engine.ts` loads `candela-wasm` from `src/wasm-pkg/` and wires pointer, wheel, Safari pinch, keys, resize and an on-demand render loop; `ChartView` loads history from `GET /bars` and applies live bars from the WebSocket (refetches on `lagged`).
 - Market data (`src/market/`): REST helpers, one shared WebSocket (`stream.ts`: auth message, re-auth before expiry, reference-counted subscriptions, reconnect with backoff, resubscribe), live quotes store (`quotes.ts`: change against the previous daily close).
 - Workspace (`src/state/workspace.ts`): symbol, timeframe, watchlist and theme in `localStorage` until the server has a watchlists API.
-- Pending: indicators dialog and Pine editor (need Pine in `candela-wasm`), PWA, app icons, passkeys (M3), account settings page, scrolling back to older history, testing on real iOS Safari and Android Chrome.
+- PWA (`src/pwa/`, `src/sw/`, `scripts/pwa-plugin.ts`): manifest and theme-color metas from the design tokens, hand-written service worker (see "PWA" below), "New version available · Reload" prompt, offline banner and an offline state on the sign-in check, "Install app" in the desktop account menu and under More on phones (`beforeinstallprompt`), a one-time dismissible "Add to Home Screen" hint in iOS Safari (never inside the installed app). Tested in the iOS Simulator (Safari and the installed app) and Chrome mobile emulation.
+- Pending: indicators dialog and Pine editor (need Pine in `candela-wasm`), passkeys (M3), Web Push (M3), account settings page, scrolling back to older history, testing on physical iOS and Android devices.
 
 Run it (Node 22+, pnpm via corepack; the version is pinned in `package.json`):
 
@@ -44,10 +45,12 @@ cd apps/web
 corepack enable        # once; on Node 25+ install pnpm yourself (npm i -g pnpm)
 pnpm install
 pnpm dev               # http://localhost:5173, /api is proxied to http://localhost:8080
-pnpm typecheck         # tsc --noEmit
+pnpm typecheck         # tsc --noEmit (app, then the service worker with the WebWorker lib)
 pnpm lint              # typecheck + prettier --check
 pnpm test              # vitest (node environment)
-pnpm build             # output in dist/
+pnpm build             # output in dist/ (with manifest.webmanifest and sw.js)
+pnpm preview           # serve dist/ on :4173, /api proxied to :8080 (the service worker runs here, never in dev)
+pnpm icons             # regenerate every icon from brand/icon.svg
 pnpm gen:api           # regenerate src/api/schema.ts + openapi.json (needs cargo, no DB)
 pnpm wasm              # build the chart engine into src/wasm-pkg (needs Rust, see below)
 ```
@@ -57,6 +60,15 @@ pnpm wasm              # build the chart engine into src/wasm-pkg (needs Rust, s
 `pnpm wasm` builds `crates/wasm` for `wasm32-unknown-unknown` and runs `wasm-bindgen --target web` into `src/wasm-pkg/` (git-ignored). It needs `rustup target add wasm32-unknown-unknown` and the `wasm-bindgen-cli` version that matches `wasm-bindgen` in `Cargo.lock` (the script checks and prints the install command). Re-run it after changing `crates/chart` or `crates/wasm`; `pnpm wasm --debug` builds faster. Without it the app still builds and runs, and the chart area says the engine is missing. Release and Docker builds must run `pnpm wasm` before `pnpm build`.
 
 `src/styles/tokens.css` is generated (git-ignored) from `docs/design-tokens.json` by `scripts/generate-tokens.ts`; `dev` and `build` run it first. Edit the JSON, never the CSS. Colours are `var(--c-*)`, spacing `var(--space-*)`, radii `var(--radius-*)`. Force a theme with `data-theme="dark|light"` on `<html>`.
+
+### PWA
+
+- **Service worker** (`src/sw/sw.ts`, routing rules in `src/sw/routing.ts`): hand-written rather than Workbox, so there is no extra dependency and the precache list comes straight from the build output. `scripts/pwa-plugin.ts` bundles it as `dist/sw.js` after the app build, injecting the list of files (bundle plus `public/`) and a version hash of their names and contents. Without the chart engine the list simply has no WASM, so CI builds without Rust still work. Rules: one cache per version (`candela-shell-<hash>`), older `candela-*` caches deleted on activate; precached files from the cache; `/api/*`, `/healthz`, the WebSocket and other origins straight to the network; navigations get the cached `index.html` (an offline page if even that is missing). A new worker waits; the page shows "New version available" and only "Reload" activates it (`SKIP_WAITING`). Installed apps look for updates hourly and whenever they come back to the foreground.
+- **Dev vs production:** the worker is registered only in production builds. `pnpm dev` unregisters any worker left over from `pnpm preview` on the same origin. Test PWA behaviour with `pnpm build && pnpm preview`.
+- **Serving it** (`candela-server` or a reverse proxy): serve `/sw.js` and `/index.html` with `Cache-Control: no-cache` so updates are seen; hashed files under `/assets/` can be cached forever. `/manifest.webmanifest` should be `application/manifest+json`.
+- **App icon:** the only source is `brand/icon.svg` (temporary design; do not use the owner's `logo.ai` file). To change the logo, replace that SVG (keep the 512×512 viewBox and a full-bleed background) and run `pnpm icons`; commit the regenerated files in `public/` (`favicon.svg`, `favicon-32.png`, `apple-touch-icon.png`, `icons/icon-192.png`, `icons/icon-512.png`, `icons/icon-maskable-512.png`). The maskable icon shrinks the artwork to the 80 % safe zone; put a custom one in `brand/icon-maskable.svg` if the logo needs it.
+- **iOS:** `apple-mobile-web-app-status-bar-style` is `default`: the page starts below the status bar, so `100dvh` fills the screen exactly and the bar follows the theme colour. With `black-translucent` iOS leaves a gap under the tab bar. iOS reads these tags only when the app is added to the Home Screen, so re-add it after changing them. Inputs on phones need `font-size` ≥ 16 px or Safari zooms in when they are focused.
+- **Testing in the iOS Simulator:** run preview on IPv4 (`pnpm preview --host 127.0.0.1`), open `http://localhost:4173` in Safari, Share → Add to Home Screen. The installed app has its own storage, so sign in again there. To see a new version, rebuild and bring the app back to the foreground; the prompt appears once the new worker has installed.
 
 ### API types
 
