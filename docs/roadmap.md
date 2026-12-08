@@ -20,7 +20,7 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 - [ ] `chart`: viewport, candles, volume, crosshair, scales, wgpu on WebGPU/WebGL2
 - [x] `ta`: core functions (sma, ema, rma, wma, rsi, macd, bb, atr, stoch, vwap, …); the whole priority list from [pine.md](pine.md) is implemented
 - [x] `pine`: lexer, parser, AST (with spans and error recovery)
-- [ ] `pine`: type checker, runtime for indicators (`plot*`, `input.*`, `ta.*`, `math.*`, `str.*`, `color.*`)
+- [x] `pine`: type checker, runtime for indicators (`plot*`, `input.*`, `ta.*`, `math.*`, `str.*`, `color.*`)
 - [x] `apps/web`: SolidJS app shell and design tokens (scaffold)
 - [ ] `apps/web`: login/register/reset screens
 - [ ] `apps/web`: desktop layout: chart + watchlist + symbol search, indicators dialog, Pine editor
@@ -78,3 +78,9 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
 | v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Finnhub, Twelve Data later (was open decision #5) |
 | GitHub Actions versions | Keep the versions currently pinned in the workflows; Dependabot bump PRs were declined by the owner |
+| Pine: numeric semantics | `int / int` always yields `float` (v6 manual); division or `%` by zero yields `na`; comparisons with `na` are `false`; `bool` is never `na`. Provisional (overnight), confirm with owner |
+| Pine: qualifiers | Variables reassigned with `:=` anywhere are `series`; `ta.*` lengths must be `simple int` (no series lengths yet). Provisional (overnight), confirm with owner |
+| Pine: local history | Series inside a function or local block only advance on bars where that code ran (Pine's documented behaviour for functions, applied to blocks too). Provisional (overnight), confirm with owner |
+| Pine: loops | `for i = a to b by s`: `s` is a magnitude, direction comes from `a`/`b`, `b` is re-evaluated each iteration; `for…in` iterates tuples until arrays land. Provisional (overnight), confirm with owner |
+| Pine: limits | Defaults: 100 000 iterations per loop, 5 000 000 evaluation steps per bar, 500 ms per bar when the host sets a clock, `max_bars_back` 5000. Provisional (overnight), confirm with owner |
+| Pine: inputs and colours | Host input values are keyed by input index in source order; named colours use the public reference palette (`color.red` = `#FF5252`, …); `ta.vwap` anchors at the UTC day. Provisional (overnight), confirm with owner |
