@@ -306,6 +306,16 @@ impl CandelaChart {
         self.chart.fit();
     }
 
+    /// Shows the bars from `from_ms` (UTC milliseconds) up to the latest one, as the
+    /// range buttons do ("1M", "YTD", ...). Fits everything if `from_ms` is before the
+    /// first loaded bar.
+    #[wasm_bindgen(js_name = showSince)]
+    pub fn show_since(&mut self, from_ms: f64) {
+        if from_ms.is_finite() {
+            self.chart.show_since(from_ms as i64);
+        }
+    }
+
     /// Resets the view (same as `Alt+R`).
     #[wasm_bindgen(js_name = resetView)]
     pub fn reset_view(&mut self) {

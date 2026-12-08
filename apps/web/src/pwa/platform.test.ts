@@ -37,6 +37,17 @@ describe("iOS detection", () => {
     expect(isIos(p({ userAgent: ANDROID_CHROME, platform: "Linux armv8l" }))).toBe(false);
   });
 
+  it("never treats an Android user agent as iOS, even on a Mac platform with touch", () => {
+    // what Chrome device emulation reports on a Mac
+    const emulated = p({
+      userAgent: ANDROID_CHROME,
+      platform: "MacIntel",
+      maxTouchPoints: 5,
+    });
+    expect(isIos(emulated)).toBe(false);
+    expect(shouldShowIosHint(emulated, false)).toBe(false);
+  });
+
   it("tells Safari from other iOS browsers and web views", () => {
     expect(isIosSafari(p({}))).toBe(true);
     expect(isIosSafari(p({ userAgent: IPHONE_CHROME }))).toBe(false);

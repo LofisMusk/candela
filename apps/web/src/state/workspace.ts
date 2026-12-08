@@ -2,6 +2,7 @@
 // theme. Persisted in localStorage for now; moves to the server once it has a
 // layouts/watchlists API.
 import { createEffect, createRoot, createSignal } from "solid-js";
+import { findRange } from "../market/ranges";
 
 const KEY = "candela.workspace.v1";
 
@@ -62,6 +63,20 @@ export const [symbol, setSymbol] = createSignal(initial.symbol);
 export const [timeframe, setTimeframe] = createSignal(initial.timeframe);
 export const [watchlist, setWatchlist] = createSignal<WatchItem[]>(initial.watchlist);
 export const [themePref, setThemePref] = createSignal<ThemePref>(initial.theme);
+
+/**
+ * A range button the chart still has to apply ("1M", "All", …): set together with the
+ * timeframe, applied by the chart once bars of that timeframe are loaded. Not saved.
+ */
+export const [pendingRange, setPendingRange] = createSignal<string | null>(null);
+
+/** Range button: switch to the range's timeframe and show that period. */
+export function selectRange(label: string) {
+  const range = findRange(label);
+  if (!range) return;
+  setPendingRange(label);
+  setTimeframe(range.timeframe);
+}
 
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const [systemDark, setSystemDark] = createSignal(darkQuery.matches);

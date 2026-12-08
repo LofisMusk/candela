@@ -34,6 +34,8 @@ export interface CandelaChart {
   backend(): string;
   fit(): void;
   resetView(): void;
+  /** Shows bars from `fromMs` (UTC) to the latest one; fits all if before the first bar. */
+  showSince(fromMs: number): void;
   key(code: string, shift: boolean, ctrl: boolean, alt: boolean, meta: boolean): boolean;
   needsRender(): boolean;
   nextDeadline(): number | undefined;
