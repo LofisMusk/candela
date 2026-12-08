@@ -25,7 +25,10 @@ The web app is the **first client** and the whole of **M1**: one codebase servin
 
 ## Status
 
-Scaffold done: Vite + SolidJS + strict TypeScript + `@solidjs/router`, design tokens generated from `docs/design-tokens.json`, `LayoutSwitch` choosing `DesktopShell` or `MobileShell` (placeholder regions), routes `/` and `/login` (placeholder). Pending: auth screens, API client, WASM chart, PWA, icons.
+- Scaffold: Vite + SolidJS + strict TypeScript + `@solidjs/router`, design tokens generated from `docs/design-tokens.json`, `LayoutSwitch` choosing `DesktopShell` or `MobileShell` (placeholder regions).
+- API client (`src/api/`): types generated from the server's OpenAPI document (`schema.ts`, snapshot in `openapi.json`), typed `get`/`post`/... wrapper, RFC 9457 problems as `ApiError` (branch on `code`). Access token in memory only; refresh token in `localStorage` (`candela.refresh_token`); one in-flight refresh per tab plus a Web Lock across tabs, re-reading the stored token inside the lock so a rotated token is never replayed; refresh ahead of expiry and once on 401. Tests in `src/api/client.test.ts`.
+- Auth screens (`src/routes/`): login (email or username), register, check-inbox, verify-email and reset-password link landings (token read from the fragment, then removed from the URL), resend verification, forgot password. Centred dense form on desktop, full-screen form with 44 px targets and safe-area insets on phones. `RequireAuth` sends signed-out users to `/login?next=…`; session state in `src/auth/session.ts` follows sign-in/sign-out in other tabs.
+- Pending: passkeys (server has no WebAuthn endpoints yet, M3), WASM chart, PWA, icons, account settings page.
 
 Run it (Node 22+, pnpm via corepack; the version is pinned in `package.json`):
 
@@ -36,7 +39,13 @@ pnpm install
 pnpm dev               # http://localhost:5173, /api is proxied to http://localhost:8080
 pnpm typecheck         # tsc --noEmit
 pnpm lint              # typecheck + prettier --check
+pnpm test              # vitest (node environment)
 pnpm build             # output in dist/
+pnpm gen:api           # regenerate src/api/schema.ts + openapi.json (needs cargo, no DB)
 ```
 
 `src/styles/tokens.css` is generated (git-ignored) from `docs/design-tokens.json` by `scripts/generate-tokens.ts`; `dev` and `build` run it first. Edit the JSON, never the CSS. Colours are `var(--c-*)`, spacing `var(--space-*)`, radii `var(--radius-*)`. Force a theme with `data-theme="dark|light"` on `<html>`.
+
+### API types
+
+Run `pnpm gen:api` after any server API change and commit `src/api/schema.ts` and `src/api/openapi.json`. By default it builds `scripts/openapi-export`, a tiny standalone crate (not a workspace member) that prints `candela_server::openapi::ApiDoc` without a database, using a copy of the root `Cargo.lock`. `pnpm gen:api --url http://localhost:8080/api/v1/openapi.json` reads a running server instead. Never edit the generated files; add friendly aliases in `src/api/types.ts`.
