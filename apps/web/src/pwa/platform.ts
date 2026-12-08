@@ -24,8 +24,13 @@ export function readPlatform(): PlatformInfo {
   };
 }
 
-/** iPhone, iPod or iPad (iPadOS reports itself as a Mac with touch). */
+/**
+ * iPhone, iPod or iPad (iPadOS reports itself as a Mac with touch). An Android user
+ * agent always wins over the iPad heuristic: device emulators report a Mac platform
+ * with touch points and an Android UA.
+ */
 export function isIos(p: PlatformInfo): boolean {
+  if (/Android/i.test(p.userAgent)) return false;
   return (
     /iPhone|iPad|iPod/.test(p.userAgent) ||
     (p.platform === "MacIntel" && p.maxTouchPoints > 1)

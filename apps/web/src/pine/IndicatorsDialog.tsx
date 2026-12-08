@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, onMount } from "solid-js";
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../ui/Icon";
 import type { IndicatorRef } from "./storage";
@@ -50,6 +50,15 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
   onMount(() => {
     // On phones the keyboard would cover half the sheet; let the user tap the field.
     if (!props.sheet) input.focus();
+    // Escape closes the dialog wherever the focus went (clicking a row moves it to
+    // the page, out of the dialog's own key handler).
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      props.onClose();
+    };
+    document.addEventListener("keydown", onEscape);
+    onCleanup(() => document.removeEventListener("keydown", onEscape));
   });
 
   const categories = createMemo(() => {
@@ -121,10 +130,7 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
 
   const onKey = (e: KeyboardEvent) => {
     const n = items().length;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      props.onClose();
-    } else if (e.key === "ArrowDown" && n) {
+    if (e.key === "ArrowDown" && n) {
       e.preventDefault();
       setActive((active() + 1) % n);
       list.children[active()]?.scrollIntoView({ block: "nearest" });
@@ -268,7 +274,11 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
                     aria-selected={active() === i()}
                     classList={{ active: active() === i() }}
                     onPointerMove={() => setActive(i())}
-                    onClick={() => add(item)}
+                    onClick={() => {
+                      add(item);
+                      // keep arrows, Enter and typing working after a click
+                      if (!props.sheet) input.focus({ preventScroll: true });
+                    }}
                   >
                     <span class="pd-item-title">{item.title}</span>
                     <Show when={query()}>

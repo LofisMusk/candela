@@ -100,6 +100,7 @@ setScriptContext(json: string): void;   // { ticker, prefix, description, curren
 prependBars(flat: Float64Array): number;            // older bars, oldest first; 0 = start of history
 wantsHistoryBefore(): number | undefined;           // take semantics: once per request
 historyRequestFailed(): void;
+showSince(fromMs: number): void;                    // range buttons: bars from fromMs to the latest; fits all if before the first bar
 ```
 
 Indicators recompute on `setBars`, `updateLastBar` (the last bar runs unconfirmed, so ticks never commit state; a newer bar confirms it), `prependBars` and `setScriptContext`. The chart draws status lines, panes and axis labels itself; the host only needs the dialog, the editor and the settings form.

@@ -29,8 +29,10 @@ import {
   timeframeLabel,
 } from "../market/format";
 import { change, quotes } from "../market/quotes";
+import { RANGES } from "../market/ranges";
 import {
   addToWatchlist,
+  selectRange,
   setSymbol,
   setThemePref,
   setTimeframe,
@@ -389,10 +391,15 @@ export default function DesktopShell() {
           </Show>
         </div>
         <div class="ds-range">
-          <For each={["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "5Y", "All"]}>
+          <For each={RANGES}>
             {(r) => (
-              <button type="button" class="ds-btn small" disabled title={SOON}>
-                {r}
+              <button
+                type="button"
+                class="ds-btn small"
+                title={`Show ${r.label === "All" ? "all history" : r.label} on ${timeframeLabel(r.timeframe)}`}
+                onClick={() => selectRange(r.label)}
+              >
+                {r.label}
               </button>
             )}
           </For>

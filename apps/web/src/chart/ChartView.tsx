@@ -18,7 +18,14 @@ import {
   chartIndicatorsSnapshot,
   setIndicatorViews,
 } from "../pine/store";
-import { symbol, theme, timeframe } from "../state/workspace";
+import { findRange } from "../market/ranges";
+import {
+  pendingRange,
+  setPendingRange,
+  symbol,
+  theme,
+  timeframe,
+} from "../state/workspace";
 import { EngineMissingError, loadPine, mountChart, type MountedChart } from "./engine";
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
@@ -153,6 +160,30 @@ export default function ChartView(props: ChartViewProps) {
     }),
   );
 
+  /**
+   * Applies a pending range button once bars of its timeframe are on the chart;
+   * returns whether the view was set (otherwise the caller resets it).
+   */
+  const applyRange = (m: MountedChart): boolean => {
+    const range = findRange(pendingRange() ?? "");
+    if (!range || series?.timeframe !== range.timeframe || series.symbol !== symbol())
+      return false;
+    setPendingRange(null);
+    const since = range.since(Date.now());
+    if (since === null) m.chart.fit();
+    else m.chart.showSince(since);
+    m.invalidate();
+    return true;
+  };
+
+  // A range button for the timeframe already loaded applies at once.
+  createEffect(
+    on(pendingRange, () => {
+      const m = mounted();
+      if (m) applyRange(m);
+    }),
+  );
+
   // History + live bars; restarts when the symbol, timeframe or chart changes.
   createEffect(
     on([mounted, symbol, timeframe], ([m, sym, tf]) => {
@@ -170,7 +201,7 @@ export default function ChartView(props: ChartViewProps) {
             series = { symbol: sym, timeframe: tf };
             m.chart.setBars(flattenBars(res.bars));
             pager.reset(m.chart);
-            m.chart.resetView();
+            if (!applyRange(m)) m.chart.resetView();
             loaded = true;
             for (const args of pending.splice(0)) m.chart.updateLastBar(...args);
             refreshViews();

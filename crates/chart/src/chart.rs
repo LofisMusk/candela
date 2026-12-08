@@ -769,6 +769,20 @@ impl Chart {
         self.relayout();
     }
 
+    /// Shows the bars from `from` (UTC ms) up to the latest one, auto-scale on (range
+    /// buttons such as "1M" or "YTD"). Falls back to [`Chart::fit`] when `from` is before
+    /// the first loaded bar.
+    pub fn show_since(&mut self, from: TimestampMs) {
+        let first = self.bars.partition_point(|b| b.time < from);
+        if first == 0 {
+            self.fit();
+            return;
+        }
+        self.time.fit_last(self.bars.len() - first);
+        self.price.set_auto_scale(true);
+        self.relayout();
+    }
+
     /// Default spacing, latest bar in view, auto-scale on (`Alt+R`).
     pub fn reset_view(&mut self) {
         self.time.reset();
@@ -1024,6 +1038,22 @@ pub(crate) mod tests {
         let mut c = Chart::new(800.0, 600.0, 1.0);
         c.set_bars(sample_bars(n));
         c
+    }
+
+    #[test]
+    fn show_since_fits_the_requested_bars() {
+        let mut c = chart(500);
+        let from = c.bars()[400].time;
+        c.show_since(from);
+        let (lo, hi) = c.time_scale().visible_range().unwrap();
+        assert_eq!(hi, 499);
+        assert!((399..=401).contains(&lo), "visible from {lo}");
+        // before the first bar: everything
+        c.show_since(c.bars()[0].time - HOUR);
+        assert_eq!(c.time_scale().visible_range().unwrap().0, 0);
+        // after the last bar: nothing to show, no panic
+        c.show_since(c.bars()[499].time + HOUR);
+        assert!(c.time_scale().visible_range().is_some());
     }
 
     /// A hidden canvas (`display: none`, a collapsed panel) reports 0 x 0; nothing may panic.

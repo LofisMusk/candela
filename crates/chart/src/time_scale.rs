@@ -160,6 +160,19 @@ impl TimeScale {
         self.clamp();
     }
 
+    /// Spacing and offset such that the latest `count` bars fill the pane (range buttons
+    /// like "1Y"); `count` is capped at the number of bars.
+    pub fn fit_last(&mut self, count: usize) {
+        let count = count.min(self.bar_count);
+        if count == 0 || self.width <= 0.0 {
+            self.reset();
+            return;
+        }
+        self.bar_spacing = clamp_spacing(self.width / (count as f64 + DEFAULT_RIGHT_OFFSET));
+        self.right_offset = DEFAULT_RIGHT_OFFSET;
+        self.clamp();
+    }
+
     /// Default spacing and offset.
     pub fn reset(&mut self) {
         self.bar_spacing = DEFAULT_BAR_SPACING;

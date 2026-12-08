@@ -242,6 +242,31 @@ mod tests {
     const OVERLAY: &str = "//@version=6\nindicator(\"Avg\", \"AVG\", overlay = true)\nlen = input.int(5, \"L\")\nplot(ta.sma(close, len), \"A\", color = #FF0000)\nplot(close, \"Hidden\", display = display.none)\n";
     const PANE: &str = "//@version=6\nindicator(\"Osc\", precision = 1)\nplot(ta.rsi(close, 14), \"R\", color = #00FF0080)\n";
 
+    /// Indicator values use the same thousands grouping as prices (`46 418.66`), both for
+    /// overlays (price format) and for scripts with an explicit precision.
+    #[test]
+    fn legend_values_group_thousands() {
+        let mut c = chart(0);
+        let bars: Vec<_> = crate::chart::tests::sample_bars(50)
+            .into_iter()
+            .map(|mut b| {
+                for v in [&mut b.open, &mut b.high, &mut b.low, &mut b.close] {
+                    *v *= 500.0;
+                }
+                b
+            })
+            .collect();
+        c.set_bars(bars);
+        c.add_indicator(OVERLAY, BTreeMap::new()).unwrap();
+        let fixed = "//@version=6\nindicator(\"F\", precision = 2)\nplot(close * 10)\n";
+        c.add_indicator(fixed, BTreeMap::new()).unwrap();
+        let legend = c.legend();
+        for row in &legend {
+            let text = &row.values[0].text;
+            assert!(text.contains('\u{2009}'), "{:?} should be grouped", text);
+        }
+    }
+
     #[test]
     fn legend_rows_values_and_hit_testing() {
         let mut c = chart(200);
