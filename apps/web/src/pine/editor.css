@@ -1,0 +1,208 @@
+/* Pine editor in the desktop bottom panel. */
+.pe {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.pe-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 34px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.pe-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pe-btn:hover:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+.pe-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pe-btn.primary {
+  background: var(--c-accent);
+  color: #fff;
+}
+
+.pe-btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c-accent) 88%, #000);
+}
+
+.pe-name {
+  max-width: 260px;
+  font-weight: 600;
+}
+
+.pe-name span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pe-dirty {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-text-secondary);
+}
+
+.pe-rename {
+  width: 220px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--c-accent);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-chart);
+  color: var(--c-text-primary);
+  font: inherit;
+  outline: none;
+}
+
+.pe-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--c-border);
+}
+
+.pe-spacer {
+  flex: 1;
+}
+
+.pe-status {
+  max-width: 50%;
+  margin-right: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pe-status.ok {
+  color: var(--c-text-secondary);
+}
+
+.pe-status.error {
+  color: var(--c-down);
+}
+
+button.pe-status {
+  cursor: pointer;
+}
+
+button.pe-status:hover {
+  text-decoration: underline;
+}
+
+.pe-pop {
+  position: relative;
+}
+
+.pe-menu {
+  position: absolute;
+  z-index: 40;
+  bottom: 30px; /* the panel sits at the bottom of the window: open upwards */
+  left: 0;
+  min-width: 240px;
+  max-height: 360px;
+  padding: 4px;
+  overflow: auto;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.pe-menu button[role="menuitem"],
+.pe-menu .pe-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pe-menu button[role="menuitem"]:hover,
+.pe-menu .pe-menu-item:hover {
+  background: var(--c-bg-hover);
+}
+
+.pe-menu button.current {
+  color: var(--c-accent);
+}
+
+.pe-menu-head {
+  display: block;
+  padding: 8px 10px 4px;
+  color: var(--c-text-secondary);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.pe-import {
+  width: 360px;
+}
+
+.pe-url {
+  display: flex;
+  gap: 4px;
+  padding: 0 6px 6px;
+}
+
+.pe-url input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-chart);
+  color: var(--c-text-primary);
+  font: inherit;
+}
+
+.pe-url input:focus-visible {
+  outline: 1px solid var(--c-accent);
+  border-color: var(--c-accent);
+}
+
+.pe-code {
+  flex: 1;
+  min-height: 0;
+}

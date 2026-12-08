@@ -1,32 +1,88 @@
-import { Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import {
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from "solid-js";
 import { isApiError } from "../api";
 import { flattenBars, getBars } from "../market/api";
 import { splitSymbol, timeframeLabel } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { marketStream } from "../market/stream";
+import type { IndicatorRef } from "../pine/storage";
+import {
+  chartIndicators,
+  chartIndicatorsSnapshot,
+  setIndicatorViews,
+} from "../pine/store";
 import { symbol, theme, timeframe } from "../state/workspace";
-import { EngineMissingError, mountChart, type MountedChart } from "./engine";
+import { EngineMissingError, loadPine, mountChart, type MountedChart } from "./engine";
+import { HistoryPager } from "./history";
+import { IndicatorSync } from "./indicatorSync";
+import { scriptContext } from "./scriptContext";
 import "./chart.css";
 
 const HISTORY_BARS = 2000;
 
+export interface ChartViewProps {
+  /** A click or tap on an indicator's status line (client coordinates). */
+  onIndicatorTap?: (uid: string, clientX: number, clientY: number) => void;
+}
+
 /**
- * The chart for the workspace's symbol and timeframe: history from GET /bars,
- * then live bar updates from the WebSocket.
+ * The chart for the workspace's symbol and timeframe: history from GET /bars
+ * (older pages while scrolling back), live bar updates from the WebSocket, and
+ * the indicators from the Pine store.
  */
-export default function ChartView() {
+export default function ChartView(props: ChartViewProps) {
   let canvas!: HTMLCanvasElement;
   const [mounted, setMounted] = createSignal<MountedChart>();
+  const [sync, setSync] = createSignal<IndicatorSync>();
   const [failure, setFailure] = createSignal<string>();
   const [loading, setLoading] = createSignal(false);
+  const [olderLoading, setOlderLoading] = createSignal(false);
   const [dataError, setDataError] = createSignal<string>();
+
+  // The series older pages are fetched for; set when a series (re)loads.
+  let series = { symbol: symbol(), timeframe: timeframe() };
+  const pager = new HistoryPager({
+    fetchOlder: (to, limit, signal) =>
+      getBars({ ...series, to, limit, signal }).then((r) => flattenBars(r.bars)),
+    onChange: () => {
+      refreshViews();
+      mounted()?.invalidate();
+    },
+    onBusy: setOlderLoading,
+  });
+
+  const refreshViews = () => {
+    const s = sync();
+    if (s) setIndicatorViews(s.views());
+  };
 
   onMount(() => {
     let disposed = false;
-    mountChart(canvas)
-      .then((m) => {
-        if (disposed) m.dispose();
-        else setMounted(m);
+    Promise.all([
+      mountChart(canvas, {
+        afterRender: () => pager.poll(),
+        onTap: (x, y, e) => {
+          const m = mounted();
+          const id = m?.chart.indicatorAt(x, y);
+          const uid = id === undefined ? undefined : sync()?.uidOf(id);
+          if (uid) props.onIndicatorTap?.(uid, e.clientX, e.clientY);
+        },
+      }),
+      loadPine(),
+    ])
+      .then(([m, pine]) => {
+        if (disposed) return m.dispose();
+        const sourceOf = (ref: IndicatorRef) =>
+          ref.kind === "builtin" ? pine.builtinIndicatorSource(ref.id) : ref.source;
+        setSync(new IndicatorSync(m.chart, sourceOf));
+        setMounted(m);
       })
       .catch((err: unknown) => {
         setFailure(
@@ -37,6 +93,9 @@ export default function ChartView() {
       });
     onCleanup(() => {
       disposed = true;
+      pager.dispose();
+      sync()?.clear();
+      setIndicatorViews({});
       mounted()?.dispose();
     });
   });
@@ -65,11 +124,34 @@ export default function ChartView() {
     m.invalidate();
   });
 
-  // Keeps the quote (name, precision) for the active symbol.
+  // Keeps the quote (name, precision, session) for the active symbol.
   createEffect(() => {
     const stop = watchQuote(symbol());
     onCleanup(stop);
   });
+
+  // syminfo.* and timeframe.period for scripts; set only when it changes, since
+  // it recomputes every indicator.
+  const context = createMemo(() =>
+    JSON.stringify(scriptContext(symbol(), timeframe(), quotes[symbol()])),
+  );
+  createEffect(
+    on([mounted, context], ([m, ctx]) => {
+      if (!m) return;
+      m.chart.setScriptContext(ctx);
+      refreshViews();
+      m.invalidate();
+    }),
+  );
+
+  // Indicators: the store's list, re-applied on every change and every mount.
+  createEffect(
+    on([mounted, sync, () => JSON.stringify(chartIndicators())], ([m, s]) => {
+      if (!m || !s) return;
+      if (s.sync(chartIndicatorsSnapshot())) m.invalidate();
+      refreshViews();
+    }),
+  );
 
   // History + live bars; restarts when the symbol, timeframe or chart changes.
   createEffect(
@@ -80,14 +162,18 @@ export default function ChartView() {
       const pending: Parameters<typeof m.chart.updateLastBar>[] = [];
 
       const load = () => {
+        pager.cancel();
         setLoading(true);
         setDataError(undefined);
         getBars({ symbol: sym, timeframe: tf, limit: HISTORY_BARS, signal: abort.signal })
           .then((res) => {
+            series = { symbol: sym, timeframe: tf };
             m.chart.setBars(flattenBars(res.bars));
+            pager.reset(m.chart);
             m.chart.resetView();
             loaded = true;
             for (const args of pending.splice(0)) m.chart.updateLastBar(...args);
+            refreshViews();
             m.invalidate();
           })
           .catch((err: unknown) => {
@@ -125,6 +211,7 @@ export default function ChartView() {
       load();
       onCleanup(() => {
         abort.abort();
+        pager.cancel();
         unsubscribe();
       });
     }),
@@ -141,6 +228,11 @@ export default function ChartView() {
       </Show>
       <Show when={!failure() && !dataError() && (loading() || !mounted())}>
         <div class="chart-loading" role="progressbar" aria-label="Loading" />
+      </Show>
+      <Show when={olderLoading()}>
+        <div class="chart-older" role="status">
+          Loading older bars…
+        </div>
       </Show>
     </div>
   );

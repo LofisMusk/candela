@@ -1,0 +1,155 @@
+import { Show, onCleanup, onMount } from "solid-js";
+import { Portal } from "solid-js/web";
+import Icon from "../ui/Icon";
+import { openInEditor } from "./actions";
+import {
+  chartIndicators,
+  indicatorTitle,
+  indicatorViews,
+  pineEngine,
+  removeChartIndicator,
+  scriptById,
+  setChartIndicatorVisible,
+} from "./store";
+import "./pine.css";
+
+export interface IndicatorMenuProps {
+  uid: string;
+  /** Client coordinates of the click (desktop popover). */
+  x: number;
+  y: number;
+  /** Action sheet with 44 px rows (phones). */
+  sheet?: boolean;
+  onClose: () => void;
+  onSettings: (uid: string) => void;
+  /** Desktop only: the Pine editor exists there. */
+  onEditor?: () => void;
+}
+
+/** Menu for an indicator on the chart, opened from its status line. */
+export default function IndicatorMenu(props: IndicatorMenuProps) {
+  let menu!: HTMLDivElement;
+  const ind = () => chartIndicators().find((i) => i.uid === props.uid);
+  const view = () => indicatorViews()[props.uid];
+  const error = () => view()?.state?.error?.message ?? view()?.diagnostics?.[0]?.message;
+  const script = () => {
+    const r = ind()?.ref;
+    return r?.kind === "script" ? scriptById(r.scriptId) : undefined;
+  };
+
+  onMount(() => {
+    if (props.sheet) return;
+    // Keep the popover on screen.
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(props.x, innerWidth - r.width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(props.y + 4, innerHeight - r.height - 4))}px`;
+    (menu.querySelector("button") as HTMLButtonElement | null)?.focus();
+    const onDown = (e: PointerEvent) => {
+      if (!menu.contains(e.target as Node)) props.onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") props.onClose();
+    };
+    // Defer so the click that opened the menu does not close it.
+    setTimeout(() => document.addEventListener("pointerdown", onDown), 0);
+    document.addEventListener("keydown", onKey);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    });
+  });
+
+  const act = (fn: () => void) => () => {
+    fn();
+    props.onClose();
+  };
+
+  const openSource = () => {
+    const i = ind();
+    if (!i) return;
+    const s = script();
+    if (s) openInEditor({ kind: "script", scriptId: s.id });
+    else {
+      const source =
+        i.ref.kind === "builtin"
+          ? pineEngine()?.builtinIndicatorSource(i.ref.id)
+          : i.ref.source;
+      if (source)
+        openInEditor({ kind: "copy", name: `${indicatorTitle(i)} (copy)`, source });
+    }
+    props.onEditor?.();
+  };
+
+  const items = () => (
+    <Show when={ind()}>
+      {(i) => (
+        <>
+          <div class="pm-head">
+            <b>{indicatorTitle(i())}</b>
+            <span class="muted">{view()?.state?.inputsSummary}</span>
+            <Show when={error()}>
+              <span class="pm-error">{error()}</span>
+            </Show>
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={act(() => props.onSettings(props.uid))}
+          >
+            <Icon name="gear" />
+            Settings…
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={act(() => setChartIndicatorVisible(props.uid, !i().visible))}
+          >
+            <Icon name="eye" />
+            {i().visible ? "Hide" : "Show"}
+          </button>
+          <Show when={props.onEditor}>
+            <button type="button" role="menuitem" onClick={act(openSource)}>
+              <Icon name="text" />
+              {script() ? "Edit source" : "Open source as a copy"}
+            </button>
+          </Show>
+          <button
+            type="button"
+            role="menuitem"
+            class="pm-danger"
+            onClick={act(() => removeChartIndicator(props.uid))}
+          >
+            <Icon name="trash" />
+            Remove
+          </button>
+        </>
+      )}
+    </Show>
+  );
+
+  return (
+    <Portal>
+      <Show
+        when={props.sheet}
+        fallback={
+          <div class="pm-menu" ref={menu} role="menu" aria-label="Indicator">
+            {items()}
+          </div>
+        }
+      >
+        <div
+          class="pd-scrim sheet"
+          onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}
+        >
+          <div class="pd-dialog sheet pm-sheet" role="menu" aria-label="Indicator">
+            <span class="pd-grab" />
+            {items()}
+            <button type="button" class="pm-cancel" onClick={props.onClose}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </Show>
+    </Portal>
+  );
+}

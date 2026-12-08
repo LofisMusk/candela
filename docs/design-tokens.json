@@ -12,7 +12,17 @@
     "up": { "dark": "#089981", "light": "#089981" },
     "down": { "dark": "#F23645", "light": "#F23645" },
     "grid": { "dark": "#1E222D", "light": "#F0F3FA" },
-    "crosshair": { "dark": "#9598A1", "light": "#9598A1" }
+    "crosshair": { "dark": "#9598A1", "light": "#9598A1" },
+    "syntax.keyword": { "dark": "#6B9BFF", "light": "#1F4FD1" },
+    "syntax.type": { "dark": "#3DB8A6", "light": "#0B7A6B" },
+    "syntax.namespace": { "dark": "#C9A464", "light": "#8A5F14" },
+    "syntax.function": { "dark": "#DCC98A", "light": "#7A5C00" },
+    "syntax.builtin": { "dark": "#B4A7E8", "light": "#6247B8" },
+    "syntax.string": { "dark": "#7DBF7F", "light": "#2E7D32" },
+    "syntax.number": { "dark": "#E39466", "light": "#B04A12" },
+    "syntax.color": { "dark": "#E07AA5", "light": "#B0306A" },
+    "syntax.comment": { "dark": "#6A707E", "light": "#8A8E99" },
+    "syntax.annotation": { "dark": "#9598A1", "light": "#6A6D78" }
   },
   "spacing": {
     "1": "4px",

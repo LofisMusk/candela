@@ -60,8 +60,8 @@ interface PineInput {
   id: number;
   kind: "int" | "float" | "bool" | "string" | "color" | "source" | "timeframe";
   title: string; defval: PineValue; options: PineValue[];
-  min?: number; max?: number; step?: number;
-  group?: string; tooltip?: string; inline?: string; confirm?: boolean;
+  min?: number | null; max?: number | null; step?: number | null;   // unset: null
+  group?: string; tooltip?: string; inline?: string; confirm?: boolean; // unset: ""
 }
 interface PineScriptInfo {
   title: string; shortTitle: string; overlay: boolean;
