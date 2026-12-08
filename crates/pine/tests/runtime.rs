@@ -44,6 +44,14 @@ fn bars() -> Vec<Bar> {
         .collect()
 }
 
+/// The built-in library as `(lib_<id>, source)` pairs.
+fn library() -> Vec<(String, String)> {
+    candela_pine::builtin_scripts()
+        .iter()
+        .map(|s| (format!("lib_{}", s.id), s.source.to_owned()))
+        .collect()
+}
+
 fn scripts(prefix: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = fs::read_dir(dir("scripts"))
         .unwrap()
@@ -208,7 +216,7 @@ fn golden_runs() {
     let mut failures = Vec::new();
     let scripts = scripts("run_");
     assert!(!scripts.is_empty());
-    for (name, src) in scripts {
+    for (name, src) in scripts.into_iter().chain(library()) {
         let (info, outs) = run(&src, HostContext::default());
         compare(&name, &render(&info, &outs), &mut failures);
     }
@@ -254,7 +262,7 @@ fn golden_type_errors() {
 #[test]
 fn realtime_ticks_roll_back() {
     let bars = bars();
-    for (name, src) in scripts("run_") {
+    for (name, src) in scripts("run_").into_iter().chain(library()) {
         let (_, history) = run(&src, HostContext::default());
         let mut rt = Runtime::new(
             compile(&src).unwrap(),
@@ -378,4 +386,39 @@ fn safety_limits() {
     }));
     let err = rt.update(&b[0], true).unwrap_err();
     assert!(err.message.contains("time budget"), "{}", err.message);
+}
+
+#[test]
+fn input_bound_output_props_are_resolved() {
+    let src = "//@version=6\nindicator(\"p\")\nlw = input.int(2, \"Width\")\nst = input.string(\"Histogram\", \"Style\", options = [\"Line\", \"Histogram\"])\nstyle = st == \"Line\" ? plot.style_line : plot.style_histogram\nplot(close, \"C\", linewidth = lw, style = style)\nhline(input.float(50, \"Level\"), \"L\", linewidth = lw)\n";
+    let program = compile(src).unwrap();
+    let mut inputs = BTreeMap::new();
+    inputs.insert(0, Lit::Int(3));
+    let mut rt = Runtime::new(
+        program,
+        HostContext {
+            inputs,
+            ..HostContext::default()
+        },
+        Limits::default(),
+    );
+    let get = |plots: &[candela_pine::PlotInfo], id: usize, name: &str| {
+        plots[id]
+            .props
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.value.clone())
+    };
+    // before the first bar only compile-time props exist
+    assert_eq!(get(&rt.plots(), 0, "linewidth"), None);
+    assert_eq!(get(&rt.plots(), 0, "title"), Some(Lit::Str("C".into())));
+    rt.update(&bars()[0], true).unwrap();
+    let plots = rt.plots();
+    assert_eq!(get(&plots, 0, "linewidth"), Some(Lit::Int(3)));
+    assert_eq!(get(&plots, 0, "style"), Some(Lit::Str("histogram".into())));
+    assert_eq!(get(&plots, 1, "linewidth"), Some(Lit::Int(3)));
+    assert_eq!(
+        rt.input_values(),
+        vec![Lit::Int(3), Lit::Str("Histogram".into()), Lit::Float(50.0)]
+    );
 }

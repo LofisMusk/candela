@@ -1,0 +1,23 @@
+{
+  "title": "Exponential Moving Average",
+  "shorttitle": "EMA",
+  "overlay": true,
+  "precision": null,
+  "inputs": [
+    {"id": 0, "kind": "Int", "defval": 9, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}},
+    {"id": 1, "kind": "Source", "defval": "close", "props": {"title": "Source", "tooltip": "", "inline": "", "group": "", "display": "all", "active": true}},
+    {"id": 2, "kind": "Int", "defval": 0, "props": {"title": "Offset", "minval": -500, "maxval": 500, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+  ],
+  "plots": [
+    {
+      "id": 0, "kind": "plot",
+      "props": {"title": "EMA", "color": "#FF9800FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, 99.53555556, 99.20844444, 98.80675556, 98.66540444, 98.72832356, 98.88865884, 99.08092708, 98.90874166, 98.82699333, 98.73959466, 99.04167573, 98.91534058, 99.02827247, 99.29261797, 99.24809438, 99.0224755, 98.8099804, 98.87998432, 98.65598746, 98.68678997, 98.86543197, 98.73034558, 98.54027646, 98.18222117, 98.14177694, 98.18142155, 98.15313724, 98.11050979, 98.32440783, 98.63952627, 98.55162101, 98.61729681, 98.85783745, 98.75026996, 99.00621597, 99.50097277, 99.52477822, 99.24782258, 99.14625806, 98.88500645, 99.03400516, 99.37920413, 99.5693633, 99.88149064, 100.42919251, 100.80935401, 100.83548321, 101.15838657, 101.61470925, 101.6077674, 101.32021392, 101.38017114, 101.36613691, 101.42690953, 101.23752762, 101.0040221, 100.44521768, 99.95817414, 99.25853931, 98.54283145, 97.87626516, 97.52701213, 96.8656097, 96.61248776, 96.24999021, 96.10399217, 96.22919373, 96.00335499, 95.45268399, 94.65614719, 93.95491775, 93.2519342]
+      ],
+      "colors": [
+        ["#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF"]
+      ]
+    }
+  ]
+}

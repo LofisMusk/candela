@@ -1,7 +1,8 @@
 //! Browser bindings (only compiled for `wasm32`).
 
 use candela_chart::{
-    Bar, Chart, ChartSurface, Key, Modifiers, PointerButton, PointerEvent, PointerKind, ThemeKind,
+    Bar, Chart, ChartSurface, IndicatorId, Key, Modifiers, PointerButton, PointerEvent,
+    PointerKind, ThemeKind,
 };
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -11,6 +12,49 @@ const BAR_STRIDE: usize = 6;
 
 fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
+}
+
+/// Hands JSON built by [`crate::api`] to JavaScript as a plain object.
+fn to_js(v: &serde_json::Value) -> JsValue {
+    js_sys::JSON::parse(&v.to_string()).unwrap_or(JsValue::NULL)
+}
+
+fn bars_from_flat(data: &[f64]) -> Result<Vec<Bar>, JsError> {
+    let (chunks, rest) = data.as_chunks::<BAR_STRIDE>();
+    if !rest.is_empty() {
+        return Err(JsError::new("bar data length must be a multiple of 6"));
+    }
+    Ok(chunks
+        .iter()
+        .map(|&[time, open, high, low, close, volume]| Bar {
+            time: time as i64,
+            open,
+            high,
+            low,
+            close,
+            volume,
+        })
+        .collect())
+}
+
+/// Compiles Pine source without running it (for the editor and the indicator dialog).
+/// Returns a `PineCompileResult`: `{ ok, diagnostics, title, shortTitle, overlay, precision,
+/// format, inputs, outputs }`. Never throws.
+#[wasm_bindgen(js_name = compilePine)]
+pub fn compile_pine_js(source: &str) -> JsValue {
+    to_js(&crate::api::compile_pine(source))
+}
+
+/// The built-in indicators: `{ id, title, shortTitle, category }[]`.
+#[wasm_bindgen(js_name = listBuiltinIndicators)]
+pub fn list_builtin_indicators() -> JsValue {
+    to_js(&crate::api::builtin_list())
+}
+
+/// Pine source of the built-in indicator `id`, or `undefined`.
+#[wasm_bindgen(js_name = builtinIndicatorSource)]
+pub fn builtin_indicator_source(id: &str) -> Option<String> {
+    candela_pine::builtin_script(id).map(|s| s.source.to_owned())
 }
 
 fn device_pixel_ratio() -> f64 {
@@ -41,8 +85,11 @@ pub async fn create_chart(canvas: HtmlCanvasElement) -> Result<CandelaChart, JsE
     let surface = ChartSurface::new(wgpu::SurfaceTarget::Canvas(canvas.clone()), w, h)
         .await
         .map_err(js_err)?;
+    let mut chart = Chart::new(css_w, css_h, dpr);
+    // Lets the Pine time budget (`Limits`) stop runaway scripts.
+    chart.set_indicator_clock(Some(js_sys::Date::now));
     Ok(CandelaChart {
-        chart: Chart::new(css_w, css_h, dpr),
+        chart,
         surface,
         canvas,
     })
@@ -103,23 +150,91 @@ impl CandelaChart {
     /// (time in UTC milliseconds).
     #[wasm_bindgen(js_name = setBars)]
     pub fn set_bars(&mut self, data: &[f64]) -> Result<(), JsError> {
-        let (chunks, rest) = data.as_chunks::<BAR_STRIDE>();
-        if !rest.is_empty() {
-            return Err(JsError::new("bar data length must be a multiple of 6"));
-        }
-        let bars = chunks
-            .iter()
-            .map(|&[time, open, high, low, close, volume]| Bar {
-                time: time as i64,
-                open,
-                high,
-                low,
-                close,
-                volume,
-            })
-            .collect();
-        self.chart.set_bars(bars);
+        self.chart.set_bars(bars_from_flat(data)?);
         Ok(())
+    }
+
+    /// Adds older bars (same flat layout as `setBars`, oldest first) in front of the
+    /// current ones, keeping the visible range where it is, and answers the pending history
+    /// request. Bars not older than the current first bar are dropped. Returns how many were
+    /// added; `0` (e.g. an empty array) marks the start of the history, after which
+    /// `wantsHistoryBefore` stays `undefined` until the next `setBars`.
+    #[wasm_bindgen(js_name = prependBars)]
+    pub fn prepend_bars(&mut self, data: &[f64]) -> Result<u32, JsError> {
+        Ok(self.chart.prepend_bars(bars_from_flat(data)?) as u32)
+    }
+
+    /// Whether older bars are needed, as the time (UTC ms) of the current first bar: fetch
+    /// bars before it, then call `prependBars` (or `historyRequestFailed`). Returns a time
+    /// once per request: `undefined` while that request is in flight. Poll it after
+    /// `render`.
+    #[wasm_bindgen(js_name = wantsHistoryBefore)]
+    pub fn wants_history_before(&mut self) -> Option<f64> {
+        self.chart.take_history_request().map(|t| t as f64)
+    }
+
+    /// The pending history request failed; the chart asks again when still needed.
+    #[wasm_bindgen(js_name = historyRequestFailed)]
+    pub fn history_request_failed(&mut self) {
+        self.chart.history_request_failed();
+    }
+
+    /// Symbol and timeframe seen by Pine scripts (`syminfo.*`, `timeframe.period`):
+    /// `{ ticker, prefix, description, currency, baseCurrency, type, mintick, pointValue,
+    /// timezone, session, timeframe }`, all optional. Recomputes the indicators.
+    #[wasm_bindgen(js_name = setScriptContext)]
+    pub fn set_script_context(&mut self, json: &str) -> Result<(), JsError> {
+        let (syminfo, timeframe) = crate::api::script_context(json).map_err(js_err)?;
+        self.chart.set_script_context(syminfo, timeframe);
+        Ok(())
+    }
+
+    /// Compiles and adds a Pine indicator. `inputs` is a JSON object keyed by input id
+    /// (`'{"0": 20}'`; `""` = defaults). Returns `{ ok: true, id }` or
+    /// `{ ok: false, diagnostics }`. Throws only for malformed `inputs`. Runtime errors do
+    /// not fail the call: they show up in `indicators()[i].error`.
+    #[wasm_bindgen(js_name = addIndicator)]
+    pub fn add_indicator(&mut self, source: &str, inputs: &str) -> Result<JsValue, JsError> {
+        crate::api::add_indicator(&mut self.chart, source, inputs)
+            .map(|v| to_js(&v))
+            .map_err(js_err)
+    }
+
+    /// Removes an indicator (and its pane). Returns `false` for an unknown id.
+    #[wasm_bindgen(js_name = removeIndicator)]
+    pub fn remove_indicator(&mut self, id: u32) -> bool {
+        self.chart.remove_indicator(IndicatorId(id))
+    }
+
+    /// Replaces an indicator's input overrides (same JSON as `addIndicator`) and
+    /// recomputes it. Returns `false` for an unknown id; throws for malformed `inputs`.
+    #[wasm_bindgen(js_name = setIndicatorInputs)]
+    pub fn set_indicator_inputs(&mut self, id: u32, inputs: &str) -> Result<bool, JsError> {
+        crate::api::set_indicator_inputs(&mut self.chart, id, inputs).map_err(js_err)
+    }
+
+    /// Shows or hides an indicator (a hidden one keeps its pane and status line).
+    #[wasm_bindgen(js_name = setIndicatorVisible)]
+    pub fn set_indicator_visible(&mut self, id: u32, visible: bool) -> bool {
+        self.chart.set_indicator_visible(IndicatorId(id), visible)
+    }
+
+    /// All indicators: `IndicatorState[]` (script metadata plus `id`, `pane`, `visible`,
+    /// `inputValues`, `inputsSummary`, `error`).
+    pub fn indicators(&self) -> JsValue {
+        to_js(&crate::api::indicators(&self.chart))
+    }
+
+    /// The indicator whose status line is at (x, y), e.g. to open its menu on click.
+    #[wasm_bindgen(js_name = indicatorAt)]
+    pub fn indicator_at(&self, x: f64, y: f64) -> Option<u32> {
+        self.chart.indicator_at(x, y).map(|id| id.0)
+    }
+
+    /// The CSS `cursor` for (x, y) (crosshair, resize cursors over axes and separators).
+    #[wasm_bindgen(js_name = cursorAt)]
+    pub fn cursor_at(&self, x: f64, y: f64) -> String {
+        self.chart.cursor_at(x, y).css().to_owned()
     }
 
     /// Updates the latest bar (same time) or appends a newer one. Returns `false` if the bar

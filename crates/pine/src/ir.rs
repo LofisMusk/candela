@@ -159,5 +159,8 @@ pub(crate) enum Expr {
         kind: OutputKind,
         values: Vec<Expr>,
         colors: Vec<Expr>,
+        /// Arguments fixed for the whole run but not known at compile time
+        /// (`input`/`simple`): evaluated once and exposed by `Runtime::plots`.
+        props: Vec<(&'static str, Expr)>,
     },
 }

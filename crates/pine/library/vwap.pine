@@ -1,0 +1,5 @@
+//@version=6
+// Candela built-in: volume weighted average price, anchored to each UTC day.
+indicator("Volume Weighted Average Price", "VWAP", overlay = true)
+src = input.source(hlc3, "Source")
+plot(ta.vwap(src), "VWAP", color = #2962FF)

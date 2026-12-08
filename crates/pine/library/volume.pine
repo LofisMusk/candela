@@ -1,0 +1,9 @@
+//@version=6
+// Candela built-in: volume columns coloured by candle direction, with a moving average.
+indicator("Volume", "Vol", format = format.volume)
+maLength = input.int(20, "MA Length", minval = 1)
+showMa = input.bool(true, "Show MA")
+upColor = input.color(color.new(#089981, 50), "Up")
+downColor = input.color(color.new(#F23645, 50), "Down")
+plot(volume, "Volume", style = plot.style_columns, color = close >= open ? upColor : downColor)
+plot(showMa ? ta.sma(volume, maLength) : na, "Volume MA", color = #2962FF)

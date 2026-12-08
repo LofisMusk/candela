@@ -1,0 +1,5 @@
+//@version=6
+// Candela built-in: average true range (Wilder smoothing).
+indicator("Average True Range", "ATR")
+length = input.int(14, "Length", minval = 1)
+plot(ta.atr(length), "ATR", color = #B71C1C)

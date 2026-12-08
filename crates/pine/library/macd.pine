@@ -1,0 +1,13 @@
+//@version=6
+// Candela built-in: moving average convergence/divergence (EMA based).
+indicator("MACD", "MACD")
+fastLength = input.int(12, "Fast Length", minval = 1)
+slowLength = input.int(26, "Slow Length", minval = 1)
+src = input.source(close, "Source")
+signalLength = input.int(9, "Signal Smoothing", minval = 1, maxval = 50)
+[macdLine, signalLine, hist] = ta.macd(src, fastLength, slowLength, signalLength)
+histColor = hist >= 0 ? (hist[1] < hist ? #26A69A : #B2DFDB) : (hist[1] < hist ? #FFCDD2 : #FF5252)
+hline(0, "Zero Line", color = color.new(#787B86, 50))
+plot(hist, "Histogram", style = plot.style_columns, color = histColor)
+plot(macdLine, "MACD", color = #2962FF)
+plot(signalLine, "Signal", color = #FF6D00)

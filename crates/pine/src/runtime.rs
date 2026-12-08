@@ -20,7 +20,8 @@ use crate::builtins::{BarVar, HostVar, Spec};
 use crate::check::Program;
 use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, Stmt};
 use crate::output::{
-    HostContext, InputKind, Limits, OutputKind, PlotPoint, RuntimeError, ScriptInfo, ScriptOutput,
+    HostContext, InputKind, Limits, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError,
+    ScriptInfo, ScriptOutput,
 };
 use crate::state::BState;
 use crate::stdlib;
@@ -95,6 +96,8 @@ pub struct Runtime {
     bar_count: i64,
     pending: Option<Bar>,
     epoch: u64,
+    /// Output arguments resolved on the first bar (see [`Runtime::plots`]).
+    run_props: Option<Vec<(u32, Prop)>>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -135,12 +138,36 @@ impl Runtime {
             bar_count: 0,
             pending: None,
             epoch: 0,
+            run_props: None,
         }
     }
 
     /// Script metadata.
     pub fn info(&self) -> &ScriptInfo {
         &self.prog.info
+    }
+
+    /// Output descriptions with every argument resolved: like
+    /// [`ScriptInfo::plots`], plus the arguments that are fixed for the run
+    /// but not known at compile time (`linewidth = input.int(2)`,
+    /// `style = styleInput`, …). Those are filled in by the first bar; before
+    /// it (or for an output never reached) only the compile-time props are
+    /// present.
+    pub fn plots(&self) -> Vec<PlotInfo> {
+        let mut plots = self.prog.info.plots.clone();
+        for (id, prop) in self.run_props.iter().flatten() {
+            if let Some(p) = plots.get_mut(*id as usize) {
+                p.props.retain(|q| q.name != prop.name);
+                p.props.push(prop.clone());
+            }
+        }
+        plots
+    }
+
+    /// Effective input values (host values or defaults), indexed by
+    /// [`crate::InputInfo::id`]. Source inputs are source names (`"close"`).
+    pub fn input_values(&self) -> Vec<Lit> {
+        self.inputs.iter().map(Value::to_lit).collect()
     }
 
     /// Sets the clock used for [`Limits::time_budget_ms`]. Without a clock
@@ -204,6 +231,7 @@ impl Runtime {
             bars,
             bar_count,
             epoch,
+            run_props,
             ..
         } = self;
         let points = prog
@@ -235,10 +263,12 @@ impl Runtime {
             clock,
             start,
             points,
+            props: run_props.is_none().then(Vec::new),
         };
         main.epoch = *epoch;
         let res = vm.block(main, None, &prog.main.body);
         let points = std::mem::take(&mut vm.points);
+        let props = vm.props.take();
         match res {
             Ok(_) => {}
             Err(Ctl::Err(message, span)) => {
@@ -249,6 +279,9 @@ impl Runtime {
                 });
             }
             Err(Ctl::Break | Ctl::Continue) => {}
+        }
+        if props.is_some() {
+            *run_props = props;
         }
         commit(
             main,
@@ -349,6 +382,8 @@ struct Vm<'p> {
     clock: Option<&'p mut Clock>,
     start: Option<f64>,
     points: Vec<PlotPoint>,
+    /// Collects run-time output arguments (first bar only).
+    props: Option<Vec<(u32, Prop)>>,
 }
 
 fn bar_value(v: BarVar, b: &Bar, index: i64, confirmed: bool) -> Value {
@@ -810,7 +845,24 @@ impl<'p> Vm<'p> {
                 kind,
                 values,
                 colors,
+                props,
             } => {
+                if self.props.is_some() && !props.is_empty() {
+                    let mut out = Vec::with_capacity(props.len());
+                    for (name, e) in props {
+                        let v = self.eval(fr, g, e)?;
+                        out.push((
+                            *id,
+                            Prop {
+                                name: (*name).to_owned(),
+                                value: v.to_lit(),
+                            },
+                        ));
+                    }
+                    if let Some(all) = self.props.as_mut() {
+                        all.extend(out);
+                    }
+                }
                 let vals = self.args(fr, g, values)?;
                 let cols = self.args(fr, g, colors)?;
                 if let Some(p) = self.points.get_mut(*id as usize) {

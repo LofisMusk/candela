@@ -36,8 +36,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod api;
+
 #[cfg(target_arch = "wasm32")]
 mod web;
 
 #[cfg(target_arch = "wasm32")]
-pub use web::{CandelaChart, create_chart};
+pub use web::{
+    CandelaChart, builtin_indicator_source, compile_pine_js, create_chart, list_builtin_indicators,
+};

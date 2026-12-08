@@ -1,0 +1,7 @@
+//@version=6
+// Candela built-in: simple moving average.
+indicator("Simple Moving Average", "SMA", overlay = true)
+length = input.int(9, "Length", minval = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500)
+plot(ta.sma(src, length), "SMA", color = #2962FF, offset = offset)
