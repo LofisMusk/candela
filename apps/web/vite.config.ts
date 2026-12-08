@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 
@@ -16,5 +17,9 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+  },
+  test: {
+    // vite-plugin-solid defaults to jsdom; the current tests are pure logic.
+    environment: "node",
   },
 });

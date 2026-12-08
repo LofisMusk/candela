@@ -1,0 +1,511 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Candela API",
+    "description": "REST API of a self-hosted Candela server. Errors are RFC 9457 problem documents with a stable `code`.",
+    "contact": { "name": "LofisMusk" },
+    "license": { "name": "" },
+    "version": "0.0.1"
+  },
+  "paths": {
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Email a password-reset link. Always answers `202`.",
+        "operationId": "forgot_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/EmailRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Reset email sent (if possible)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Accepted" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Sign in with email or username and password.",
+        "description": "Unknown account and wrong password give the same `401 invalid_credentials`\nin the same time. `403 email_not_verified` is only returned after the\npassword was checked.",
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LoginRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TokenResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "`email_not_verified`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Revoke the session that owns this refresh token. Always answers `204`.",
+        "operationId": "logout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "Signed out" },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "The signed-in user.",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "Current user",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UserResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Exchange a refresh token for a new access token and a new refresh token.",
+        "description": "Refresh tokens are single-use. Presenting an already-rotated token is\ntreated as theft: the whole session is revoked. Clients must therefore\nserialise refreshes (e.g. one in flight per session across browser tabs).",
+        "operationId": "refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "New token pair",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TokenResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "403": {
+            "description": "`email_not_verified`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Create an account and email a verification link.",
+        "description": "Answers `202` whether or not the email address already has an account; an\nexisting account owner gets a notice email instead.",
+        "operationId": "register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RegisterRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Verification email sent (if possible)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Accepted" }
+              }
+            }
+          },
+          "403": {
+            "description": "`registration_closed`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "409": {
+            "description": "`username_taken`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/resend-verification": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Send a new verification link to an unverified account. Always answers `202`.",
+        "operationId": "resend_verification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/EmailRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Verification email sent (if possible)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Accepted" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Set a new password with the token from the reset link.",
+        "description": "Signs out every session of the account and marks the email as verified\n(the link proved ownership of the address).",
+        "operationId": "reset_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ResetPasswordRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "Password changed; all sessions revoked" },
+          "401": {
+            "description": "`invalid_token` (unknown, used or expired)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Confirm an email address with the token from the verification link.",
+        "operationId": "verify_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TokenRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "Email verified" },
+          "401": {
+            "description": "`invalid_token` (unknown, used or expired)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/openapi.json": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "The OpenAPI document.",
+        "operationId": "serve",
+        "responses": { "200": { "description": "OpenAPI 3 document" } }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": ["meta"],
+        "summary": "Liveness probe.",
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Server is up",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Health" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Accepted": {
+        "type": "object",
+        "description": "Generic acknowledgement for requests whose outcome is deliberately not revealed.",
+        "required": ["message"],
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "If the address can receive email, a message has been sent."
+          }
+        }
+      },
+      "EmailRequest": {
+        "type": "object",
+        "required": ["email"],
+        "properties": { "email": { "type": "string", "example": "trader@example.com" } }
+      },
+      "FieldError": {
+        "type": "object",
+        "description": "One invalid request field.",
+        "required": ["field", "message"],
+        "properties": { "field": { "type": "string" }, "message": { "type": "string" } }
+      },
+      "Health": {
+        "type": "object",
+        "required": ["status", "version"],
+        "properties": { "status": { "type": "string" }, "version": { "type": "string" } }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": ["identifier", "password"],
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "Email address or username.",
+            "example": "trader_1"
+          },
+          "password": { "type": "string" }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "description": "Problem document returned for every non-2xx response.",
+        "required": ["type", "title", "status", "code"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable error code, see [`ApiError::code`]."
+          },
+          "errors": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/FieldError" },
+            "description": "Field-level details for `validation_failed`."
+          },
+          "status": { "type": "integer", "format": "int32", "minimum": 0 },
+          "title": { "type": "string" },
+          "type": { "type": "string", "description": "Always `about:blank`." }
+        },
+        "example": {
+          "code": "invalid_credentials",
+          "status": 401,
+          "title": "Invalid email/username or password",
+          "type": "about:blank"
+        }
+      },
+      "RefreshRequest": {
+        "type": "object",
+        "required": ["refresh_token"],
+        "properties": { "refresh_token": { "type": "string" } }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "required": ["email", "username", "password"],
+        "properties": {
+          "email": { "type": "string", "example": "trader@example.com" },
+          "password": { "type": "string", "description": "8–256 characters." },
+          "username": {
+            "type": "string",
+            "description": "3–32 characters: letters, digits, `_`, `.`, `-`; starts with a letter or digit.",
+            "example": "trader_1"
+          }
+        }
+      },
+      "ResetPasswordRequest": {
+        "type": "object",
+        "required": ["token", "password"],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The new password, 8–256 characters."
+          },
+          "token": { "type": "string", "description": "The token from the emailed link." }
+        }
+      },
+      "TokenRequest": {
+        "type": "object",
+        "required": ["token"],
+        "properties": {
+          "token": { "type": "string", "description": "The token from the emailed link." }
+        }
+      },
+      "TokenResponse": {
+        "type": "object",
+        "description": "Issued by login and refresh.",
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "refresh_token",
+          "refresh_expires_in",
+          "user"
+        ],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "JWT for `Authorization: Bearer <token>`."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until `access_token` expires."
+          },
+          "refresh_expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until `refresh_token` expires."
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "Opaque, single-use; send it to `/auth/refresh` to get a new pair."
+          },
+          "token_type": { "type": "string", "description": "Always `Bearer`." },
+          "user": { "$ref": "#/components/schemas/UserResponse" }
+        }
+      },
+      "UserResponse": {
+        "type": "object",
+        "description": "The signed-in user.",
+        "required": ["id", "email", "username", "email_verified", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix epoch milliseconds (UTC)."
+          },
+          "email": { "type": "string" },
+          "email_verified": { "type": "boolean" },
+          "id": { "type": "string", "format": "uuid" },
+          "username": { "type": "string" }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    }
+  },
+  "tags": [
+    { "name": "auth", "description": "Accounts, sign-in and tokens" },
+    { "name": "meta", "description": "Server status" }
+  ]
+}
