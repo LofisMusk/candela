@@ -21,4 +21,18 @@ A deterministic, pure (no I/O) engine that simulates an account: orders, fills, 
 
 ## Status
 
-Not started.
+**Engine implemented** (pure logic, compiles for `wasm32-unknown-unknown`, 38 tests). The crate docs (`src/lib.rs`) are the reference for the fill, margin and liquidation rules; keep them in sync with the code.
+
+- `Engine` = one account. Commands: `place_order`, `place_oco`, `cancel_order`, `modify_order`, `close_position`, `expire_day_orders`, `deposit`, `withdraw`, `reset`, `set_config`, `register_symbol` (tick size + multiplier). Data: `on_bar`, `on_tick`, `on_price`. Queries: `summary`, `positions`, `account`, `marks`.
+- Event-sourced: every change is an `EventRecord { seq, time, event }`; `Account::apply` is the only mutator, `Account::from_events` / `Engine::restore` rebuild the ledger. Marks (last prices) are not in the log. Events and the `Account` snapshot are serde types; `Decimal`s serialise as JSON strings.
+- Fill ids (`FillId`) and order ids are per-account, monotonic, never reused (also not after a reset): the journal references fills by `(account, fill id)`.
+- Orders: market, limit, stop, stop-limit; GTC and Day (the host calls `expire_day_orders` at session end); reduce-only; brackets (TP limit + SL stop, reduce-only, OCO-linked, grow with partial entry fills, survive cancelling a partially filled entry); OCO pairs (a fill reduces the siblings by the filled quantity). Order prices are rounded to the nearest tick.
+- Fill model: market orders fill at the next tick / next bar open; bars walk `open -> nearer extreme -> other extreme -> close` (ties: high first); jumps fill at the jump price, continuous moves at the order price; slippage in ticks or % on market/stop fills only; optional partial fills via `volume_limit` (fraction of bar/tick volume, one fill per order per data event).
+- Commission: per order + per unit + % of notional, clamped to min/max per order, charged incrementally over partial fills; kept exact (no rounding to cents).
+- Margin: margin used = notional at mark / leverage; fills that open or grow exposure are rejected (order cancelled) if equity would fall below margin used; pending orders reserve nothing. Liquidation when equity <= margin used x `maintenance_margin` (default 0.5); exact intrabar liquidation price (rounded against the trader); gaps liquidate at the gap price and may leave a negative balance; everything is closed and all orders cancelled.
+
+Not done yet (next sessions):
+- Tiered commissions, liquidation fees, funding/borrow costs, margin-call warning events (before liquidation).
+- FX conversion (all symbols are assumed to be quoted in the account currency) and quantity step / lot size validation.
+- Pine `strategy.*` mapping (pyramiding, `strategy.entry` reversal semantics, `process_orders_on_close`) lives in the Pine workstream; `on_price` exists for fill-on-close.
+- Negative prices are rejected (orders and data).
