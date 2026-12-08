@@ -1,0 +1,21 @@
+{
+  "title": "Average True Range",
+  "shorttitle": "ATR",
+  "overlay": false,
+  "precision": null,
+  "inputs": [
+    {"id": 0, "kind": "Int", "defval": 14, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+  ],
+  "plots": [
+    {
+      "id": 0, "kind": "plot",
+      "props": {"title": "ATR", "color": "#B71C1CFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, 2.33785714, 2.24943878, 2.23590743, 2.18834262, 2.113461, 2.22678522, 2.3191577, 2.39636072, 2.39947781, 2.49808654, 2.47322322, 2.45370727, 2.44987104, 2.44630882, 2.45300105, 2.49135812, 2.57840397, 2.46066083, 2.44204219, 2.52118204, 2.51395475, 2.39867227, 2.32305282, 2.4456919, 2.44385677, 2.427867, 2.38016221, 2.46300777, 2.57207864, 2.59193017, 2.6317923, 2.74523571, 2.66414744, 2.5738512, 2.47286182, 2.56337169, 2.56813086, 2.53755008, 2.46986793, 2.45273451, 2.38111062, 2.39960272, 2.41891681, 2.39113704, 2.54319868, 2.5679702, 2.66382947, 2.66855594, 2.67651623, 2.70390793, 2.66862879, 2.76301245, 2.62422584, 2.63749543, 2.63196004, 2.58039146, 2.57679207, 2.61559264, 2.65519317, 2.63339365, 2.54600839, 2.58629351, 2.62084397, 2.63435512, 2.75690118, 2.75855109, 2.67436887]
+      ],
+      "colors": [
+        ["#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF", "#B71C1CFF"]
+      ]
+    }
+  ]
+}

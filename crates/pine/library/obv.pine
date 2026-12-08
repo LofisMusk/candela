@@ -1,0 +1,4 @@
+//@version=6
+// Candela built-in: on-balance volume.
+indicator("On Balance Volume", "OBV", format = format.volume)
+plot(ta.obv, "OBV", color = #2962FF)

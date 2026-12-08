@@ -20,6 +20,7 @@ mod check;
 mod dump;
 mod ir;
 mod lexer;
+mod library;
 mod output;
 mod parser;
 mod runtime;
@@ -31,6 +32,7 @@ mod types;
 pub use check::Program;
 pub use dump::dump;
 pub use lexer::{LexOutput, Token, TokenKind, lex};
+pub use library::{BuiltinScript, builtin_script, builtin_scripts};
 pub use output::{
     HostContext, InputInfo, InputKind, Limits, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError,
     ScriptInfo, ScriptOutput, SymInfo,

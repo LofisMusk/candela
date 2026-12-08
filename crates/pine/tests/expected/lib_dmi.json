@@ -1,0 +1,42 @@
+{
+  "title": "Directional Movement Index",
+  "shorttitle": "DMI",
+  "overlay": false,
+  "precision": 2,
+  "inputs": [
+    {"id": 0, "kind": "Int", "defval": 14, "props": {"title": "ADX Smoothing", "minval": 1, "maxval": 50, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}},
+    {"id": 1, "kind": "Int", "defval": 14, "props": {"title": "DI Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+  ],
+  "plots": [
+    {
+      "id": 0, "kind": "plot",
+      "props": {"title": "ADX", "color": "#F50057FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 9.26786891, 9.45963601, 8.93214701, 8.4423358, 8.71124142, 8.11630849, 7.56387078, 7.05089289, 7.37884727, 7.83088901, 8.28323425, 8.25562458, 7.8721939, 8.91393518, 9.29642275, 9.65158979, 11.06002915, 12.7526198, 13.8671349, 14.3571677, 14.81219816, 16.27615579, 17.68825314, 19.37699089, 20.94510451, 22.90335482, 24.91649348, 24.70381364, 24.83301671, 25.32835059, 24.4735513, 23.44330426, 21.95324896, 20.56962619, 19.50734191, 18.18484063, 16.95680374, 17.08755672, 17.2089702, 18.3833267, 19.84398859, 21.29413461, 21.93261717, 22.95173078, 24.15914011, 24.59834479, 25.0061777, 24.18543422, 23.05999185, 23.18630814, 24.31461419, 25.40590619, 26.41924876]
+      ],
+      "colors": [
+        ["#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF", "#F50057FF"]
+      ]
+    },
+    {
+      "id": 1, "kind": "plot",
+      "props": {"title": "+DI", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, 12.60631904, 11.77670965, 11.17320549, 10.74271817, 17.42281406, 16.30392552, 14.65161803, 13.58739994, 16.15049392, 15.14765099, 14.17754947, 13.18548213, 13.19584301, 13.35548882, 13.93082299, 12.49905817, 12.16163069, 11.3790425, 13.18104303, 12.27472702, 11.94575769, 11.45356929, 16.81949398, 15.77596849, 14.74559168, 13.96676597, 18.68102662, 16.61106947, 15.30642817, 19.2359814, 19.30946347, 18.47595544, 17.75812235, 17.16310841, 21.11465547, 19.90389318, 21.18200078, 20.2079932, 22.5358957, 23.17554173, 21.35430483, 21.67865326, 22.84344083, 19.94348334, 18.34030867, 16.41744302, 15.21776744, 14.99612021, 13.78390312, 12.96854522, 11.630862, 11.37126688, 10.50590966, 9.77600473, 9.25913495, 10.79965474, 9.87948844, 9.03698911, 10.52239114, 10.10614934, 13.15988173, 13.36698958, 12.34854459, 10.956812, 10.1680973, 9.73900825]
+      ],
+      "colors": [
+        ["#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF"]
+      ]
+    },
+    {
+      "id": 2, "kind": "plot",
+      "props": {"title": "-DI", "color": "#FF6D00FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, 14.79734174, 18.26405426, 18.17675514, 17.47643127, 15.40224329, 13.73242841, 15.35124454, 14.23620918, 12.6975209, 12.42893934, 13.58335384, 13.91573142, 12.94056674, 11.98345808, 10.95617732, 11.99094209, 11.66723183, 14.54339864, 13.08067587, 12.18126101, 11.85479663, 14.47187544, 12.76431377, 11.86147738, 12.58720319, 13.18279652, 11.82942512, 12.46261488, 11.48379517, 10.50201028, 9.34888309, 10.31269445, 11.66037553, 11.26967622, 10.09520219, 9.35674455, 8.79311223, 8.38878036, 7.8439954, 7.50280428, 13.67027154, 12.59246843, 11.8288535, 15.24225971, 14.99052864, 15.59081999, 14.45154842, 13.37938432, 13.51302909, 12.71369417, 17.0121175, 16.63241542, 21.16222457, 22.18874648, 21.67995032, 20.15950295, 21.0907956, 21.01391601, 19.67445205, 18.89617559, 17.27313845, 15.82789694, 20.50574576, 24.95691328, 23.4970315, 22.50546752]
+      ],
+      "colors": [
+        ["#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF"]
+      ]
+    }
+  ]
+}

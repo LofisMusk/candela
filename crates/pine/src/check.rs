@@ -1673,6 +1673,19 @@ impl<'a> Checker<'a> {
             .iter()
             .map(|n| Self::arg_by_name(sig, &bound, n))
             .collect();
+        let dyn_props = sig
+            .params
+            .iter()
+            .zip(&bound)
+            .filter(|(p, (e, qt))| {
+                !p.hidden
+                    && !vals.contains(&p.name)
+                    && !cols.contains(&p.name)
+                    && !matches!(e, Expr::Lit(_))
+                    && qt.qual <= Qual::Simple
+            })
+            .map(|(p, (e, _))| (p.name, e.clone()))
+            .collect();
         let ty = match kind {
             OutputKind::Plot => Ty::Plot,
             OutputKind::Hline => Ty::Hline,
@@ -1684,6 +1697,7 @@ impl<'a> Checker<'a> {
                 kind,
                 values,
                 colors,
+                props: dyn_props,
             },
             QType::new(Qual::Series, ty),
         ))

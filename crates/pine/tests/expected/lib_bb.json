@@ -1,0 +1,53 @@
+{
+  "title": "Bollinger Bands",
+  "shorttitle": "BB",
+  "overlay": true,
+  "precision": null,
+  "inputs": [
+    {"id": 0, "kind": "Int", "defval": 20, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}},
+    {"id": 1, "kind": "Source", "defval": "close", "props": {"title": "Source", "tooltip": "", "inline": "", "group": "", "display": "all", "active": true}},
+    {"id": 2, "kind": "Float", "defval": 2.0, "props": {"title": "StdDev", "minval": 0.001, "maxval": 50.0, "step": 0.1, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+  ],
+  "plots": [
+    {
+      "id": 0, "kind": "plot",
+      "props": {"title": "Basis", "color": "#FF6D00FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 99.0575, 98.9965, 98.9715, 98.927, 98.8715, 98.744, 98.7225, 98.661, 98.7135, 98.781, 98.7955, 98.8245, 98.757, 98.707, 98.6475, 98.557, 98.543, 98.577, 98.6525, 98.55, 98.5735, 98.5905, 98.489, 98.537, 98.705, 98.788, 98.737, 98.786, 98.7375, 98.74, 98.8685, 98.996, 99.215, 99.447, 99.6465, 99.7915, 100.017, 100.23, 100.314, 100.4125, 100.5495, 100.624, 100.7915, 100.814, 100.7435, 100.673, 100.6665, 100.5525, 100.4445, 100.2235, 99.992, 99.6865, 99.41, 99.019, 98.6785, 98.468, 98.1005, 97.591, 97.0855, 96.6345, 96.0755]
+      ],
+      "colors": [
+        ["#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF", "#FF6D00FF"]
+      ]
+    },
+    {
+      "id": 1, "kind": "plot",
+      "props": {"title": "Upper", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 101.12557036, 100.93510027, 100.82486748, 100.72521133, 100.69718645, 100.44615628, 100.39191756, 100.37645796, 100.37898822, 100.47186842, 100.46067837, 100.39503462, 100.54699553, 100.52493399, 100.43137079, 100.26990513, 100.27120253, 100.32709828, 100.4918246, 100.2445914, 100.27270305, 100.33191867, 100.03392589, 100.20583313, 100.79535404, 100.88525153, 100.84516603, 100.84606213, 100.83828914, 100.84490855, 101.13127949, 101.28627859, 101.44107727, 102.04582358, 102.47703546, 102.57471595, 102.89290055, 103.43820822, 103.5708537, 103.52355047, 103.61959104, 103.69197914, 103.69966282, 103.7051617, 103.63502745, 103.73442516, 103.74988304, 104.05277356, 104.3792146, 104.7659587, 104.86163489, 105.16193341, 105.1194413, 104.86500684, 104.50671508, 104.25827668, 103.76481805, 103.07274753, 102.85943618, 102.7719212, 102.33020535]
+      ],
+      "colors": [
+        ["#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF"]
+      ]
+    },
+    {
+      "id": 2, "kind": "plot",
+      "props": {"title": "Lower", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 96.98942964, 97.05789973, 97.11813252, 97.12878867, 97.04581355, 97.04184372, 97.05308244, 96.94554204, 97.04801178, 97.09013158, 97.13032163, 97.25396538, 96.96700447, 96.88906601, 96.86362921, 96.84409487, 96.81479747, 96.82690172, 96.8131754, 96.8554086, 96.87429695, 96.84908133, 96.94407411, 96.86816687, 96.61464596, 96.69074847, 96.62883397, 96.72593787, 96.63671086, 96.63509145, 96.60572051, 96.70572141, 96.98892273, 96.84817642, 96.81596454, 97.00828405, 97.14109945, 97.02179178, 97.0571463, 97.30144953, 97.47940896, 97.55602086, 97.88333718, 97.9228383, 97.85197255, 97.61157484, 97.58311696, 97.05222644, 96.5097854, 95.6810413, 95.12236511, 94.21106659, 93.7005587, 93.17299316, 92.85028492, 92.67772332, 92.43618195, 92.10925247, 91.31156382, 90.4970788, 89.82079465]
+      ],
+      "colors": [
+        ["#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF"]
+      ]
+    },
+    {
+      "id": 3, "kind": "fill",
+      "props": {"plot1": 1, "plot2": 2, "color": "#2962FF14", "title": "Background", "editable": true, "show_last": null, "fillgaps": false, "display": "all"},
+      "values": [
+
+      ],
+      "colors": [
+        ["#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14", "#2962FF14"]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+//@version=6
+// Candela built-in: directional movement index (+DI, -DI and ADX).
+indicator("Directional Movement Index", "DMI", format = format.price, precision = 2)
+adxSmoothing = input.int(14, "ADX Smoothing", minval = 1, maxval = 50)
+diLength = input.int(14, "DI Length", minval = 1)
+[diPlus, diMinus, adx] = ta.dmi(diLength, adxSmoothing)
+plot(adx, "ADX", color = #F50057)
+plot(diPlus, "+DI", color = #2962FF)
+plot(diMinus, "-DI", color = #FF6D00)
