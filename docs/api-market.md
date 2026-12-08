@@ -1,0 +1,97 @@
+# Market API (client contract)
+
+Market data reaches clients only through the server: provider keys, the bar cache and real-time streams live there. REST endpoints are under `/api/v1`, need `Authorization: Bearer <access token>` and are described in the OpenAPI document (`GET /api/v1/openapi.json`, tag `market`). Errors are problem documents as in [api-auth.md](api-auth.md#errors).
+
+## Symbols and data sources
+
+Symbols are `PROVIDER:TICKER`: `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` (perpetual), `ALPACA:AAPL`, `YAHOO:ES=F`. Timeframes use Pine notation: `1S`, `30S`, `1`, `5`, `60`, `240`, `1D`, `1W`, `1M`. Bar times follow [data-providers.md](data-providers.md#bar-time-conventions).
+
+- Binance and Yahoo need no key; their data is shared by all users.
+- Alpaca uses **the user's own key**. A user without Alpaca keys who asks for `ALPACA:X` gets Yahoo's `X` instead (share classes map `BRK.B` → `BRK-B`). Every response names the `source` actually used, so the UI can show "Yahoo (delayed)" next to the symbol.
+- `COINBASE:` symbols are rejected (`validation_failed`) until the adapter lands; keys can already be stored.
+
+Market error codes, in addition to the auth ones: `not_found` (404), `unknown_symbol` (404), `unsupported` (422, the provider cannot serve this timeframe or range; see `detail`), `provider_unauthorized` (403, the provider rejected the user's key: ask them to check it in Settings), `provider_error` (502, see `detail`), `provider_rate_limited` (503, with `Retry-After`).
+
+## Provider keys (Settings → Data providers)
+
+| Request | Success |
+|---|---|
+| `GET /providers` | `200 [{ id, name, available, accepts_keys, requires_keys, credentials }]` in display order; `credentials` is `null` or the masked view below |
+| `GET /providers/{provider}/credentials` | `200 { provider, key_hint, environment, updated_at }`, `404 not_found` if none stored |
+| `PUT /providers/{provider}/credentials` `{ key_id, secret, environment? }` | `200` masked view |
+| `DELETE /providers/{provider}/credentials` | `204` (also when nothing was stored) |
+
+- `{provider}` is case-insensitive. Yahoo takes no keys (`422`); unknown providers give `404`.
+- `environment` (`live` default, or `paper`) matters for Alpaca only: it picks the API host used for asset metadata. Ask the user which kind of key they created.
+- Secrets are encrypted on the server and **never returned**: `key_hint` shows the start and end of the key id (`PKAB…7Q2X`). Keys are not checked when saved; a wrong key surfaces as `provider_unauthorized` on the first data request.
+- Saving or deleting keys ends live streams that used the old ones (subscribers get `status: closed` and should subscribe again).
+
+## History: `GET /bars`
+
+Query: `symbol`, `timeframe`, and either
+
+- `to` + `limit`: the last `limit` bars opening before `to` (default `to` = now, so the forming bar is included; `limit` default 1000, max 5000). Page backwards by passing the oldest bar's `time` as the next `to`. Fewer bars than `limit` means the provider has no more history.
+- `from` + `to`: every bar opening in `[from, to)`, at most 50 000 nominal bars of span; with `limit`, only the most recent `limit` of them.
+
+```json
+{ "symbol": "ALPACA:AAPL", "source": "YAHOO:AAPL", "timeframe": "60",
+  "bars": [ { "time": 1765200600000, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 1.0 } ] }
+```
+
+Bars are oldest first; the last one may still be forming. Closed bars are cached in PostgreSQL per source symbol and timeframe and shared between users, so scrolling back through history someone else already loaded is fast and does not hit the provider. The recent end (bars that may still change: the last bar length plus 2 minutes, plus the feed delay for delayed providers) is fetched from the provider on every request.
+
+## Symbols
+
+- `GET /symbols?q=apple[&provider=YAHOO]`: up to 50 instruments from Binance, Yahoo and (with keys) Alpaca. Exact ticker matches first. Providers that fail or time out (8 s) are skipped; only if all fail is the answer `502`.
+- `GET /symbols/resolve?symbol=ALPACA:AAPL`: `{ symbol, source, realtime, instrument }`. `realtime` is `{ "type": "live" }` or `{ "type": "delayed", "minutes": 15 }`; `instrument` holds name, kind, exchange, currency, tick size, timezone and session of the source.
+
+Instrument JSON:
+
+```json
+{ "symbol": "BINANCE:BTCUSDT", "name": "Bitcoin / TetherUS", "kind": "crypto", "exchange": "BINANCE",
+  "currency": "USDT", "base_currency": "BTC", "tick_size": 0.01, "timezone": "UTC", "session": "24x7" }
+```
+
+## Real time: WebSocket `/api/v1/ws`
+
+One socket per client carries every subscription. All messages are JSON text frames: client messages have an `op`, server messages a `type`. Optional `id`s on client messages are echoed in the reply.
+
+### Authentication
+
+Send `{"op":"auth","token":"<access token>"}` as the first message, within 10 s (browsers cannot set headers on WebSockets, and tokens must not go in the URL, where they would end up in logs). Native clients may instead send `Authorization: Bearer …` with the upgrade request. The server answers `{"type":"ready","user_id":"…","expires_at":<ms>}`.
+
+Access tokens expire after 15 minutes. Send `auth` again with the refreshed token before `expires_at` (same user only); otherwise the server sends `{"type":"error","code":"token_expired"}` and closes with code **4401**. Messages before a successful `auth`, or an invalid token, also close the socket with 4401.
+
+### Client → server
+
+| Message | Effect |
+|---|---|
+| `{"op":"auth","token":"…"}` | Authenticate or extend the session. |
+| `{"op":"subscribe","id":1,"symbol":"BINANCE:BTCUSDT"}` | Trades (and quotes, where the provider has them) of a symbol. |
+| `{"op":"subscribe","id":2,"symbol":"BINANCE:BTCUSDT","timeframe":"5"}` | The same plus bar updates of that timeframe. Repeat for more timeframes (max 8 per symbol). |
+| `{"op":"unsubscribe","symbol":"BINANCE:BTCUSDT","timeframe":"5"}` | Stop that timeframe's bars only. |
+| `{"op":"unsubscribe","symbol":"BINANCE:BTCUSDT"}` | Stop everything for the symbol. |
+| `{"op":"ping","id":3}` | Answered with `{"type":"pong","id":3}`. |
+
+At most 100 symbols per connection. The server also sends WebSocket pings every 30 s.
+
+### Server → client
+
+```json
+{"type":"subscribed","id":2,"symbol":"ALPACA:AAPL","source":"YAHOO:AAPL","timeframe":"5","realtime":{"type":"delayed","minutes":15}}
+{"type":"unsubscribed","id":4,"symbol":"BINANCE:BTCUSDT","timeframe":"5"}
+{"type":"trade","symbol":"BINANCE:BTCUSDT","time":1765200000123,"price":97000.5,"size":0.01}
+{"type":"quote","symbol":"ALPACA:AAPL","time":1765200000123,"bid":230.1,"bid_size":200,"ask":230.12,"ask_size":100}
+{"type":"bar","symbol":"BINANCE:BTCUSDT","timeframe":"5","bar":{"time":1765199700000,"open":1,"high":1,"low":1,"close":1,"volume":1},"closed":false}
+{"type":"status","symbol":"BINANCE:BTCUSDT","state":"live"}
+{"type":"error","id":2,"code":"unknown_symbol","message":"Unknown symbol","symbol":"BINANCE:NOPE"}
+```
+
+- `symbol` is always the symbol **as subscribed**, even on fallback.
+- **Bars.** The same `bar.time` repeats while the bar forms; replace your last bar when the time matches, append when it is newer. A bar is final when it arrives with `closed: true`. Providers that publish minute bars late (Alpaca) can send a few updates for the previous bar after the next one has started, so apply updates to a non-last bar by `time` too. The first update after subscribing is a whole bar (the server seeds it from history), so it can replace the forming bar from `GET /bars`.
+- **Status.** `live` when the upstream (re)connects, `reconnecting` while the server retries with backoff, `closed` when the server ended the subscription (the user's keys changed): subscribe again.
+- **Errors.** REST codes (`validation_failed`, `unknown_symbol`, `provider_unauthorized`, …) plus `bad_request` (unparseable message), `unauthorized`, `token_expired`, `not_subscribed`, `too_many_subscriptions` and `lagged` (the connection was too slow and some updates were dropped: refetch the latest bars with `GET /bars`).
+
+### How the server streams
+
+Each symbol has one upstream subscription (trades, quotes and 1-minute bars) shared by every client that watches it; all timeframes are built on the server from those. Alpaca allows one stream per key, so each user's Alpaca symbols share one upstream connection with their key, and that data goes only to them. When the last subscriber of a symbol leaves, the upstream subscription ends.

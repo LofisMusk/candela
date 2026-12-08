@@ -26,6 +26,9 @@ pub struct Problem {
     pub status: u16,
     /// Stable error code, see [`ApiError::code`].
     pub code: &'static str,
+    /// Human-readable explanation specific to this occurrence, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     /// Field-level details for `validation_failed`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<FieldError>,
@@ -37,6 +40,9 @@ pub struct FieldError {
     pub field: &'static str,
     pub message: String,
 }
+
+/// `Retry-After` for `provider_rate_limited`.
+const PROVIDER_RETRY_AFTER_SECS: u64 = 30;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -58,6 +64,18 @@ pub enum ApiError {
     UsernameTaken,
     #[error("Too many requests, try again later")]
     RateLimited { retry_after_secs: u64 },
+    #[error("Not found")]
+    NotFound,
+    #[error("Unknown symbol")]
+    UnknownSymbol,
+    #[error("The data provider cannot serve this request")]
+    Unsupported(String),
+    #[error("The data provider rejected your API key")]
+    ProviderUnauthorized,
+    #[error("The data provider is rate limiting this server, try again later")]
+    ProviderRateLimited,
+    #[error("The data provider failed")]
+    Provider(String),
     #[error("Internal server error")]
     Internal(#[source] anyhow::Error),
 }
@@ -73,6 +91,11 @@ impl ApiError {
             Self::EmailNotVerified | Self::RegistrationClosed => StatusCode::FORBIDDEN,
             Self::UsernameTaken => StatusCode::CONFLICT,
             Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
+            Self::NotFound | Self::UnknownSymbol => StatusCode::NOT_FOUND,
+            Self::Unsupported(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::ProviderUnauthorized => StatusCode::FORBIDDEN,
+            Self::ProviderRateLimited => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Provider(_) => StatusCode::BAD_GATEWAY,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -89,12 +112,35 @@ impl ApiError {
             Self::RegistrationClosed => "registration_closed",
             Self::UsernameTaken => "username_taken",
             Self::RateLimited { .. } => "rate_limited",
+            Self::NotFound => "not_found",
+            Self::UnknownSymbol => "unknown_symbol",
+            Self::Unsupported(_) => "unsupported",
+            Self::ProviderUnauthorized => "provider_unauthorized",
+            Self::ProviderRateLimited => "provider_rate_limited",
+            Self::Provider(_) => "provider_error",
             Self::Internal(_) => "internal",
         }
     }
 
     pub fn internal(err: impl Into<anyhow::Error>) -> Self {
         Self::Internal(err.into())
+    }
+
+    /// Occurrence-specific explanation sent as the problem's `detail`.
+    pub fn detail(&self) -> Option<String> {
+        match self {
+            Self::Unsupported(msg) | Self::Provider(msg) => Some(msg.clone()),
+            _ => None,
+        }
+    }
+
+    /// Seconds a client should wait before retrying, if known.
+    pub fn retry_after(&self) -> Option<u64> {
+        match self {
+            Self::RateLimited { retry_after_secs } => Some(*retry_after_secs),
+            Self::ProviderRateLimited => Some(PROVIDER_RETRY_AFTER_SECS),
+            _ => None,
+        }
     }
 }
 
@@ -106,8 +152,10 @@ impl From<sqlx::Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        if let Self::Internal(err) = &self {
-            tracing::error!(error = %format!("{err:#}"), "internal error");
+        match &self {
+            Self::Internal(err) => tracing::error!(error = %format!("{err:#}"), "internal error"),
+            Self::Provider(msg) => tracing::warn!(error = %msg, "market data provider failed"),
+            _ => {}
         }
         let status = self.status();
         let problem = Problem {
@@ -115,6 +163,7 @@ impl IntoResponse for ApiError {
             title: self.to_string(),
             status: status.as_u16(),
             code: self.code(),
+            detail: self.detail(),
             errors: match &self {
                 Self::Validation(errors) => errors.clone(),
                 _ => Vec::new(),
@@ -125,8 +174,8 @@ impl IntoResponse for ApiError {
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/problem+json"),
         );
-        if let Self::RateLimited { retry_after_secs } = self
-            && let Ok(v) = HeaderValue::from_str(&retry_after_secs.to_string())
+        if let Some(secs) = self.retry_after()
+            && let Ok(v) = HeaderValue::from_str(&secs.to_string())
         {
             res.headers_mut().insert(header::RETRY_AFTER, v);
         }

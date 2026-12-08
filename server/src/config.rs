@@ -96,8 +96,7 @@ pub struct Config {
     /// `CANDELA_JWT_SECRET`: HMAC key for access tokens.
     pub jwt_secret: Vec<u8>,
     /// `CANDELA_SECRET_KEY`: 32-byte key for encrypting provider credentials.
-    /// Optional until the market gateway lands; validated when present.
-    pub secret_key: Option<[u8; 32]>,
+    pub secret_key: [u8; 32],
     /// `CANDELA_REGISTRATION`, default `open`.
     pub registration: RegistrationMode,
     /// `CANDELA_TRUST_PROXY`: take the client IP from `X-Forwarded-For` (rate limiting).
@@ -113,7 +112,7 @@ impl fmt::Debug for Config {
             .field("public_url", &self.public_url.as_str())
             .field("database_url", &"<redacted>")
             .field("jwt_secret", &"<redacted>")
-            .field("secret_key", &self.secret_key.map(|_| "<redacted>"))
+            .field("secret_key", &"<redacted>")
             .field("registration", &self.registration)
             .field("trust_proxy", &self.trust_proxy)
             .field("smtp", &self.smtp)
@@ -193,7 +192,13 @@ impl Config {
         };
 
         let secret_key = match get("CANDELA_SECRET_KEY") {
-            None => None,
+            None => {
+                errors.push(
+                    "CANDELA_SECRET_KEY is required (openssl rand -base64 32); it encrypts users' provider keys"
+                        .into(),
+                );
+                None
+            }
             Some(raw) => match B64
                 .decode(raw.trim())
                 .ok()
@@ -249,6 +254,7 @@ impl Config {
             public_url,
             database_url,
             jwt_secret,
+            secret_key,
         ) {
             (
                 Some(bind),
@@ -257,6 +263,7 @@ impl Config {
                 Some(public_url),
                 Some(database_url),
                 Some(jwt_secret),
+                Some(secret_key),
             ) if errors.is_empty() => Ok(Self {
                 bind,
                 public_url,
@@ -332,6 +339,10 @@ mod tests {
         ("CANDELA_PUBLIC_URL", "https://candela.example.com/"),
         ("DATABASE_URL", "postgres://candela@localhost/candela"),
         ("CANDELA_JWT_SECRET", "0123456789abcdef0123456789abcdef"),
+        (
+            "CANDELA_SECRET_KEY",
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        ),
     ];
 
     #[test]
@@ -341,7 +352,7 @@ mod tests {
         assert_eq!(cfg.registration, RegistrationMode::Open);
         assert!(!cfg.trust_proxy);
         assert!(cfg.smtp.is_none());
-        assert!(cfg.secret_key.is_none());
+        assert_eq!(cfg.secret_key[31], 31);
         assert_eq!(
             cfg.link("/verify-email"),
             "https://candela.example.com/verify-email"
@@ -351,8 +362,9 @@ mod tests {
     #[test]
     fn reports_every_missing_variable() {
         let err = load(&[]).unwrap_err();
-        assert_eq!(err.0.len(), 3, "{err}");
+        assert_eq!(err.0.len(), 4, "{err}");
         let msg = err.to_string();
+        assert!(msg.contains("CANDELA_SECRET_KEY"));
         assert!(msg.contains("CANDELA_PUBLIC_URL"));
         assert!(msg.contains("DATABASE_URL"));
         assert!(msg.contains("CANDELA_JWT_SECRET"));

@@ -36,6 +36,10 @@ fn config(extra: &[(&str, &str)]) -> Config {
         ("CANDELA_PUBLIC_URL", "https://candela.test"),
         ("DATABASE_URL", "postgres://unused"),
         ("CANDELA_JWT_SECRET", "integration-test-secret-0123456789"),
+        (
+            "CANDELA_SECRET_KEY",
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        ),
     ];
     Config::from_lookup(|key| {
         extra

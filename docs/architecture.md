@@ -75,7 +75,7 @@ Schemas are owned by the server workstream; see `server/migrations`.
 ## API
 
 - REST under `/api/v1`, JSON, documented with OpenAPI (generated with `utoipa`, served at `/api/v1/openapi.json`).
-- WebSocket at `/api/v1/ws`: multiplexed subscriptions (`bars:{symbol}:{tf}`, `quotes:{symbol}`, `paper:{account}`, `alerts`).
+- WebSocket at `/api/v1/ws`: one multiplexed socket per client. Market data uses `subscribe`/`unsubscribe` messages per symbol with optional bar timeframes (see [api-market.md](api-market.md)); paper accounts and alerts will add their own messages on the same socket.
 - The web app and `candela-client` are generated or hand-written against that spec. **API changes go through the server workstream** and must update the spec.
 
 ## Security notes

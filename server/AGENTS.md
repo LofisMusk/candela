@@ -17,7 +17,8 @@ server/src/
   auth/            register, login, refresh, verify email, reset password, passkeys
   users/  watchlists/  layouts/  drawings/  scripts/
   paper/  journal/  alerts/  push/
-  market/          gateway: per-user provider instances, bar cache, WS fan-out
+  market/          gateway: provider keys (crypto, credentials), provider instances
+                   (providers), bar cache (cache), live bar aggregation (live), fan-out (hub)
   ws.rs            WebSocket multiplexer
 server/migrations/ NNNN_description.sql (forward-only)
 ```
@@ -41,4 +42,11 @@ server/migrations/ NNNN_description.sql (forward-only)
 ## Status
 
 - Done: env config validated at startup (`config.rs`), PostgreSQL pool + embedded migrations (`db.rs`, `migrations/0001_auth.sql`: `users`, `sessions`, `email_tokens`), auth under `/api/v1/auth` (register, verify-email, resend-verification, login by email or username, refresh with rotation and reuse detection, logout, forgot/reset password, me), SMTP or log mailer, in-memory per-IP and per-account rate limiting, OpenAPI at `/api/v1/openapi.json`. Client contract: [docs/api-auth.md](../docs/api-auth.md).
-- Not yet: passkeys (M3), CORS (the web app is served same-origin; add when needed), admin endpoints, market gateway.
+- Done (market gateway): `migrations/0002_market.sql` (`provider_credentials`, `bars_cache`, `bars_cache_ranges`); provider keys CRUD under `/api/v1/providers` (XChaCha20-Poly1305, row-bound associated data, masked responses); `GET /api/v1/bars` with the PostgreSQL bar cache (complete-range tracking, only closed bars stored, Alpaca → Yahoo fallback); `GET /api/v1/symbols` and `/symbols/resolve`; WebSocket `/api/v1/ws` with one upstream per symbol (one per user for Alpaca), server-side bars for every timeframe, reconnect with backoff. Client contract: [docs/api-market.md](../docs/api-market.md). Tests swap providers via `AppState::with_providers` and a mock `ProviderFactory`.
+- Not yet: passkeys (M3), CORS (the web app is served same-origin; add when needed), admin endpoints, Coinbase adapter, verifying keys with the provider on save, single-flight for concurrent identical history fetches, cache eviction (`bars_cache` grows with use), metrics.
+
+## Market gateway notes
+
+- `market::Gateway` owns the provider factory, the per-user instance cache (invalidated on key changes) and the `hub`. Keyed instances are cached per user; decrypt failures (changed `CANDELA_SECRET_KEY`) count as "no keys" and are logged.
+- `market::cache` keeps pure range logic (`missing`, `merge`, `cacheable_end`) separate from SQL; writes of one series are serialised with `pg_advisory_xact_lock`.
+- `market::hub`: never `.await` while holding its `std` mutex. Channels have generation ids so a stale `Subscription` drop never decrements a newer channel.

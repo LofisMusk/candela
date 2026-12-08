@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO provider_credentials (user_id, provider, environment, nonce, ciphertext, key_hint)\n         VALUES ($1, $2, $3, $4, $5, $6)\n         ON CONFLICT (user_id, provider) DO UPDATE SET\n             environment = EXCLUDED.environment, nonce = EXCLUDED.nonce,\n             ciphertext = EXCLUDED.ciphertext, key_hint = EXCLUDED.key_hint, updated_at = now()\n         RETURNING updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "provider_credentials",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bytea",
+        "Bytea",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4cae77013c930ce8df72a0710afb05b9abd25aef8c408b884b5168fc678f2625"
+}

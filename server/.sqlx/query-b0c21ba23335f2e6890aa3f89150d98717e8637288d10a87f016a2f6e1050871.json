@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT time, open, high, low, close, volume FROM bars_cache\n         WHERE symbol = $1 AND timeframe = $2 AND time >= $3 AND time < $4\n         ORDER BY time",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "time",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache",
+            "name": "time"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "open",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache",
+            "name": "open"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "high",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache",
+            "name": "high"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "low",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache",
+            "name": "low"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "close",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache",
+            "name": "close"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "volume",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache",
+            "name": "volume"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b0c21ba23335f2e6890aa3f89150d98717e8637288d10a87f016a2f6e1050871"
+}

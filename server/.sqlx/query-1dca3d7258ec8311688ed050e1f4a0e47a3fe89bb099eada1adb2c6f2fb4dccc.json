@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO bars_cache_ranges (symbol, timeframe, from_ms, to_ms) VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1dca3d7258ec8311688ed050e1f4a0e47a3fe89bb099eada1adb2c6f2fb4dccc"
+}

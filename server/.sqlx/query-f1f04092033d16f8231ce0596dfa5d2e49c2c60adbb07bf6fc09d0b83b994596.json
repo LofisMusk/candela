@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO bars_cache (symbol, timeframe, time, open, high, low, close, volume)\n             SELECT $1, $2, * FROM UNNEST($3::bigint[], $4::float8[], $5::float8[],\n                                          $6::float8[], $7::float8[], $8::float8[])\n             ON CONFLICT (symbol, timeframe, time) DO UPDATE SET\n                 open = EXCLUDED.open, high = EXCLUDED.high, low = EXCLUDED.low,\n                 close = EXCLUDED.close, volume = EXCLUDED.volume",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8Array",
+        "Float8Array",
+        "Float8Array",
+        "Float8Array",
+        "Float8Array",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1f04092033d16f8231ce0596dfa5d2e49c2c60adbb07bf6fc09d0b83b994596"
+}
