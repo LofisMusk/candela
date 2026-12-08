@@ -9,8 +9,19 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 candela-model.workspace = true
+candela-chart.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = ["HtmlCanvasElement", "Window", "Element"] }
+# WebGL2 fallback for browsers without WebGPU.
+wgpu = { workspace = true, features = ["webgl"] }
 
 [lints]
 workspace = true

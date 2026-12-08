@@ -17,7 +17,7 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 - [x] `market`: provider trait; Binance (no key needed) and Alpaca adapters; Yahoo fallback
 - [x] `server`: config, DB, migrations, auth (email + username + password, verification, reset), JWT + refresh
 - [ ] `server`: market gateway (history endpoint, WS ticks, bar cache)
-- [ ] `chart`: viewport, candles, volume, crosshair, scales, wgpu on WebGPU/WebGL2
+- [x] `chart`: viewport, candles, volume, crosshair, scales, wgpu on WebGPU/WebGL2
 - [x] `ta`: core functions (sma, ema, rma, wma, rsi, macd, bb, atr, stoch, vwap, …); the whole priority list from [pine.md](pine.md) is implemented
 - [x] `pine`: lexer, parser, AST (with spans and error recovery)
 - [x] `pine`: type checker, runtime for indicators (`plot*`, `input.*`, `ta.*`, `math.*`, `str.*`, `color.*`)
@@ -84,3 +84,8 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | Pine: loops | `for i = a to b by s`: `s` is a magnitude, direction comes from `a`/`b`, `b` is re-evaluated each iteration; `for…in` iterates tuples until arrays land. Provisional (overnight), confirm with owner |
 | Pine: limits | Defaults: 100 000 iterations per loop, 5 000 000 evaluation steps per bar, 500 ms per bar when the host sets a clock, `max_bars_back` 5000. Provisional (overnight), confirm with owner |
 | Pine: inputs and colours | Host input values are keyed by input index in source order; named colours use the public reference palette (`color.red` = `#FF5252`, …); `ta.vwap` anchors at the UTC day. Provisional (overnight), confirm with owner |
+| Chart text rendering | glyphon with an embedded monospace font (Hack, via the `epaint_default_fonts` crate) instead of the system UI font: tabular figures everywhere and identical output on the web, where wasm has no system fonts. Provisional (overnight), confirm with owner |
+| Chart defaults | Bar spacing 6 px, right offset 5 bars, price margins 10% top / 20% bottom, volume overlay in the bottom 20%, price axis at least 56 px; axis and crosshair times in UTC until exchange time zones are wired in. Provisional (overnight), confirm with owner |
+| Chart touch gestures | One finger pans, two fingers pinch-zoom; long press (500 ms within 8 px) shows the crosshair, which follows the finger and stays until a tap. Provisional (overnight), confirm with owner |
+| Chart GPU stack | wgpu 30 (the version glyphon 0.12 targets) with non-sRGB surface formats so blending matches browsers; the `demo` is an example target (`cargo run -p candela-chart --example demo`) so winit stays a dev-dependency. Provisional (overnight), confirm with owner |
+| Chart label colours | Crosshair labels: `text.primary` background with `bg.chart` text; last price label: candle colour with the light theme's `bg.chart` (white) text. Provisional (overnight), confirm with owner |
