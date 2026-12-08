@@ -1,0 +1,269 @@
+/* Auth screens: a dense centred form on desktop, a full-screen form on phones.
+   Flat tokens only (docs/design.md): no shadows, gradients or large radii. */
+
+.auth-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 100dvh;
+  padding: var(--space-6) var(--space-4);
+  background: var(--c-bg-chart);
+}
+
+.auth-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 340px;
+  padding: var(--space-6);
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+}
+
+.auth-brand {
+  font-weight: 600;
+  color: var(--c-text-secondary);
+}
+
+.auth-panel h1 {
+  font-size: 18px;
+}
+
+.auth-footer {
+  color: var(--c-text-secondary);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.auth-text {
+  margin: 0;
+  color: var(--c-text-secondary);
+}
+
+.auth-text strong {
+  color: var(--c-text-primary);
+  font-weight: 600;
+}
+
+/* Fields */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.field label {
+  color: var(--c-text-primary);
+}
+
+.field-control {
+  position: relative;
+  display: flex;
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-2);
+  background: var(--c-bg-chart);
+  color: var(--c-text-primary);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  font: inherit;
+}
+
+.field input:hover {
+  border-color: var(--c-text-secondary);
+}
+
+.field input:focus {
+  outline: none;
+  border-color: var(--c-accent);
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--c-down);
+}
+
+.field-control.has-toggle input {
+  padding-right: 56px;
+}
+
+.field-toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  min-width: 52px;
+  padding: 0 var(--space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--c-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.field-toggle:hover {
+  color: var(--c-text-primary);
+}
+
+.field-hint {
+  color: var(--c-text-secondary);
+  font-size: 12px;
+}
+
+.field-error {
+  color: var(--c-down);
+  font-size: 12px;
+}
+
+/* Buttons and messages */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--c-bg-hover);
+}
+
+.btn-primary {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background: var(--c-accent);
+  filter: brightness(1.1);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn-link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--c-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.auth-message {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--c-border);
+  border-left: 2px solid var(--c-text-secondary);
+  border-radius: var(--radius-control);
+}
+
+.auth-message.error {
+  border-left-color: var(--c-down);
+}
+
+.auth-message.success {
+  border-left-color: var(--c-up);
+}
+
+.auth-message p {
+  margin: 0;
+}
+
+.auth-message p + p,
+.auth-message p + .btn-link {
+  margin-top: var(--space-1);
+}
+
+.auth-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+input:focus-visible,
+.btn:focus-visible,
+.btn-link:focus-visible,
+.field-toggle:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+/* Phones: full-screen form, 44 px targets, safe areas. 16 px inputs stop iOS
+   Safari from zooming on focus. */
+
+.auth-page.auth-mobile {
+  justify-content: flex-start;
+  align-items: stretch;
+  padding: max(var(--space-6), env(safe-area-inset-top))
+    max(var(--space-4), env(safe-area-inset-right))
+    max(var(--space-4), env(safe-area-inset-bottom))
+    max(var(--space-4), env(safe-area-inset-left));
+  background: var(--c-bg-panel);
+}
+
+.auth-mobile .auth-panel {
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.auth-mobile .auth-panel h1 {
+  font-size: 22px;
+}
+
+.auth-mobile .field input,
+.auth-mobile .btn {
+  height: var(--size-touch-target);
+  font-size: 16px;
+}
+
+.auth-mobile .field-toggle,
+.auth-mobile .btn-link,
+.auth-mobile .auth-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-touch-target);
+}
+
+.auth-mobile .field-control.has-toggle input {
+  padding-right: 64px;
+}
+
+.auth-mobile .auth-footer {
+  margin-top: auto;
+  text-align: center;
+}

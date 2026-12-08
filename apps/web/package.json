@@ -13,7 +13,9 @@
     "build": "tsx scripts/generate-tokens.ts && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit && prettier --check ."
+    "lint": "tsc --noEmit && prettier --check .",
+    "gen:api": "tsx scripts/gen-api.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@solidjs/router": "^0.16.3",
@@ -21,10 +23,12 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
     "typescript": "~5.9.3",
     "vite": "^7.3.8",
-    "vite-plugin-solid": "^2.11.17"
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^5.1.2"
   }
 }

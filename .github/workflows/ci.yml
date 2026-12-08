@@ -45,7 +45,7 @@ jobs:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
   web:
-    name: Web (typecheck, build)
+    name: Web (typecheck, test, build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -59,6 +59,7 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm test
       - run: pnpm build
 
   # >>> app CI jobs: each app workstream adds its build/test job below

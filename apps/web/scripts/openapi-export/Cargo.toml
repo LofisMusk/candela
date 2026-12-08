@@ -1,0 +1,16 @@
+# Prints the server's OpenAPI document to stdout without a database, so
+# `pnpm gen:api` works offline. Deliberately not a workspace member: it only
+# exists for the web app's type generation. `scripts/gen-api.ts` copies the root
+# Cargo.lock next to this file before building, so versions match the workspace.
+[package]
+name = "candela-openapi-export"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+candela-server = { path = "../../../../server" }
+serde_json = "1"
+utoipa = "6"

@@ -1,0 +1,111 @@
+import { A, useNavigate } from "@solidjs/router";
+import { createEffect, createSignal, Show } from "solid-js";
+import { auth, isApiError } from "../api";
+import { AuthLayout, Field, Message, SubmitButton } from "../auth/components";
+import { createForm, errorMessage } from "../auth/form";
+import { sessionStatus } from "../auth/session";
+import {
+  checkEmail,
+  checkPassword,
+  checkUsername,
+  PASSWORD_MIN,
+  USERNAME_MAX,
+  USERNAME_MIN,
+} from "../auth/validate";
+import CheckInbox from "./CheckInbox";
+
+export default function Register() {
+  const navigate = useNavigate();
+  const form = createForm(
+    { email: "", username: "", password: "" },
+    { email: checkEmail, username: checkUsername, password: checkPassword },
+  );
+  const [sentTo, setSentTo] = createSignal<string | null>(null);
+
+  createEffect(() => {
+    if (sessionStatus() === "signed-in") navigate("/", { replace: true });
+  });
+
+  const onSubmit = (e: SubmitEvent) => {
+    e.preventDefault();
+    void form.submit(async ({ email, username, password }) => {
+      await auth.register(email.trim(), username, password);
+      setSentTo(email.trim());
+    });
+  };
+
+  const usernameTaken = () => isApiError(form.formError(), "username_taken");
+
+  return (
+    <Show
+      when={sentTo()}
+      fallback={
+        <AuthLayout
+          title="Create account"
+          footer={
+            <>
+              Already have an account? <A href="/login">Sign in</A>
+            </>
+          }
+        >
+          <form class="auth-form" onSubmit={onSubmit} noValidate>
+            <Show when={form.formError() && !usernameTaken()}>
+              <Message kind="error">
+                <p>{errorMessage(form.formError())}</p>
+              </Message>
+            </Show>
+            <Field
+              label="Email"
+              name="email"
+              type="email"
+              value={form.values().email}
+              onInput={form.set("email")}
+              autocomplete="email"
+              error={form.errors().email}
+              autofocus
+              plain
+            />
+            <Field
+              label="Username"
+              name="username"
+              value={form.values().username}
+              onInput={(v) => {
+                form.set("username")(v);
+                if (usernameTaken()) form.setFormError(null);
+              }}
+              autocomplete="username"
+              error={
+                form.errors().username ??
+                (usernameTaken() ? errorMessage(form.formError()) : undefined)
+              }
+              hint={`${USERNAME_MIN}–${USERNAME_MAX} characters: letters, digits, _ . -`}
+              plain
+            />
+            <Field
+              label="Password"
+              name="password"
+              type="password"
+              value={form.values().password}
+              onInput={form.set("password")}
+              autocomplete="new-password"
+              error={form.errors().password}
+              hint={`At least ${PASSWORD_MIN} characters`}
+            />
+            <SubmitButton pending={form.pending()} pendingLabel="Creating account">
+              Create account
+            </SubmitButton>
+          </form>
+        </AuthLayout>
+      }
+    >
+      {(email) => (
+        <CheckInbox
+          email={email()}
+          what="a link to verify your address"
+          validity="The link is valid for 24 hours."
+          resend={() => auth.resendVerification(email())}
+        />
+      )}
+    </Show>
+  );
+}
