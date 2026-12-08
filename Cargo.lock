@@ -213,6 +213,8 @@ name = "candela-chart"
 version = "0.0.1"
 dependencies = [
  "candela-model",
+ "chrono",
+ "serde_json",
 ]
 
 [[package]]

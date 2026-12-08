@@ -11,6 +11,10 @@ publish.workspace = true
 
 [dependencies]
 candela-model.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true
