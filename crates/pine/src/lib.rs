@@ -2,7 +2,7 @@
 //!
 //! Pipeline: an indentation-aware [`lex`]er and a [`parse`]r producing a
 //! span-annotated [`ast`]; [`compile`] type checks it and lowers it to a
-//! [`Program`]; a runtime executes the program bar by bar and returns a
+//! [`Program`]; a [`Runtime`] executes the program bar by bar and returns a
 //! [`ScriptOutput`] per bar update. See `crates/pine/AGENTS.md` for the design
 //! and status.
 //!
@@ -22,6 +22,7 @@ mod ir;
 mod lexer;
 mod output;
 mod parser;
+mod runtime;
 mod span;
 mod state;
 mod stdlib;
@@ -34,6 +35,7 @@ pub use output::{
     HostContext, InputInfo, InputKind, Limits, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError,
     ScriptInfo, ScriptOutput, SymInfo,
 };
+pub use runtime::{Clock, Runtime};
 pub use span::{Diagnostic, LineCol, LineIndex, Span};
 pub use types::{Lit, QType, Qual, Ty};
 
