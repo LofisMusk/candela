@@ -8,6 +8,8 @@
 //!   into pan, zoom and crosshair changes.
 //! - [`Chart::scene`] produces a [`Scene`]: pixel-snapped rectangles and text runs in
 //!   physical pixels. Everything up to here is unit-tested without a GPU.
+//! - [`Renderer`] draws a scene with wgpu; [`ChartSurface`] owns a window/canvas surface
+//!   and renders a chart on demand (only when it is dirty).
 //!
 //! See `crates/chart/AGENTS.md` for the design and current status.
 
@@ -18,6 +20,7 @@ pub mod input;
 pub mod keymap;
 pub mod layout;
 pub mod price_scale;
+pub mod render;
 pub mod scene;
 pub mod theme;
 pub mod ticks;
@@ -29,6 +32,7 @@ pub use input::{PointerButton, PointerEvent, PointerKind};
 pub use keymap::{Action, Key, Modifiers};
 pub use layout::{HitArea, Layout, Rect};
 pub use price_scale::{PriceScale, PriceScaleMode};
+pub use render::{ChartSurface, RenderError, Renderer};
 pub use scene::{Layer, RectPrim, Scene, TextAlign, TextPrim};
 pub use theme::{Color, Theme, ThemeKind};
 pub use time_scale::TimeScale;

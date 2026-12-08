@@ -12,9 +12,17 @@ publish.workspace = true
 [dependencies]
 candela-model.workspace = true
 chrono.workspace = true
+wgpu.workspace = true
+glyphon.workspace = true
+bytemuck.workspace = true
+epaint_default_fonts.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+winit.workspace = true
+pollster.workspace = true
+anyhow.workspace = true
 
 [lints]
 workspace = true

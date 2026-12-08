@@ -283,9 +283,20 @@ impl Chart {
         );
 
         // Axis labels.
+        // Tick labels hidden behind the last price / crosshair labels are skipped.
         let half = AXIS_FONT_SIZE / 2.0 + 1.0;
+        let covered: Vec<f64> = self
+            .last_price()
+            .map(|lp| lp.y)
+            .into_iter()
+            .chain(self.crosshair.as_ref().map(|c| c.y))
+            .map(|y| y.clamp(AXIS_LABEL_HEIGHT / 2.0, l.pane.h - AXIS_LABEL_HEIGHT / 2.0))
+            .collect();
         for t in &price_ticks {
-            if t.y >= half && t.y <= l.pane.h - half {
+            let hidden = covered
+                .iter()
+                .any(|&y| (y - t.y).abs() < (AXIS_LABEL_HEIGHT + AXIS_FONT_SIZE) / 2.0);
+            if !hidden && t.y >= half && t.y <= l.pane.h - half {
                 let x = l.price_axis.x + LABEL_PADDING_X;
                 p.text(
                     &mut base,
@@ -301,7 +312,11 @@ impl Chart {
         let time_y = l.time_axis.y + l.time_axis.h / 2.0;
         for t in &time_ticks {
             let hw = text_width(&t.label, AXIS_FONT_SIZE) / 2.0;
-            if t.x - hw >= 0.0 && t.x + hw <= l.pane.w {
+            let hidden = self.crosshair.as_ref().is_some_and(|c| {
+                let cw = text_width(&c.time_label, AXIS_FONT_SIZE) / 2.0 + LABEL_PADDING_X;
+                (c.x - t.x).abs() < cw + hw + LABEL_PADDING_X
+            });
+            if !hidden && t.x - hw >= 0.0 && t.x + hw <= l.pane.w {
                 p.text(
                     &mut base,
                     t.label.clone(),
