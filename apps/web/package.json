@@ -12,17 +12,19 @@
     "dev": "tsx scripts/generate-tokens.ts && vite",
     "build": "tsx scripts/generate-tokens.ts && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit && prettier --check .",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/sw",
+    "lint": "pnpm typecheck && prettier --check .",
     "gen:api": "tsx scripts/gen-api.ts",
     "test": "vitest run",
-    "wasm": "tsx scripts/build-wasm.ts"
+    "wasm": "tsx scripts/build-wasm.ts",
+    "icons": "tsx scripts/generate-icons.ts"
   },
   "dependencies": {
     "@solidjs/router": "^0.16.3",
     "solid-js": "^1.9.20"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^22.20.7",
     "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.2",

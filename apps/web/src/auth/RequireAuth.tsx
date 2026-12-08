@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from "@solidjs/router";
-import { Match, Switch, type ParentProps } from "solid-js";
+import { Match, Show, Switch, type ParentProps } from "solid-js";
+import { online } from "../pwa/network";
 import { resumeSession, sessionStatus } from "./session";
 import "./auth.css";
 
@@ -17,8 +18,22 @@ export default function RequireAuth(props: ParentProps) {
         <Navigate href={loginHref()} />
       </Match>
       <Match when={sessionStatus() === "unreachable"}>
-        <div class="page-center" role="alert">
-          <p class="muted">Cannot reach the server.</p>
+        <div class="page-center offline-state" role="alert">
+          <Show
+            when={online()}
+            fallback={
+              <>
+                <b>You are offline</b>
+                <p class="muted">
+                  Candela needs a connection to sign in and load market data. It
+                  reconnects by itself when you are back online.
+                </p>
+              </>
+            }
+          >
+            <b>Cannot reach the server</b>
+            <p class="muted">Check the connection or try again in a moment.</p>
+          </Show>
           <button type="button" class="btn" onClick={() => void resumeSession()}>
             Retry
           </button>

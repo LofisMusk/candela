@@ -1,0 +1,10 @@
+{
+  "$comment": "The service worker needs the WebWorker lib, which clashes with DOM: it is typechecked on its own (see `pnpm typecheck`).",
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "WebWorker"],
+    "types": []
+  },
+  "include": ["sw.ts"],
+  "exclude": []
+}

@@ -11,8 +11,14 @@
   overflow: hidden;
 }
 
+/* Landscape: only the chart. It stays inside the safe area so the Dynamic
+   Island and the home indicator never cover candles or axis labels; the
+   strips around it take the chart's own background so it still reads as
+   edge to edge. */
 .ms.full-chart {
-  padding: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  background: var(--c-bg-chart);
 }
 
 .ms-top {
@@ -215,4 +221,19 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-2);
+}
+
+.ms-start {
+  justify-content: flex-start;
+}
+
+.ms-note {
+  justify-content: flex-start;
+  padding-top: var(--space-2);
+  padding-bottom: var(--space-2);
+  color: var(--c-text-secondary);
+}
+
+.ms-note .icon {
+  color: var(--c-accent);
 }

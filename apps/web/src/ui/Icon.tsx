@@ -203,6 +203,27 @@ const PATHS = {
     </>
   ),
   back: () => <path d="M15 5l-7 7 7 7" />,
+  install: () => (
+    <>
+      <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5" />
+      <path d="M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3" />
+    </>
+  ),
+  /** The system share action (iOS: Share, then Add to Home Screen). */
+  share: () => (
+    <>
+      <path d="M12 3.5v11M8.5 7L12 3.5 15.5 7" />
+      <path d="M9 10H6.5v10h11V10H15" />
+    </>
+  ),
+  offline: () => (
+    <>
+      <path d="M2.5 9a14 14 0 0 1 4.2-2.6M10 5.6A14 14 0 0 1 21.5 9" />
+      <path d="M5.5 12.5a9 9 0 0 1 4-2.2M14.5 10.4a9 9 0 0 1 4 2.1" />
+      <path d="M9 16a4.5 4.5 0 0 1 6 0M12 19.5h0" />
+      <path d="M4 4l16 16" />
+    </>
+  ),
 } satisfies Record<string, () => JSX.Element>;
 
 export type IconName = keyof typeof PATHS;

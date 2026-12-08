@@ -1,20 +1,24 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
+import pwa from "./scripts/pwa-plugin";
 
 // The API (candela-server) listens on :8080; everything under /api is proxied
-// so the browser sees a single origin in dev, exactly like in production.
-export default defineConfig({
-  plugins: [solid()],
-  server: {
-    proxy: {
-      "/api": {
-        target: "http://localhost:8080",
-        changeOrigin: true,
-        ws: true,
-      },
-    },
+// so the browser sees a single origin in dev and preview, exactly like in
+// production.
+const proxy = {
+  "/api": {
+    target: "http://localhost:8080",
+    changeOrigin: true,
+    ws: true,
   },
+};
+
+export default defineConfig({
+  plugins: [solid(), pwa()],
+  server: { proxy },
+  // `pnpm build && pnpm preview` is the way to test the PWA (no service worker in dev).
+  preview: { proxy },
   build: {
     target: "es2022",
   },

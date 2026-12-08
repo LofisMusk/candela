@@ -1,6 +1,7 @@
 import { For, Match, Show, Switch, createSignal, onCleanup } from "solid-js";
 import { auth } from "../api";
 import { currentUser } from "../auth/session";
+import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import {
@@ -238,6 +239,31 @@ function More() {
           </For>
         </div>
       </section>
+      <Show when={canInstall() || iosCanAddToHomeScreen()}>
+        <section>
+          <h2>App</h2>
+          <Show
+            when={canInstall()}
+            fallback={
+              <div class="ms-row ms-note">
+                <Icon name="share" />
+                <span>
+                  To install, tap Share in Safari, then <b>Add to Home Screen</b>.
+                </span>
+              </div>
+            }
+          >
+            <button
+              type="button"
+              class="ms-row ms-start"
+              onClick={() => void promptInstall()}
+            >
+              <Icon name="install" />
+              Install app
+            </button>
+          </Show>
+        </section>
+      </Show>
       <section>
         <button type="button" class="ms-row ms-danger" onClick={() => void auth.logout()}>
           <Icon name="logout" />

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Temporary Candela icon (placeholder until the owner's logo is ready).
+       Replace this file and run `pnpm icons` to regenerate every size. -->
+  <rect width="512" height="512" fill="#131722"/>
+  <path d="M190 130v260" stroke="#787B86" stroke-width="20"/>
+  <rect x="150" y="190" width="80" height="150" rx="4" fill="#787B86"/>
+  <path d="M322 80v360" stroke="#2962FF" stroke-width="20"/>
+  <rect x="282" y="130" width="80" height="240" rx="4" fill="#2962FF"/>
+</svg>

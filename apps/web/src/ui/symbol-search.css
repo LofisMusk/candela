@@ -65,6 +65,11 @@
   font-size: 15px;
 }
 
+/* iOS Safari zooms the page into any focused field under 16px. */
+.fullscreen .ss-input {
+  font-size: 16px;
+}
+
 /* The whole header row is the field; no inner focus ring. */
 .ss-input:focus-visible {
   outline: none;
