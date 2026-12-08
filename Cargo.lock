@@ -429,11 +429,11 @@ dependencies = [
  "bytemuck",
  "candela-model",
  "chrono",
- "epaint_default_fonts",
  "glyphon",
  "pollster",
  "serde_json",
  "thiserror 2.0.21",
+ "ttf-parser",
  "wgpu",
  "winit",
 ]
@@ -1132,12 +1132,6 @@ name = "email_address"
 version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
-
-[[package]]
-name = "epaint_default_fonts"
-version = "0.33.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c4fbe202b6578d3d56428fa185cdf114a05e49da05f477b3c7f0fbb221f1862"
 
 [[package]]
 name = "equivalent"

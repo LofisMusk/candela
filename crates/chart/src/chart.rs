@@ -566,6 +566,37 @@ pub(crate) mod tests {
         c
     }
 
+    /// A hidden canvas (`display: none`, a collapsed panel) reports 0 x 0; nothing may panic.
+    #[test]
+    fn degenerate_sizes_do_not_panic() {
+        for (w, h) in [
+            (0.0, 0.0),
+            (0.0, 600.0),
+            (800.0, 0.0),
+            (1.0, 1.0),
+            (30.0, 20.0),
+        ] {
+            let mut c = Chart::new(w, h, 2.0);
+            c.set_bars(sample_bars(50));
+            c.reset_view();
+            let _ = c.scene();
+            c.pointer_move(crate::input::PointerEvent {
+                id: 1,
+                kind: crate::input::PointerKind::Mouse,
+                button: crate::input::PointerButton::Primary,
+                x: 5.0,
+                y: 5.0,
+                time_ms: 0.0,
+            });
+            c.wheel(5.0, 5.0, 0.0, -120.0, Default::default());
+            let _ = c.scene();
+            c.resize(800.0, 600.0, 2.0);
+            let _ = c.scene();
+            c.resize(0.0, 0.0, 2.0);
+            let _ = c.scene();
+        }
+    }
+
     #[test]
     fn set_bars_sorts_and_dedups() {
         let mut bars = sample_bars(5);

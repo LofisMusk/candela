@@ -1,0 +1,58 @@
+.chart-view {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--c-bg-chart);
+  overflow: hidden;
+}
+
+.chart-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+}
+
+.chart-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  color: var(--c-text-secondary);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* A 2 px indeterminate bar at the top while bars load. */
+.chart-loading {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chart-loading::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  background: var(--c-accent);
+  animation: chart-loading 1s linear infinite;
+}
+
+@keyframes chart-loading {
+  from {
+    left: -30%;
+  }
+  to {
+    left: 100%;
+  }
+}

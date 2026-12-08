@@ -173,6 +173,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/bars": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Historical bars, served from the shared cache where possible.
+     * @description Without `from`, returns the last `limit` bars before `to` (page backwards
+     *     by passing the oldest bar's `time` as the next `to`). With `from`, returns
+     *     the bars opening in `[from, to)`, at most `limit` (the most recent ones).
+     */
+    get: operations["bars"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/openapi.json": {
     parameters: {
       query?: never;
@@ -182,6 +204,102 @@ export interface paths {
     };
     /** The OpenAPI document. */
     get: operations["serve"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/providers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List providers and the caller's stored keys (masked). */
+    get: operations["list_providers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/providers/{provider}/credentials": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's stored keys for one provider (masked). */
+    get: operations["get"];
+    /**
+     * Store (or replace) the caller's keys for one provider.
+     * @description Streams that used the previous keys are closed (subscribers get a
+     *     `closed` status and resubscribe).
+     */
+    put: operations["save"];
+    post?: never;
+    /** Delete the caller's keys for one provider. Idempotent. */
+    delete: operations["delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/symbols": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find symbols across the providers available to the caller.
+     * @description Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys.
+     *     Exact ticker matches come first, then each provider's own ranking.
+     *     Providers that fail or time out are skipped.
+     */
+    get: operations["search"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/symbols/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Metadata of one symbol (name, tick size, timezone, session, data source). */
+    get: operations["resolve"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/ws": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Upgrade to the market WebSocket. */
+    get: operations["handler"];
     put?: never;
     post?: never;
     delete?: never;
@@ -216,6 +334,61 @@ export interface components {
       /** @example If the address can receive email, a message has been sent. */
       message: string;
     };
+    /**
+     * @description One OHLCV bar. `time` is the bar's open time (UTC ms); see
+     *     docs/data-providers.md#bar-time-conventions.
+     */
+    Bar: {
+      /** Format: double */
+      close: number;
+      /** Format: double */
+      high: number;
+      /** Format: double */
+      low: number;
+      /** Format: double */
+      open: number;
+      /**
+       * Format: int64
+       * @example 1765152000000
+       */
+      time: number;
+      /** Format: double */
+      volume: number;
+    };
+    /** @description Bars of one symbol and timeframe. */
+    BarsResponse: {
+      /** @description Oldest first. The last bar may still be forming. */
+      bars: components["schemas"]["Bar"][];
+      /**
+       * @description Where the data comes from; differs from `symbol` on fallback (e.g.
+       *     `YAHOO:AAPL` when the user has no Alpaca keys).
+       * @example YAHOO:AAPL
+       */
+      source: string;
+      /**
+       * @description The symbol as requested.
+       * @example ALPACA:AAPL
+       */
+      symbol: string;
+      /** @example 60 */
+      timeframe: string;
+    };
+    /** @description Stored keys, masked. The secret is never returned. */
+    CredentialsInfo: {
+      environment: components["schemas"]["KeyEnvironment"];
+      /**
+       * @description Start and end of the key id, e.g. `PKAB…7Q2X`.
+       * @example PKAB…7Q2X
+       */
+      key_hint: string;
+      /** @example ALPACA */
+      provider: string;
+      /**
+       * Format: int64
+       * @description Unix epoch milliseconds (UTC).
+       */
+      updated_at: number;
+    };
     EmailRequest: {
       /** @example trader@example.com */
       email: string;
@@ -229,6 +402,51 @@ export interface components {
       status: string;
       version: string;
     };
+    /** @description Static instrument metadata. */
+    Instrument: {
+      /**
+       * @description Base asset of pairs; omitted otherwise.
+       * @example BTC
+       */
+      base_currency?: string | null;
+      /** @example USDT */
+      currency: string;
+      /** @example BINANCE */
+      exchange: string;
+      /**
+       * @description `stock`, `fund`, `index`, `futures`, `forex`, `crypto`, `perpetual` or `other`.
+       * @example crypto
+       */
+      kind: string;
+      /** @example Bitcoin / TetherUS */
+      name: string;
+      /**
+       * @description Regular trading hours, e.g. `0930-1600:23456` or `24x7`.
+       * @example 24x7
+       */
+      session: string;
+      /**
+       * @description `PROVIDER:TICKER`.
+       * @example BINANCE:BTCUSDT
+       */
+      symbol: string;
+      /**
+       * Format: double
+       * @example 0.01
+       */
+      tick_size: number;
+      /**
+       * @description IANA timezone of the exchange.
+       * @example UTC
+       */
+      timezone: string;
+    };
+    /**
+     * @description Which kind of key a user registered. Alpaca serves asset metadata from the
+     *     trading API, whose host differs for paper and live keys.
+     * @enum {string}
+     */
+    KeyEnvironment: "live" | "paper";
     LoginRequest: {
       /**
        * @description Email address or username.
@@ -249,12 +467,57 @@ export interface components {
     Problem: {
       /** @description Stable error code, see [`ApiError::code`]. */
       code: string;
+      /** @description Human-readable explanation specific to this occurrence, if any. */
+      detail?: string | null;
       /** @description Field-level details for `validation_failed`. */
       errors?: components["schemas"]["FieldError"][];
       /** Format: int32 */
       status: number;
       title: string;
       /** @description Always `about:blank`. */
+      type: string;
+    };
+    /** @description A provider as shown in Settings → Data providers. */
+    ProviderEntry: {
+      /** @description The user can store API keys for it. */
+      accepts_keys: boolean;
+      /** @description Market data from this provider can be requested. */
+      available: boolean;
+      credentials?: components["schemas"]["CredentialsInfo"] | null;
+      /**
+       * @description Symbol prefix, e.g. `ALPACA`.
+       * @example ALPACA
+       */
+      id: string;
+      /** @example Alpaca */
+      name: string;
+      /** @description Data needs the user's own keys (without them, `ALPACA:` symbols fall back to Yahoo). */
+      requires_keys: boolean;
+    };
+    /** @description Top of the order book. */
+    Quote: {
+      /** Format: double */
+      ask: number;
+      /** Format: double */
+      ask_size: number;
+      /** Format: double */
+      bid: number;
+      /** Format: double */
+      bid_size: number;
+      /** Format: int64 */
+      time: number;
+    };
+    /**
+     * @description How fresh real-time data is: `{"type":"live"}` or
+     *     `{"type":"delayed","minutes":15}`.
+     */
+    Realtime: {
+      /**
+       * Format: int32
+       * @description Typical delay in minutes (only for `delayed`).
+       */
+      minutes?: number | null;
+      /** @description `live` or `delayed`. */
       type: string;
     };
     RefreshRequest: {
@@ -276,6 +539,43 @@ export interface components {
       password: string;
       /** @description The token from the emailed link. */
       token: string;
+    };
+    /** @description New keys for a provider; replaces any stored ones. */
+    SaveCredentialsRequest: {
+      environment?: components["schemas"]["KeyEnvironment"] | null;
+      /** @description API key id (Alpaca: `APCA-API-KEY-ID`). */
+      key_id: string;
+      /** @description API secret (Alpaca: `APCA-API-SECRET-KEY`). */
+      secret: string;
+    };
+    /** @description A symbol's metadata and where its data comes from. */
+    SymbolInfo: {
+      /** @description Metadata from `source` (its `symbol` is the source symbol). */
+      instrument: components["schemas"]["Instrument"];
+      /** @description Freshness of real-time data from `source`. */
+      realtime: components["schemas"]["Realtime"];
+      /**
+       * @description The data source (differs from `symbol` on fallback).
+       * @example ALPACA:AAPL
+       */
+      source: string;
+      /**
+       * @description The symbol as requested.
+       * @example ALPACA:AAPL
+       */
+      symbol: string;
+    };
+    /** @description A trade print. */
+    Tick: {
+      /** Format: double */
+      price: number;
+      /**
+       * Format: double
+       * @description 0 when the provider does not report it.
+       */
+      size: number;
+      /** Format: int64 */
+      time: number;
     };
     TokenRequest: {
       /** @description The token from the emailed link. */
@@ -351,7 +651,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -384,7 +684,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `email_not_verified` */
@@ -393,7 +693,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `rate_limited` */
@@ -402,7 +702,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -433,7 +733,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -462,7 +762,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -495,7 +795,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `email_not_verified` */
@@ -504,7 +804,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `rate_limited` */
@@ -513,7 +813,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -546,7 +846,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `username_taken` */
@@ -555,7 +855,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `validation_failed` */
@@ -564,7 +864,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `rate_limited` */
@@ -573,7 +873,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -606,7 +906,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -637,7 +937,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `validation_failed` */
@@ -646,7 +946,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `rate_limited` */
@@ -655,7 +955,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -686,7 +986,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
       /** @description `rate_limited` */
@@ -695,7 +995,110 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Problem"];
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  bars: {
+    parameters: {
+      query: {
+        /**
+         * @description `PROVIDER:TICKER`, e.g. `BINANCE:BTCUSDT`.
+         * @example BINANCE:BTCUSDT
+         */
+        symbol: string;
+        /**
+         * @description Pine notation: `1S`, `1`, `5`, `60`, `240`, `1D`, `1W`, `1M`.
+         * @example 60
+         */
+        timeframe: string;
+        /**
+         * @description Start (inclusive), UTC ms: bars opening at or after it. Omit to get the
+         *     last `limit` bars before `to`.
+         */
+        from?: number;
+        /** @description End (exclusive), UTC ms. Default: now (includes the forming bar). */
+        to?: number;
+        /** @description At most this many bars, the most recent ones. Default 1000, max 5000. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Bars, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BarsResponse"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_unauthorized`: the provider rejected the user's key */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unknown_symbol` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` or `unsupported` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_error` */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_rate_limited` (with `Retry-After`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
         };
       };
     };
@@ -711,6 +1114,331 @@ export interface operations {
     responses: {
       /** @description OpenAPI 3 document */
       200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  list_providers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every provider, in display order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProviderEntry"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Provider id, e.g. `ALPACA` */
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Stored keys, masked */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialsInfo"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: unknown provider or no keys stored */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: the provider takes no keys */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  save: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Provider id, e.g. `ALPACA` */
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveCredentialsRequest"];
+      };
+    };
+    responses: {
+      /** @description Saved; masked view */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CredentialsInfo"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: unknown provider */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Provider id, e.g. `ALPACA` */
+        provider: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted (or there were none) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: unknown provider */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: the provider takes no keys */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  search: {
+    parameters: {
+      query: {
+        /**
+         * @description Ticker or name, e.g. `btc` or `apple`.
+         * @example AAPL
+         */
+        q: string;
+        /** @description Search only this provider, e.g. `BINANCE`. */
+        provider?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Up to 50 instruments */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Instrument"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_error`: every provider failed */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  resolve: {
+    parameters: {
+      query: {
+        /**
+         * @description `PROVIDER:TICKER`.
+         * @example ALPACA:AAPL
+         */
+        symbol: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Instrument metadata */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SymbolInfo"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unknown_symbol` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_error` */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  handler: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Switching protocols; see docs/api-market.md for the message schema */
+      101: {
         headers: {
           [name: string]: unknown;
         };

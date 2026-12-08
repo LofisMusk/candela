@@ -15,7 +15,7 @@ chrono.workspace = true
 wgpu.workspace = true
 glyphon.workspace = true
 bytemuck.workspace = true
-epaint_default_fonts.workspace = true
+ttf-parser.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

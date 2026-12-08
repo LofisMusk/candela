@@ -1,0 +1,202 @@
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { Portal } from "solid-js/web";
+import { isApiError } from "../api";
+import type { Instrument } from "../api/types";
+import { searchSymbols } from "../market/api";
+import { splitSymbol } from "../market/format";
+import { addToWatchlist, watchlist } from "../state/workspace";
+import Icon from "./Icon";
+import "./symbol-search.css";
+
+export interface SymbolSearchProps {
+  /** Text typed on the chart that opened the dialog. */
+  initialQuery?: string;
+  /** Full screen with 44 px rows (phones). */
+  fullscreen?: boolean;
+  onPick: (symbol: string) => void;
+  onClose: () => void;
+}
+
+const DEBOUNCE_MS = 200;
+
+/** Symbol search (docs/design.md dialogs): type, arrow keys, Enter. */
+export default function SymbolSearch(props: SymbolSearchProps) {
+  let input!: HTMLInputElement;
+  const [query, setQuery] = createSignal(props.initialQuery ?? "");
+  const [results, setResults] = createSignal<Instrument[]>([]);
+  const [active, setActive] = createSignal(0);
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string>();
+
+  onMount(() => {
+    input.focus();
+    const len = input.value.length;
+    input.setSelectionRange(len, len);
+  });
+
+  createEffect(
+    on(query, (q) => {
+      const text = q.trim();
+      setError(undefined);
+      if (text === "") {
+        setResults([]);
+        setBusy(false);
+        return;
+      }
+      const abort = new AbortController();
+      setBusy(true);
+      const t = setTimeout(() => {
+        searchSymbols(text, abort.signal)
+          .then((r) => {
+            setResults(r);
+            setActive(0);
+          })
+          .catch((err: unknown) => {
+            if (abort.signal.aborted) return;
+            setResults([]);
+            setError(isApiError(err) ? err.message : "Search failed.");
+          })
+          .finally(() => {
+            if (!abort.signal.aborted) setBusy(false);
+          });
+      }, DEBOUNCE_MS);
+      onCleanup(() => {
+        clearTimeout(t);
+        abort.abort();
+      });
+    }),
+  );
+
+  const pick = (i: number) => {
+    const r = results()[i];
+    if (r) props.onPick(r.symbol);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    const n = results().length;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      props.onClose();
+    } else if (e.key === "ArrowDown" && n) {
+      e.preventDefault();
+      setActive((active() + 1) % n);
+    } else if (e.key === "ArrowUp" && n) {
+      e.preventDefault();
+      setActive((active() - 1 + n) % n);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pick(active());
+    }
+  };
+
+  return (
+    <Portal>
+      <div
+        class="ss-scrim"
+        onPointerDown={(e) => e.target === e.currentTarget && props.onClose()}
+      >
+        <div
+          class="ss-dialog"
+          classList={{ fullscreen: props.fullscreen }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Symbol search"
+        >
+          <div class="ss-head">
+            <Show when={props.fullscreen}>
+              <button
+                type="button"
+                class="ss-icon-btn"
+                aria-label="Back"
+                onClick={props.onClose}
+              >
+                <Icon name="back" />
+              </button>
+            </Show>
+            <Show when={!props.fullscreen}>
+              <Icon name="search" class="ss-search-icon" />
+            </Show>
+            <input
+              ref={input}
+              class="ss-input"
+              value={query()}
+              onInput={(e) => setQuery(e.currentTarget.value.toUpperCase())}
+              onKeyDown={onKey}
+              placeholder="Symbol, name or PROVIDER:TICKER"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck={false}
+              enterkeyhint="search"
+              role="combobox"
+              aria-expanded={results().length > 0}
+              aria-controls="ss-results"
+            />
+            <Show when={!props.fullscreen}>
+              <button
+                type="button"
+                class="ss-icon-btn"
+                aria-label="Close"
+                onClick={props.onClose}
+              >
+                <Icon name="close" />
+              </button>
+            </Show>
+          </div>
+          <ul class="ss-results" id="ss-results" role="listbox">
+            <For each={results()}>
+              {(r, i) => {
+                const { ticker } = splitSymbol(r.symbol);
+                const inList = () => watchlist().includes(r.symbol);
+                return (
+                  <li
+                    class="ss-row"
+                    classList={{ active: i() === active() }}
+                    role="option"
+                    aria-selected={i() === active()}
+                    onPointerMove={() => setActive(i())}
+                    onClick={() => pick(i())}
+                  >
+                    <span class="ss-badge">{ticker.slice(0, 1)}</span>
+                    <span class="ss-ticker">{ticker}</span>
+                    <span class="ss-name">{r.name}</span>
+                    <span class="ss-meta">
+                      {r.kind} · {r.exchange}
+                    </span>
+                    <button
+                      type="button"
+                      class="ss-icon-btn ss-add"
+                      disabled={inList()}
+                      aria-label={
+                        inList() ? "In watchlist" : `Add ${ticker} to watchlist`
+                      }
+                      title={inList() ? "In watchlist" : "Add to watchlist"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToWatchlist(r.symbol);
+                      }}
+                    >
+                      <Icon name={inList() ? "list" : "plus"} />
+                    </button>
+                  </li>
+                );
+              }}
+            </For>
+          </ul>
+          <Show when={error()}>
+            <p class="ss-empty">{error()}</p>
+          </Show>
+          <Show
+            when={!error() && !busy() && query().trim() !== "" && results().length === 0}
+          >
+            <p class="ss-empty">No symbols match “{query().trim()}”.</p>
+          </Show>
+          <Show when={query().trim() === ""}>
+            <p class="ss-empty">
+              Type a ticker or a name. Binance and Yahoo need no API keys.
+            </p>
+          </Show>
+        </div>
+      </div>
+    </Portal>
+  );
+}

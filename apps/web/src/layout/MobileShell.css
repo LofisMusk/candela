@@ -1,47 +1,218 @@
-.mobile-shell {
+/* Mobile layout (docs/design.md): content + bottom tab bar, 44 px targets,
+   safe-area insets, 100dvh. */
+.ms {
   display: flex;
   flex-direction: column;
   height: 100dvh;
+  background: var(--c-bg-panel);
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  overflow: hidden;
 }
-.ms-content {
-  flex: 1;
-  min-height: 0;
+
+.ms.full-chart {
+  padding: 0;
+}
+
+.ms-top {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: var(--c-bg-chart);
+  gap: 2px;
+  height: 48px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--c-border);
+  flex: none;
 }
+
+.ms-top h1 {
+  padding: 0 var(--space-2);
+  font-size: 17px;
+}
+
+.ms-spacer {
+  flex: 1;
+}
+
+.ms-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 15px;
+}
+
+.ms-btn:active:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+.ms-btn:disabled {
+  opacity: 0.4;
+}
+
+.ms-symbol {
+  font-weight: 600;
+}
+
+.ms-text-btn {
+  color: var(--c-accent);
+}
+
+.ms-chart {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.ms-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.ms-empty {
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  color: var(--c-text-secondary);
+  text-align: center;
+}
+
 .ms-tabs {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  background: var(--c-bg-toolbar);
-  border-top: 1px solid var(--c-border);
+  flex: none;
   padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--c-border);
+  background: var(--c-bg-panel);
 }
+
 .ms-tabs button {
-  min-height: var(--size-touch-target);
-  background: none;
-  border: 0;
-  color: var(--c-text-secondary);
-  font: inherit;
-  font-size: 12px;
-}
-.ms-tabs button.active {
-  color: var(--c-accent);
-}
-.ms-account {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 52px;
+  border: 0;
+  background: none;
+  color: var(--c-text-secondary);
+  font: inherit;
+  font-size: 10px;
+}
+
+.ms-tabs button.active {
+  color: var(--c-accent);
+}
+
+/* ---------- sheet ---------- */
+.ms-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.ms-sheet {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4)
+    calc(var(--space-4) + env(safe-area-inset-bottom));
+  background: var(--c-bg-panel);
+  border-top: 1px solid var(--c-border);
+  border-radius: 10px 10px 0 0;
+}
+
+.ms-sheet h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.ms-grab {
+  align-self: center;
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--c-border);
+}
+
+.ms-tf-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: var(--space-2);
 }
-.ms-account button {
-  min-height: var(--size-touch-target);
-  padding: 0 var(--space-4);
-  background: none;
+
+.ms-tf-grid button,
+.ms-seg button {
+  height: 44px;
   border: 1px solid var(--c-border);
   border-radius: var(--radius-control);
+  background: none;
   color: var(--c-text-primary);
   font: inherit;
-  font-size: 16px;
+  font-size: 15px;
+}
+
+.ms-tf-grid button.active,
+.ms-seg button.active {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+/* ---------- more ---------- */
+.ms-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.ms-more h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+
+.ms-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 15px;
+  justify-content: space-between;
+}
+
+.ms-danger {
+  justify-content: flex-start;
+  color: var(--c-down);
+}
+
+.ms-seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
 }

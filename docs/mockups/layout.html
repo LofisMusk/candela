@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candela: layout preview</title>
+<style>
+/* Static layout preview. Tokens mirror docs/design-tokens.json. Not production code. */
+:root, [data-theme="dark"] {
+  --bg-chart:#0F0F0F; --bg-panel:#131722; --bg-toolbar:#131722; --bg-hover:#2A2E39;
+  --border:#2A2E39; --text:#D1D4DC; --text-2:#787B86; --accent:#2962FF;
+  --up:#089981; --down:#F23645; --grid:#1E222D; --crosshair:#9598A1; --page:#0B0B0B;
+}
+[data-theme="light"] {
+  --bg-chart:#FFFFFF; --bg-panel:#FFFFFF; --bg-toolbar:#FFFFFF; --bg-hover:#F0F3FA;
+  --border:#E0E3EB; --text:#131722; --text-2:#6A6D78; --accent:#2962FF;
+  --up:#089981; --down:#F23645; --grid:#F0F3FA; --crosshair:#9598A1; --page:#E9ECF2;
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+html, body { height:100%; }
+body { font:13px/1.3 system-ui,-apple-system,"Segoe UI Variable","Segoe UI",Cantarell,Inter,sans-serif;
+  color:var(--text); background:var(--page); font-variant-numeric:tabular-nums; overflow:hidden; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+svg.i { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.num { font-variant-numeric:tabular-nums; }
+.up { color:var(--up); } .down { color:var(--down); } .muted { color:var(--text-2); }
+
+/* preview switcher (not part of the app) */
+#switch { position:fixed; z-index:100; right:12px; bottom:12px; display:flex; gap:2px; padding:3px;
+  background:var(--bg-panel); border:1px solid var(--border); border-radius:6px; box-shadow:0 1px 2px rgba(0,0,0,.25); }
+#switch button { padding:5px 10px; border-radius:4px; color:var(--text-2); }
+#switch button.on { background:var(--bg-hover); color:var(--text); }
+
+/* ---------- desktop ---------- */
+#desktop { display:grid; height:100vh; background:var(--border); gap:1px;
+  grid-template-columns:52px 1fr 330px 46px; grid-template-rows:38px 1fr 230px; }
+.tb { background:var(--bg-toolbar); display:flex; align-items:center; }
+#top { grid-column:1 / -1; padding:0 6px; gap:2px; }
+.btn { height:30px; min-width:30px; padding:0 7px; display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:4px; white-space:nowrap; }
+.btn:hover { background:var(--bg-hover); }
+.btn.on { color:var(--accent); }
+.sep { width:1px; height:22px; background:var(--border); margin:0 4px; }
+.sym { font-weight:600; }
+.avatar { width:26px; height:26px; border-radius:50%; background:var(--bg-hover); display:grid; place-items:center; font-size:11px; font-weight:600; margin-right:4px; }
+.spacer { flex:1; }
+#left { flex-direction:column; padding:6px 0; gap:2px; }
+#left .btn { width:38px; height:38px; position:relative; }
+#left .btn.grp::after { content:""; position:absolute; right:3px; bottom:3px; border:3px solid transparent; border-right-color:var(--text-2); border-bottom-color:var(--text-2); }
+#left .hsep { width:28px; height:1px; background:var(--border); margin:4px 0; }
+#center { display:flex; flex-direction:column; background:var(--bg-chart); min-width:0; min-height:0; }
+.chartwrap { position:relative; flex:1; min-height:0; }
+.chartwrap canvas { position:absolute; inset:0; width:100%; height:100%; }
+.status { position:absolute; left:8px; top:6px; display:flex; flex-direction:column; gap:3px; pointer-events:none; font-size:12px; }
+.status .l1 { display:flex; gap:8px; align-items:baseline; }
+.status .l1 b { font-size:14px; font-weight:600; }
+.status .ind { display:flex; gap:6px; color:var(--text-2); }
+.status .ind span.v { color:#2962FF; }
+#range { height:30px; border-top:1px solid var(--border); display:flex; align-items:center; padding:0 6px; gap:2px; font-size:12px; background:var(--bg-chart); }
+#range .btn { height:24px; padding:0 6px; }
+#right { background:var(--bg-panel); display:flex; flex-direction:column; min-height:0; grid-row:2 / 4; grid-column:3; }
+.phead { height:38px; display:flex; align-items:center; padding:0 6px 0 12px; gap:2px; border-bottom:1px solid var(--border); font-weight:600; }
+table.wl { width:100%; border-collapse:collapse; font-size:13px; }
+table.wl th { font-weight:400; color:var(--text-2); font-size:11px; text-align:right; padding:6px 10px 4px; }
+table.wl th:first-child, table.wl td:first-child { text-align:left; padding-left:12px; }
+table.wl td { text-align:right; padding:0 8px; height:30px; white-space:nowrap; }
+table.grid td, .acct b { white-space:nowrap; }
+table.wl tr.row:hover td { background:var(--bg-hover); }
+table.wl tr.sel td { background:var(--bg-hover); }
+table.wl tr.sec td { color:var(--text-2); font-size:11px; letter-spacing:.04em; height:26px; text-align:left; }
+.dot { display:inline-block; width:16px; height:16px; border-radius:50%; vertical-align:-3px; margin-right:6px; font-size:9px; line-height:16px; text-align:center; color:#fff; font-weight:600; }
+.details { border-top:1px solid var(--border); padding:12px; display:flex; flex-direction:column; gap:6px; }
+.details .px { font-size:26px; font-weight:600; }
+.kv { display:grid; grid-template-columns:1fr auto; row-gap:5px; font-size:12px; margin-top:6px; }
+.kv span:nth-child(odd) { color:var(--text-2); }
+.bar { height:4px; background:var(--bg-hover); border-radius:2px; position:relative; margin-top:2px; }
+.bar i { position:absolute; top:-2px; width:2px; height:8px; background:var(--text); }
+#rail { grid-row:2 / 4; grid-column:4; flex-direction:column; padding:6px 0; gap:4px; }
+#rail .btn { width:38px; height:38px; }
+#rail .btn.on { background:var(--bg-hover); color:var(--accent); }
+#bottom { grid-column:1 / 3; background:var(--bg-panel); display:flex; flex-direction:column; min-height:0; }
+.tabs { height:36px; display:flex; align-items:center; gap:2px; padding:0 6px; border-bottom:1px solid var(--border); }
+.tabs .btn { height:28px; }
+.tabs .btn.cur { color:var(--text); box-shadow:inset 0 -2px 0 var(--accent); border-radius:0; }
+.tabs .btn:not(.cur) { color:var(--text-2); }
+.acct { display:flex; gap:24px; padding:10px 12px; border-bottom:1px solid var(--border); font-size:12px; }
+.acct div span { display:block; color:var(--text-2); font-size:11px; margin-bottom:2px; }
+.acct div b { font-weight:600; font-size:13px; }
+table.grid { width:100%; border-collapse:collapse; font-size:12px; }
+table.grid th { text-align:left; font-weight:400; color:var(--text-2); padding:6px 12px; border-bottom:1px solid var(--border); font-size:11px; }
+table.grid td { padding:0 12px; height:30px; border-bottom:1px solid var(--border); }
+table.grid .r { text-align:right; }
+.chip { display:inline-block; padding:1px 6px; border-radius:4px; font-size:11px; font-weight:600; }
+.chip.long { background:color-mix(in srgb, var(--up) 18%, transparent); color:var(--up); }
+.chip.short { background:color-mix(in srgb, var(--down) 18%, transparent); color:var(--down); }
+
+/* ---------- mobile ---------- */
+#mobile { display:none; height:100vh; overflow:auto; padding:24px; gap:28px; justify-content:center; align-items:flex-start; flex-wrap:wrap; }
+.phone-col { display:flex; flex-direction:column; align-items:center; gap:10px; }
+.phone-col > .cap { color:var(--text-2); font-size:12px; }
+.phone { width:390px; height:844px; border-radius:44px; border:10px solid #000; background:var(--bg-panel); position:relative; overflow:hidden; display:flex; flex-direction:column; }
+.sbar { height:47px; flex:none; display:flex; align-items:flex-end; justify-content:space-between; padding:0 28px 6px 36px; font-weight:600; font-size:15px; }
+.mtop { height:48px; flex:none; display:flex; align-items:center; padding:0 8px; gap:2px; border-bottom:1px solid var(--border); }
+.mtop .btn { height:44px; min-width:44px; }
+.mtop h1 { font-size:17px; font-weight:600; padding:0 8px; }
+.mbody { flex:1; min-height:0; position:relative; overflow:hidden; }
+.mtabs { flex:none; height:83px; padding-bottom:34px; display:grid; grid-template-columns:repeat(5,1fr); border-top:1px solid var(--border); background:var(--bg-panel); }
+.mtabs button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:10px; color:var(--text-2); }
+.mtabs button.on { color:var(--accent); }
+.mtabs svg.i { width:24px; height:24px; }
+.home { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); width:134px; height:5px; border-radius:3px; background:var(--text); opacity:.8; }
+.mlist .mrow { display:flex; align-items:center; height:60px; padding:0 16px; border-bottom:1px solid var(--border); gap:12px; }
+.mlist .mrow .nm { flex:1; min-width:0; }
+.mlist .mrow .nm b { display:block; font-weight:600; font-size:15px; }
+.mlist .mrow .nm span { font-size:12px; color:var(--text-2); }
+.mlist .mrow .q { text-align:right; }
+.mlist .mrow .q b { display:block; font-size:15px; font-weight:500; }
+.pill { display:inline-block; min-width:68px; padding:3px 6px; border-radius:4px; color:#fff; font-size:13px; font-weight:600; text-align:right; }
+.seg { display:flex; gap:6px; padding:10px 16px; overflow:hidden; border-bottom:1px solid var(--border); }
+.seg button { height:32px; padding:0 12px; border-radius:4px; border:1px solid var(--border); color:var(--text-2); white-space:nowrap; }
+.seg button.on { color:var(--text); background:var(--bg-hover); border-color:var(--bg-hover); }
+.mchart { position:absolute; inset:0; background:var(--bg-chart); }
+.mchart canvas { position:absolute; inset:0; width:100%; height:100%; }
+.mfab { position:absolute; right:12px; bottom:12px; display:flex; flex-direction:column; gap:8px; }
+.mfab button { width:44px; height:44px; border-radius:6px; background:var(--bg-panel); border:1px solid var(--border); display:grid; place-items:center; }
+.mquick { position:absolute; left:0; right:0; bottom:0; display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:8px 12px; background:var(--bg-panel); border-top:1px solid var(--border); }
+.mquick button { height:44px; border-radius:4px; color:#fff; font-weight:600; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:12px; line-height:1.2; }
+.mquick button b { font-size:15px; }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--bg-panel); border-top:1px solid var(--border); border-radius:10px 10px 0 0; padding:8px 16px 16px; display:flex; flex-direction:column; gap:12px; box-shadow:0 -1px 0 var(--border); }
+.scrim { position:absolute; inset:0; background:rgba(0,0,0,.45); }
+.grab { width:36px; height:5px; border-radius:3px; background:var(--border); align-self:center; }
+.field { display:flex; flex-direction:column; gap:4px; }
+.field label { font-size:12px; color:var(--text-2); }
+.field .in { height:44px; border:1px solid var(--border); border-radius:4px; display:flex; align-items:center; padding:0 12px; font-size:15px; justify-content:space-between; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.toggle2 { display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--border); border-radius:4px; overflow:hidden; }
+.toggle2 button { height:40px; font-weight:600; }
+.toggle2 .buy { background:var(--up); color:#fff; }
+.cta { height:48px; border-radius:4px; background:var(--up); color:#fff; font-weight:600; font-size:15px; }
+.mpos { padding:12px 16px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
+.msum { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border); }
+.msum span { display:block; font-size:12px; color:var(--text-2); }
+.msum b { font-size:17px; font-weight:600; }
+.acctsel { display:flex; align-items:center; gap:6px; padding:0 8px; font-weight:600; font-size:17px; }
+.mstatus { position:absolute; left:10px; top:8px; font-size:12px; pointer-events:none; }
+.mstatus b { font-size:13px; }
+</style>
+</head>
+<body>
+
+<!-- ================= DESKTOP ================= -->
+<div id="desktop">
+  <div id="top" class="tb">
+    <div class="avatar">MK</div>
+    <button class="btn sym"><svg class="i"><use href="#i-search"/></svg>BTCUSDT</button>
+    <button class="btn" title="Compare or add symbol"><svg class="i"><use href="#i-plus-circle"/></svg></button>
+    <div class="sep"></div>
+    <button class="btn">1m</button><button class="btn">5m</button><button class="btn">15m</button>
+    <button class="btn">1h</button><button class="btn">4h</button><button class="btn on">D</button>
+    <button class="btn">W</button><button class="btn"><svg class="i" style="width:12px"><use href="#i-chev"/></svg></button>
+    <div class="sep"></div>
+    <button class="btn" title="Chart type"><svg class="i"><use href="#i-candles"/></svg></button>
+    <div class="sep"></div>
+    <button class="btn"><svg class="i"><use href="#i-fx"/></svg>Indicators</button>
+    <button class="btn" title="Indicator templates"><svg class="i"><use href="#i-grid"/></svg></button>
+    <div class="sep"></div>
+    <button class="btn"><svg class="i"><use href="#i-bell"/></svg>Alert</button>
+    <button class="btn"><svg class="i"><use href="#i-replay"/></svg>Replay</button>
+    <div class="sep"></div>
+    <button class="btn" title="Undo"><svg class="i"><use href="#i-undo"/></svg></button>
+    <button class="btn" title="Redo"><svg class="i"><use href="#i-redo"/></svg></button>
+    <div class="spacer"></div>
+    <button class="btn">Crypto daily<svg class="i" style="width:12px"><use href="#i-chev"/></svg></button>
+    <div class="sep"></div>
+    <button class="btn" title="Chart settings"><svg class="i"><use href="#i-gear"/></svg></button>
+    <button class="btn" title="Fullscreen (Shift+F)"><svg class="i"><use href="#i-full"/></svg></button>
+    <button class="btn" title="Screenshot (Alt+S)"><svg class="i"><use href="#i-camera"/></svg></button>
+  </div>
+
+  <div id="left" class="tb">
+    <button class="btn on grp" title="Cross"><svg class="i"><use href="#i-cross"/></svg></button>
+    <button class="btn grp" title="Trend line (Alt+T)"><svg class="i"><use href="#i-trend"/></svg></button>
+    <button class="btn grp" title="Fib retracement (Alt+F)"><svg class="i"><use href="#i-fib"/></svg></button>
+    <button class="btn grp" title="Patterns"><svg class="i"><use href="#i-pattern"/></svg></button>
+    <button class="btn grp" title="Shapes"><svg class="i"><use href="#i-rect"/></svg></button>
+    <button class="btn grp" title="Text"><svg class="i"><use href="#i-text"/></svg></button>
+    <button class="btn grp" title="Long / short position"><svg class="i"><use href="#i-position"/></svg></button>
+    <button class="btn" title="Measure"><svg class="i"><use href="#i-ruler"/></svg></button>
+    <button class="btn" title="Zoom in"><svg class="i"><use href="#i-zoom"/></svg></button>
+    <div class="hsep"></div>
+    <button class="btn" title="Magnet"><svg class="i"><use href="#i-magnet"/></svg></button>
+    <button class="btn" title="Lock drawings"><svg class="i"><use href="#i-lock"/></svg></button>
+    <button class="btn" title="Hide drawings"><svg class="i"><use href="#i-eye"/></svg></button>
+    <div class="hsep"></div>
+    <button class="btn" title="Remove drawings"><svg class="i"><use href="#i-trash"/></svg></button>
+  </div>
+
+  <div id="center">
+    <div class="chartwrap" id="dchartwrap">
+      <canvas id="dchart"></canvas>
+      <div class="status">
+        <div class="l1"><b>Bitcoin / TetherUS · 1D · Binance</b>
+          <span class="muted">O</span><span id="s-o" class="up">0</span>
+          <span class="muted">H</span><span id="s-h" class="up">0</span>
+          <span class="muted">L</span><span id="s-l" class="up">0</span>
+          <span class="muted">C</span><span id="s-c" class="up">0</span>
+          <span id="s-ch" class="up"></span></div>
+        <div class="ind">EMA 21 close <span class="v" style="color:#F7A600" id="s-ema"></span></div>
+        <div class="ind">Vol <span class="v" style="color:var(--text)" id="s-vol"></span></div>
+      </div>
+    </div>
+    <div id="range">
+      <button class="btn">1D</button><button class="btn">5D</button><button class="btn">1M</button><button class="btn">3M</button>
+      <button class="btn on">6M</button><button class="btn">YTD</button><button class="btn">1Y</button><button class="btn">5Y</button><button class="btn">All</button>
+      <div class="sep"></div><button class="btn" title="Go to date (Alt+G)"><svg class="i" style="width:15px"><use href="#i-cal"/></svg></button>
+      <div class="spacer"></div>
+      <span class="muted" style="padding:0 6px">14:32:11 (UTC)</span>
+      <div class="sep"></div>
+      <button class="btn">%</button><button class="btn">log</button><button class="btn on">auto</button>
+    </div>
+  </div>
+
+  <div id="right">
+    <div class="phead">Watchlist <svg class="i" style="width:12px;margin-left:4px"><use href="#i-chev"/></svg>
+      <div class="spacer"></div>
+      <button class="btn" title="Add symbol"><svg class="i"><use href="#i-plus"/></svg></button>
+      <button class="btn" title="More"><svg class="i"><use href="#i-dots"/></svg></button></div>
+    <div style="overflow:auto;flex:1">
+      <table class="wl">
+        <thead><tr><th>Symbol</th><th>Last</th><th>Chg</th><th>Chg%</th></tr></thead>
+        <tbody id="wl"></tbody>
+      </table>
+    </div>
+    <div class="details">
+      <div style="display:flex;align-items:center;gap:6px"><span class="dot" style="background:#F7931A">₿</span><b>BTCUSDT</b><span class="muted">Binance · Spot</span></div>
+      <div><span class="px num" id="d-px">0</span> <span class="muted">USDT</span></div>
+      <div id="d-ch" class="up num">+0</div>
+      <div class="muted" style="font-size:11px">Market open · real-time</div>
+      <div class="kv">
+        <span>Volume</span><span id="d-vol">0</span>
+        <span>Day's range</span><span id="d-rng">0</span>
+      </div>
+      <div class="bar"><i style="left:62%"></i></div>
+      <div class="kv">
+        <span>52-week range</span><span id="d-52">0</span>
+      </div>
+      <div class="bar"><i style="left:78%"></i></div>
+    </div>
+  </div>
+
+  <div id="rail" class="tb">
+    <button class="btn on" title="Watchlist"><svg class="i"><use href="#i-list"/></svg></button>
+    <button class="btn" title="Alerts"><svg class="i"><use href="#i-bell"/></svg></button>
+    <button class="btn" title="Object tree"><svg class="i"><use href="#i-layers"/></svg></button>
+    <button class="btn" title="Journal"><svg class="i"><use href="#i-book"/></svg></button>
+    <button class="btn" title="Calendar"><svg class="i"><use href="#i-cal"/></svg></button>
+    <div class="spacer"></div>
+    <button class="btn" title="Notifications"><svg class="i"><use href="#i-inbox"/></svg></button>
+    <button class="btn" title="Help"><svg class="i"><use href="#i-help"/></svg></button>
+  </div>
+
+  <div id="bottom">
+    <div class="tabs">
+      <button class="btn">Pine Editor</button>
+      <button class="btn">Strategy Tester</button>
+      <button class="btn cur">Paper Trading</button>
+      <button class="btn">Journal</button>
+      <div class="spacer"></div>
+      <button class="btn">Main account · USD<svg class="i" style="width:12px"><use href="#i-chev"/></svg></button>
+      <div class="sep"></div>
+      <button class="btn" title="Maximize"><svg class="i"><use href="#i-full"/></svg></button>
+      <button class="btn" title="Collapse"><svg class="i" style="transform:rotate(0deg)"><use href="#i-chev"/></svg></button>
+    </div>
+    <div class="acct">
+      <div><span>Balance</span><b class="num">102 418.55</b></div>
+      <div><span>Equity</span><b class="num">104 902.10</b></div>
+      <div><span>Unrealized P&amp;L</span><b class="num up">+2 483.55</b></div>
+      <div><span>Realized P&amp;L</span><b class="num up">+2 418.55</b></div>
+      <div><span>Margin used</span><b class="num">9 744.21</b></div>
+      <div><span>Free margin</span><b class="num">95 157.89</b></div>
+      <div><span>Leverage</span><b class="num">5×</b></div>
+      <div class="spacer"></div>
+      <div style="display:flex;gap:2px;align-items:center">
+        <button class="btn" style="border:1px solid var(--border)">Positions 3</button>
+        <button class="btn muted">Orders 2</button><button class="btn muted">History</button>
+      </div>
+    </div>
+    <div style="overflow:auto;flex:1">
+      <table class="grid">
+        <thead><tr><th>Symbol</th><th>Side</th><th class="r">Qty</th><th class="r">Avg price</th><th class="r">Last</th><th class="r">Unrealized P&amp;L</th><th class="r">P&amp;L %</th><th class="r">TP</th><th class="r">SL</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>BTCUSDT</td><td><span class="chip long">LONG</span></td><td class="r">0.420</td><td class="r">93 112.40</td><td class="r" id="p-last">0</td><td class="r up">+1 865.22</td><td class="r up">+4.77%</td><td class="r">102 000.00</td><td class="r">89 500.00</td><td class="r"><button class="btn muted">Close</button></td></tr>
+          <tr><td>ETHUSDT</td><td><span class="chip short">SHORT</span></td><td class="r">3.000</td><td class="r">3 702.15</td><td class="r">3 498.70</td><td class="r up">+610.35</td><td class="r up">+5.50%</td><td class="r">3 300.00</td><td class="r">3 820.00</td><td class="r"><button class="btn muted">Close</button></td></tr>
+          <tr><td>AAPL</td><td><span class="chip long">LONG</span></td><td class="r">25</td><td class="r">231.08</td><td class="r">230.68</td><td class="r down">−10.02</td><td class="r down">−0.17%</td><td class="r muted">—</td><td class="r">222.00</td><td class="r"><button class="btn muted">Close</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ================= MOBILE ================= -->
+<div id="mobile">
+  <div class="phone-col"><div class="phone">
+    <div class="sbar"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="mtop"><h1>Crypto</h1><svg class="i" style="width:14px"><use href="#i-chev"/></svg><div class="spacer"></div>
+      <button class="btn"><svg class="i"><use href="#i-search"/></svg></button><button class="btn"><svg class="i"><use href="#i-plus"/></svg></button></div>
+    <div class="seg"><button class="on">Crypto</button><button>US stocks</button><button>Futures</button><button>FX</button></div>
+    <div class="mbody mlist" id="mwl"></div>
+    <div class="mtabs" data-on="0"></div><div class="home"></div>
+  </div><div class="cap">Watchlist</div></div>
+
+  <div class="phone-col"><div class="phone">
+    <div class="sbar"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="mtop">
+      <button class="btn" style="font-weight:600;font-size:15px;padding:0 6px">BTCUSDT<svg class="i" style="width:12px"><use href="#i-chev"/></svg></button>
+      <button class="btn" style="font-size:15px">1D</button>
+      <div class="spacer"></div>
+      <button class="btn"><svg class="i"><use href="#i-candles"/></svg></button>
+      <button class="btn"><svg class="i"><use href="#i-fx"/></svg></button>
+      <button class="btn"><svg class="i"><use href="#i-bell"/></svg></button>
+    </div>
+    <div class="mbody">
+      <div class="mchart" style="bottom:60px"><canvas id="mchart"></canvas>
+        <div class="mstatus"><b id="m-c">0</b> <span id="m-ch" class="up"></span><br><span class="muted">EMA 21</span> <span style="color:#F7A600" id="m-ema"></span></div>
+        <div class="mfab"><button title="Drawing tools"><svg class="i"><use href="#i-trend"/></svg></button></div>
+      </div>
+      <div class="mquick">
+        <button style="background:var(--down)"><span>SELL</span><b id="m-bid">0</b></button>
+        <button style="background:var(--up)"><span>BUY</span><b id="m-ask">0</b></button>
+      </div>
+    </div>
+    <div class="mtabs" data-on="1"></div><div class="home"></div>
+  </div><div class="cap">Chart (landscape = full-screen chart)</div></div>
+
+  <div class="phone-col"><div class="phone">
+    <div class="sbar"><span>9:41</span><span>●●● ▮</span></div>
+    <div class="mtop"><div class="acctsel">Main account<svg class="i" style="width:14px"><use href="#i-chev"/></svg></div><div class="spacer"></div>
+      <button class="btn"><svg class="i"><use href="#i-dots"/></svg></button></div>
+    <div class="mbody">
+      <div class="msum">
+        <div><span>Equity</span><b class="num">104 902.10</b></div>
+        <div><span>Unrealized P&amp;L</span><b class="num up">+2 483.55</b></div>
+        <div><span>Free margin</span><b class="num">95 157.89</b></div>
+        <div><span>Leverage</span><b class="num">5×</b></div>
+      </div>
+      <div class="seg"><button class="on">Positions 3</button><button>Orders 2</button><button>History</button></div>
+      <div class="mpos"><div><b>BTCUSDT</b> <span class="chip long">LONG</span><br><span class="muted" style="font-size:12px">0.420 @ 93 112.40</span></div><div style="text-align:right"><b class="up">+1 865.22</b><br><span class="up" style="font-size:12px">+4.77%</span></div></div>
+      <div class="mpos"><div><b>ETHUSDT</b> <span class="chip short">SHORT</span><br><span class="muted" style="font-size:12px">3.000 @ 3 702.15</span></div><div style="text-align:right"><b class="up">+610.35</b><br><span class="up" style="font-size:12px">+5.50%</span></div></div>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">BTCUSDT</b><span class="muted">Order ticket</span></div>
+        <div class="toggle2"><button class="buy">Buy</button><button class="muted">Sell</button></div>
+        <div class="seg" style="padding:0;border:0"><button class="on">Market</button><button>Limit</button><button>Stop</button><button>Stop-limit</button></div>
+        <div class="field"><label>Quantity (BTC)</label><div class="in"><span class="num">0.100</span><span class="muted">≈ 9 744.21 USDT</span></div></div>
+        <div class="two">
+          <div class="field"><label>Take profit</label><div class="in"><span class="num">102 000</span></div></div>
+          <div class="field"><label>Stop loss</label><div class="in"><span class="num">89 500</span></div></div>
+        </div>
+        <div class="muted" style="font-size:12px;display:flex;justify-content:space-between"><span>Commission 0.1% · est. 9.74</span><span>Margin 1 948.84</span></div>
+        <button class="cta">Buy 0.100 BTCUSDT at market</button>
+      </div>
+    </div>
+    <div class="mtabs" data-on="2"></div><div class="home"></div>
+  </div><div class="cap">Trade + order ticket sheet</div></div>
+</div>
+
+<div id="switch">
+  <button data-v="desktop" class="on">Desktop</button>
+  <button data-v="mobile">Mobile</button>
+  <button id="theme">Light</button>
+</div>
+
+<!-- Own line icons (24 grid, 1.5 stroke). Not copied from any product. -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-plus-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8.5v7M8.5 12h7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+  <symbol id="i-candles" viewBox="0 0 24 24"><path d="M8 4v3M8 15v5M16 4v5M16 17v3"/><rect x="5.5" y="7" width="5" height="8" rx="0.5"/><rect x="13.5" y="9" width="5" height="8" rx="0.5"/></symbol>
+  <symbol id="i-fx" viewBox="0 0 24 24"><path d="M4 18c3 0 3-2 4-7s1-7 4-7"/><path d="M5 11h6"/><path d="M14 11l6 7M20 11l-6 7"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5h4"/></symbol>
+  <symbol id="i-replay" viewBox="0 0 24 24"><path d="M11 7l-6 5 6 5zM19 7l-6 5 6 5z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 8L5 12l4 4"/><path d="M5 12h9a5 5 0 0 1 0 10h-2"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 8l4 4-4 4"/><path d="M19 12h-9a5 5 0 0 0 0 10h2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3.5" y="7" width="17" height="12" rx="1.5"/><path d="M9 7l1.5-2.5h3L15 7"/><circle cx="12" cy="13" r="3.2"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><path d="M12 3v7M12 14v7M3 12h7M14 12h7"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M6 18L18 6"/><circle cx="5" cy="19" r="1.8"/><circle cx="19" cy="5" r="1.8"/></symbol>
+  <symbol id="i-fib" viewBox="0 0 24 24"><path d="M3 5h18M3 10h18M3 14h18M3 19h18"/><path d="M6 19L18 5" stroke-dasharray="2 2"/></symbol>
+  <symbol id="i-pattern" viewBox="0 0 24 24"><path d="M3 17l4-8 4 5 4-9 6 12"/></symbol>
+  <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></symbol>
+  <symbol id="i-position" viewBox="0 0 24 24"><path d="M4 12h16"/><rect x="4" y="5" width="16" height="7" rx="0.5"/><path d="M4 12v6h16v-6"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8.5v5M8.5 11h5"/></symbol>
+  <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path d="M6 8h4M14 8h4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="1.5"/><path d="M4 10h16M8 3.5v4M16 3.5v4"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".8"/><circle cx="4.5" cy="12" r=".8"/><circle cx="4.5" cy="18" r=".8"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13l2.5-8h11L20 13v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.4M12 16.8v.2"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-6"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="13" rx="1.5"/><path d="M3.5 10h17M15.5 14.5h2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+</svg>
+
+<script>
+// ---------- sample data (deterministic random walk; not market data) ----------
+function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+const r = rng(42);
+const N = 182; const bars = []; let p = 61200;
+const day = 86400000; const t0 = Date.UTC(2026, 5, 9);
+for (let i = 0; i < N; i++) {
+  const drift = i < 60 ? 0.004 : i < 110 ? -0.002 : 0.0055;
+  const o = p; const c = o * (1 + drift + (r() - 0.5) * 0.05);
+  const h = Math.max(o, c) * (1 + r() * 0.018); const l = Math.min(o, c) * (1 - r() * 0.018);
+  bars.push({ t: t0 + i * day, o, h, l, c, v: 8000 + r() * 22000 + Math.abs(c - o) / o * 300000 }); p = c;
+}
+const ema = []; { const k = 2 / 22; let e = bars[0].c; for (const b of bars) { e = b.c * k + e * (1 - k); ema.push(e); } }
+const fmt = (x, d = 2) => x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/,/g, ' ');
+const last = bars[N - 1], prev = bars[N - 2];
+const ch = last.c - prev.c, chp = ch / prev.c * 100;
+const cls = ch >= 0 ? 'up' : 'down', sgn = ch >= 0 ? '+' : '−';
+
+function css(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+// ---------- chart drawing (stand-in for candela-chart) ----------
+function drawChart(canvas, opt) {
+  const dpr = devicePixelRatio || 1; const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const C = { bg: css('--bg-chart'), grid: css('--grid'), text: css('--text'), t2: css('--text-2'), up: css('--up'), down: css('--down'), cross: css('--crosshair'), border: css('--border') };
+  const axisW = opt.axisW, axisH = 26, plotW = W - axisW, plotH = H - axisH;
+  g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+  const spacing = opt.spacing, rightOff = 5;
+  const count = Math.min(N, Math.floor(plotW / spacing) - rightOff);
+  const vis = bars.slice(N - count);
+  let lo = Infinity, hi = -Infinity; for (const b of vis) { lo = Math.min(lo, b.l); hi = Math.max(hi, b.h); }
+  const mainH = plotH; const top = mainH * 0.08, bot = mainH * 0.22;
+  const y = v => top + (hi - v) / (hi - lo) * (mainH - top - bot);
+  const x = i => plotW - (rightOff + count - i - 0.5) * spacing;
+  // grid + price labels
+  g.font = `${opt.fs}px system-ui, sans-serif`; g.textBaseline = 'middle';
+  const step = niceStep((hi - lo) / (plotH / 70));
+  g.lineWidth = 1;
+  for (let v = Math.ceil(lo / step) * step; v < hi; v += step) {
+    const yy = Math.round(y(v)) + .5; g.strokeStyle = C.grid; g.beginPath(); g.moveTo(0, yy); g.lineTo(plotW, yy); g.stroke();
+    g.fillStyle = C.t2; g.fillText(fmt(v, 0), plotW + 8, yy);
+  }
+  // time grid + labels
+  g.textAlign = 'center';
+  for (let i = 0; i < count; i++) {
+    const d = new Date(vis[i].t); if (d.getUTCDate() !== 1) continue;
+    const xx = Math.round(x(i)) + .5; g.strokeStyle = C.grid; g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, plotH); g.stroke();
+    g.fillStyle = C.t2; g.fillText(d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }), xx, plotH + axisH / 2);
+  }
+  g.textAlign = 'left';
+  // volume (bottom 20%, 50% opacity)
+  let vmax = 0; for (const b of vis) vmax = Math.max(vmax, b.v);
+  g.globalAlpha = .5;
+  vis.forEach((b, i) => { const vh = b.v / vmax * mainH * .18; g.fillStyle = b.c >= b.o ? C.up : C.down;
+    g.fillRect(Math.round(x(i) - spacing * .35), mainH - vh, Math.max(1, Math.round(spacing * .7)), vh); });
+  g.globalAlpha = 1;
+  // candles
+  vis.forEach((b, i) => {
+    const col = b.c >= b.o ? C.up : C.down; g.fillStyle = col; const cx = Math.round(x(i));
+    g.fillRect(cx, Math.round(y(b.h)), 1, Math.max(1, Math.round(y(b.l) - y(b.h))));
+    const bw = Math.max(1, Math.round(spacing * .7)); const yt = Math.round(y(Math.max(b.o, b.c))); const bh = Math.max(1, Math.round(Math.abs(y(b.o) - y(b.c))));
+    g.fillRect(cx - Math.floor(bw / 2), yt, bw, bh);
+  });
+  // EMA
+  g.strokeStyle = '#F7A600'; g.lineWidth = 1.5; g.beginPath();
+  vis.forEach((_, i) => { const v = ema[N - count + i]; i ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); }); g.stroke();
+  // last price line + label
+  const lc = last.c >= last.o ? C.up : C.down; const ly = Math.round(y(last.c)) + .5;
+  g.strokeStyle = lc; g.lineWidth = 1; g.setLineDash([1, 2]); g.beginPath(); g.moveTo(0, ly); g.lineTo(plotW, ly); g.stroke(); g.setLineDash([]);
+  label(g, plotW, ly, axisW, fmt(last.c), lc, '#FFFFFF', opt.fs, opt.countdown ? '09:27:49' : null);
+  // crosshair (example position)
+  if (opt.cross) {
+    const ci = Math.floor(count * .62), cx = Math.round(x(ci)) + .5, cyv = (vis[ci].h + vis[ci].l) / 2, cy = Math.round(y(cyv)) + .5;
+    g.strokeStyle = C.cross; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(cx, 0); g.lineTo(cx, plotH); g.moveTo(0, cy); g.lineTo(plotW, cy); g.stroke(); g.setLineDash([]);
+    label(g, plotW, cy, axisW, fmt(cyv), C.text, C.bg, opt.fs);
+    const ds = new Date(vis[ci].t).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: '2-digit', timeZone: 'UTC' });
+    g.font = `${opt.fs}px system-ui, sans-serif`; const tw = g.measureText(ds).width + 14;
+    g.fillStyle = C.text; g.fillRect(cx - tw / 2, plotH + 2, tw, axisH - 4); g.fillStyle = C.bg; g.textAlign = 'center'; g.fillText(ds, cx, plotH + axisH / 2); g.textAlign = 'left';
+  }
+  // axis borders
+  g.strokeStyle = C.border; g.beginPath(); g.moveTo(plotW + .5, 0); g.lineTo(plotW + .5, H); g.moveTo(0, plotH + .5); g.lineTo(W, plotH + .5); g.stroke();
+}
+function label(g, x0, yy, w, txt, bg, fg, fs, sub) {
+  const h = sub ? fs * 2 + 8 : fs + 8; g.fillStyle = bg; g.fillRect(x0 + 1, yy - (sub ? fs / 2 + 4 : h / 2), w - 1, h);
+  g.fillStyle = fg; g.font = `600 ${fs}px system-ui, sans-serif`; g.fillText(txt, x0 + 8, yy);
+  if (sub) { g.font = `${fs - 1}px system-ui, sans-serif`; g.fillText(sub, x0 + 8, yy + fs + 2); }
+}
+function niceStep(raw){ const p = Math.pow(10, Math.floor(Math.log10(raw))); const n = raw / p; return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p; }
+
+// ---------- fill static text ----------
+function setText(id, v, c) { const e = document.getElementById(id); if (!e) return; e.textContent = v; if (c) e.className = c; }
+setText('s-o', fmt(last.o), cls); setText('s-h', fmt(last.h), cls); setText('s-l', fmt(last.l), cls); setText('s-c', fmt(last.c), cls);
+setText('s-ch', `${sgn}${fmt(Math.abs(ch))} (${sgn}${Math.abs(chp).toFixed(2)}%)`, cls);
+setText('s-ema', fmt(ema[N - 1])); setText('s-vol', (last.v / 1000).toFixed(2) + 'K');
+setText('d-px', fmt(last.c)); setText('d-ch', `${sgn}${fmt(Math.abs(ch))}  ${sgn}${Math.abs(chp).toFixed(2)}%`, 'num ' + cls);
+setText('d-vol', (last.v / 1000).toFixed(2) + 'K'); setText('d-rng', `${fmt(last.l, 0)} — ${fmt(last.h, 0)}`);
+setText('d-52', `${fmt(Math.min(...bars.map(b => b.l)), 0)} — ${fmt(Math.max(...bars.map(b => b.h)), 0)}`);
+setText('p-last', fmt(last.c)); setText('m-c', fmt(last.c)); setText('m-ch', `${sgn}${Math.abs(chp).toFixed(2)}%`, cls);
+setText('m-ema', fmt(ema[N - 1])); setText('m-bid', fmt(last.c - 0.5)); setText('m-ask', fmt(last.c + 0.5));
+
+const wl = [
+  ['sec', 'CRYPTO'],
+  ['BTCUSDT', last.c, chp, '#F7931A', '₿', 'Bitcoin / TetherUS'],
+  ['ETHUSDT', 3498.70, -1.84, '#627EEA', 'Ξ', 'Ethereum / TetherUS'],
+  ['SOLUSDT', 212.44, 3.12, '#9945FF', 'S', 'Solana / TetherUS'],
+  ['XRPUSDT', 2.3121, 0.41, '#23292F', 'X', 'XRP / TetherUS'],
+  ['sec', 'US STOCKS'],
+  ['AAPL', 230.68, -0.62, '#555', 'A', 'Apple Inc.'],
+  ['NVDA', 141.17, 2.07, '#76B900', 'N', 'NVIDIA Corp.'],
+  ['MSFT', 446.02, 0.35, '#00A4EF', 'M', 'Microsoft Corp.'],
+  ['TSLA', 389.22, -3.41, '#CC0000', 'T', 'Tesla Inc.'],
+  ['SPY', 604.36, 0.12, '#1A4D8F', 'S', 'SPDR S&P 500 ETF'],
+];
+const sg = v => (v >= 0 ? '+' : '−'); const d = v => Math.abs(v) < 10 ? 4 : 2;
+document.getElementById('wl').innerHTML = wl.map(w => w[0] === 'sec' ? `<tr class="sec"><td colspan="4">${w[1]}</td></tr>` :
+  `<tr class="row${w[0] === 'BTCUSDT' ? ' sel' : ''}"><td><span class="dot" style="background:${w[3]}">${w[4]}</span>${w[0]}</td><td>${fmt(w[1], d(w[1]))}</td>` +
+  `<td class="${w[2] >= 0 ? 'up' : 'down'}">${sg(w[2])}${fmt(Math.abs(w[1] * w[2] / 100), d(w[1]))}</td><td class="${w[2] >= 0 ? 'up' : 'down'}">${sg(w[2])}${Math.abs(w[2]).toFixed(2)}%</td></tr>`).join('');
+document.getElementById('mwl').innerHTML = wl.filter(w => w[0] !== 'sec').slice(0, 9).map(w =>
+  `<div class="mrow"><span class="dot" style="background:${w[3]};width:32px;height:32px;line-height:32px;font-size:14px;margin:0">${w[4]}</span>` +
+  `<div class="nm"><b>${w[0]}</b><span>${w[5]}</span></div><div class="q"><b class="num">${fmt(w[1], d(w[1]))}</b></div>` +
+  `<span class="pill num" style="background:var(--${w[2] >= 0 ? 'up' : 'down'})">${sg(w[2])}${Math.abs(w[2]).toFixed(2)}%</span></div>`).join('');
+
+const tabs = [['i-list', 'Watchlist'], ['i-chart', 'Chart'], ['i-wallet', 'Trade'], ['i-bell', 'Alerts'], ['i-more', 'More']];
+document.querySelectorAll('.mtabs').forEach(el => { const on = +el.dataset.on;
+  el.innerHTML = tabs.map((t, i) => `<button class="${i === on ? 'on' : ''}"><svg class="i"><use href="#${t[0]}"/></svg>${t[1]}</button>`).join(''); });
+
+// ---------- view switching ----------
+function render() {
+  drawChart(document.getElementById('dchart'), { axisW: 72, spacing: 6, fs: 11, cross: true, countdown: true });
+  drawChart(document.getElementById('mchart'), { axisW: 62, spacing: 4, fs: 11, cross: false, countdown: false });
+}
+function setView(v) {
+  document.getElementById('desktop').style.display = v === 'desktop' ? 'grid' : 'none';
+  document.getElementById('mobile').style.display = v === 'mobile' ? 'flex' : 'none';
+  document.querySelectorAll('#switch [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  history.replaceState(null, '', '#' + v); render();
+}
+document.querySelectorAll('#switch [data-v]').forEach(b => b.onclick = () => setView(b.dataset.v));
+document.getElementById('theme').onclick = e => { const h = document.documentElement; const dark = h.dataset.theme === 'dark';
+  h.dataset.theme = dark ? 'light' : 'dark'; e.target.textContent = dark ? 'Dark' : 'Light'; render(); };
+addEventListener('resize', render);
+setView(location.hash === '#mobile' ? 'mobile' : 'desktop');
+</script>
+</body>
+</html>

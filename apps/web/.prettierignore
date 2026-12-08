@@ -4,3 +4,4 @@ pnpm-lock.yaml
 src/styles/tokens.css
 src/api/openapi.json
 src/api/schema.ts
+src/wasm-pkg

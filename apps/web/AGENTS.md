@@ -28,7 +28,14 @@ The web app is the **first client** and the whole of **M1**: one codebase servin
 - Scaffold: Vite + SolidJS + strict TypeScript + `@solidjs/router`, design tokens generated from `docs/design-tokens.json`, `LayoutSwitch` choosing `DesktopShell` or `MobileShell` (placeholder regions).
 - API client (`src/api/`): types generated from the server's OpenAPI document (`schema.ts`, snapshot in `openapi.json`), typed `get`/`post`/... wrapper, RFC 9457 problems as `ApiError` (branch on `code`). Access token in memory only; refresh token in `localStorage` (`candela.refresh_token`); one in-flight refresh per tab plus a Web Lock across tabs, re-reading the stored token inside the lock so a rotated token is never replayed; refresh ahead of expiry and once on 401. Tests in `src/api/client.test.ts`.
 - Auth screens (`src/routes/`): login (email or username), register, check-inbox, verify-email and reset-password link landings (token read from the fragment, then removed from the URL), resend verification, forgot password. Centred dense form on desktop, full-screen form with 44 px targets and safe-area insets on phones. `RequireAuth` sends signed-out users to `/login?next=…`; session state in `src/auth/session.ts` follows sign-in/sign-out in other tabs.
-- Pending: passkeys (server has no WebAuthn endpoints yet, M3), WASM chart, PWA, icons, account settings page.
+- Layout (approved mockup: [docs/mockups/layout.html](../../docs/mockups/layout.html)):
+  - `DesktopShell`: top toolbar (account menu, symbol, timeframes, theme, fullscreen), drawing toolbar, chart with range bar and UTC clock, watchlist + symbol details, icon rail, collapsible bottom panel. Typing a letter on the chart opens symbol search, a digit opens the interval box (`4h` + Enter), `Shift+F` toggles fullscreen.
+  - `MobileShell`: bottom tabs (Watchlist, Chart, Trade, Alerts, More), full-bleed chart, interval sheet, full-screen symbol search, watchlist edit mode, theme and sign-out under More; landscape on a phone shows only the chart.
+  - Controls for features that do not exist yet (drawings, indicators, alerts, paper trading) are visible but disabled.
+- Chart (`src/chart/`): `engine.ts` loads `candela-wasm` from `src/wasm-pkg/` and wires pointer, wheel, Safari pinch, keys, resize and an on-demand render loop; `ChartView` loads history from `GET /bars` and applies live bars from the WebSocket (refetches on `lagged`).
+- Market data (`src/market/`): REST helpers, one shared WebSocket (`stream.ts`: auth message, re-auth before expiry, reference-counted subscriptions, reconnect with backoff, resubscribe), live quotes store (`quotes.ts`: change against the previous daily close).
+- Workspace (`src/state/workspace.ts`): symbol, timeframe, watchlist and theme in `localStorage` until the server has a watchlists API.
+- Pending: indicators dialog and Pine editor (need Pine in `candela-wasm`), PWA, app icons, passkeys (M3), account settings page, scrolling back to older history, testing on real iOS Safari and Android Chrome.
 
 Run it (Node 22+, pnpm via corepack; the version is pinned in `package.json`):
 
@@ -42,7 +49,12 @@ pnpm lint              # typecheck + prettier --check
 pnpm test              # vitest (node environment)
 pnpm build             # output in dist/
 pnpm gen:api           # regenerate src/api/schema.ts + openapi.json (needs cargo, no DB)
+pnpm wasm              # build the chart engine into src/wasm-pkg (needs Rust, see below)
 ```
+
+### Chart engine (WASM)
+
+`pnpm wasm` builds `crates/wasm` for `wasm32-unknown-unknown` and runs `wasm-bindgen --target web` into `src/wasm-pkg/` (git-ignored). It needs `rustup target add wasm32-unknown-unknown` and the `wasm-bindgen-cli` version that matches `wasm-bindgen` in `Cargo.lock` (the script checks and prints the install command). Re-run it after changing `crates/chart` or `crates/wasm`; `pnpm wasm --debug` builds faster. Without it the app still builds and runs, and the chart area says the engine is missing. Release and Docker builds must run `pnpm wasm` before `pnpm build`.
 
 `src/styles/tokens.css` is generated (git-ignored) from `docs/design-tokens.json` by `scripts/generate-tokens.ts`; `dev` and `build` run it first. Edit the JSON, never the CSS. Colours are `var(--c-*)`, spacing `var(--space-*)`, radii `var(--radius-*)`. Force a theme with `data-theme="dark|light"` on `<html>`.
 

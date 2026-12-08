@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit && prettier --check .",
     "gen:api": "tsx scripts/gen-api.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "wasm": "tsx scripts/build-wasm.ts"
   },
   "dependencies": {
     "@solidjs/router": "^0.16.3",

@@ -144,6 +144,16 @@ export class ApiClient {
     throw await ApiError.fromResponse(res);
   }
 
+  /**
+   * A valid access token and its expiry (epoch ms), refreshing first if needed.
+   * For the WebSocket `auth` message, where fetch's automatic handling does not apply.
+   */
+  async accessToken(): Promise<{ token: string; expiresAt: number }> {
+    if (this.freshAccessToken() === null && !(await this.refresh())) throw notSignedIn();
+    if (this.access === null) throw notSignedIn();
+    return { ...this.access };
+  }
+
   private freshAccessToken(): string | null {
     if (this.access && this.access.expiresAt - EXPIRY_MARGIN_MS > this.now()) {
       return this.access.token;

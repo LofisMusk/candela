@@ -44,14 +44,34 @@ pub fn auto_decimals(price: f64) -> usize {
     }
 }
 
-/// Formats `v` with exactly `decimals` decimals, without a negative zero.
+/// Thousands separator in price labels: a thin space (U+2009), as in the web app's lists.
+pub const THOUSANDS_SEPARATOR: char = '\u{2009}';
+
+/// Formats `v` with exactly `decimals` decimals, without a negative zero, grouping the
+/// integer part in thousands with [`THOUSANDS_SEPARATOR`] (`83321.81` -> `83 321.81`).
 pub fn format_fixed(v: f64, decimals: usize) -> String {
     let s = format!("{v:.decimals$}");
-    if s.starts_with('-') && s[1..].chars().all(|c| c == '0' || c == '.') {
-        s[1..].to_string()
+    let s = if s.starts_with('-') && s[1..].chars().all(|c| c == '0' || c == '.') {
+        &s[1..]
     } else {
-        s
+        &s[..]
+    };
+    let (sign, rest) = s.strip_prefix('-').map_or(("", s), |r| ("-", r));
+    let (int, frac) = rest.find('.').map_or((rest, ""), |i| rest.split_at(i));
+    // `inf`/`NaN` and short numbers stay as they are
+    if !int.bytes().all(|b| b.is_ascii_digit()) || int.len() <= 3 {
+        return s.to_string();
     }
+    let mut out = String::with_capacity(s.len() + int.len() / 3 * 3);
+    out.push_str(sign);
+    for (i, c) in int.chars().enumerate() {
+        if i > 0 && (int.len() - i) % 3 == 0 {
+            out.push(THOUSANDS_SEPARATOR);
+        }
+        out.push(c);
+    }
+    out.push_str(frac);
+    out
 }
 
 /// One labelled tick on the time axis.
@@ -216,7 +236,20 @@ mod tests {
         assert_eq!(auto_decimals(0.001234), 6);
         assert_eq!(format_fixed(-0.0001, 2), "0.00");
         assert_eq!(format_fixed(-1.5, 1), "-1.5");
-        assert_eq!(format_fixed(1234.5678, 2), "1234.57");
+    }
+
+    #[test]
+    fn thousands_are_grouped_with_a_thin_space() {
+        assert_eq!(format_fixed(1234.5678, 2), "1\u{2009}234.57");
+        assert_eq!(format_fixed(83_321.81, 2), "83\u{2009}321.81");
+        assert_eq!(format_fixed(50_000.0, 0), "50\u{2009}000");
+        assert_eq!(format_fixed(1_234_567.0, 0), "1\u{2009}234\u{2009}567");
+        assert_eq!(format_fixed(-12_345.5, 1), "-12\u{2009}345.5");
+        assert_eq!(format_fixed(999.99, 2), "999.99");
+        assert_eq!(format_fixed(-999.0, 0), "-999");
+        assert_eq!(format_fixed(0.03036, 5), "0.03036");
+        assert_eq!(format_fixed(f64::INFINITY, 2), "inf");
+        assert_eq!(format_fixed(f64::NAN, 2), "NaN");
     }
 
     #[test]

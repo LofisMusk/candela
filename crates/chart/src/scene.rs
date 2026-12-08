@@ -290,7 +290,12 @@ impl Chart {
             .map(|lp| lp.y)
             .into_iter()
             .chain(self.crosshair.as_ref().map(|c| c.y))
-            .map(|y| y.clamp(AXIS_LABEL_HEIGHT / 2.0, l.pane.h - AXIS_LABEL_HEIGHT / 2.0))
+            .map(|y| {
+                // `max` keeps the range valid when the pane is shorter than a label
+                // (a hidden 0 x 0 canvas); `f64::clamp` panics on `min > max`.
+                let lo = AXIS_LABEL_HEIGHT / 2.0;
+                y.clamp(lo, (l.pane.h - lo).max(lo))
+            })
             .collect();
         for t in &price_ticks {
             let hidden = covered
