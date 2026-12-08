@@ -271,6 +271,7 @@ version = "0.0.1"
 dependencies = [
  "candela-model",
  "candela-ta",
+ "serde_json",
 ]
 
 [[package]]

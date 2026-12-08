@@ -1,0 +1,4 @@
+//@version=6
+indicator("condition error")
+if close
+    plot(close)

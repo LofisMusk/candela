@@ -1,0 +1,5 @@
+{
+  "diagnostics": [
+    {"line": 3, "col": 4, "message": "Cannot use a value of type 'series float' as a condition; a 'bool' is expected (numbers are not implicitly converted to bool in v6)"}
+  ]
+}

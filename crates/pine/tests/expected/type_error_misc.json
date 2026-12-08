@@ -1,0 +1,10 @@
+{
+  "diagnostics": [
+    {"line": 3, "col": 5, "message": "Value with NA type cannot be assigned to a variable that was defined without type keyword; declare it as e.g. 'float x = na'"},
+    {"line": 4, "col": 5, "message": "Undeclared identifier 'undefinedThing'"},
+    {"line": 6, "col": 6, "message": "Cannot assign a value of type 'string' to variable 'z' of type 'float'"},
+    {"line": 7, "col": 6, "message": "No overload of 'math.max' accepts the arguments (const string, const int)"},
+    {"line": 8, "col": 6, "message": "Missing required argument 'length' in call to 'ta.ema'"},
+    {"line": 10, "col": 5, "message": "Cannot modify global variable 'z' in function"}
+  ]
+}

@@ -1,0 +1,13 @@
+//@version=6
+indicator("MACD")
+fast = input.int(12, "Fast")
+slow = input.int(26, "Slow")
+sig = input.int(9, "Signal")
+[macdLine, signalLine, hist] = ta.macd(close, fast, slow, sig)
+// Recompute the MACD line by hand to cross-check ta.ema.
+manual = ta.ema(close, fast) - ta.ema(close, slow)
+plot(hist, "Histogram", color = hist >= 0 ? (hist > hist[1] ? #26A69A : #B2DFDB) : (hist < hist[1] ? #FF5252 : #FFCDD2), style = plot.style_columns)
+plot(macdLine, "MACD", color = color.blue)
+plot(signalLine, "Signal", color = color.orange)
+plot(manual - macdLine, "Check")
+hline(0, "Zero")

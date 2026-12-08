@@ -1,0 +1,12 @@
+//@version=6
+indicator("misc errors")
+x = na
+y = undefinedThing + 1
+float z = 1.0
+z := "text"
+plot(math.max("a", 1))
+plot(ta.ema(close))
+f(a) =>
+    z := a
+    a
+plot(f(1))

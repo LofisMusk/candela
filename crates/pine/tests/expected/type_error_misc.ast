@@ -1,0 +1,40 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:25
+  callee: Ident indicator @2:1..2:10
+  arg: Str "misc errors" @2:11..2:24
+VarDecl x @3:1..3:7
+  init: Na @3:5..3:7
+VarDecl y @4:1..4:23
+  init: Binary + @4:5..4:23
+    lhs: Ident undefinedThing @4:5..4:19
+    rhs: Int 1 @4:22..4:23
+VarDecl float z @5:1..5:14
+  init: Float 1.0 @5:11..5:14
+Assign := @6:1..6:12
+  target: Ident z @6:1..6:2
+  value: Str "text" @6:6..6:12
+Call @7:1..7:23
+  callee: Ident plot @7:1..7:5
+  arg: Call @7:6..7:22
+    callee: Field max @7:6..7:14
+      base: Ident math @7:6..7:10
+    arg: Str "a" @7:15..7:18
+    arg: Int 1 @7:20..7:21
+Call @8:1..8:20
+  callee: Ident plot @8:1..8:5
+  arg: Call @8:6..8:19
+    callee: Field ema @8:6..8:12
+      base: Ident ta @8:6..8:8
+    arg: Ident close @8:13..8:18
+FnDef f @9:1..11:6
+  param: Param a @9:3..9:4
+  body: Block @10:5..11:6
+    Assign := @10:5..10:11
+      target: Ident z @10:5..10:6
+      value: Ident a @10:10..10:11
+    Ident a @11:5..11:6
+Call @12:1..12:11
+  callee: Ident plot @12:1..12:5
+  arg: Call @12:6..12:10
+    callee: Ident f @12:6..12:7
+    arg: Int 1 @12:8..12:9

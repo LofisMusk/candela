@@ -1,0 +1,5 @@
+{
+  "diagnostics": [
+    {"line": 4, "col": 20, "message": "Cannot call 'ta.sma' with argument 'length'='len'. An argument of 'series int' type was used but a 'simple int' is expected"}
+  ]
+}

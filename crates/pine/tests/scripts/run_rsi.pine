@@ -1,0 +1,9 @@
+//@version=6
+indicator("RSI", shorttitle = "RSI", precision = 2)
+len = input.int(14, "Length")
+r = ta.rsi(close, len)
+plot(r, "RSI", color = r > 70 ? color.red : r < 30 ? color.green : color.purple)
+top = hline(70, "Overbought", color = color.red)
+bottom = hline(30, "Oversold", color = color.green)
+fill(top, bottom, color = color.new(color.purple, 90))
+plotchar(ta.cross(r, 50), "Cross 50", "x", location.top)

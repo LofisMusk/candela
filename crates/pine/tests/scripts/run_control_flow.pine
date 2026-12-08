@@ -1,0 +1,52 @@
+//@version=6
+indicator("Control flow")
+// for with break/continue: sums close[0], close[2], close[4], close[6].
+float total = 0.0
+for i = 0 to 9
+    if i % 2 == 1
+        continue
+    if i >= 8
+        break
+    total += close[i]
+// counting down with a step
+int countDown = 0
+for j = 10 to 0 by 5
+    countDown += j
+// while loop
+int n = 0
+float acc = 0.0
+while n < 3
+    acc += high[n] - low[n]
+    n += 1
+// switch with and without a subject
+kind = switch bar_index % 3
+    0 => "zero"
+    1 => "one"
+    => "two"
+level = switch
+    close > open => 1
+    close < open => -1
+    => 0
+// for...in over a tuple
+float best = na
+for [k, v] in [open, high, low, close]
+    best := na(best) ? v : math.max(best, v)
+// na handling
+gappy = bar_index % 4 == 0 ? na : close
+plot(total, "total")
+plot(countDown, "countdown")
+plot(acc, "acc")
+plot(str.length(kind), "kind length")
+plot(level, "level")
+plot(best - high, "best minus high")
+plot(fixnan(gappy), "fixnan")
+plot(nz(gappy), "nz")
+plot(na(gappy) ? 1 : 0, "is na")
+plot(math.round(math.sqrt(math.abs(close - open)) * 100) / 100, "math")
+plot(str.tonumber(str.tostring(close, "#.#")), "str roundtrip")
+plot(color.r(color.from_gradient(close, 90, 110, color.red, color.green)), "gradient red")
+plot(math.sum(volume, 3), "sum")
+plot(ta.barssince(close > open), "barssince")
+plot(ta.valuewhen(close > open, close, 1), "valuewhen")
+plot(ta.vwap, "vwap")
+plot(ta.obv, "obv")
