@@ -3,12 +3,13 @@
 //!
 //! - Rectangles (candles, wicks, volume, grid, crosshair, label backgrounds) are one
 //!   instanced draw per layer with a single pipeline (`rect.wgsl`).
-//! - Text goes through `glyphon` with an embedded monospace font (Hack, MIT/Bitstream Vera
-//!   licence, shipped by the `epaint_default_fonts` crate), so numbers have tabular widths
-//!   and the web build does not depend on system fonts.
+//! - Text goes through `glyphon` with the embedded Inter font (see `font.rs`), shaped with
+//!   the OpenType `tnum` feature so digits have tabular widths; the web build does not
+//!   depend on system fonts.
 //! - Colours come from the scene (i.e. the theme); the shader has none.
 
 use bytemuck::{Pod, Zeroable};
+use glyphon::cosmic_text::{FeatureTag, FontFeatures};
 use glyphon::{
     Attrs, Buffer, Cache, ColorMode, Family, FontSystem, Metrics, Resolution, Shaping, SwashCache,
     TextArea, TextAtlas, TextBounds, TextRenderer, Viewport, fontdb,
@@ -16,11 +17,10 @@ use glyphon::{
 use wgpu::util::DeviceExt;
 
 use crate::chart::Chart;
+use crate::font::{FONT_DATA, FONT_FAMILY};
 use crate::scene::{Scene, TextAlign};
 use crate::theme::Color;
 
-/// Family name of the embedded font.
-const FONT_FAMILY: &str = "Hack";
 /// Line height as a multiple of the font size.
 const LINE_HEIGHT: f32 = 1.25;
 
@@ -163,8 +163,8 @@ impl Renderer {
         let instances = Self::instance_buffer(&device, capacity);
 
         let mut db = fontdb::Database::new();
-        db.load_font_data(epaint_default_fonts::HACK_REGULAR.to_vec());
-        db.set_monospace_family(FONT_FAMILY);
+        db.load_font_data(FONT_DATA.to_vec());
+        db.set_sans_serif_family(FONT_FAMILY);
         let font_system = FontSystem::new_with_locale_and_db("en-US".to_string(), db);
         let cache = Cache::new(&device);
         let viewport = Viewport::new(&device, &cache);
@@ -283,12 +283,7 @@ impl Renderer {
                         Metrics::new(t.size, t.size * LINE_HEIGHT),
                     );
                     buffer.set_size(None, None);
-                    buffer.set_text(
-                        &t.text,
-                        &Attrs::new().family(Family::Name(FONT_FAMILY)),
-                        Shaping::Basic,
-                        None,
-                    );
+                    buffer.set_text(&t.text, &text_attrs(), Shaping::Advanced, None);
                     buffer.shape_until_scroll(&mut self.font_system, false);
                     let width = buffer
                         .layout_runs()
@@ -528,6 +523,16 @@ impl ChartSurface {
         chart.mark_clean();
         Ok(true)
     }
+}
+
+/// Text attributes for every run: the chart font with tabular figures, so prices keep
+/// their width as they change (`font::text_width` measures the same way).
+fn text_attrs() -> Attrs<'static> {
+    let mut features = FontFeatures::new();
+    features.enable(FeatureTag::new(b"tnum"));
+    Attrs::new()
+        .family(Family::Name(FONT_FAMILY))
+        .font_features(features)
 }
 
 #[cfg(test)]

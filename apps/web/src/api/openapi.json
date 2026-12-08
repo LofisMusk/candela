@@ -33,7 +33,9 @@
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
@@ -65,19 +67,25 @@
           "401": {
             "description": "`invalid_credentials`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "403": {
             "description": "`email_not_verified`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
@@ -101,7 +109,9 @@
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
@@ -124,7 +134,9 @@
           "401": {
             "description": "`unauthorized`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         },
@@ -157,19 +169,25 @@
           "401": {
             "description": "`invalid_token`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "403": {
             "description": "`email_not_verified`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
@@ -201,25 +219,33 @@
           "403": {
             "description": "`registration_closed`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "409": {
             "description": "`username_taken`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "422": {
             "description": "`validation_failed`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
@@ -250,7 +276,9 @@
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
@@ -275,19 +303,25 @@
           "401": {
             "description": "`invalid_token` (unknown, used or expired)",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "422": {
             "description": "`validation_failed`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
@@ -311,16 +345,134 @@
           "401": {
             "description": "`invalid_token` (unknown, used or expired)",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           },
           "429": {
             "description": "`rate_limited`",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
             }
           }
         }
+      }
+    },
+    "/api/v1/bars": {
+      "get": {
+        "tags": ["market"],
+        "summary": "Historical bars, served from the shared cache where possible.",
+        "description": "Without `from`, returns the last `limit` bars before `to` (page backwards\nby passing the oldest bar's `time` as the next `to`). With `from`, returns\nthe bars opening in `[from, to)`, at most `limit` (the most recent ones).",
+        "operationId": "bars",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "description": "`PROVIDER:TICKER`, e.g. `BINANCE:BTCUSDT`.",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "BINANCE:BTCUSDT"
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "description": "Pine notation: `1S`, `1`, `5`, `60`, `240`, `1D`, `1W`, `1M`.",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "60"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Start (inclusive), UTC ms: bars opening at or after it. Omit to get the\nlast `limit` bars before `to`.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "End (exclusive), UTC ms. Default: now (includes the forming bar).",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many bars, the most recent ones. Default 1000, max 5000.",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bars, oldest first",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BarsResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`provider_unauthorized`: the provider rejected the user's key",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`unknown_symbol`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` or `unsupported`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`provider_rate_limited` (with `Retry-After`)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
       }
     },
     "/api/v1/openapi.json": {
@@ -329,6 +481,329 @@
         "summary": "The OpenAPI document.",
         "operationId": "serve",
         "responses": { "200": { "description": "OpenAPI 3 document" } }
+      }
+    },
+    "/api/v1/providers": {
+      "get": {
+        "tags": ["market"],
+        "summary": "List providers and the caller's stored keys (masked).",
+        "operationId": "list_providers",
+        "responses": {
+          "200": {
+            "description": "Every provider, in display order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ProviderEntry" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/providers/{provider}/credentials": {
+      "get": {
+        "tags": ["market"],
+        "summary": "The caller's stored keys for one provider (masked).",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider id, e.g. `ALPACA`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored keys, masked",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CredentialsInfo" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: unknown provider or no keys stored",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: the provider takes no keys",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["market"],
+        "summary": "Store (or replace) the caller's keys for one provider.",
+        "description": "Streams that used the previous keys are closed (subscribers get a\n`closed` status and resubscribe).",
+        "operationId": "save",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider id, e.g. `ALPACA`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SaveCredentialsRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; masked view",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CredentialsInfo" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: unknown provider",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["market"],
+        "summary": "Delete the caller's keys for one provider. Idempotent.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider id, e.g. `ALPACA`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted (or there were none)" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: unknown provider",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: the provider takes no keys",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/symbols": {
+      "get": {
+        "tags": ["market"],
+        "summary": "Find symbols across the providers available to the caller.",
+        "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys.\nExact ticker matches come first, then each provider's own ranking.\nProviders that fail or time out are skipped.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Ticker or name, e.g. `btc` or `apple`.",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "AAPL"
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "description": "Search only this provider, e.g. `BINANCE`.",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 50 instruments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Instrument" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: every provider failed",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/symbols/resolve": {
+      "get": {
+        "tags": ["market"],
+        "summary": "Metadata of one symbol (name, tick size, timezone, session, data source).",
+        "operationId": "resolve",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "description": "`PROVIDER:TICKER`.",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "ALPACA:AAPL"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Instrument metadata",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SymbolInfo" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`unknown_symbol`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/ws": {
+      "get": {
+        "tags": ["market"],
+        "summary": "Upgrade to the market WebSocket.",
+        "operationId": "handler",
+        "responses": {
+          "101": {
+            "description": "Switching protocols; see docs/api-market.md for the message schema"
+          }
+        }
       }
     },
     "/healthz": {
@@ -360,6 +835,61 @@
           }
         }
       },
+      "Bar": {
+        "type": "object",
+        "description": "One OHLCV bar. `time` is the bar's open time (UTC ms); see\ndocs/data-providers.md#bar-time-conventions.",
+        "required": ["time", "open", "high", "low", "close", "volume"],
+        "properties": {
+          "close": { "type": "number", "format": "double" },
+          "high": { "type": "number", "format": "double" },
+          "low": { "type": "number", "format": "double" },
+          "open": { "type": "number", "format": "double" },
+          "time": { "type": "integer", "format": "int64", "example": 1765152000000 },
+          "volume": { "type": "number", "format": "double" }
+        }
+      },
+      "BarsResponse": {
+        "type": "object",
+        "description": "Bars of one symbol and timeframe.",
+        "required": ["symbol", "source", "timeframe", "bars"],
+        "properties": {
+          "bars": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Bar" },
+            "description": "Oldest first. The last bar may still be forming."
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the data comes from; differs from `symbol` on fallback (e.g.\n`YAHOO:AAPL` when the user has no Alpaca keys).",
+            "example": "YAHOO:AAPL"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "The symbol as requested.",
+            "example": "ALPACA:AAPL"
+          },
+          "timeframe": { "type": "string", "example": "60" }
+        }
+      },
+      "CredentialsInfo": {
+        "type": "object",
+        "description": "Stored keys, masked. The secret is never returned.",
+        "required": ["provider", "key_hint", "environment", "updated_at"],
+        "properties": {
+          "environment": { "$ref": "#/components/schemas/KeyEnvironment" },
+          "key_hint": {
+            "type": "string",
+            "description": "Start and end of the key id, e.g. `PKAB…7Q2X`.",
+            "example": "PKAB…7Q2X"
+          },
+          "provider": { "type": "string", "example": "ALPACA" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix epoch milliseconds (UTC)."
+          }
+        }
+      },
       "EmailRequest": {
         "type": "object",
         "required": ["email"],
@@ -375,6 +905,56 @@
         "type": "object",
         "required": ["status", "version"],
         "properties": { "status": { "type": "string" }, "version": { "type": "string" } }
+      },
+      "Instrument": {
+        "type": "object",
+        "description": "Static instrument metadata.",
+        "required": [
+          "symbol",
+          "name",
+          "kind",
+          "exchange",
+          "currency",
+          "tick_size",
+          "timezone",
+          "session"
+        ],
+        "properties": {
+          "base_currency": {
+            "type": ["string", "null"],
+            "description": "Base asset of pairs; omitted otherwise.",
+            "example": "BTC"
+          },
+          "currency": { "type": "string", "example": "USDT" },
+          "exchange": { "type": "string", "example": "BINANCE" },
+          "kind": {
+            "type": "string",
+            "description": "`stock`, `fund`, `index`, `futures`, `forex`, `crypto`, `perpetual` or `other`.",
+            "example": "crypto"
+          },
+          "name": { "type": "string", "example": "Bitcoin / TetherUS" },
+          "session": {
+            "type": "string",
+            "description": "Regular trading hours, e.g. `0930-1600:23456` or `24x7`.",
+            "example": "24x7"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "`PROVIDER:TICKER`.",
+            "example": "BINANCE:BTCUSDT"
+          },
+          "tick_size": { "type": "number", "format": "double", "example": 0.01 },
+          "timezone": {
+            "type": "string",
+            "description": "IANA timezone of the exchange.",
+            "example": "UTC"
+          }
+        }
+      },
+      "KeyEnvironment": {
+        "type": "string",
+        "description": "Which kind of key a user registered. Alpaca serves asset metadata from the\ntrading API, whose host differs for paper and live keys.",
+        "enum": ["live", "paper"]
       },
       "LoginRequest": {
         "type": "object",
@@ -397,6 +977,10 @@
             "type": "string",
             "description": "Stable error code, see [`ApiError::code`]."
           },
+          "detail": {
+            "type": ["string", "null"],
+            "description": "Human-readable explanation specific to this occurrence, if any."
+          },
           "errors": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/FieldError" },
@@ -411,6 +995,66 @@
           "status": 401,
           "title": "Invalid email/username or password",
           "type": "about:blank"
+        }
+      },
+      "ProviderEntry": {
+        "type": "object",
+        "description": "A provider as shown in Settings → Data providers.",
+        "required": ["id", "name", "available", "accepts_keys", "requires_keys"],
+        "properties": {
+          "accepts_keys": {
+            "type": "boolean",
+            "description": "The user can store API keys for it."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Market data from this provider can be requested."
+          },
+          "credentials": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CredentialsInfo",
+                "description": "The user's stored keys, masked; `null` if none."
+              },
+              { "type": "null" }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Symbol prefix, e.g. `ALPACA`.",
+            "example": "ALPACA"
+          },
+          "name": { "type": "string", "example": "Alpaca" },
+          "requires_keys": {
+            "type": "boolean",
+            "description": "Data needs the user's own keys (without them, `ALPACA:` symbols fall back to Yahoo)."
+          }
+        }
+      },
+      "Quote": {
+        "type": "object",
+        "description": "Top of the order book.",
+        "required": ["time", "bid", "bid_size", "ask", "ask_size"],
+        "properties": {
+          "ask": { "type": "number", "format": "double" },
+          "ask_size": { "type": "number", "format": "double" },
+          "bid": { "type": "number", "format": "double" },
+          "bid_size": { "type": "number", "format": "double" },
+          "time": { "type": "integer", "format": "int64" }
+        }
+      },
+      "Realtime": {
+        "type": "object",
+        "description": "How fresh real-time data is: `{\"type\":\"live\"}` or\n`{\"type\":\"delayed\",\"minutes\":15}`.",
+        "required": ["type"],
+        "properties": {
+          "minutes": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Typical delay in minutes (only for `delayed`).",
+            "minimum": 0
+          },
+          "type": { "type": "string", "description": "`live` or `delayed`." }
         }
       },
       "RefreshRequest": {
@@ -440,6 +1084,69 @@
             "description": "The new password, 8–256 characters."
           },
           "token": { "type": "string", "description": "The token from the emailed link." }
+        }
+      },
+      "SaveCredentialsRequest": {
+        "type": "object",
+        "description": "New keys for a provider; replaces any stored ones.",
+        "required": ["key_id", "secret"],
+        "properties": {
+          "environment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KeyEnvironment",
+                "description": "Alpaca only: `paper` or `live` keys. Default `live`."
+              },
+              { "type": "null" }
+            ]
+          },
+          "key_id": {
+            "type": "string",
+            "description": "API key id (Alpaca: `APCA-API-KEY-ID`)."
+          },
+          "secret": {
+            "type": "string",
+            "description": "API secret (Alpaca: `APCA-API-SECRET-KEY`)."
+          }
+        }
+      },
+      "SymbolInfo": {
+        "type": "object",
+        "description": "A symbol's metadata and where its data comes from.",
+        "required": ["symbol", "source", "realtime", "instrument"],
+        "properties": {
+          "instrument": {
+            "$ref": "#/components/schemas/Instrument",
+            "description": "Metadata from `source` (its `symbol` is the source symbol)."
+          },
+          "realtime": {
+            "$ref": "#/components/schemas/Realtime",
+            "description": "Freshness of real-time data from `source`."
+          },
+          "source": {
+            "type": "string",
+            "description": "The data source (differs from `symbol` on fallback).",
+            "example": "ALPACA:AAPL"
+          },
+          "symbol": {
+            "type": "string",
+            "description": "The symbol as requested.",
+            "example": "ALPACA:AAPL"
+          }
+        }
+      },
+      "Tick": {
+        "type": "object",
+        "description": "A trade print.",
+        "required": ["time", "price", "size"],
+        "properties": {
+          "price": { "type": "number", "format": "double" },
+          "size": {
+            "type": "number",
+            "format": "double",
+            "description": "0 when the provider does not report it."
+          },
+          "time": { "type": "integer", "format": "int64" }
         }
       },
       "TokenRequest": {
@@ -506,6 +1213,10 @@
   },
   "tags": [
     { "name": "auth", "description": "Accounts, sign-in and tokens" },
+    {
+      "name": "market",
+      "description": "Market data: provider keys, history, symbols and the real-time WebSocket"
+    },
     { "name": "meta", "description": "Server status" }
   ]
 }

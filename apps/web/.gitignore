@@ -5,3 +5,5 @@ src/styles/tokens.css
 # scripts/openapi-export: lockfile is copied from the repo root by `pnpm gen:api`
 scripts/openapi-export/Cargo.lock
 scripts/openapi-export/target
+# built by `pnpm wasm` from crates/wasm
+src/wasm-pkg/

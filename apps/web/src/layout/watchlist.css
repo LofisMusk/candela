@@ -1,0 +1,211 @@
+.up {
+  color: var(--c-up);
+}
+
+.down {
+  color: var(--c-down);
+}
+
+/* ---------- desktop table ---------- */
+.wl-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.wl-table th {
+  position: sticky;
+  top: 0;
+  background: var(--c-bg-panel);
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--c-text-secondary);
+  text-align: right;
+  padding: 6px 8px 4px;
+}
+
+.wl-table th:first-child,
+.wl-table td:first-child {
+  text-align: left;
+  padding-left: var(--space-3);
+}
+
+.wl-table td {
+  text-align: right;
+  padding: 0 8px;
+  height: 30px;
+  white-space: nowrap;
+}
+
+.wl-table td:last-child {
+  position: relative;
+  padding-right: var(--space-3);
+}
+
+.wl-row {
+  cursor: pointer;
+}
+
+.wl-row:hover td,
+.wl-row.selected td {
+  background: var(--c-bg-hover);
+}
+
+.wl-section td {
+  height: 26px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+
+.wl-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--c-bg-hover);
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: -4px;
+}
+
+.wl-row:hover .wl-badge,
+.wl-row.selected .wl-badge {
+  background: var(--c-border);
+}
+
+.wl-badge.large {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.wl-delayed {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--c-text-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: 3px;
+  padding: 0 3px;
+  vertical-align: 1px;
+}
+
+.wl-remove {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  translate: 0 -50%;
+  display: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--c-bg-hover);
+  color: var(--c-text-secondary);
+  cursor: pointer;
+}
+
+.wl-row:hover .wl-remove {
+  display: grid;
+}
+
+.wl-remove:hover {
+  color: var(--c-text-primary);
+}
+
+/* ---------- phone list ---------- */
+.wl-list-section {
+  padding: 12px var(--space-4) 6px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+
+.wl-list-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.wl-list-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 60px;
+  padding: 0 var(--space-4);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.wl-list-main:active {
+  background: var(--c-bg-hover);
+}
+
+.wl-list-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.wl-list-name b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wl-list-name span {
+  font-size: 12px;
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wl-list-last {
+  font-size: 15px;
+}
+
+.wl-pill {
+  min-width: 72px;
+  padding: 4px 6px;
+  border-radius: var(--radius-control);
+  color: #fff;
+  font-weight: 600;
+  text-align: right;
+}
+
+.wl-pill.up {
+  background: var(--c-up);
+  color: #fff;
+}
+
+.wl-pill.down {
+  background: var(--c-down);
+  color: #fff;
+}
+
+.wl-pill.flat {
+  background: var(--c-bg-hover);
+  color: var(--c-text-secondary);
+}
+
+.wl-list-remove {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-right: var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--c-down);
+}

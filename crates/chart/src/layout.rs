@@ -13,16 +13,11 @@ pub const LABEL_PADDING_X: f64 = 8.0;
 pub const AXIS_FONT_SIZE: f64 = 12.0;
 /// Font size of the status line.
 pub const STATUS_FONT_SIZE: f64 = 13.0;
-/// Advance width of one character as a fraction of the font size. The chart uses a
-/// monospace font (tabular figures), so text width is `chars * size * CHAR_ADVANCE_EM`.
-pub const CHAR_ADVANCE_EM: f64 = 0.602;
 /// Fraction of the main pane (at the bottom) used by the volume overlay.
 pub const VOLUME_FRACTION: f64 = 0.2;
 
-/// Width of `text` at `font_size`, in logical pixels.
-pub fn text_width(text: &str, font_size: f64) -> f64 {
-    text.chars().count() as f64 * font_size * CHAR_ADVANCE_EM
-}
+/// Width of `text` at `font_size`, in logical pixels (measured with the chart font).
+pub use crate::font::text_width;
 
 /// An axis-aligned rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

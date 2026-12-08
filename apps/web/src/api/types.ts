@@ -52,4 +52,17 @@ export type ErrorCode =
   | "username_taken"
   | "rate_limited"
   | "internal"
+  | "not_found"
+  | "unknown_symbol"
+  | "unsupported"
+  | "provider_unauthorized"
+  | "provider_error"
+  | "provider_rate_limited"
   | "network";
+
+// Market data (docs/api-market.md).
+export type Bar = Schemas["Bar"];
+export type BarsResponse = Schemas["BarsResponse"];
+export type Instrument = Schemas["Instrument"];
+export type SymbolInfo = Schemas["SymbolInfo"];
+export type Realtime = Schemas["Realtime"];
