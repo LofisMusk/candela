@@ -28,14 +28,20 @@
 .ds-brand {
   font-weight: 600;
 }
-.ds-login {
+.ds-user {
   margin-left: auto;
   color: var(--c-text-secondary);
-  text-decoration: none;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-control);
 }
-.ds-login:hover {
+.ds-signout {
+  padding: var(--space-1) var(--space-2);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--c-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.ds-signout:hover {
   background: var(--c-bg-hover);
   color: var(--c-text-primary);
 }

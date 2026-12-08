@@ -1,4 +1,6 @@
-import { For, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
+import { auth } from "../api";
+import { currentUser } from "../auth/session";
 import "./MobileShell.css";
 
 const TABS = ["Watchlist", "Chart", "Trade", "Alerts", "More"] as const;
@@ -10,7 +12,14 @@ export default function MobileShell() {
   return (
     <div class="mobile-shell">
       <main class="ms-content" aria-label={tab()}>
-        <span class="muted">{tab()}</span>
+        <Show when={tab() === "More"} fallback={<span class="muted">{tab()}</span>}>
+          <div class="ms-account">
+            <span class="muted">Signed in as {currentUser()?.username}</span>
+            <button type="button" onClick={() => void auth.logout()}>
+              Sign out
+            </button>
+          </div>
+        </Show>
       </main>
       <nav class="ms-tabs" aria-label="Main">
         <For each={TABS}>
