@@ -1,0 +1,605 @@
+// The Pine editor (desktop bottom panel). Loaded lazily: CodeMirror and the
+// language mode stay out of the main bundle.
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
+import { bracketMatching, indentOnInput } from "@codemirror/language";
+import {
+  forceLinting,
+  lintGutter,
+  lintKeymap,
+  linter,
+  type Diagnostic,
+} from "@codemirror/lint";
+import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import {
+  EditorView,
+  drawSelection,
+  dropCursor,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import Icon from "../ui/Icon";
+import {
+  NEW_SCRIPT,
+  declaredTitle,
+  editorRequest,
+  exportScript,
+  pickScriptFile,
+  readScriptFile,
+  type EditorRequest,
+} from "./actions";
+import { ImportError, fetchScript } from "./importUrl";
+import { pine } from "./language";
+import {
+  addChartIndicator,
+  builtinIndicators,
+  deleteScript,
+  pineEngine,
+  renameScript,
+  saveScript,
+  scriptById,
+  scriptOnChart,
+  uniqueScriptName,
+  updateScriptOnChart,
+  userScripts,
+} from "./store";
+import type { PineCompileResult, PineDiagnostic } from "./types";
+import "./editor.css";
+
+const DRAFT_KEY = "candela.pine-editor.v1";
+/** The last editor request handled (a remounted editor must not replay old ones). */
+let handledRequest = 0;
+
+interface Draft {
+  scriptId?: string;
+  name: string;
+  source: string;
+  dirty: boolean;
+}
+
+function loadDraft(): Draft | undefined {
+  try {
+    const v = JSON.parse(
+      localStorage.getItem(DRAFT_KEY) ?? "null",
+    ) as Partial<Draft> | null;
+    if (v && typeof v.source === "string" && typeof v.name === "string")
+      return {
+        scriptId: typeof v.scriptId === "string" ? v.scriptId : undefined,
+        name: v.name,
+        source: v.source,
+        dirty: v.dirty === true,
+      };
+  } catch {
+    // ignore
+  }
+  return undefined;
+}
+
+const theme = EditorView.theme({
+  "&": {
+    height: "100%",
+    backgroundColor: "var(--c-bg-chart)",
+    color: "var(--c-text-primary)",
+    fontSize: "13px",
+  },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.5" },
+  ".cm-content": { caretColor: "var(--c-text-primary)" },
+  ".cm-gutters": {
+    backgroundColor: "var(--c-bg-panel)",
+    color: "var(--c-text-secondary)",
+    border: "none",
+    borderRight: "1px solid var(--c-border)",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "color-mix(in srgb, var(--c-bg-hover) 45%, transparent)",
+  },
+  ".cm-activeLineGutter": { backgroundColor: "var(--c-bg-hover)" },
+  "&.cm-focused .cm-cursor": { borderLeftColor: "var(--c-text-primary)" },
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground":
+    { backgroundColor: "color-mix(in srgb, var(--c-accent) 28%, transparent)" },
+  ".cm-selectionMatch": {
+    backgroundColor: "color-mix(in srgb, var(--c-accent) 14%, transparent)",
+  },
+  "&.cm-focused .cm-matchingBracket": {
+    backgroundColor: "color-mix(in srgb, var(--c-accent) 20%, transparent)",
+    outline: "none",
+  },
+  ".cm-panels": {
+    backgroundColor: "var(--c-bg-panel)",
+    color: "var(--c-text-primary)",
+    borderColor: "var(--c-border)",
+  },
+  ".cm-panels input, .cm-panels button": { font: "inherit", fontSize: "12px" },
+  ".cm-tooltip": {
+    backgroundColor: "var(--c-bg-panel)",
+    border: "1px solid var(--c-border)",
+    borderRadius: "var(--radius-control)",
+  },
+  ".cm-diagnostic": { fontFamily: "var(--font-ui)" },
+  ".cm-diagnostic-error": { borderLeftColor: "var(--c-down)" },
+  ".cm-lint-marker": { width: "12px", height: "12px" },
+});
+
+/** Pine editor with live diagnostics and the user's script library. */
+export default function PineEditor() {
+  let host!: HTMLDivElement;
+  let view: EditorView | undefined;
+  const [scriptId, setScriptId] = createSignal<string>();
+  const [name, setName] = createSignal("Untitled script");
+  const [dirty, setDirty] = createSignal(false);
+  const [result, setResult] = createSignal<PineCompileResult>();
+  const [status, setStatus] = createSignal<{ text: string; error?: boolean }>();
+  const [menu, setMenu] = createSignal(false);
+  const [importOpen, setImportOpen] = createSignal(false);
+  const [importUrl, setImportUrl] = createSignal("");
+  const [importing, setImporting] = createSignal(false);
+  const [renaming, setRenaming] = createSignal(false);
+
+  const source = () => view?.state.doc.toString() ?? "";
+  const onChart = () => {
+    const id = scriptId();
+    return id !== undefined && scriptOnChart(id);
+  };
+
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  const say = (text: string, error = false) => {
+    setStatus({ text, error });
+    clearTimeout(statusTimer);
+    if (!error) statusTimer = setTimeout(() => setStatus(undefined), 2500);
+  };
+
+  let draftTimer: ReturnType<typeof setTimeout> | undefined;
+  const saveDraft = () => {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      const d: Draft = {
+        scriptId: scriptId(),
+        name: name(),
+        source: source(),
+        dirty: dirty(),
+      };
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+      } catch {
+        // storage full or blocked: the draft lives only in memory
+      }
+    }, 400);
+  };
+
+  const lint = (v: EditorView): Diagnostic[] => {
+    const engine = pineEngine();
+    if (!engine) return [];
+    const r = engine.compilePine(v.state.doc.toString());
+    setResult(r);
+    if (r.ok) return [];
+    const len = v.state.doc.length;
+    return r.diagnostics.map((d) => {
+      const from = Math.min(Math.max(0, d.from), len);
+      return {
+        from,
+        to: Math.min(Math.max(from, d.to), len),
+        severity: "error",
+        message: d.message,
+      };
+    });
+  };
+
+  const extensions: Extension[] = [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightSpecialChars(),
+    history(),
+    drawSelection(),
+    dropCursor(),
+    EditorState.allowMultipleSelections.of(true),
+    indentOnInput(),
+    bracketMatching(),
+    highlightActiveLine(),
+    highlightSelectionMatches(),
+    pine(),
+    lintGutter(),
+    linter(lint, { delay: 300 }),
+    keymap.of([
+      { key: "Mod-Enter", preventDefault: true, run: () => (addOrUpdate(), true) },
+      { key: "Mod-s", preventDefault: true, run: () => (save(), true) },
+      indentWithTab,
+      ...defaultKeymap,
+      ...historyKeymap,
+      ...searchKeymap,
+      ...lintKeymap,
+    ]),
+    EditorView.updateListener.of((u) => {
+      if (u.docChanged) {
+        setDirty(true);
+        saveDraft();
+      }
+    }),
+    theme,
+  ];
+
+  const load = (d: {
+    scriptId?: string;
+    name: string;
+    source: string;
+    dirty?: boolean;
+  }) => {
+    setScriptId(d.scriptId);
+    setName(d.name);
+    setResult(undefined);
+    setRenaming(false);
+    view?.setState(EditorState.create({ doc: d.source, extensions }));
+    setDirty(d.dirty ?? false);
+    saveDraft();
+  };
+
+  const confirmDiscard = () =>
+    !dirty() || window.confirm("Discard the unsaved changes in the Pine editor?");
+
+  const open = (req: EditorRequest) => {
+    if (req.kind === "script" && req.scriptId === scriptId()) return;
+    if (!confirmDiscard()) return;
+    if (req.kind === "script") {
+      const s = scriptById(req.scriptId);
+      if (s) load({ scriptId: s.id, name: s.name, source: s.source });
+    } else if (req.kind === "copy") {
+      load({ name: req.name, source: req.source, dirty: true });
+    } else {
+      load({ name: "Untitled script", source: NEW_SCRIPT, dirty: true });
+    }
+    view?.focus();
+  };
+
+  onMount(() => {
+    const draft = loadDraft();
+    const latest = userScripts()
+      .slice()
+      .sort((a, b) => b.updated - a.updated)[0];
+    const initial = draft ?? {
+      scriptId: latest?.id,
+      name: latest?.name ?? "Untitled script",
+      source: latest?.source ?? NEW_SCRIPT,
+      dirty: false,
+    };
+    // A draft of a script deleted meanwhile becomes an unsaved script.
+    if (initial.scriptId && !scriptById(initial.scriptId)) {
+      initial.scriptId = undefined;
+      initial.dirty = true;
+    }
+    view = new EditorView({
+      parent: host,
+      state: EditorState.create({ doc: initial.source, extensions }),
+    });
+    setScriptId(initial.scriptId);
+    setName(initial.name);
+    setDirty(initial.dirty);
+    onCleanup(() => {
+      clearTimeout(statusTimer);
+      view?.destroy();
+      view = undefined;
+    });
+  });
+
+  // Requests from the indicator menu ("Edit source", "Open source as a copy").
+  createEffect(
+    on(editorRequest, (req) => {
+      if (!req || !view || req.seq <= handledRequest) return;
+      handledRequest = req.seq;
+      open(req);
+    }),
+  );
+  // Lint again once the engine has loaded.
+  createEffect(() => {
+    if (pineEngine() && view) forceLinting(view);
+  });
+
+  const save = (): string | undefined => {
+    const src = source();
+    const id = scriptId();
+    const n = id ? name() : uniqueScriptName(declaredTitle(src) ?? name());
+    const s = saveScript({ id, name: n, source: src });
+    setScriptId(s.id);
+    setName(s.name);
+    setDirty(false);
+    saveDraft();
+    say("Saved");
+    return s.id;
+  };
+
+  const jumpTo = (d: PineDiagnostic) => {
+    if (!view) return;
+    const pos = Math.min(d.from, view.state.doc.length);
+    view.dispatch({ selection: EditorSelection.cursor(pos), scrollIntoView: true });
+    view.focus();
+  };
+
+  const addOrUpdate = () => {
+    const engine = pineEngine();
+    if (!engine || !view) return;
+    const src = source();
+    const r = engine.compilePine(src);
+    setResult(r);
+    if (!r.ok) {
+      say(`Fix ${r.diagnostics.length === 1 ? "the error" : "the errors"} first`, true);
+      if (r.diagnostics[0]) jumpTo(r.diagnostics[0]);
+      return;
+    }
+    const id = save();
+    if (!id) return;
+    if (scriptOnChart(id)) {
+      updateScriptOnChart(id, src);
+      say("Updated on the chart");
+    } else {
+      addChartIndicator({ kind: "script", scriptId: id, source: src });
+      say("Added to the chart");
+    }
+  };
+
+  const remove = () => {
+    const id = scriptId();
+    if (!id) {
+      if (confirmDiscard()) load({ name: "Untitled script", source: NEW_SCRIPT });
+      return;
+    }
+    if (
+      !window.confirm(
+        `Delete “${name()}”? Indicators already on the chart keep working with their copy.`,
+      )
+    )
+      return;
+    deleteScript(id);
+    setDirty(false);
+    const next = userScripts()[0];
+    load(
+      next
+        ? { scriptId: next.id, name: next.name, source: next.source }
+        : { name: "Untitled script", source: NEW_SCRIPT },
+    );
+    say("Deleted");
+  };
+
+  const commitRename = (value: string) => {
+    setRenaming(false);
+    const n = value.trim();
+    if (!n || n === name()) return;
+    const unique = uniqueScriptName(n, scriptId());
+    setName(unique);
+    const id = scriptId();
+    if (id) renameScript(id, unique);
+    saveDraft();
+  };
+
+  const imported = (s: { name: string; source: string }) => {
+    if (!confirmDiscard()) return;
+    load({ name: declaredTitle(s.source) ?? s.name, source: s.source, dirty: true });
+    setImportOpen(false);
+    setImportUrl("");
+    say("Imported. Save it or add it to the chart.");
+  };
+
+  const importFile = async () => {
+    const file = await pickScriptFile();
+    if (!file) return;
+    try {
+      imported(await readScriptFile(file));
+    } catch (err) {
+      say(err instanceof ImportError ? err.message : "Could not read the file", true);
+    }
+  };
+
+  const importFromUrl = async (e: Event) => {
+    e.preventDefault();
+    if (!importUrl().trim()) return;
+    setImporting(true);
+    try {
+      imported(await fetchScript(importUrl()));
+    } catch (err) {
+      say(err instanceof ImportError ? err.message : "Import failed", true);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const errors = () => {
+    const r = result();
+    return r && !r.ok ? r.diagnostics : [];
+  };
+
+  return (
+    <div class="pe">
+      <div class="pe-bar" role="toolbar" aria-label="Pine editor">
+        <div class="pe-pop">
+          <Show
+            when={!renaming()}
+            fallback={
+              <input
+                class="pe-rename"
+                aria-label="Script name"
+                value={name()}
+                ref={(el) => setTimeout(() => el.select())}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitRename(e.currentTarget.value);
+                  if (e.key === "Escape") setRenaming(false);
+                }}
+                onBlur={(e) => commitRename(e.currentTarget.value)}
+              />
+            }
+          >
+            <button
+              type="button"
+              class="pe-btn pe-name"
+              aria-haspopup="menu"
+              aria-expanded={menu()}
+              title="Open a script"
+              onClick={() => setMenu(!menu())}
+            >
+              <span>{name()}</span>
+              <Show when={dirty()}>
+                <span
+                  class="pe-dirty"
+                  title="Unsaved changes"
+                  aria-label="Unsaved changes"
+                />
+              </Show>
+              <Icon name="chev" size={14} />
+            </button>
+          </Show>
+          <Show when={menu()}>
+            <div class="pe-menu" role="menu" onPointerLeave={() => setMenu(false)}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(false);
+                  open({ kind: "new" });
+                }}
+              >
+                <Icon name="plus" />
+                New script
+              </button>
+              <Show when={userScripts().length}>
+                <span class="pe-menu-head">My scripts</span>
+                <For each={userScripts()}>
+                  {(s) => (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      classList={{ current: s.id === scriptId() }}
+                      onClick={() => {
+                        setMenu(false);
+                        open({ kind: "script", scriptId: s.id });
+                      }}
+                    >
+                      {s.name}
+                    </button>
+                  )}
+                </For>
+              </Show>
+              <span class="pe-menu-head">Built-in library (opens a copy)</span>
+              <For each={builtinIndicators()}>
+                {(b) => (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(false);
+                      const src = pineEngine()?.builtinIndicatorSource(b.id);
+                      if (src) open({ kind: "copy", name: b.title, source: src });
+                    }}
+                  >
+                    {b.title}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
+        <span class="pe-sep" />
+        <button type="button" class="pe-btn" title="Save (Mod+S)" onClick={() => save()}>
+          Save
+        </button>
+        <button type="button" class="pe-btn" onClick={() => setRenaming(true)}>
+          Rename
+        </button>
+        <button type="button" class="pe-btn" onClick={remove}>
+          Delete
+        </button>
+        <span class="pe-sep" />
+        <div class="pe-pop">
+          <button
+            type="button"
+            class="pe-btn"
+            aria-expanded={importOpen()}
+            onClick={() => setImportOpen(!importOpen())}
+          >
+            Import
+            <Icon name="chev" size={14} />
+          </button>
+          <Show when={importOpen()}>
+            <form class="pe-menu pe-import" onSubmit={importFromUrl}>
+              <button
+                type="button"
+                class="pe-menu-item"
+                onClick={() => {
+                  setImportOpen(false);
+                  void importFile();
+                }}
+              >
+                From a .pine file…
+              </button>
+              <label class="pe-menu-head" for="pe-url">
+                From a GitHub, Gist or raw link
+              </label>
+              <div class="pe-url">
+                <input
+                  id="pe-url"
+                  type="url"
+                  placeholder="https://github.com/…/script.pine"
+                  value={importUrl()}
+                  onInput={(e) => setImportUrl(e.currentTarget.value)}
+                  onKeyDown={(e) => e.key === "Escape" && setImportOpen(false)}
+                />
+                <button type="submit" class="pe-btn primary" disabled={importing()}>
+                  {importing() ? "…" : "Import"}
+                </button>
+              </div>
+            </form>
+          </Show>
+        </div>
+        <button
+          type="button"
+          class="pe-btn"
+          onClick={() => exportScript(name(), source())}
+        >
+          Export
+        </button>
+        <span class="pe-spacer" />
+        <Show
+          when={status()}
+          fallback={
+            <Show
+              when={errors().length}
+              fallback={
+                <Show when={result()?.ok}>
+                  <span class="pe-status ok">No errors</span>
+                </Show>
+              }
+            >
+              <button
+                type="button"
+                class="pe-status error"
+                title={errors()[0]!.message}
+                onClick={() => jumpTo(errors()[0]!)}
+              >
+                {errors().length === 1 ? "1 error" : `${errors().length} errors`} · line{" "}
+                {errors()[0]!.line}: {errors()[0]!.message}
+              </button>
+            </Show>
+          }
+        >
+          {(s) => (
+            <span class={`pe-status ${s().error ? "error" : "ok"}`}>{s().text}</span>
+          )}
+        </Show>
+        <button
+          type="button"
+          class="pe-btn primary"
+          title="Mod+Enter"
+          disabled={!pineEngine()}
+          onClick={addOrUpdate}
+        >
+          {onChart() ? "Update on chart" : "Add to chart"}
+        </button>
+      </div>
+      <div class="pe-code" ref={host} />
+    </div>
+  );
+}

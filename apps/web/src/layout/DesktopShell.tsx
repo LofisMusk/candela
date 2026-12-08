@@ -1,8 +1,23 @@
-import { For, Show, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import {
+  For,
+  Show,
+  Suspense,
+  createEffect,
+  createSignal,
+  lazy,
+  on,
+  onCleanup,
+  onMount,
+  type JSX,
+} from "solid-js";
 import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import { editorRequest, openInEditor } from "../pine/actions";
+import IndicatorMenu from "../pine/IndicatorMenu";
+import IndicatorSettings from "../pine/IndicatorSettings";
+import IndicatorsDialog from "../pine/IndicatorsDialog";
 import {
   TIMEFRAMES,
   formatChange,
@@ -28,6 +43,9 @@ import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
 import { WatchlistTable } from "./Watchlist";
 import "./DesktopShell.css";
+
+// CodeMirror and the Pine language mode load only when the editor is shown.
+const PineEditor = lazy(() => import("../pine/PineEditor"));
 
 const SOON = "Not available yet";
 
@@ -68,20 +86,95 @@ const BOTTOM_TABS = [
 ] as const;
 type BottomTab = (typeof BOTTOM_TABS)[number];
 const BOTTOM_EMPTY: Record<BottomTab, string> = {
-  "Pine Editor": "The Pine editor arrives with the Pine runtime in the browser.",
+  "Pine Editor": "",
   "Strategy Tester": "The strategy tester needs Pine strategy support (M2).",
   "Paper Trading": "Paper trading arrives with the server's paper API (M2).",
   Journal: "The trading journal arrives with the paper API (M2).",
 };
+
+const PANEL_KEY = "candela.desktop-panel.v1";
+const isApple =
+  /Mac|iPhone|iPad/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
+const clampPanel = (h: number) =>
+  Math.round(Math.min(Math.max(h, 120), Math.max(160, innerHeight - 220)));
+
+interface PanelPrefs {
+  tab: BottomTab;
+  open: boolean;
+  height: number;
+}
+
+function loadPanel(): PanelPrefs {
+  const d: PanelPrefs = { tab: "Pine Editor", open: true, height: 260 };
+  try {
+    const v = JSON.parse(
+      localStorage.getItem(PANEL_KEY) ?? "null",
+    ) as Partial<PanelPrefs>;
+    if (!v) return d;
+    return {
+      tab: (BOTTOM_TABS as readonly string[]).includes(v.tab ?? "") ? v.tab! : d.tab,
+      open: typeof v.open === "boolean" ? v.open : d.open,
+      height: typeof v.height === "number" ? clampPanel(v.height) : d.height,
+    };
+  } catch {
+    return d;
+  }
+}
+
+function savePanel(p: PanelPrefs) {
+  try {
+    localStorage.setItem(PANEL_KEY, JSON.stringify(p));
+  } catch {
+    // ignore
+  }
+}
 
 /** Desktop layout from docs/design.md: toolbars, chart, right panel with rail, bottom panel. */
 export default function DesktopShell() {
   let center!: HTMLElement;
   const [search, setSearch] = createSignal<SearchMode>(null);
   const [intervalInput, setIntervalInput] = createSignal<string | null>(null);
-  const [bottomTab, setBottomTab] = createSignal<BottomTab>("Paper Trading");
-  const [bottomOpen, setBottomOpen] = createSignal(true);
+  const panel = loadPanel();
+  const [bottomTab, setBottomTab] = createSignal<BottomTab>(panel.tab);
+  const [bottomOpen, setBottomOpen] = createSignal(panel.open);
+  const [bottomHeight, setBottomHeight] = createSignal(panel.height);
   const [userMenu, setUserMenu] = createSignal(false);
+  const [indicators, setIndicators] = createSignal(false);
+  const [indicatorMenu, setIndicatorMenu] = createSignal<{
+    uid: string;
+    x: number;
+    y: number;
+  }>();
+  const [settingsFor, setSettingsFor] = createSignal<string>();
+  // The editor stays mounted once shown, so switching tabs keeps its undo history.
+  const [editorShown, setEditorShown] = createSignal(false);
+  createEffect(() => {
+    if (bottomOpen() && bottomTab() === "Pine Editor") setEditorShown(true);
+  });
+  createEffect(() =>
+    savePanel({ tab: bottomTab(), open: bottomOpen(), height: bottomHeight() }),
+  );
+  const showEditor = () => {
+    setBottomTab("Pine Editor");
+    setBottomOpen(true);
+  };
+  // "Edit source" and similar requests bring the editor up.
+  createEffect(on(editorRequest, (req) => req && showEditor(), { defer: true }));
+
+  const startResize = (e: PointerEvent) => {
+    if (!bottomOpen()) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = bottomHeight();
+    const move = (ev: PointerEvent) =>
+      setBottomHeight(clampPanel(startH + startY - ev.clientY));
+    const up = () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  };
   const clock = useClock();
 
   const ticker = () => splitSymbol(symbol()).ticker;
@@ -89,10 +182,24 @@ export default function DesktopShell() {
   // Typing on the chart: letters open symbol search, digits the interval box.
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (search() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))
+      const inField = !!t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+      // Mod+E: toggle the Pine editor (docs/keybindings.md, tentative).
+      if (
+        (isApple ? e.metaKey : e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "e" &&
+        !inField
+      ) {
+        e.preventDefault();
+        if (bottomOpen() && bottomTab() === "Pine Editor") setBottomOpen(false);
+        else showEditor();
         return;
+      }
+      if (search() || indicators() || settingsFor()) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (t && (t.isContentEditable || inField)) return;
       if (intervalInput() !== null) {
         if (e.key === "Enter") {
           const tf = parseTimeframe(intervalInput()!);
@@ -106,7 +213,10 @@ export default function DesktopShell() {
         e.preventDefault();
         return;
       }
-      if (/^[0-9]$/.test(e.key)) {
+      if (e.key === "/") {
+        e.preventDefault();
+        setIndicators(true);
+      } else if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         setIntervalInput(e.key);
       } else if (/^[a-zA-Z]$/.test(e.key) && !(e.shiftKey && e.key === "F")) {
@@ -133,7 +243,11 @@ export default function DesktopShell() {
   };
 
   return (
-    <div class="ds" classList={{ "bottom-closed": !bottomOpen() }}>
+    <div
+      class="ds"
+      classList={{ "bottom-closed": !bottomOpen() }}
+      style={bottomOpen() ? { "--bottom-h": `${bottomHeight()}px` } : undefined}
+    >
       <header class="ds-top" aria-label="Top toolbar">
         <div class="ds-user">
           <button
@@ -211,7 +325,13 @@ export default function DesktopShell() {
         <Sep />
         <ToolButton icon="candles" label="Chart type" disabled />
         <Sep />
-        <ToolButton icon="fx" label="Indicators" text="Indicators" disabled />
+        <ToolButton
+          icon="fx"
+          label="Indicators (/)"
+          text="Indicators"
+          active={indicators()}
+          onClick={() => setIndicators(true)}
+        />
         <ToolButton icon="grid" label="Indicator templates" disabled />
         <Sep />
         <ToolButton icon="bell" label="Create alert" text="Alert" disabled />
@@ -250,7 +370,12 @@ export default function DesktopShell() {
 
       <main class="ds-center" ref={center} aria-label="Chart">
         <div class="ds-chart">
-          <ChartView />
+          <ChartView
+            onIndicatorTap={(uid, x, y) => {
+              setIndicatorMenu(undefined);
+              setIndicatorMenu({ uid, x, y });
+            }}
+          />
           <Show when={intervalInput() !== null}>
             <div class="ds-interval" role="status">
               <span class="muted">Interval</span>
@@ -314,6 +439,14 @@ export default function DesktopShell() {
       </nav>
 
       <section class="ds-bottom" aria-label="Bottom panel">
+        <div
+          class="ds-resize"
+          classList={{ off: !bottomOpen() }}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize bottom panel"
+          onPointerDown={startResize}
+        />
         <div class="ds-tabs" role="tablist">
           <For each={BOTTOM_TABS}>
             {(t) => (
@@ -346,12 +479,51 @@ export default function DesktopShell() {
             <Icon name="chev" class={bottomOpen() ? "" : "flip"} />
           </button>
         </div>
-        <Show when={bottomOpen()}>
+        <Show when={editorShown()}>
+          <div
+            class="ds-bottom-body flush"
+            role="tabpanel"
+            aria-label="Pine Editor"
+            hidden={!bottomOpen() || bottomTab() !== "Pine Editor"}
+          >
+            <Suspense fallback={<p class="muted pad">Loading the editor…</p>}>
+              <PineEditor />
+            </Suspense>
+          </div>
+        </Show>
+        <Show when={bottomOpen() && bottomTab() !== "Pine Editor"}>
           <div class="ds-bottom-body" role="tabpanel">
             <p class="muted">{BOTTOM_EMPTY[bottomTab()]}</p>
           </div>
         </Show>
       </section>
+
+      <Show when={indicators()}>
+        <IndicatorsDialog
+          onClose={() => setIndicators(false)}
+          onNewScript={() => {
+            setIndicators(false);
+            openInEditor({ kind: "new" });
+          }}
+        />
+      </Show>
+      <Show when={indicatorMenu()}>
+        {(m) => (
+          <IndicatorMenu
+            uid={m().uid}
+            x={m().x}
+            y={m().y}
+            onClose={() => setIndicatorMenu(undefined)}
+            onSettings={setSettingsFor}
+            onEditor={showEditor}
+          />
+        )}
+      </Show>
+      <Show when={settingsFor()}>
+        {(uid) => (
+          <IndicatorSettings uid={uid()} onClose={() => setSettingsFor(undefined)} />
+        )}
+      </Show>
 
       <Show when={search()}>
         {(s) => (

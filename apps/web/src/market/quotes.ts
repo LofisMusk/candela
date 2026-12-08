@@ -16,6 +16,11 @@ export interface Quote {
   exchange?: string;
   kind?: string;
   currency?: string;
+  baseCurrency?: string;
+  /** IANA timezone and Pine-style session of the exchange. */
+  timezone?: string;
+  session?: string;
+  tickSize?: number;
   /** Where the data comes from, e.g. `YAHOO:AAPL` for a fallback. */
   source?: string;
   delayedMinutes?: number;
@@ -89,6 +94,10 @@ export function watchQuote(symbol: string): () => void {
         q.exchange = info.instrument.exchange;
         q.kind = info.instrument.kind;
         q.currency = info.instrument.currency;
+        q.baseCurrency = info.instrument.base_currency ?? undefined;
+        q.timezone = info.instrument.timezone;
+        q.session = info.instrument.session;
+        q.tickSize = info.instrument.tick_size;
         q.source = info.source;
         q.delayedMinutes =
           info.realtime.type === "delayed"

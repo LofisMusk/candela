@@ -4,11 +4,33 @@
 //
 // The package is found through `import.meta.glob`, which is simply empty when it
 // has not been built, so typechecking and `vite build` do not need Rust. Vite
-// bundles the JS glue and emits the .wasm as an asset. The interface below
-// mirrors the generated candela_wasm.d.ts.
+// bundles the JS glue and emits the .wasm as an asset. The interfaces below
+// mirror the generated candela_wasm.d.ts; Pine results (typed `any` there) are
+// cast to the contract in ../pine/types.ts.
+import type {
+  AddIndicatorResult,
+  BuiltinIndicator,
+  IndicatorState,
+  PineCompileResult,
+} from "../pine/types";
 
 export interface CandelaChart {
   free(): void;
+  addIndicator(source: string, inputsJson: string): AddIndicatorResult;
+  removeIndicator(id: number): boolean;
+  setIndicatorInputs(id: number, inputsJson: string): boolean;
+  setIndicatorVisible(id: number, visible: boolean): boolean;
+  indicators(): IndicatorState[];
+  /** Status line hit (CSS px). */
+  indicatorAt(x: number, y: number): number | undefined;
+  /** CSS cursor for the pointer at (x, y). */
+  cursorAt(x: number, y: number): string;
+  setScriptContext(json: string): void;
+  /** Older bars, oldest first; returns how many were added (0 = start of history). */
+  prependBars(data: Float64Array): number;
+  /** Time of the first bar when older bars are needed (once per request). */
+  wantsHistoryBefore(): number | undefined;
+  historyRequestFailed(): void;
   backend(): string;
   fit(): void;
   resetView(): void;
@@ -66,6 +88,16 @@ export interface CandelaChart {
 interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
   createChart: (canvas: HTMLCanvasElement) => Promise<CandelaChart>;
+  compilePine: (source: string) => PineCompileResult;
+  listBuiltinIndicators: () => BuiltinIndicator[];
+  builtinIndicatorSource: (id: string) => string | undefined;
+}
+
+/** Pine functions that need no chart (editor diagnostics, the built-in library). */
+export interface PineEngine {
+  compilePine(source: string): PineCompileResult;
+  listBuiltinIndicators(): BuiltinIndicator[];
+  builtinIndicatorSource(id: string): string | undefined;
 }
 
 const packages = import.meta.glob<WasmModule>("../wasm-pkg/candela_wasm.js");
@@ -92,6 +124,27 @@ function loadModule(): Promise<WasmModule> {
   return modulePromise;
 }
 
+/** Loads the engine (once) and returns its Pine functions. */
+export async function loadPine(): Promise<PineEngine> {
+  const mod = await loadModule();
+  return {
+    compilePine: (source) => mod.compilePine(source),
+    listBuiltinIndicators: () => mod.listBuiltinIndicators(),
+    builtinIndicatorSource: (id) => mod.builtinIndicatorSource(id),
+  };
+}
+
+export interface MountOptions {
+  /** Runs after every frame (history paging polls the chart here). */
+  afterRender?: (chart: CandelaChart) => void;
+  /** A click or tap that did not move (status line hits). CSS px. */
+  onTap?: (x: number, y: number, e: PointerEvent) => void;
+}
+
+/** A press shorter and smaller than this is a tap, not a pan. */
+const TAP_SLOP_PX = 5;
+const TAP_MAX_MS = 500;
+
 export interface MountedChart {
   chart: CandelaChart;
   /** Ask for a frame (after setBars/updateLastBar/setTheme...). */
@@ -103,7 +156,10 @@ const isApple =
   /Mac|iPhone|iPad/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
 
 /** Creates a chart on `canvas` and attaches every input handler. */
-export async function mountChart(canvas: HTMLCanvasElement): Promise<MountedChart> {
+export async function mountChart(
+  canvas: HTMLCanvasElement,
+  options: MountOptions = {},
+): Promise<MountedChart> {
   const mod = await loadModule();
   const chart = await mod.createChart(canvas);
   chart.setAppleKeymap(isApple);
@@ -122,6 +178,7 @@ export async function mountChart(canvas: HTMLCanvasElement): Promise<MountedChar
     } catch (err) {
       console.error("chart render failed", err);
     }
+    options.afterRender?.(chart);
     // Timers (touch long press) need a tick even when nothing moves.
     const deadline = chart.nextDeadline();
     clearTimeout(timer);
@@ -150,7 +207,16 @@ export async function mountChart(canvas: HTMLCanvasElement): Promise<MountedChar
 
   canvas.style.touchAction = "none";
   canvas.tabIndex = 0;
+  const presses = new Map<number, { x: number; y: number; t: number }>();
+  let multiTouch = false; // a pinch is never a tap
+  let cursor = "";
+  const setCursor = (x: number, y: number) => {
+    const c = chart.cursorAt(x, y);
+    if (c !== cursor) canvas.style.cursor = cursor = c;
+  };
   on("pointerdown", (e) => {
+    if (presses.size > 0) multiTouch = true;
+    presses.set(e.pointerId, { x: e.offsetX, y: e.offsetY, t: e.timeStamp });
     canvas.setPointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true });
     chart.pointerDown(
@@ -167,8 +233,9 @@ export async function mountChart(canvas: HTMLCanvasElement): Promise<MountedChar
     for (const p of e.getCoalescedEvents?.() ?? [e]) {
       chart.pointerMove(p.pointerId, p.pointerType, p.offsetX, p.offsetY, p.timeStamp);
     }
+    if (e.pointerType === "mouse") setCursor(e.offsetX, e.offsetY);
   });
-  on("pointerup", (e) =>
+  on("pointerup", (e) => {
     chart.pointerUp(
       e.pointerId,
       e.pointerType,
@@ -176,9 +243,27 @@ export async function mountChart(canvas: HTMLCanvasElement): Promise<MountedChar
       e.offsetX,
       e.offsetY,
       e.timeStamp,
-    ),
-  );
-  on("pointercancel", (e) => chart.pointerCancel(e.pointerId));
+    );
+    const p = presses.get(e.pointerId);
+    presses.delete(e.pointerId);
+    const wasMulti = multiTouch;
+    if (presses.size === 0) multiTouch = false;
+    if (
+      p &&
+      !wasMulti &&
+      presses.size === 0 &&
+      e.button <= 0 &&
+      Math.hypot(e.offsetX - p.x, e.offsetY - p.y) < TAP_SLOP_PX &&
+      e.timeStamp - p.t < TAP_MAX_MS
+    )
+      options.onTap?.(e.offsetX, e.offsetY, e);
+    if (e.pointerType === "mouse") setCursor(e.offsetX, e.offsetY);
+  });
+  on("pointercancel", (e) => {
+    presses.delete(e.pointerId);
+    if (presses.size === 0) multiTouch = false;
+    chart.pointerCancel(e.pointerId);
+  });
   on("pointerleave", (e) => {
     if (e.pointerType === "mouse") chart.pointerLeave();
   });

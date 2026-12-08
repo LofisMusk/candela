@@ -3,6 +3,11 @@ import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import IndicatorMenu from "../pine/IndicatorMenu";
+import IndicatorSettings from "../pine/IndicatorSettings";
+import IndicatorsDialog from "../pine/IndicatorsDialog";
+import ScriptsScreen from "../pine/ScriptsScreen";
+import { userScripts } from "../pine/store";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import {
   addToWatchlist,
@@ -44,6 +49,10 @@ export default function MobileShell() {
   const [search, setSearch] = createSignal<{ add: boolean } | null>(null);
   const [tfSheet, setTfSheet] = createSignal(false);
   const [editing, setEditing] = createSignal(false);
+  const [indicators, setIndicators] = createSignal(false);
+  const [indicatorMenu, setIndicatorMenu] = createSignal<string>();
+  const [settingsFor, setSettingsFor] = createSignal<string>();
+  const [scripts, setScripts] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
 
@@ -73,7 +82,12 @@ export default function MobileShell() {
               <button type="button" class="ms-btn" aria-label="Chart type" disabled>
                 <Icon name="candles" />
               </button>
-              <button type="button" class="ms-btn" aria-label="Indicators" disabled>
+              <button
+                type="button"
+                class="ms-btn"
+                aria-label="Indicators"
+                onClick={() => setIndicators(true)}
+              >
                 <Icon name="fx" />
               </button>
               <button type="button" class="ms-btn" aria-label="Create alert" disabled>
@@ -82,7 +96,7 @@ export default function MobileShell() {
             </header>
           </Show>
           <main class="ms-chart">
-            <ChartView />
+            <ChartView onIndicatorTap={(uid) => setIndicatorMenu(uid)} />
           </main>
         </Match>
 
@@ -135,7 +149,7 @@ export default function MobileShell() {
             <h1>More</h1>
           </header>
           <main class="ms-scroll">
-            <More />
+            <More onScripts={() => setScripts(true)} />
           </main>
         </Match>
       </Switch>
@@ -188,6 +202,47 @@ export default function MobileShell() {
         </div>
       </Show>
 
+      <Show when={indicators()}>
+        <IndicatorsDialog
+          sheet
+          onClose={() => setIndicators(false)}
+          onChartItem={(uid) => {
+            setIndicators(false);
+            setIndicatorMenu(uid);
+          }}
+        />
+      </Show>
+      <Show when={indicatorMenu()}>
+        {(uid) => (
+          <IndicatorMenu
+            sheet
+            uid={uid()}
+            x={0}
+            y={0}
+            onClose={() => setIndicatorMenu(undefined)}
+            onSettings={setSettingsFor}
+          />
+        )}
+      </Show>
+      <Show when={settingsFor()}>
+        {(uid) => (
+          <IndicatorSettings
+            sheet
+            uid={uid()}
+            onClose={() => setSettingsFor(undefined)}
+          />
+        )}
+      </Show>
+      <Show when={scripts()}>
+        <ScriptsScreen
+          onClose={() => setScripts(false)}
+          onAdded={() => {
+            setScripts(false);
+            setTab("chart");
+          }}
+        />
+      </Show>
+
       <Show when={search()}>
         {(s) => (
           <SymbolSearch
@@ -211,7 +266,7 @@ const THEMES: { id: ThemePref; label: string }[] = [
   { id: "light", label: "Light" },
 ];
 
-function More() {
+function More(props: { onScripts: () => void }) {
   return (
     <div class="ms-more">
       <section>
@@ -220,6 +275,13 @@ function More() {
           <span>{currentUser()?.username}</span>
           <span class="muted">{currentUser()?.email}</span>
         </div>
+      </section>
+      <section>
+        <h2>Pine</h2>
+        <button type="button" class="ms-row" onClick={() => props.onScripts()}>
+          <span>Pine scripts</span>
+          <span class="muted">{userScripts().length || ""}</span>
+        </button>
       </section>
       <section>
         <h2>Appearance</h2>

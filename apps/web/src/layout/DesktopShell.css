@@ -6,7 +6,7 @@
   gap: 1px;
   background: var(--c-border);
   grid-template-columns: 52px minmax(0, 1fr) 330px 46px;
-  grid-template-rows: 38px minmax(0, 1fr) 230px;
+  grid-template-rows: 38px minmax(0, 1fr) var(--bottom-h, 260px);
   grid-template-areas:
     "top top top top"
     "left center panel rail"
@@ -320,6 +320,7 @@
 }
 
 .ds-bottom {
+  position: relative;
   grid-area: bottom;
   display: flex;
   flex-direction: column;
@@ -360,6 +361,35 @@
 
 .ds-bottom-body p {
   margin: 0;
+}
+
+/* The editor fills the body and its menus may overflow it. */
+.ds-bottom-body.flush {
+  padding: 0;
+  overflow: visible;
+}
+
+.ds-bottom-body[hidden] {
+  display: none;
+}
+
+.ds-bottom-body .pad {
+  padding: 12px;
+}
+
+/* Drag strip on the panel's top edge (resizable height, docs/design.md). */
+.ds-resize {
+  position: absolute;
+  z-index: 5;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+}
+
+.ds-resize.off {
+  display: none;
 }
 
 .flip {
