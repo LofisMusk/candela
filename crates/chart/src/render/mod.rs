@@ -655,7 +655,17 @@ mod tests {
                 .unwrap();
             let format = wgpu::TextureFormat::Rgba8Unorm;
             let mut c = chart(300);
-            c.set_crosshair(300.0, 250.0);
+            for id in ["bb", "rsi", "macd"] {
+                let src = candela_pine::builtin_script(id).unwrap().source;
+                c.add_indicator(src, Default::default()).unwrap();
+            }
+            // A solid horizontal plot line through the middle of its own pane.
+            c.add_indicator(
+                "//@version=6\nindicator(\"Line\")\nplot(50, color = #FF0000, linewidth = 3)\nplot(0, color = na)\nplot(100, color = na)\n",
+                Default::default(),
+            )
+            .unwrap();
+            c.set_crosshair(300.0, 150.0);
             let scene = c.scene();
             let (w, h) = (scene.width, scene.height);
             let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -729,6 +739,13 @@ mod tests {
                 theme.down
             };
             assert_eq!(px(x, y), color.to_rgba8());
+            // The triangle pipeline: the centre of the 3 px red plot line is fully covered.
+            let pane = c.layout().panes[3];
+            let ly = pane.rect.y + c.pane_price_scale(3).unwrap().price_to_y(50.0);
+            assert_eq!(
+                px(pane.rect.x as u32 + 40, ly.round() as u32),
+                [255, 0, 0, 255]
+            );
             // Some text pixels exist on the price axis.
             let axis_x = c.layout().price_axis.x as u32;
             let text_pixels = (0..h / 2)

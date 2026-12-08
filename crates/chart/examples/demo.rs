@@ -3,8 +3,12 @@
 //! Generated hourly bars with a simulated live last bar (updated every second).
 //! Mouse: hover = crosshair, drag = pan, wheel = zoom, drag the axes to scale.
 //! Trackpad pinch and touch screens work too. Keys: the shared keymap (arrows, `Mod+↑/↓`,
-//! `Alt+R/I/L/P`, `Esc`) plus `T` to switch between the dark and light theme.
+//! `Alt+R/I/L/P`, `Esc`) plus `T` to switch between the dark and light theme and `I` to
+//! show or hide the indicators (built-in Pine scripts: BB and EMA on the price pane, RSI,
+//! MACD and Volume in their own panes; drag the separators to resize them). Scrolling back
+//! past the first bar loads older generated history in pages, like the apps do.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,6 +25,11 @@ use winit::window::{Window, WindowId};
 
 const HOUR: i64 = 3_600_000;
 const LIVE_INTERVAL: Duration = Duration::from_secs(1);
+/// Built-in indicators added at start-up.
+const INDICATORS: [&str; 5] = ["bb", "ema", "rsi", "macd", "volume"];
+/// Older bars generated per history request, and the total available.
+const HISTORY_PAGE: usize = 1000;
+const HISTORY_LIMIT: usize = 20_000;
 
 /// Deterministic xorshift generator, so the demo looks the same on every run.
 struct Rng(u64);
@@ -58,6 +67,30 @@ fn sample_bars(rng: &mut Rng, n: usize) -> Vec<Bar> {
             }
         })
         .collect()
+}
+
+/// `n` bars ending just before `first`, walking the price backwards.
+fn older_bars(rng: &mut Rng, first: &Bar, n: usize) -> Vec<Bar> {
+    let mut price = first.open;
+    let mut bars: Vec<Bar> = (1..=n as i64)
+        .map(|i| {
+            let close = price;
+            let open = (close * (1.0 + rng.signed() * 0.012)).max(0.01);
+            let high = open.max(close) * (1.0 + rng.next() * 0.006);
+            let low = open.min(close) * (1.0 - rng.next() * 0.006);
+            price = open;
+            Bar {
+                time: first.time - i * HOUR,
+                open,
+                high,
+                low,
+                close,
+                volume: 500.0 + rng.next() * 1500.0,
+            }
+        })
+        .collect();
+    bars.reverse();
+    bars
 }
 
 struct State {
@@ -180,6 +213,14 @@ impl ApplicationHandler for App {
         chart.set_apple_keymap(cfg!(target_os = "macos"));
         chart.set_title("DEMO:SAMPLE · 1h");
         chart.set_bars(sample_bars(&mut self.rng, 5000));
+        for id in INDICATORS {
+            let Some(script) = candela_pine::builtin_script(id) else {
+                continue;
+            };
+            if let Err(errors) = chart.add_indicator(script.source, BTreeMap::new()) {
+                eprintln!("{id}: {errors:?}");
+            }
+        }
         window.request_redraw();
         self.state = Some(State {
             window,
@@ -280,12 +321,30 @@ impl ApplicationHandler for App {
                             ThemeKind::Light => ThemeKind::Dark,
                         };
                         chart.set_theme(next);
+                    } else if code == KeyCode::KeyI && state.mods == Modifiers::default() {
+                        let ids: Vec<_> = chart
+                            .indicators()
+                            .iter()
+                            .map(|i| (i.id(), !i.visible()))
+                            .collect();
+                        for (id, visible) in ids {
+                            chart.set_indicator_visible(id, visible);
+                        }
                     } else if let Some(key) = map_key(code) {
                         chart.key(key, state.mods);
                     }
                 }
             }
             WindowEvent::RedrawRequested => {
+                if chart.take_history_request().is_some() {
+                    // The apps fetch from the server here; the demo generates bars.
+                    let page = if chart.bars().len() >= HISTORY_LIMIT {
+                        Vec::new() // empty = start of history
+                    } else {
+                        older_bars(&mut self.rng, &chart.bars()[0], HISTORY_PAGE)
+                    };
+                    chart.prepend_bars(page);
+                }
                 if let Err(e) = state.surface.render(chart) {
                     eprintln!("render error: {e}");
                 }
