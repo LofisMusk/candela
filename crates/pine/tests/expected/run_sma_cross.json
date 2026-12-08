@@ -1,0 +1,75 @@
+{
+  "title": "SMA cross",
+  "shorttitle": "SMA cross",
+  "overlay": true,
+  "precision": null,
+  "inputs": [
+    {"id": 0, "kind": "Int", "defval": 5, "props": {"title": "Fast", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}},
+    {"id": 1, "kind": "Int", "defval": 12, "props": {"title": "Slow", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}},
+    {"id": 2, "kind": "Source", "defval": "close", "props": {"title": "Source", "tooltip": "", "inline": "", "group": "", "display": "all", "active": true}}
+  ],
+  "plots": [
+    {
+      "id": 0, "kind": "plot",
+      "props": {"title": "Fast", "color": "#00897BFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, 100.25, 100.028, 99.656, 99.216, 99.016, 98.494, 98.016, 97.838, 98.082, 98.342, 98.732, 98.936, 99.016, 98.898, 99.042, 98.754, 99.006, 99.376, 99.512, 99.086, 98.996, 98.932, 98.414, 98.362, 98.654, 98.7, 98.424, 98.222, 98.056, 97.808, 97.778, 97.81, 98.296, 98.68, 98.652, 98.82, 99.196, 99.024, 99.05, 99.706, 99.854, 99.518, 99.602, 99.164, 98.794, 99.022, 99.46, 99.938, 100.894, 101.434, 101.47, 101.894, 102.356, 102.148, 101.716, 101.852, 101.624, 101.27, 101.05, 101.03, 100.348, 99.688, 98.646, 97.686, 96.714, 96.298, 95.54, 95.368, 95.192, 95.254, 95.374, 95.55, 95.08, 94.414, 93.54, 92.282]
+      ],
+      "colors": [
+        ["#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF", "#00897BFF"]
+      ]
+    },
+    {
+      "id": 1, "kind": "plot",
+      "props": {"title": "Slow", "color": "#FF9800FF", "linewidth": 2, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, 99.085, 98.94166667, 98.83166667, 98.8225, 98.73833333, 98.57083333, 98.47083333, 98.57583333, 98.63, 98.73416667, 98.93833333, 99.09416667, 99.09583333, 99.01083333, 98.98, 98.80583333, 98.855, 98.945, 98.92833333, 98.7225, 98.58416667, 98.45916667, 98.29166667, 98.20583333, 98.19083333, 98.2925, 98.35416667, 98.39083333, 98.39666667, 98.41666667, 98.4275, 98.615, 99.00916667, 99.14583333, 99.12916667, 99.1875, 99.17916667, 99.21666667, 99.28833333, 99.46583333, 99.65333333, 99.88666667, 100.22083333, 100.29666667, 100.3775, 100.69583333, 100.9825, 101.10166667, 101.41666667, 101.55666667, 101.6325, 101.645, 101.55666667, 101.18916667, 100.82916667, 100.45583333, 99.89166667, 99.20583333, 98.75166667, 98.25583333, 97.75416667, 97.21166667, 96.69916667, 96.38666667, 95.9725, 95.55916667, 95.01416667, 94.57166667, 94.135]
+      ],
+      "colors": [
+        ["#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF", "#FF9800FF"]
+      ]
+    },
+    {
+      "id": 2, "kind": "fill",
+      "props": {"plot1": 0, "plot2": 1, "title": "", "editable": true, "show_last": null, "fillgaps": false, "display": "all"},
+      "values": [
+
+      ],
+      "colors": [
+        ["#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#4CAF5033", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233", "#FF525233"]
+      ]
+    },
+    {
+      "id": 3, "kind": "plotshape",
+      "props": {"title": "Up", "style": "triangleup", "location": "belowbar", "color": "#4CAF50FF", "offset": 0, "text": "", "textcolor": null, "editable": true, "size": "auto", "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "colors": [
+        ["#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF", "#4CAF50FF"],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ]
+    },
+    {
+      "id": 4, "kind": "plotshape",
+      "props": {"title": "Down", "style": "triangledown", "location": "abovebar", "color": "#FF5252FF", "offset": 0, "text": "", "textcolor": null, "editable": true, "size": "auto", "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.0, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ],
+      "colors": [
+        ["#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF", "#FF5252FF"],
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ]
+    },
+    {
+      "id": 5, "kind": "bgcolor",
+      "props": {"offset": 0, "editable": true, "show_last": null, "title": "", "display": "all", "force_overlay": false},
+      "values": [
+
+      ],
+      "colors": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "#4CAF501A", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, "#4CAF501A", null, null, null, null, null, null, null, null, null, null, null, null, null, null, "#4CAF501A", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null]
+      ]
+    }
+  ]
+}

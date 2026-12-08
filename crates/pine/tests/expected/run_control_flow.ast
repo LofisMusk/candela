@@ -1,0 +1,258 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:26
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Control flow" @2:11..2:25
+VarDecl float total @4:1..4:18
+  init: Float 0.0 @4:15..4:18
+For i @5:1..10:22
+  from: Int 0 @5:9..5:10
+  to: Int 9 @5:14..5:15
+  body: Block @6:5..10:22
+    If @6:5..7:17
+      cond: Binary == @6:8..6:18
+        lhs: Binary % @6:8..6:13
+          lhs: Ident i @6:8..6:9
+          rhs: Int 2 @6:12..6:13
+        rhs: Int 1 @6:17..6:18
+      then: Block @7:9..7:17
+        Continue @7:9..7:17
+    If @8:5..9:14
+      cond: Binary >= @8:8..8:14
+        lhs: Ident i @8:8..8:9
+        rhs: Int 8 @8:13..8:14
+      then: Block @9:9..9:14
+        Break @9:9..9:14
+    Assign += @10:5..10:22
+      target: Ident total @10:5..10:10
+      value: Index @10:14..10:22
+        base: Ident close @10:14..10:19
+        offset: Ident i @10:20..10:21
+VarDecl int countDown @12:1..12:18
+  init: Int 0 @12:17..12:18
+For j @13:1..14:19
+  from: Int 10 @13:9..13:11
+  to: Int 0 @13:15..13:16
+  by: Int 5 @13:20..13:21
+  body: Block @14:5..14:19
+    Assign += @14:5..14:19
+      target: Ident countDown @14:5..14:14
+      value: Ident j @14:18..14:19
+VarDecl int n @16:1..16:10
+  init: Int 0 @16:9..16:10
+VarDecl float acc @17:1..17:16
+  init: Float 0.0 @17:13..17:16
+While @18:1..20:11
+  cond: Binary < @18:7..18:12
+    lhs: Ident n @18:7..18:8
+    rhs: Int 3 @18:11..18:12
+  body: Block @19:5..20:11
+    Assign += @19:5..19:28
+      target: Ident acc @19:5..19:8
+      value: Binary - @19:12..19:28
+        lhs: Index @19:12..19:19
+          base: Ident high @19:12..19:16
+          offset: Ident n @19:17..19:18
+        rhs: Index @19:22..19:28
+          base: Ident low @19:22..19:25
+          offset: Ident n @19:26..19:27
+    Assign += @20:5..20:11
+      target: Ident n @20:5..20:6
+      value: Int 1 @20:10..20:11
+VarDecl kind @22:1..25:13
+  init: Switch @22:8..25:13
+    subject: Binary % @22:15..22:28
+      lhs: Ident bar_index @22:15..22:24
+      rhs: Int 3 @22:27..22:28
+    case: Case @23:5..23:16
+      pattern: Int 0 @23:5..23:6
+      body: Block @23:10..23:16
+        Str "zero" @23:10..23:16
+    case: Case @24:5..24:15
+      pattern: Int 1 @24:5..24:6
+      body: Block @24:10..24:15
+        Str "one" @24:10..24:15
+    case: Default @25:5..25:13
+      body: Block @25:8..25:13
+        Str "two" @25:8..25:13
+VarDecl level @26:1..29:9
+  init: Switch @26:9..29:9
+    case: Case @27:5..27:22
+      pattern: Binary > @27:5..27:17
+        lhs: Ident close @27:5..27:10
+        rhs: Ident open @27:13..27:17
+      body: Block @27:21..27:22
+        Int 1 @27:21..27:22
+    case: Case @28:5..28:23
+      pattern: Binary < @28:5..28:17
+        lhs: Ident close @28:5..28:10
+        rhs: Ident open @28:13..28:17
+      body: Block @28:21..28:23
+        Unary - @28:21..28:23
+          operand: Int 1 @28:22..28:23
+    case: Default @29:5..29:9
+      body: Block @29:8..29:9
+        Int 0 @29:8..29:9
+VarDecl float best @31:1..31:16
+  init: Na @31:14..31:16
+ForIn [k, v] @32:1..33:45
+  in: Tuple @32:15..32:39
+    item: Ident open @32:16..32:20
+    item: Ident high @32:22..32:26
+    item: Ident low @32:28..32:31
+    item: Ident close @32:33..32:38
+  body: Block @33:5..33:45
+    Assign := @33:5..33:45
+      target: Ident best @33:5..33:9
+      value: Ternary @33:13..33:45
+        cond: Call @33:13..33:21
+          callee: Ident na @33:13..33:15
+          arg: Ident best @33:16..33:20
+        then: Ident v @33:24..33:25
+        else: Call @33:28..33:45
+          callee: Field max @33:28..33:36
+            base: Ident math @33:28..33:32
+          arg: Ident best @33:37..33:41
+          arg: Ident v @33:43..33:44
+VarDecl gappy @35:1..35:40
+  init: Ternary @35:9..35:40
+    cond: Binary == @35:9..35:27
+      lhs: Binary % @35:9..35:22
+        lhs: Ident bar_index @35:9..35:18
+        rhs: Int 4 @35:21..35:22
+      rhs: Int 0 @35:26..35:27
+    then: Na @35:30..35:32
+    else: Ident close @35:35..35:40
+Call @36:1..36:21
+  callee: Ident plot @36:1..36:5
+  arg: Ident total @36:6..36:11
+  arg: Str "total" @36:13..36:20
+Call @37:1..37:29
+  callee: Ident plot @37:1..37:5
+  arg: Ident countDown @37:6..37:15
+  arg: Str "countdown" @37:17..37:28
+Call @38:1..38:17
+  callee: Ident plot @38:1..38:5
+  arg: Ident acc @38:6..38:9
+  arg: Str "acc" @38:11..38:16
+Call @39:1..39:38
+  callee: Ident plot @39:1..39:5
+  arg: Call @39:6..39:22
+    callee: Field length @39:6..39:16
+      base: Ident str @39:6..39:9
+    arg: Ident kind @39:17..39:21
+  arg: Str "kind length" @39:24..39:37
+Call @40:1..40:21
+  callee: Ident plot @40:1..40:5
+  arg: Ident level @40:6..40:11
+  arg: Str "level" @40:13..40:20
+Call @41:1..41:37
+  callee: Ident plot @41:1..41:5
+  arg: Binary - @41:6..41:17
+    lhs: Ident best @41:6..41:10
+    rhs: Ident high @41:13..41:17
+  arg: Str "best minus high" @41:19..41:36
+Call @42:1..42:30
+  callee: Ident plot @42:1..42:5
+  arg: Call @42:6..42:19
+    callee: Ident fixnan @42:6..42:12
+    arg: Ident gappy @42:13..42:18
+  arg: Str "fixnan" @42:21..42:29
+Call @43:1..43:22
+  callee: Ident plot @43:1..43:5
+  arg: Call @43:6..43:15
+    callee: Ident nz @43:6..43:8
+    arg: Ident gappy @43:9..43:14
+  arg: Str "nz" @43:17..43:21
+Call @44:1..44:33
+  callee: Ident plot @44:1..44:5
+  arg: Ternary @44:6..44:23
+    cond: Call @44:6..44:15
+      callee: Ident na @44:6..44:8
+      arg: Ident gappy @44:9..44:14
+    then: Int 1 @44:18..44:19
+    else: Int 0 @44:22..44:23
+  arg: Str "is na" @44:25..44:32
+Call @45:1..45:72
+  callee: Ident plot @45:1..45:5
+  arg: Binary / @45:6..45:63
+    lhs: Call @45:6..45:57
+      callee: Field round @45:6..45:16
+        base: Ident math @45:6..45:10
+      arg: Binary * @45:17..45:56
+        lhs: Call @45:17..45:50
+          callee: Field sqrt @45:17..45:26
+            base: Ident math @45:17..45:21
+          arg: Call @45:27..45:49
+            callee: Field abs @45:27..45:35
+              base: Ident math @45:27..45:31
+            arg: Binary - @45:36..45:48
+              lhs: Ident close @45:36..45:41
+              rhs: Ident open @45:44..45:48
+        rhs: Int 100 @45:53..45:56
+    rhs: Int 100 @45:60..45:63
+  arg: Str "math" @45:65..45:71
+Call @46:1..46:64
+  callee: Ident plot @46:1..46:5
+  arg: Call @46:6..46:46
+    callee: Field tonumber @46:6..46:18
+      base: Ident str @46:6..46:9
+    arg: Call @46:19..46:45
+      callee: Field tostring @46:19..46:31
+        base: Ident str @46:19..46:22
+      arg: Ident close @46:32..46:37
+      arg: Str "#.#" @46:39..46:44
+  arg: Str "str roundtrip" @46:48..46:63
+Call @47:1..47:91
+  callee: Ident plot @47:1..47:5
+  arg: Call @47:6..47:74
+    callee: Field r @47:6..47:13
+      base: Ident color @47:6..47:11
+    arg: Call @47:14..47:73
+      callee: Field from_gradient @47:14..47:33
+        base: Ident color @47:14..47:19
+      arg: Ident close @47:34..47:39
+      arg: Int 90 @47:41..47:43
+      arg: Int 110 @47:45..47:48
+      arg: Field red @47:50..47:59
+        base: Ident color @47:50..47:55
+      arg: Field green @47:61..47:72
+        base: Ident color @47:61..47:66
+  arg: Str "gradient red" @47:76..47:90
+Call @48:1..48:33
+  callee: Ident plot @48:1..48:5
+  arg: Call @48:6..48:25
+    callee: Field sum @48:6..48:14
+      base: Ident math @48:6..48:10
+    arg: Ident volume @48:15..48:21
+    arg: Int 3 @48:23..48:24
+  arg: Str "sum" @48:27..48:32
+Call @49:1..49:46
+  callee: Ident plot @49:1..49:5
+  arg: Call @49:6..49:32
+    callee: Field barssince @49:6..49:18
+      base: Ident ta @49:6..49:8
+    arg: Binary > @49:19..49:31
+      lhs: Ident close @49:19..49:24
+      rhs: Ident open @49:27..49:31
+  arg: Str "barssince" @49:34..49:45
+Call @50:1..50:56
+  callee: Ident plot @50:1..50:5
+  arg: Call @50:6..50:42
+    callee: Field valuewhen @50:6..50:18
+      base: Ident ta @50:6..50:8
+    arg: Binary > @50:19..50:31
+      lhs: Ident close @50:19..50:24
+      rhs: Ident open @50:27..50:31
+    arg: Ident close @50:33..50:38
+    arg: Int 1 @50:40..50:41
+  arg: Str "valuewhen" @50:44..50:55
+Call @51:1..51:22
+  callee: Ident plot @51:1..51:5
+  arg: Field vwap @51:6..51:13
+    base: Ident ta @51:6..51:8
+  arg: Str "vwap" @51:15..51:21
+Call @52:1..52:20
+  callee: Ident plot @52:1..52:5
+  arg: Field obv @52:6..52:12
+    base: Ident ta @52:6..52:8
+  arg: Str "obv" @52:14..52:19

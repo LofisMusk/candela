@@ -1,0 +1,90 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:18
+  callee: Ident indicator @2:1..2:10
+  arg: Str "MACD" @2:11..2:17
+VarDecl fast @3:1..3:29
+  init: Call @3:8..3:29
+    callee: Field int @3:8..3:17
+      base: Ident input @3:8..3:13
+    arg: Int 12 @3:18..3:20
+    arg: Str "Fast" @3:22..3:28
+VarDecl slow @4:1..4:29
+  init: Call @4:8..4:29
+    callee: Field int @4:8..4:17
+      base: Ident input @4:8..4:13
+    arg: Int 26 @4:18..4:20
+    arg: Str "Slow" @4:22..4:28
+VarDecl sig @5:1..5:29
+  init: Call @5:7..5:29
+    callee: Field int @5:7..5:16
+      base: Ident input @5:7..5:12
+    arg: Int 9 @5:17..5:18
+    arg: Str "Signal" @5:20..5:28
+TupleDecl [macdLine, signalLine, hist] @6:1..6:63
+  init: Call @6:32..6:63
+    callee: Field macd @6:32..6:39
+      base: Ident ta @6:32..6:34
+    arg: Ident close @6:40..6:45
+    arg: Ident fast @6:47..6:51
+    arg: Ident slow @6:53..6:57
+    arg: Ident sig @6:59..6:62
+VarDecl manual @8:1..8:51
+  init: Binary - @8:10..8:51
+    lhs: Call @8:10..8:29
+      callee: Field ema @8:10..8:16
+        base: Ident ta @8:10..8:12
+      arg: Ident close @8:17..8:22
+      arg: Ident fast @8:24..8:28
+    rhs: Call @8:32..8:51
+      callee: Field ema @8:32..8:38
+        base: Ident ta @8:32..8:34
+      arg: Ident close @8:39..8:44
+      arg: Ident slow @8:46..8:50
+Call @9:1..9:149
+  callee: Ident plot @9:1..9:5
+  arg: Ident hist @9:6..9:10
+  arg: Str "Histogram" @9:12..9:23
+  arg color: Ternary @9:33..9:120
+    cond: Binary >= @9:33..9:42
+      lhs: Ident hist @9:33..9:37
+      rhs: Int 0 @9:41..9:42
+    then: Ternary @9:45..9:81
+      cond: Binary > @9:46..9:60
+        lhs: Ident hist @9:46..9:50
+        rhs: Index @9:53..9:60
+          base: Ident hist @9:53..9:57
+          offset: Int 1 @9:58..9:59
+      then: Color #26a69aff @9:63..9:70
+      else: Color #b2dfdbff @9:73..9:80
+    else: Ternary @9:84..9:120
+      cond: Binary < @9:85..9:99
+        lhs: Ident hist @9:85..9:89
+        rhs: Index @9:92..9:99
+          base: Ident hist @9:92..9:96
+          offset: Int 1 @9:97..9:98
+      then: Color #ff5252ff @9:102..9:109
+      else: Color #ffcdd2ff @9:112..9:119
+  arg style: Field style_columns @9:130..9:148
+    base: Ident plot @9:130..9:134
+Call @10:1..10:43
+  callee: Ident plot @10:1..10:5
+  arg: Ident macdLine @10:6..10:14
+  arg: Str "MACD" @10:16..10:22
+  arg color: Field blue @10:32..10:42
+    base: Ident color @10:32..10:37
+Call @11:1..11:49
+  callee: Ident plot @11:1..11:5
+  arg: Ident signalLine @11:6..11:16
+  arg: Str "Signal" @11:18..11:26
+  arg color: Field orange @11:36..11:48
+    base: Ident color @11:36..11:41
+Call @12:1..12:33
+  callee: Ident plot @12:1..12:5
+  arg: Binary - @12:6..12:23
+    lhs: Ident manual @12:6..12:12
+    rhs: Ident macdLine @12:15..12:23
+  arg: Str "Check" @12:25..12:32
+Call @13:1..13:17
+  callee: Ident hline @13:1..13:6
+  arg: Int 0 @13:7..13:8
+  arg: Str "Zero" @13:10..13:16

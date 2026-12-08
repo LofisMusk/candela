@@ -1,0 +1,4 @@
+//@version=6
+indicator("qualifier error")
+len = bar_index % 5 + 1
+plot(ta.sma(close, len))

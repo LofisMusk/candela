@@ -1,0 +1,34 @@
+//@version=6
+indicator("User functions")
+// A function with its own history: each call site keeps separate state.
+momentum(src, len) =>
+    diff = src - src[len]
+    diff
+// A function with `var` state.
+counter(cond) =>
+    var int n = 0
+    if cond
+        n += 1
+    n
+// Generic: called with int and with float.
+double(x) => x * 2
+// Tuple result.
+range(len) =>
+    [ta.highest(len), ta.lowest(len)]
+// Default parameter and named arguments.
+scaled(x, k = 10.0) => x * k
+m1 = momentum(close, 1)
+m3 = momentum(close, 3)
+ups = counter(close > open)
+downs = counter(close < open)
+[hi, lo] = range(5)
+plot(m1, "mom1")
+plot(m3, "mom3")
+plot(ups, "ups")
+plot(downs, "downs")
+plot(double(bar_index), "double int")
+plot(double(close), "double float")
+plot(hi - lo, "range")
+plot(scaled(1.5), "scaled default")
+plot(scaled(k = 2, x = close), "scaled named")
+plot(momentum(close, 1)[1], "history of call")

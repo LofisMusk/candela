@@ -1,0 +1,873 @@
+//! Bar-by-bar runtime.
+//!
+//! The script body runs once per bar update. Every variable lives in a slot
+//! of a frame; every user-function call site owns a child frame and every
+//! stateful built-in call site owns its state, so state is per call site.
+//!
+//! **Realtime rollback.** Running a bar never mutates committed state:
+//! history is appended, `var` values are saved and `ta.*` states advance only
+//! when a *confirmed* bar finishes ("commit"). An unconfirmed update starts
+//! from the committed state, so recalculating the last bar on every tick
+//! rolls back automatically. `varip` values are committed after every update.
+
+use std::collections::VecDeque;
+
+use candela_model::Bar;
+
+use crate::Span;
+use crate::ast::BinaryOp;
+use crate::builtins::{BarVar, HostVar, Spec};
+use crate::check::Program;
+use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, Stmt};
+use crate::output::{
+    HostContext, InputKind, Limits, OutputKind, PlotPoint, RuntimeError, ScriptInfo, ScriptOutput,
+};
+use crate::state::BState;
+use crate::stdlib;
+use crate::types::{Lit, Value};
+
+#[derive(Clone, Debug)]
+struct Slot {
+    cur: Value,
+    committed: Option<Value>,
+    epoch: u64,
+    hist: Option<VecDeque<Value>>,
+}
+
+#[derive(Clone, Debug)]
+enum Site {
+    Empty,
+    Frame(Box<Frame>),
+    State(Box<BState>),
+}
+
+#[derive(Clone, Debug)]
+struct Frame {
+    slots: Vec<Slot>,
+    sites: Vec<Site>,
+    epoch: u64,
+}
+
+impl Frame {
+    fn new(f: &FnIr) -> Frame {
+        Frame {
+            slots: f
+                .slots
+                .iter()
+                .map(|s| Slot {
+                    cur: Value::Na,
+                    committed: None,
+                    epoch: 0,
+                    hist: s.hist.then(VecDeque::new),
+                })
+                .collect(),
+            sites: f.sites.iter().map(|_| Site::Empty).collect(),
+            epoch: 0,
+        }
+    }
+}
+
+/// Non-local control flow and errors while evaluating.
+enum Ctl {
+    Err(String, Span),
+    Break,
+    Continue,
+}
+
+type Res<T> = Result<T, Ctl>;
+
+fn fail<T>(msg: impl Into<String>, span: Span) -> Res<T> {
+    Err(Ctl::Err(msg.into(), span))
+}
+
+/// Host-injected clock returning milliseconds (any monotonic origin).
+pub type Clock = Box<dyn FnMut() -> f64 + Send>;
+
+/// Runs a compiled [`Program`] bar by bar.
+pub struct Runtime {
+    prog: Program,
+    host: HostContext,
+    limits: Limits,
+    clock: Option<Clock>,
+    inputs: Vec<Value>,
+    main: Frame,
+    bars: VecDeque<Bar>,
+    bar_count: i64,
+    pending: Option<Bar>,
+    epoch: u64,
+}
+
+impl std::fmt::Debug for Runtime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Runtime")
+            .field("title", &self.prog.info.title)
+            .field("bar_count", &self.bar_count)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Runtime {
+    /// Prepares a run: resolves input values from `host.inputs` (falling
+    /// back to defaults) and allocates the script state.
+    pub fn new(program: Program, host: HostContext, limits: Limits) -> Self {
+        let inputs = program
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(i, def)| {
+                let given = host.inputs.get(&(i as u32));
+                let v = given.and_then(|l| coerce_input(def.kind, l));
+                match v {
+                    Some(v) if def.options.is_empty() || def.options.contains(&v) => v,
+                    _ => def.defval.clone(),
+                }
+            })
+            .collect();
+        let main = Frame::new(&program.main);
+        Self {
+            prog: program,
+            host,
+            limits,
+            clock: None,
+            inputs,
+            main,
+            bars: VecDeque::new(),
+            bar_count: 0,
+            pending: None,
+            epoch: 0,
+        }
+    }
+
+    /// Script metadata.
+    pub fn info(&self) -> &ScriptInfo {
+        &self.prog.info
+    }
+
+    /// Sets the clock used for [`Limits::time_budget_ms`]. Without a clock
+    /// only the deterministic step budget applies (no system time is read,
+    /// so this works on `wasm32-unknown-unknown`).
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.clock = Some(clock);
+    }
+
+    /// Number of confirmed bars processed so far.
+    pub fn bar_count(&self) -> i64 {
+        self.bar_count
+    }
+
+    /// Feeds one bar update. `confirmed = false` means the bar is still
+    /// forming: its result is provisional and the next update of the same
+    /// bar (same `time`) recalculates it from the last confirmed state. A
+    /// newer bar arriving while the previous one is unconfirmed confirms the
+    /// previous one first with its last values.
+    pub fn update(&mut self, bar: &Bar, confirmed: bool) -> Result<ScriptOutput, RuntimeError> {
+        if let Some(prev) = self.pending.take() {
+            if bar.time > prev.time {
+                self.run(&prev, true)?;
+            } else if bar.time < prev.time {
+                self.pending = Some(prev);
+                return Err(self.order_error());
+            }
+        }
+        if self.bars.back().is_some_and(|b| bar.time <= b.time) {
+            return Err(self.order_error());
+        }
+        let out = self.run(bar, confirmed)?;
+        if !confirmed {
+            self.pending = Some(*bar);
+        }
+        Ok(out)
+    }
+
+    /// Runs all bars as confirmed history and returns one output per bar.
+    pub fn run_history(&mut self, bars: &[Bar]) -> Result<Vec<ScriptOutput>, RuntimeError> {
+        bars.iter().map(|b| self.update(b, true)).collect()
+    }
+
+    fn order_error(&self) -> RuntimeError {
+        RuntimeError {
+            message: "bars must be fed in increasing time order".to_owned(),
+            span: Span::default(),
+            bar_index: self.bar_count,
+        }
+    }
+
+    fn run(&mut self, bar: &Bar, confirmed: bool) -> Result<ScriptOutput, RuntimeError> {
+        self.epoch += 1;
+        let Runtime {
+            prog,
+            host,
+            limits,
+            clock,
+            inputs,
+            main,
+            bars,
+            bar_count,
+            epoch,
+            ..
+        } = self;
+        let points = prog
+            .info
+            .plots
+            .iter()
+            .map(|p| {
+                let (n, c) = point_shape(p.kind);
+                PlotPoint {
+                    values: vec![f64::NAN; n],
+                    colors: vec![None; c],
+                }
+            })
+            .collect();
+        let mut clock = clock.as_mut();
+        let start = clock.as_mut().map(|c| c());
+        let mut vm = Vm {
+            prog,
+            host,
+            limits,
+            inputs,
+            bars,
+            bar: *bar,
+            bar_index: *bar_count,
+            confirmed,
+            epoch: *epoch,
+            steps: 0,
+            next_check: 1024,
+            clock,
+            start,
+            points,
+        };
+        main.epoch = *epoch;
+        let res = vm.block(main, None, &prog.main.body);
+        let points = std::mem::take(&mut vm.points);
+        match res {
+            Ok(_) => {}
+            Err(Ctl::Err(message, span)) => {
+                return Err(RuntimeError {
+                    message,
+                    span,
+                    bar_index: *bar_count,
+                });
+            }
+            Err(Ctl::Break | Ctl::Continue) => {}
+        }
+        commit(
+            main,
+            &prog.main,
+            &prog.fns,
+            *epoch,
+            confirmed,
+            limits.max_bars_back,
+        );
+        let out = ScriptOutput {
+            bar_index: *bar_count,
+            time: bar.time,
+            confirmed,
+            plots: points,
+        };
+        if confirmed {
+            bars.push_back(*bar);
+            while bars.len() > limits.max_bars_back.max(1) {
+                bars.pop_front();
+            }
+            *bar_count += 1;
+        }
+        Ok(out)
+    }
+}
+
+fn point_shape(kind: OutputKind) -> (usize, usize) {
+    match kind {
+        OutputKind::Plot => (1, 1),
+        OutputKind::Shape | OutputKind::Char | OutputKind::Arrow => (1, 2),
+        OutputKind::Candle => (4, 3),
+        OutputKind::Bar => (4, 1),
+        OutputKind::Hline => (1, 1),
+        OutputKind::Fill | OutputKind::Bgcolor | OutputKind::Barcolor => (0, 1),
+    }
+}
+
+fn coerce_input(kind: InputKind, l: &Lit) -> Option<Value> {
+    Some(match (kind, l) {
+        (InputKind::Int, Lit::Int(i)) => Value::Int(*i),
+        (InputKind::Int, Lit::Float(f)) if f.is_finite() => Value::Int(*f as i64),
+        (InputKind::Float, Lit::Int(i)) => Value::Float(*i as f64),
+        (InputKind::Float, Lit::Float(f)) => Value::float(*f),
+        (InputKind::Bool, Lit::Bool(b)) => Value::Bool(*b),
+        (InputKind::Str | InputKind::Timeframe, Lit::Str(s)) => Value::str(s),
+        (InputKind::Color, Lit::Color(c)) => Value::Color(*c),
+        (InputKind::Source, Lit::Str(s)) if BarVar::from_source_name(s).is_some() => Value::str(s),
+        _ => return None,
+    })
+}
+
+fn commit(fr: &mut Frame, f: &FnIr, fns: &[FnIr], epoch: u64, confirmed: bool, cap: usize) {
+    if fr.epoch != epoch {
+        return;
+    }
+    for (slot, info) in fr.slots.iter_mut().zip(&f.slots) {
+        if slot.epoch != epoch {
+            continue;
+        }
+        match info.mode {
+            Mode::Var if confirmed => slot.committed = Some(slot.cur.clone()),
+            Mode::Varip => slot.committed = Some(slot.cur.clone()),
+            _ => {}
+        }
+        if confirmed && let Some(h) = slot.hist.as_mut() {
+            h.push_back(slot.cur.clone());
+            while h.len() > cap.max(1) {
+                h.pop_front();
+            }
+        }
+    }
+    for (site, kind) in fr.sites.iter_mut().zip(&f.sites) {
+        if let (Site::Frame(child), SiteKind::User(id)) = (site, kind)
+            && let Some(cf) = fns.get(*id as usize)
+        {
+            commit(child, cf, fns, epoch, confirmed, cap);
+        }
+    }
+}
+
+fn set(slot: &mut Slot, v: Value, epoch: u64) {
+    slot.cur = v;
+    slot.epoch = epoch;
+}
+
+struct Vm<'p> {
+    prog: &'p Program,
+    host: &'p HostContext,
+    limits: &'p Limits,
+    inputs: &'p [Value],
+    bars: &'p VecDeque<Bar>,
+    bar: Bar,
+    bar_index: i64,
+    confirmed: bool,
+    epoch: u64,
+    steps: u64,
+    next_check: u64,
+    clock: Option<&'p mut Clock>,
+    start: Option<f64>,
+    points: Vec<PlotPoint>,
+}
+
+fn bar_value(v: BarVar, b: &Bar, index: i64, confirmed: bool) -> Value {
+    let f = Value::float;
+    match v {
+        BarVar::Open => f(b.open),
+        BarVar::High => f(b.high),
+        BarVar::Low => f(b.low),
+        BarVar::Close => f(b.close),
+        BarVar::Volume => f(b.volume),
+        BarVar::Hl2 => f((b.high + b.low) / 2.0),
+        BarVar::Hlc3 => f((b.high + b.low + b.close) / 3.0),
+        BarVar::Ohlc4 => f((b.open + b.high + b.low + b.close) / 4.0),
+        BarVar::Hlcc4 => f((b.high + b.low + 2.0 * b.close) / 4.0),
+        BarVar::Time => Value::Int(b.time),
+        BarVar::BarIndex => Value::Int(index),
+        BarVar::IsFirst => Value::Bool(index == 0),
+        BarVar::IsConfirmed => Value::Bool(confirmed),
+    }
+}
+
+fn read_hist(slot: &Slot, n: i64, cap: usize, span: Span) -> Res<Value> {
+    if n == 0 {
+        return Ok(slot.cur.clone());
+    }
+    if n < 0 {
+        return fail(
+            format!("Invalid history reference [{n}]: the offset cannot be negative"),
+            span,
+        );
+    }
+    if n as u64 > cap as u64 {
+        return fail(
+            format!("History reference [{n}] exceeds max_bars_back ({cap})"),
+            span,
+        );
+    }
+    let Some(h) = &slot.hist else {
+        return Ok(Value::Na);
+    };
+    let n = n as usize;
+    Ok(if n <= h.len() {
+        h[h.len() - n].clone()
+    } else {
+        Value::Na
+    })
+}
+
+fn timeframe_flags(period: &str) -> (i64, char) {
+    let digits: String = period.chars().take_while(char::is_ascii_digit).collect();
+    let mult = digits.parse::<i64>().unwrap_or(1);
+    let unit = period
+        .chars()
+        .last()
+        .filter(|c| !c.is_ascii_digit())
+        .unwrap_or('m');
+    (mult, unit)
+}
+
+impl<'p> Vm<'p> {
+    fn tick(&mut self, span: Span) -> Res<()> {
+        self.steps += 1;
+        if self.steps > self.limits.max_steps_per_bar {
+            return fail(
+                format!(
+                    "The script exceeded the per-bar step budget ({} steps)",
+                    self.limits.max_steps_per_bar
+                ),
+                span,
+            );
+        }
+        if self.steps >= self.next_check {
+            self.next_check = self.steps + 1024;
+            if let (Some(clock), Some(start), Some(budget)) =
+                (self.clock.as_mut(), self.start, self.limits.time_budget_ms)
+                && clock() - start > budget
+            {
+                return fail(
+                    format!("The script exceeded the time budget of {budget} ms on one bar"),
+                    span,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn block(&mut self, fr: &mut Frame, g: Option<&[Slot]>, b: &'p Block) -> Res<Value> {
+        for s in &b.stmts {
+            self.stmt(fr, g, s)?;
+        }
+        match &b.tail {
+            Some(t) => self.eval(fr, g, t),
+            None => Ok(Value::Void),
+        }
+    }
+
+    fn stmt(&mut self, fr: &mut Frame, g: Option<&[Slot]>, s: &'p Stmt) -> Res<()> {
+        self.tick(Span::default())?;
+        let epoch = self.epoch;
+        match s {
+            Stmt::Decl { slot, mode, init } => {
+                let i = *slot as usize;
+                match mode {
+                    Mode::Normal => {
+                        let v = self.eval(fr, g, init)?;
+                        set(&mut fr.slots[i], v, epoch);
+                    }
+                    Mode::Var | Mode::Varip => {
+                        if fr.slots[i].epoch == epoch {
+                            return Ok(());
+                        }
+                        let v = match fr.slots[i].committed.clone() {
+                            Some(c) => c,
+                            None => self.eval(fr, g, init)?,
+                        };
+                        set(&mut fr.slots[i], v, epoch);
+                    }
+                }
+            }
+            Stmt::Tuple { slots, init, span } => {
+                let v = self.eval(fr, g, init)?;
+                let items: Vec<Value> = match v {
+                    Value::Tuple(items) => items.to_vec(),
+                    Value::Na => vec![Value::Na; slots.len()],
+                    _ => return fail("A tuple was expected", *span),
+                };
+                for (slot, v) in slots.iter().zip(items) {
+                    if let Some(s) = slot {
+                        set(&mut fr.slots[*s as usize], v, epoch);
+                    }
+                }
+            }
+            Stmt::Assign {
+                slot,
+                op,
+                value,
+                span,
+            } => {
+                let v = self.eval(fr, g, value)?;
+                let i = *slot as usize;
+                let v = match op {
+                    Some(op) => {
+                        stdlib::binary(*op, &fr.slots[i].cur, &v).or_else(|m| fail(m, *span))?
+                    }
+                    None => v,
+                };
+                set(&mut fr.slots[i], v, epoch);
+            }
+            Stmt::Expr(e) => {
+                self.eval(fr, g, e)?;
+            }
+            Stmt::Break => return Err(Ctl::Break),
+            Stmt::Continue => return Err(Ctl::Continue),
+        }
+        Ok(())
+    }
+
+    fn int(&mut self, fr: &mut Frame, g: Option<&[Slot]>, e: &'p Expr, span: Span) -> Res<i64> {
+        match self.eval(fr, g, e)? {
+            Value::Int(n) => Ok(n),
+            Value::Float(f) if f.is_finite() => Ok(f as i64),
+            _ => fail("The history offset is na", span),
+        }
+    }
+
+    fn args(&mut self, fr: &mut Frame, g: Option<&[Slot]>, args: &'p [Expr]) -> Res<Vec<Value>> {
+        args.iter().map(|a| self.eval(fr, g, a)).collect()
+    }
+
+    fn eval(&mut self, fr: &mut Frame, g: Option<&[Slot]>, e: &'p Expr) -> Res<Value> {
+        self.tick(Span::default())?;
+        let epoch = self.epoch;
+        let cap = self.limits.max_bars_back;
+        match e {
+            Expr::Lit(v) => Ok(v.clone()),
+            Expr::Local(s) => Ok(fr.slots[*s as usize].cur.clone()),
+            Expr::Global(s) => Ok(g.map_or(Value::Na, |g| g[*s as usize].cur.clone())),
+            Expr::Hist {
+                global,
+                slot,
+                offset,
+                span,
+            } => {
+                let n = self.int(fr, g, offset, *span)?;
+                let s = if *global {
+                    match g {
+                        Some(g) => &g[*slot as usize],
+                        None => return Ok(Value::Na),
+                    }
+                } else {
+                    &fr.slots[*slot as usize]
+                };
+                read_hist(s, n, cap, *span)
+            }
+            Expr::HistOf {
+                slot,
+                inner,
+                offset,
+                span,
+            } => {
+                let v = self.eval(fr, g, inner)?;
+                set(&mut fr.slots[*slot as usize], v, epoch);
+                let n = self.int(fr, g, offset, *span)?;
+                read_hist(&fr.slots[*slot as usize], n, cap, *span)
+            }
+            Expr::Bar(v) => Ok(bar_value(*v, &self.bar, self.bar_index, self.confirmed)),
+            Expr::BarHist { var, offset, span } => {
+                let n = self.int(fr, g, offset, *span)?;
+                if n == 0 {
+                    return Ok(bar_value(*var, &self.bar, self.bar_index, self.confirmed));
+                }
+                if n < 0 || n as u64 > cap as u64 {
+                    return fail(format!("Invalid history reference [{n}]"), *span);
+                }
+                let len = self.bars.len();
+                let n = n as usize;
+                Ok(if n <= len {
+                    bar_value(*var, &self.bars[len - n], self.bar_index - n as i64, true)
+                } else {
+                    Value::Na
+                })
+            }
+            Expr::Host(h) => Ok(self.host_value(*h)),
+            Expr::ToFloat(x) => Ok(Value::float(self.eval(fr, g, x)?.f64())),
+            Expr::Neg(x) => Ok(stdlib::neg(&self.eval(fr, g, x)?)),
+            Expr::Not(x) => Ok(Value::Bool(!self.eval(fr, g, x)?.truthy())),
+            Expr::Binary { op, lhs, rhs, span } => {
+                let a = self.eval(fr, g, lhs)?;
+                match op {
+                    BinaryOp::And if !a.truthy() => return Ok(Value::Bool(false)),
+                    BinaryOp::Or if a.truthy() => return Ok(Value::Bool(true)),
+                    _ => {}
+                }
+                let b = self.eval(fr, g, rhs)?;
+                stdlib::binary(*op, &a, &b).or_else(|m| fail(m, *span))
+            }
+            Expr::Ternary(c, a, b) => {
+                if self.eval(fr, g, c)?.truthy() {
+                    self.eval(fr, g, a)
+                } else {
+                    self.eval(fr, g, b)
+                }
+            }
+            Expr::Call {
+                f,
+                name,
+                args,
+                span,
+            } => {
+                let vals = self.args(fr, g, args)?;
+                f(&vals).or_else(|m| fail(format!("{name}: {m}"), *span))
+            }
+            Expr::Spec { kind, args } => {
+                let vals = self.args(fr, g, args)?;
+                match kind {
+                    Spec::RoundToMintick => Ok(stdlib::round_to(
+                        vals.first().map_or(f64::NAN, Value::f64),
+                        self.host.syminfo.mintick,
+                    )),
+                }
+            }
+            Expr::State {
+                kind,
+                name,
+                site,
+                args,
+                span,
+            } => {
+                let vals = self.args(fr, g, args)?;
+                let site = &mut fr.sites[*site as usize];
+                if matches!(site, Site::Empty) {
+                    let st = BState::new(*kind, &vals)
+                        .or_else(|m| fail(format!("{name}: {m}"), *span))?;
+                    *site = Site::State(Box::new(st));
+                }
+                match site {
+                    Site::State(st) => Ok(st.step(*kind, &vals, self.confirmed)),
+                    _ => Ok(Value::Na),
+                }
+            }
+            Expr::User { func, site, args } => {
+                let vals = self.args(fr, g, args)?;
+                let prog = self.prog;
+                let Some(f) = prog.fns.get(*func as usize) else {
+                    return Ok(Value::Na);
+                };
+                let Frame { slots, sites, .. } = fr;
+                let globals: &[Slot] = match g {
+                    Some(g) => g,
+                    None => slots,
+                };
+                let site = &mut sites[*site as usize];
+                if matches!(site, Site::Empty) {
+                    *site = Site::Frame(Box::new(Frame::new(f)));
+                }
+                let Site::Frame(child) = site else {
+                    return Ok(Value::Na);
+                };
+                child.epoch = epoch;
+                for (p, v) in f.params.iter().zip(vals) {
+                    set(&mut child.slots[*p as usize], v, epoch);
+                }
+                self.block(child, Some(globals), &f.body)
+            }
+            Expr::Tuple(items) => Ok(Value::Tuple(self.args(fr, g, items)?.into())),
+            Expr::If {
+                branches,
+                else_body,
+            } => {
+                for (c, b) in branches {
+                    if self.eval(fr, g, c)?.truthy() {
+                        return self.block(fr, g, b);
+                    }
+                }
+                match else_body {
+                    Some(b) => self.block(fr, g, b),
+                    None => Ok(Value::Na),
+                }
+            }
+            Expr::Switch { subject, arms } => {
+                let subj = match subject {
+                    Some(s) => Some(self.eval(fr, g, s)?),
+                    None => None,
+                };
+                for (pat, body) in arms {
+                    let hit = match (pat, &subj) {
+                        (None, _) => true,
+                        (Some(p), Some(s)) => {
+                            let pv = self.eval(fr, g, p)?;
+                            stdlib::binary(BinaryOp::Eq, s, &pv).is_ok_and(|v| v.truthy())
+                        }
+                        (Some(p), None) => self.eval(fr, g, p)?.truthy(),
+                    };
+                    if hit {
+                        return self.block(fr, g, body);
+                    }
+                }
+                Ok(Value::Na)
+            }
+            Expr::For {
+                var,
+                from,
+                to,
+                step,
+                body,
+                span,
+            } => {
+                let start = self.eval(fr, g, from)?;
+                let is_int = matches!(start, Value::Int(_));
+                let from_v = start.f64();
+                let first_to = self.eval(fr, g, to)?.f64();
+                if from_v.is_nan() || first_to.is_nan() {
+                    return Ok(Value::Na);
+                }
+                let mag = match step {
+                    Some(s) => self.eval(fr, g, s)?.f64().abs(),
+                    None => 1.0,
+                };
+                if mag.is_nan() || mag == 0.0 {
+                    return fail("The loop step must be a non-zero number", *span);
+                }
+                let dir = if first_to >= from_v { 1.0 } else { -1.0 };
+                let mut i = from_v;
+                let mut last = Value::Na;
+                let mut iters = 0u64;
+                loop {
+                    let to_v = self.eval(fr, g, to)?.f64();
+                    if to_v.is_nan() || (dir > 0.0 && i > to_v) || (dir < 0.0 && i < to_v) {
+                        break;
+                    }
+                    iters += 1;
+                    self.tick(*span)?;
+                    if iters > self.limits.max_loop_iterations {
+                        return fail(
+                            format!(
+                                "The loop exceeded the limit of {} iterations",
+                                self.limits.max_loop_iterations
+                            ),
+                            *span,
+                        );
+                    }
+                    let iv = if is_int {
+                        Value::Int(i as i64)
+                    } else {
+                        Value::Float(i)
+                    };
+                    set(&mut fr.slots[*var as usize], iv, epoch);
+                    match self.block(fr, g, body) {
+                        Ok(v) => last = v,
+                        Err(Ctl::Break) => break,
+                        Err(Ctl::Continue) => {}
+                        Err(e) => return Err(e),
+                    }
+                    i += dir * mag;
+                }
+                Ok(last)
+            }
+            Expr::ForIn {
+                index,
+                var,
+                iter,
+                body,
+            } => {
+                let items = match self.eval(fr, g, iter)? {
+                    Value::Tuple(items) => items,
+                    _ => return Ok(Value::Na),
+                };
+                let mut last = Value::Na;
+                for (k, v) in items.iter().enumerate() {
+                    if let Some(ix) = index {
+                        set(&mut fr.slots[*ix as usize], Value::Int(k as i64), epoch);
+                    }
+                    set(&mut fr.slots[*var as usize], v.clone(), epoch);
+                    match self.block(fr, g, body) {
+                        Ok(v) => last = v,
+                        Err(Ctl::Break) => break,
+                        Err(Ctl::Continue) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+                Ok(last)
+            }
+            Expr::While { cond, body, span } => {
+                let mut last = Value::Na;
+                let mut iters = 0u64;
+                while self.eval(fr, g, cond)?.truthy() {
+                    iters += 1;
+                    self.tick(*span)?;
+                    if iters > self.limits.max_loop_iterations {
+                        return fail(
+                            format!(
+                                "The loop exceeded the limit of {} iterations",
+                                self.limits.max_loop_iterations
+                            ),
+                            *span,
+                        );
+                    }
+                    match self.block(fr, g, body) {
+                        Ok(v) => last = v,
+                        Err(Ctl::Break) => break,
+                        Err(Ctl::Continue) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
+                Ok(last)
+            }
+            Expr::Input(id) => Ok(self.inputs.get(*id as usize).cloned().unwrap_or(Value::Na)),
+            Expr::InputSource(id) => {
+                let var = match self.inputs.get(*id as usize) {
+                    Some(Value::Str(s)) => BarVar::from_source_name(s),
+                    _ => None,
+                };
+                Ok(var.map_or(Value::Na, |v| {
+                    bar_value(v, &self.bar, self.bar_index, self.confirmed)
+                }))
+            }
+            Expr::Output {
+                id,
+                kind,
+                values,
+                colors,
+            } => {
+                let vals = self.args(fr, g, values)?;
+                let cols = self.args(fr, g, colors)?;
+                if let Some(p) = self.points.get_mut(*id as usize) {
+                    for (dst, v) in p.values.iter_mut().zip(&vals) {
+                        *dst = match v {
+                            Value::Bool(true) => 1.0,
+                            Value::Bool(false) => f64::NAN,
+                            v => v.f64(),
+                        };
+                    }
+                    for (dst, c) in p.colors.iter_mut().zip(&cols) {
+                        *dst = match c {
+                            Value::Color(c) => Some(*c),
+                            _ => None,
+                        };
+                    }
+                }
+                Ok(match kind {
+                    OutputKind::Plot | OutputKind::Hline => Value::Id(*id),
+                    _ => Value::Void,
+                })
+            }
+        }
+    }
+
+    fn host_value(&self, h: HostVar) -> Value {
+        let si = &self.host.syminfo;
+        let tf = self.host.timeframe.as_str();
+        let (mult, unit) = timeframe_flags(tf);
+        let s = |x: &str| Value::str(x);
+        match h {
+            HostVar::Ticker => s(&si.ticker),
+            HostVar::TickerId => {
+                if si.prefix.is_empty() {
+                    s(&si.ticker)
+                } else {
+                    s(&format!("{}:{}", si.prefix, si.ticker))
+                }
+            }
+            HostVar::Prefix => s(&si.prefix),
+            HostVar::Description => s(&si.description),
+            HostVar::Currency => s(&si.currency),
+            HostVar::BaseCurrency => s(&si.basecurrency),
+            HostVar::Type => s(&si.kind),
+            HostVar::Mintick => Value::float(si.mintick),
+            HostVar::PointValue => Value::float(si.pointvalue),
+            HostVar::Timezone => s(&si.timezone),
+            HostVar::Session => s(&si.session),
+            HostVar::Period => s(tf),
+            HostVar::Multiplier => Value::Int(mult),
+            HostVar::IsIntraday => Value::Bool(matches!(unit, 'm' | 'S')),
+            HostVar::IsDaily => Value::Bool(unit == 'D'),
+            HostVar::IsWeekly => Value::Bool(unit == 'W'),
+            HostVar::IsMonthly => Value::Bool(unit == 'M'),
+            HostVar::IsDwm => Value::Bool(matches!(unit, 'D' | 'W' | 'M')),
+            HostVar::IsMinutes => Value::Bool(unit == 'm'),
+            HostVar::IsSeconds => Value::Bool(unit == 'S'),
+        }
+    }
+}

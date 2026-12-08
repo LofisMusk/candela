@@ -1,0 +1,120 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:45
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Bollinger Bands" @2:11..2:28
+  arg overlay: Bool true @2:40..2:44
+VarDecl length @3:1..3:45
+  init: Call @3:10..3:45
+    callee: Field int @3:10..3:19
+      base: Ident input @3:10..3:15
+    arg: Int 20 @3:20..3:22
+    arg: Str "Length" @3:24..3:32
+    arg minval: Int 1 @3:43..3:44
+VarDecl mult @4:1..4:63
+  init: Call @4:8..4:63
+    callee: Field float @4:8..4:19
+      base: Ident input @4:8..4:13
+    arg: Float 2.0 @4:20..4:23
+    arg: Str "StdDev" @4:25..4:33
+    arg minval: Float 0.001 @4:44..4:49
+    arg maxval: Int 50 @4:60..4:62
+VarDecl basis @5:1..5:30
+  init: Call @5:9..5:30
+    callee: Field sma @5:9..5:15
+      base: Ident ta @5:9..5:11
+    arg: Ident close @5:16..5:21
+    arg: Ident length @5:23..5:29
+VarDecl dev @6:1..6:37
+  init: Binary * @6:7..6:37
+    lhs: Ident mult @6:7..6:11
+    rhs: Call @6:14..6:37
+      callee: Field stdev @6:14..6:22
+        base: Ident ta @6:14..6:16
+      arg: Ident close @6:23..6:28
+      arg: Ident length @6:30..6:36
+VarDecl upper @7:1..7:20
+  init: Binary + @7:9..7:20
+    lhs: Ident basis @7:9..7:14
+    rhs: Ident dev @7:17..7:20
+VarDecl lower @8:1..8:20
+  init: Binary - @8:9..8:20
+    lhs: Ident basis @8:9..8:14
+    rhs: Ident dev @8:17..8:20
+TupleDecl [b2, u2, l2] @9:1..9:42
+  init: Call @9:16..9:42
+    callee: Field bb @9:16..9:21
+      base: Ident ta @9:16..9:18
+    arg: Ident close @9:22..9:27
+    arg: Ident length @9:29..9:35
+    arg: Ident mult @9:37..9:41
+VarDecl var int touches @10:1..10:20
+  init: Int 0 @10:19..10:20
+If @11:1..12:17
+  cond: Binary or @11:4..11:34
+    lhs: Binary > @11:4..11:17
+      lhs: Ident close @11:4..11:9
+      rhs: Ident upper @11:12..11:17
+    rhs: Binary < @11:21..11:34
+      lhs: Ident close @11:21..11:26
+      rhs: Ident lower @11:29..11:34
+  then: Block @12:5..12:17
+    Assign += @12:5..12:17
+      target: Ident touches @12:5..12:12
+      value: Int 1 @12:16..12:17
+VarDecl p1 @13:1..13:46
+  init: Call @13:6..13:46
+    callee: Ident plot @13:6..13:10
+    arg: Ident upper @13:11..13:16
+    arg: Str "Upper" @13:18..13:25
+    arg color: Field teal @13:35..13:45
+      base: Ident color @13:35..13:40
+Call @14:1..14:38
+  callee: Ident plot @14:1..14:5
+  arg: Ident basis @14:6..14:11
+  arg: Str "Basis" @14:13..14:20
+  arg color: Color #ff6d00ff @14:30..14:37
+VarDecl p2 @15:1..15:46
+  init: Call @15:6..15:46
+    callee: Ident plot @15:6..15:10
+    arg: Ident lower @15:11..15:16
+    arg: Str "Lower" @15:18..15:25
+    arg color: Field teal @15:35..15:45
+      base: Ident color @15:35..15:40
+Call @16:1..16:50
+  callee: Ident fill @16:1..16:5
+  arg: Ident p1 @16:6..16:8
+  arg: Ident p2 @16:10..16:12
+  arg color: Call @16:22..16:49
+    callee: Field rgb @16:22..16:31
+      base: Ident color @16:22..16:27
+    arg: Int 33 @16:32..16:34
+    arg: Int 150 @16:36..16:39
+    arg: Int 243 @16:41..16:44
+    arg: Int 95 @16:46..16:48
+Call @17:1..17:29
+  callee: Ident plot @17:1..17:5
+  arg: Binary - @17:6..17:16
+    lhs: Ident u2 @17:6..17:8
+    rhs: Ident upper @17:11..17:16
+  arg: Str "bb check" @17:18..17:28
+Call @18:1..18:56
+  callee: Ident plot @18:1..18:5
+  arg: Ident touches @18:6..18:13
+  arg: Str "Touches" @18:15..18:24
+  arg display: Field data_window @18:36..18:55
+    base: Ident display @18:36..18:43
+Call @19:1..19:74
+  callee: Ident barcolor @19:1..19:9
+  arg: Ternary @19:10..19:73
+    cond: Binary > @19:10..19:23
+      lhs: Ident close @19:10..19:15
+      rhs: Ident upper @19:18..19:23
+    then: Field lime @19:26..19:36
+      base: Ident color @19:26..19:31
+    else: Ternary @19:39..19:73
+      cond: Binary < @19:39..19:52
+        lhs: Ident close @19:39..19:44
+        rhs: Ident lower @19:47..19:52
+      then: Field fuchsia @19:55..19:68
+        base: Ident color @19:55..19:60
+      else: Na @19:71..19:73

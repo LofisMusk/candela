@@ -1,0 +1,166 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:45
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Supertrend-like" @2:11..2:28
+  arg overlay: Bool true @2:40..2:44
+VarDecl factor @3:1..3:36
+  init: Call @3:10..3:36
+    callee: Field float @3:10..3:21
+      base: Ident input @3:10..3:15
+    arg: Float 3.0 @3:22..3:25
+    arg: Str "Factor" @3:27..3:35
+VarDecl atrLen @4:1..4:37
+  init: Call @4:10..4:37
+    callee: Field int @4:10..4:19
+      base: Ident input @4:10..4:15
+    arg: Int 10 @4:20..4:22
+    arg: Str "ATR length" @4:24..4:36
+VarDecl atr @5:1..5:21
+  init: Call @5:7..5:21
+    callee: Field atr @5:7..5:13
+      base: Ident ta @5:7..5:9
+    arg: Ident atrLen @5:14..5:20
+VarDecl upBand @6:1..6:28
+  init: Binary - @6:10..6:28
+    lhs: Ident hl2 @6:10..6:13
+    rhs: Binary * @6:16..6:28
+      lhs: Ident factor @6:16..6:22
+      rhs: Ident atr @6:25..6:28
+VarDecl dnBand @7:1..7:28
+  init: Binary + @7:10..7:28
+    lhs: Ident hl2 @7:10..7:13
+    rhs: Binary * @7:16..7:28
+      lhs: Ident factor @7:16..7:22
+      rhs: Ident atr @7:25..7:28
+VarDecl var float trailUp @8:1..8:23
+  init: Na @8:21..8:23
+VarDecl var float trailDn @9:1..9:23
+  init: Na @9:21..9:23
+VarDecl var int dir @10:1..10:16
+  init: Int 1 @10:15..10:16
+Assign := @11:1..11:91
+  target: Ident trailUp @11:1..11:8
+  value: Ternary @11:12..11:91
+    cond: Binary > @11:12..11:42
+      lhs: Index @11:12..11:20
+        base: Ident close @11:12..11:17
+        offset: Int 1 @11:18..11:19
+      rhs: Call @11:23..11:42
+        callee: Ident nz @11:23..11:25
+        arg: Ident trailUp @11:26..11:33
+        arg: Ident upBand @11:35..11:41
+    then: Call @11:45..11:82
+      callee: Field max @11:45..11:53
+        base: Ident math @11:45..11:49
+      arg: Ident upBand @11:54..11:60
+      arg: Call @11:62..11:81
+        callee: Ident nz @11:62..11:64
+        arg: Ident trailUp @11:65..11:72
+        arg: Ident upBand @11:74..11:80
+    else: Ident upBand @11:85..11:91
+Assign := @12:1..12:91
+  target: Ident trailDn @12:1..12:8
+  value: Ternary @12:12..12:91
+    cond: Binary < @12:12..12:42
+      lhs: Index @12:12..12:20
+        base: Ident close @12:12..12:17
+        offset: Int 1 @12:18..12:19
+      rhs: Call @12:23..12:42
+        callee: Ident nz @12:23..12:25
+        arg: Ident trailDn @12:26..12:33
+        arg: Ident dnBand @12:35..12:41
+    then: Call @12:45..12:82
+      callee: Field min @12:45..12:53
+        base: Ident math @12:45..12:49
+      arg: Ident dnBand @12:54..12:60
+      arg: Call @12:62..12:81
+        callee: Ident nz @12:62..12:64
+        arg: Ident trailDn @12:65..12:72
+        arg: Ident dnBand @12:74..12:80
+    else: Ident dnBand @12:85..12:91
+If @13:1..18:14
+  cond: Call @13:4..13:11
+    callee: Ident na @13:4..13:6
+    arg: Ident atr @13:7..13:10
+  then: Block @14:5..14:13
+    Assign := @14:5..14:13
+      target: Ident dir @14:5..14:8
+      value: Int 1 @14:12..14:13
+  cond: Binary and @15:9..15:41
+    lhs: Binary == @15:9..15:18
+      lhs: Ident dir @15:9..15:12
+      rhs: Unary - @15:16..15:18
+        operand: Int 1 @15:17..15:18
+    rhs: Binary > @15:23..15:41
+      lhs: Ident close @15:23..15:28
+      rhs: Index @15:31..15:41
+        base: Ident trailDn @15:31..15:38
+        offset: Int 1 @15:39..15:40
+  then: Block @16:5..16:13
+    Assign := @16:5..16:13
+      target: Ident dir @16:5..16:8
+      value: Int 1 @16:12..16:13
+  cond: Binary and @17:9..17:40
+    lhs: Binary == @17:9..17:17
+      lhs: Ident dir @17:9..17:12
+      rhs: Int 1 @17:16..17:17
+    rhs: Binary < @17:22..17:40
+      lhs: Ident close @17:22..17:27
+      rhs: Index @17:30..17:40
+        base: Ident trailUp @17:30..17:37
+        offset: Int 1 @17:38..17:39
+  then: Block @18:5..18:14
+    Assign := @18:5..18:14
+      target: Ident dir @18:5..18:8
+      value: Unary - @18:12..18:14
+        operand: Int 1 @18:13..18:14
+VarDecl line @19:1..19:36
+  init: Ternary @19:8..19:36
+    cond: Binary == @19:8..19:16
+      lhs: Ident dir @19:8..19:11
+      rhs: Int 1 @19:15..19:16
+    then: Ident trailUp @19:19..19:26
+    else: Ident trailDn @19:29..19:36
+Call @20:1..20:94
+  callee: Ident plot @20:1..20:5
+  arg: Ternary @20:6..20:25
+    cond: Call @20:6..20:13
+      callee: Ident na @20:6..20:8
+      arg: Ident atr @20:9..20:12
+    then: Na @20:16..20:18
+    else: Ident line @20:21..20:25
+  arg: Str "Trend" @20:27..20:34
+  arg color: Ternary @20:44..20:78
+    cond: Binary == @20:44..20:52
+      lhs: Ident dir @20:44..20:47
+      rhs: Int 1 @20:51..20:52
+    then: Field green @20:55..20:66
+      base: Ident color @20:55..20:60
+    else: Field red @20:69..20:78
+      base: Ident color @20:69..20:74
+  arg linewidth: Int 2 @20:92..20:93
+TupleDecl [st, stDir] @21:1..21:44
+  init: Call @21:15..21:44
+    callee: Field supertrend @21:15..21:28
+      base: Ident ta @21:15..21:17
+    arg: Ident factor @21:29..21:35
+    arg: Ident atrLen @21:37..21:43
+Call @22:1..22:26
+  callee: Ident plot @22:1..22:5
+  arg: Ident st @22:6..22:8
+  arg: Str "ta.supertrend" @22:10..22:25
+Call @23:1..23:28
+  callee: Ident plot @23:1..23:5
+  arg: Ident stDir @23:6..23:11
+  arg: Str "ta direction" @23:13..23:27
+Call @24:1..24:44
+  callee: Ident plotarrow @24:1..24:10
+  arg: Ternary @24:11..24:35
+    cond: Binary != @24:11..24:24
+      lhs: Ident dir @24:11..24:14
+      rhs: Index @24:18..24:24
+        base: Ident dir @24:18..24:21
+        offset: Int 1 @24:22..24:23
+    then: Ident dir @24:27..24:30
+    else: Na @24:33..24:35
+  arg: Str "Flip" @24:37..24:43

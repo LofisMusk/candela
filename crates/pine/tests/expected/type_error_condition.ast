@@ -1,0 +1,10 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:29
+  callee: Ident indicator @2:1..2:10
+  arg: Str "condition error" @2:11..2:28
+If @3:1..4:16
+  cond: Ident close @3:4..3:9
+  then: Block @4:5..4:16
+    Call @4:5..4:16
+      callee: Ident plot @4:5..4:9
+      arg: Ident close @4:10..4:15

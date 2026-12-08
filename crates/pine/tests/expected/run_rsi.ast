@@ -1,0 +1,71 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:52
+  callee: Ident indicator @2:1..2:10
+  arg: Str "RSI" @2:11..2:16
+  arg shorttitle: Str "RSI" @2:31..2:36
+  arg precision: Int 2 @2:50..2:51
+VarDecl len @3:1..3:30
+  init: Call @3:7..3:30
+    callee: Field int @3:7..3:16
+      base: Ident input @3:7..3:12
+    arg: Int 14 @3:17..3:19
+    arg: Str "Length" @3:21..3:29
+VarDecl r @4:1..4:23
+  init: Call @4:5..4:23
+    callee: Field rsi @4:5..4:11
+      base: Ident ta @4:5..4:7
+    arg: Ident close @4:12..4:17
+    arg: Ident len @4:19..4:22
+Call @5:1..5:81
+  callee: Ident plot @5:1..5:5
+  arg: Ident r @5:6..5:7
+  arg: Str "RSI" @5:9..5:14
+  arg color: Ternary @5:24..5:80
+    cond: Binary > @5:24..5:30
+      lhs: Ident r @5:24..5:25
+      rhs: Int 70 @5:28..5:30
+    then: Field red @5:33..5:42
+      base: Ident color @5:33..5:38
+    else: Ternary @5:45..5:80
+      cond: Binary < @5:45..5:51
+        lhs: Ident r @5:45..5:46
+        rhs: Int 30 @5:49..5:51
+      then: Field green @5:54..5:65
+        base: Ident color @5:54..5:59
+      else: Field purple @5:68..5:80
+        base: Ident color @5:68..5:73
+VarDecl top @6:1..6:49
+  init: Call @6:7..6:49
+    callee: Ident hline @6:7..6:12
+    arg: Int 70 @6:13..6:15
+    arg: Str "Overbought" @6:17..6:29
+    arg color: Field red @6:39..6:48
+      base: Ident color @6:39..6:44
+VarDecl bottom @7:1..7:52
+  init: Call @7:10..7:52
+    callee: Ident hline @7:10..7:15
+    arg: Int 30 @7:16..7:18
+    arg: Str "Oversold" @7:20..7:30
+    arg color: Field green @7:40..7:51
+      base: Ident color @7:40..7:45
+Call @8:1..8:55
+  callee: Ident fill @8:1..8:5
+  arg: Ident top @8:6..8:9
+  arg: Ident bottom @8:11..8:17
+  arg color: Call @8:27..8:54
+    callee: Field new @8:27..8:36
+      base: Ident color @8:27..8:32
+    arg: Field purple @8:37..8:49
+      base: Ident color @8:37..8:42
+    arg: Int 90 @8:51..8:53
+Call @9:1..9:57
+  callee: Ident plotchar @9:1..9:9
+  arg: Call @9:10..9:25
+    callee: Field cross @9:10..9:18
+      base: Ident ta @9:10..9:12
+    arg: Ident r @9:19..9:20
+    arg: Int 50 @9:22..9:24
+  arg: Str "Cross 50" @9:27..9:37
+  arg: Str "x" @9:39..9:42
+  arg: Field top @9:44..9:56
+    base: Ident location @9:44..9:52

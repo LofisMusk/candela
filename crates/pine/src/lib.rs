@@ -1,9 +1,10 @@
 //! Pine Script v6 compatible interpreter.
 //!
-//! This crate currently provides the front-end: an indentation-aware
-//! [`lex`]er and a [`parse`]r producing a span-annotated [`ast`]. Type checking
-//! and the runtime come next; see `crates/pine/AGENTS.md` for the design and
-//! status.
+//! Pipeline: an indentation-aware [`lex`]er and a [`parse`]r producing a
+//! span-annotated [`ast`]; [`compile`] type checks it and lowers it to a
+//! [`Program`]; a [`Runtime`] executes the program bar by bar and returns a
+//! [`ScriptOutput`] per bar update. See `crates/pine/AGENTS.md` for the design
+//! and status.
 //!
 //! ```
 //! let parsed = candela_pine::parse("//@version=6\nindicator(\"x\")\nplot(close)\n");
@@ -14,14 +15,29 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+mod builtins;
+mod check;
 mod dump;
+mod ir;
 mod lexer;
+mod output;
 mod parser;
+mod runtime;
 mod span;
+mod state;
+mod stdlib;
+mod types;
 
+pub use check::Program;
 pub use dump::dump;
 pub use lexer::{LexOutput, Token, TokenKind, lex};
+pub use output::{
+    HostContext, InputInfo, InputKind, Limits, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError,
+    ScriptInfo, ScriptOutput, SymInfo,
+};
+pub use runtime::{Clock, Runtime};
 pub use span::{Diagnostic, LineCol, LineIndex, Span};
+pub use types::{Lit, QType, Qual, Ty};
 
 /// Result of [`parse`]: the AST (possibly partial) and all diagnostics.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -73,5 +89,26 @@ pub fn parse(src: &str) -> Parsed {
     Parsed {
         script,
         diagnostics,
+    }
+}
+
+/// Parses and type checks a script, returning every diagnostic (syntax
+/// errors first; type errors are reported only for scripts that parse).
+pub fn check(src: &str) -> Vec<Diagnostic> {
+    match compile(src) {
+        Ok(_) => Vec::new(),
+        Err(d) => d,
+    }
+}
+
+/// Parses, type checks and lowers a script to a runnable [`Program`].
+pub fn compile(src: &str) -> Result<Program, Vec<Diagnostic>> {
+    let parsed = parse(src);
+    if !parsed.diagnostics.is_empty() {
+        return Err(parsed.diagnostics);
+    }
+    match check::check(src, &parsed.script) {
+        (Some(p), _) => Ok(p),
+        (None, d) => Err(d),
     }
 }
