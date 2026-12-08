@@ -1,0 +1,83 @@
+// Candela service worker (hand-written; bundled by scripts/pwa-plugin.ts).
+//
+// - Precaches the app shell and every hashed asset of this build, including the
+//   WASM chart engine when it was built. One cache per version; older ones are
+//   deleted on activation.
+// - Navigations get the cached index.html, so the installed app opens offline
+//   (the app then shows its own offline state: auth and data need the network).
+// - /api/* and /healthz are never touched (network only); the WebSocket does
+//   not go through service workers.
+// - A new version waits until the page asks it to take over (the "New version
+//   available" prompt), so a running session is never swapped underneath.
+import { SHELL_URL, cacheName, routeRequest, staleCaches } from "./routing";
+
+declare const self: ServiceWorkerGlobalScope;
+declare const __PRECACHE__: string[];
+declare const __VERSION__: string;
+
+const CACHE = cacheName(__VERSION__);
+const PRECACHE = new Set(__PRECACHE__);
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) =>
+      // Bypass the HTTP cache: index.html and public files are not hashed.
+      cache.addAll(__PRECACHE__.map((url) => new Request(url, { cache: "reload" }))),
+    ),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      const stale = staleCaches(await caches.keys(), CACHE);
+      await Promise.all(stale.map((key) => caches.delete(key)));
+      // Take over pages opened before the first install; the page only reloads
+      // when the user asked for an update.
+      await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener("message", (event) => {
+  const data: unknown = event.data;
+  if (
+    data &&
+    typeof data === "object" &&
+    "type" in data &&
+    data.type === "SKIP_WAITING"
+  ) {
+    void self.skipWaiting();
+  }
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  const route = routeRequest(req, self.location.origin, PRECACHE);
+  if (route === "network") return;
+  event.respondWith(respond(req, route));
+});
+
+async function respond(req: Request, route: "precache" | "shell" | "asset") {
+  const cache = await caches.open(CACHE);
+  if (route === "shell") {
+    const shell = await cache.match(SHELL_URL);
+    if (shell) return shell;
+    return fetch(req).catch(() => offlinePage());
+  }
+  const hit =
+    route === "precache"
+      ? await cache.match(new URL(req.url).pathname)
+      : await caches.match(req);
+  return hit ?? fetch(req);
+}
+
+/** Only reachable if the shell is missing from the cache (should not happen). */
+function offlinePage() {
+  return new Response(
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
+      '<title>Candela</title><p style="font:15px system-ui;padding:24px">' +
+      "You are offline. Candela needs a connection to start.</p>",
+    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
+  );
+}

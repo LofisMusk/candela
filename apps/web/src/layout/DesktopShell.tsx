@@ -1,6 +1,7 @@
 import { For, Show, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { auth } from "../api";
 import { currentUser } from "../auth/session";
+import { canInstall, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import {
   TIMEFRAMES,
@@ -158,6 +159,19 @@ export default function DesktopShell() {
                 <Icon name={theme() === "dark" ? "sun" : "moon"} />
                 {theme() === "dark" ? "Light theme" : "Dark theme"}
               </button>
+              <Show when={canInstall()}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenu(false);
+                    void promptInstall();
+                  }}
+                >
+                  <Icon name="install" />
+                  Install app
+                </button>
+              </Show>
               <button type="button" role="menuitem" onClick={() => void auth.logout()}>
                 <Icon name="logout" />
                 Sign out

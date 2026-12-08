@@ -26,6 +26,10 @@ let started = false;
 export function startSession(): void {
   if (started) return;
   started = true;
+  // Opened offline (e.g. the installed app): try again once the network is back.
+  window.addEventListener("online", () => {
+    if (status() === "unreachable") void resumeSession();
+  });
   window.addEventListener("storage", (e) => {
     // key === null: storage was cleared entirely.
     if (e.key !== REFRESH_TOKEN_KEY && e.key !== null) return;

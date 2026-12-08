@@ -267,3 +267,15 @@ input:focus-visible,
   margin-top: auto;
   text-align: center;
 }
+
+/* RequireAuth when the server cannot be reached (offline launch of the PWA). */
+.offline-state {
+  padding: var(--space-6) var(--space-4);
+  padding-top: calc(var(--space-6) + env(safe-area-inset-top));
+  text-align: center;
+}
+
+.offline-state p {
+  max-width: 320px;
+  margin: 0 0 var(--space-2);
+}

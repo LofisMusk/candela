@@ -7,10 +7,18 @@ import Register from "./routes/Register";
 import ResendVerification from "./routes/ResendVerification";
 import ResetPassword from "./routes/ResetPassword";
 import VerifyEmail from "./routes/VerifyEmail";
+import { PwaToasts } from "./pwa";
 
 export default function App() {
   return (
-    <Router>
+    <Router
+      root={(props) => (
+        <>
+          {props.children}
+          <PwaToasts />
+        </>
+      )}
+    >
       {/* Public auth screens. Emailed links point at /verify-email and /reset-password. */}
       <Route path="/login" component={Login} />
       <Route path="/register" component={Register} />
