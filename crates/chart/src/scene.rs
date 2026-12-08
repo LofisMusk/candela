@@ -1,13 +1,15 @@
 //! Renderer-independent display list.
 //!
-//! [`Chart::scene`] turns the model into flat primitives in **physical pixels**, snapped to
-//! the pixel grid: axis-aligned rectangles (candle bodies, wicks, volume columns, grid and
-//! crosshair lines, label backgrounds) and text runs. The wgpu renderer draws rectangles as
-//! instanced quads and text through glyphon, layer by layer (rectangles of a layer first,
-//! then its text), so tests can check what will be drawn without a GPU.
+//! [`Chart::scene`] turns the model into flat primitives in **physical pixels**: axis-aligned
+//! rectangles snapped to the pixel grid (candle bodies, wicks, volume columns, grid and
+//! crosshair lines, label backgrounds), triangles with an optional anti-aliased edge
+//! (indicator lines, fills and shapes) and text runs. The wgpu renderer draws each layer's
+//! rectangles as instanced quads, then its triangles, then its text, so tests can check
+//! what will be drawn without a GPU. Everything is clipped to its pane on the CPU.
 
 use crate::chart::Chart;
 use crate::layout::{AXIS_FONT_SIZE, LABEL_PADDING_X, Rect, STATUS_FONT_SIZE, text_width};
+use crate::legend::{STATUS_INSET, legend_width};
 use crate::theme::Color;
 
 /// Opacity of volume columns.
@@ -32,6 +34,26 @@ pub struct RectPrim {
     pub h: f32,
     /// Fill colour.
     pub color: Color,
+}
+
+/// A triangle vertex in physical pixels.
+///
+/// Lines are drawn as quads around their centre line: `dist` is the signed distance from
+/// the centre line (interpolated across the triangle) and `half_width` the line's half
+/// width, so the fragment shader fades the outermost pixel for anti-aliasing. Fills use
+/// `half_width = 0` (no fading).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Vertex {
+    /// X.
+    pub x: f32,
+    /// Y.
+    pub y: f32,
+    /// Colour.
+    pub color: Color,
+    /// Distance from the centre line.
+    pub dist: f32,
+    /// Half line width; `0` disables edge anti-aliasing.
+    pub half_width: f32,
 }
 
 /// Horizontal alignment of a text run relative to its anchor.
@@ -62,21 +84,27 @@ pub struct TextPrim {
     pub align: TextAlign,
 }
 
-/// One drawing layer: its rectangles are drawn first, then its text.
+/// One drawing layer: its rectangles are drawn first, then its triangles, then its text.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layer {
     /// Rectangles in draw order.
     pub rects: Vec<RectPrim>,
+    /// Triangles (three vertices each) in draw order.
+    pub tris: Vec<Vertex>,
     /// Text runs.
     pub texts: Vec<TextPrim>,
 }
 
-/// Index of the base layer (grid, volume, candles, axis labels, status line).
+/// Index of the base layer (grid, background colours, volume, candles).
 pub const LAYER_BASE: usize = 0;
-/// Index of the last price layer.
-pub const LAYER_LAST_PRICE: usize = 1;
+/// Index of the indicator layer (plots, fills, shapes).
+pub const LAYER_INDICATORS: usize = 1;
+/// Index of the label layer (axes, separators, tick labels, status lines).
+pub const LAYER_LABELS: usize = 2;
+/// Index of the last price layer (also indicator value labels on the axes).
+pub const LAYER_LAST_PRICE: usize = 3;
 /// Index of the crosshair layer.
-pub const LAYER_CROSSHAIR: usize = 2;
+pub const LAYER_CROSSHAIR: usize = 4;
 
 /// Everything needed to draw one frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,26 +115,34 @@ pub struct Scene {
     pub height: u32,
     /// Clear colour.
     pub background: Color,
-    /// Layers, bottom to top.
+    /// Layers, bottom to top (see the `LAYER_*` constants).
     pub layers: Vec<Layer>,
 }
 
 /// Physical-pixel helper: converts logical coordinates and clips.
-struct Painter {
-    s: f64,
+pub(crate) struct Painter {
+    pub(crate) s: f64,
 }
 
 impl Painter {
-    fn px(&self, v: f64) -> f64 {
+    pub(crate) fn px(&self, v: f64) -> f64 {
         (v * self.s).round()
     }
 
-    fn line_width(&self) -> f64 {
+    pub(crate) fn line_width(&self) -> f64 {
         self.s.floor().max(1.0)
     }
 
     /// Pushes the physical rectangle `x0..x1` x `y0..y1`, clipped to `clip` (physical).
-    fn push(layer: &mut Layer, clip: &Rect, x0: f64, y0: f64, x1: f64, y1: f64, color: Color) {
+    pub(crate) fn push(
+        layer: &mut Layer,
+        clip: &Rect,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        color: Color,
+    ) {
         let (x0, x1) = (x0.min(x1).max(clip.x), x0.max(x1).min(clip.right()));
         let (y0, y1) = (y0.min(y1).max(clip.y), y0.max(y1).min(clip.bottom()));
         if x1 > x0 && y1 > y0 {
@@ -120,7 +156,7 @@ impl Painter {
         }
     }
 
-    fn clip(&self, r: &Rect) -> Rect {
+    pub(crate) fn clip(&self, r: &Rect) -> Rect {
         let x = self.px(r.x);
         let y = self.px(r.y);
         Rect::new(x, y, self.px(r.right()) - x, self.px(r.bottom()) - y)
@@ -153,7 +189,8 @@ impl Painter {
         });
     }
 
-    fn dashes(&self, from: f64, to: f64, dash: f64, mut f: impl FnMut(f64, f64)) {
+    /// Calls `f` for each dash of `from..to` (physical), `dash` logical px long.
+    pub(crate) fn dashes(&self, from: f64, to: f64, dash: f64, mut f: impl FnMut(f64, f64)) {
         if dash <= 0.0 {
             f(from, to);
             return;
@@ -167,7 +204,7 @@ impl Painter {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn text(
+    pub(crate) fn text(
         &self,
         layer: &mut Layer,
         text: String,
@@ -199,37 +236,47 @@ impl Chart {
         let full = p.clip(&l.size);
         let pane = p.clip(&l.pane);
         let mut base = Layer::default();
+        let mut indicators = Layer::default();
+        let mut labels = Layer::default();
         let mut last = Layer::default();
         let mut cross = Layer::default();
 
-        // Grid.
-        let price_ticks = self.price_ticks();
+        // Grid, per pane.
+        let pane_ticks: Vec<_> = (0..l.panes.len())
+            .map(|i| self.pane_price_ticks(i))
+            .collect();
         let time_ticks = self.time_ticks();
-        for t in &price_ticks {
-            p.hline(&mut base, &pane, t.y, 0.0, l.pane.w, theme.grid, 0.0);
+        for (pl, ticks) in l.panes.iter().zip(&pane_ticks) {
+            let clip = p.clip(&pl.rect);
+            for t in ticks {
+                let y = pl.rect.y + t.y;
+                p.hline(&mut base, &clip, y, 0.0, pl.rect.w, theme.grid, 0.0);
+            }
+            for t in &time_ticks {
+                let (y0, y1) = (pl.rect.y, pl.rect.bottom());
+                p.vline(&mut base, &clip, t.x, y0, y1, theme.grid, 0.0);
+            }
         }
-        for t in &time_ticks {
-            p.vline(&mut base, &pane, t.x, 0.0, l.pane.h, theme.grid, 0.0);
-        }
+
+        // Indicator background colours sit below the series.
+        self.draw_bgcolors(&p, &mut base);
 
         // Candles and volume.
         if let Some((from, to)) = self.time.visible_range() {
-            let sp = self.time.bar_spacing() * p.s;
             let wick = p.line_width();
-            let mut body = (sp * 0.8).floor().max(1.0);
-            if body > wick && (body - wick) % 2.0 == 1.0 {
-                body -= 1.0;
-            }
+            let body = self.body_width(&p);
             let vol_h = l.volume.h;
             let vol_bottom = p.px(l.volume.bottom());
             for (i, b) in self.bars[from..=to].iter().enumerate() {
-                let cx = p.px(self.time.index_to_x((from + i) as f64));
+                let index = from + i;
+                let cx = p.px(self.time.index_to_x(index as f64));
                 let up = b.close >= b.open;
-                let color = if up { theme.up } else { theme.down };
+                let series_color = if up { theme.up } else { theme.down };
+                let color = self.bar_color(index).unwrap_or(series_color);
                 if self.volume_visible && self.volume_max > 0.0 && b.volume.is_finite() {
                     let h = (b.volume / self.volume_max * vol_h * p.s).round().max(1.0);
                     let x0 = cx - (body / 2.0).floor();
-                    let c = color.with_alpha(VOLUME_ALPHA);
+                    let c = series_color.with_alpha(VOLUME_ALPHA);
                     Painter::push(
                         &mut base,
                         &pane,
@@ -262,9 +309,12 @@ impl Chart {
             }
         }
 
-        // Axis separators.
+        // Indicator plots, fills and shapes.
+        self.draw_indicators(&p, &mut indicators);
+
+        // Axis and pane separators.
         p.vline(
-            &mut base,
+            &mut labels,
             &full,
             l.price_axis.x,
             0.0,
@@ -273,7 +323,7 @@ impl Chart {
             0.0,
         );
         p.hline(
-            &mut base,
+            &mut labels,
             &full,
             l.time_axis.y,
             0.0,
@@ -281,37 +331,50 @@ impl Chart {
             theme.border,
             0.0,
         );
+        for pl in l.panes.iter().skip(1) {
+            p.hline(
+                &mut labels,
+                &full,
+                pl.rect.y,
+                0.0,
+                l.size.w,
+                theme.border,
+                0.0,
+            );
+        }
 
-        // Axis labels.
-        // Tick labels hidden behind the last price / crosshair labels are skipped.
+        // Axis labels. Tick labels hidden behind the last price / indicator / crosshair
+        // labels are skipped.
+        let axis_labels = self.indicator_axis_labels();
+        let last_price = self.last_price();
         let half = AXIS_FONT_SIZE / 2.0 + 1.0;
-        let covered: Vec<f64> = self
-            .last_price()
-            .map(|lp| lp.y)
-            .into_iter()
-            .chain(self.crosshair.as_ref().map(|c| c.y))
-            .map(|y| {
-                // `max` keeps the range valid when the pane is shorter than a label
-                // (a hidden 0 x 0 canvas); `f64::clamp` panics on `min > max`.
-                let lo = AXIS_LABEL_HEIGHT / 2.0;
-                y.clamp(lo, (l.pane.h - lo).max(lo))
-            })
-            .collect();
-        for t in &price_ticks {
-            let hidden = covered
+        for (i, (pl, ticks)) in l.panes.iter().zip(&pane_ticks).enumerate() {
+            let lo = pl.rect.y + AXIS_LABEL_HEIGHT / 2.0;
+            let hi = (pl.rect.bottom() - AXIS_LABEL_HEIGHT / 2.0).max(lo);
+            let covered: Vec<f64> = last_price
                 .iter()
-                .any(|&y| (y - t.y).abs() < (AXIS_LABEL_HEIGHT + AXIS_FONT_SIZE) / 2.0);
-            if !hidden && t.y >= half && t.y <= l.pane.h - half {
-                let x = l.price_axis.x + LABEL_PADDING_X;
-                p.text(
-                    &mut base,
-                    t.label.clone(),
-                    x,
-                    t.y,
-                    AXIS_FONT_SIZE,
-                    theme.text_secondary,
-                    TextAlign::Left,
-                );
+                .filter(|_| i == 0)
+                .map(|lp| lp.y)
+                .chain(axis_labels.iter().filter(|a| a.pane == i).map(|a| a.y))
+                .chain(self.crosshair.as_ref().filter(|c| c.pane == i).map(|c| c.y))
+                .map(|y| y.clamp(lo, hi))
+                .collect();
+            for t in ticks {
+                let y = pl.rect.y + t.y;
+                let hidden = covered
+                    .iter()
+                    .any(|&c| (c - y).abs() < (AXIS_LABEL_HEIGHT + AXIS_FONT_SIZE) / 2.0);
+                if !hidden && y >= pl.rect.y + half && y <= pl.rect.bottom() - half {
+                    p.text(
+                        &mut labels,
+                        t.label.clone(),
+                        pl.axis.x + LABEL_PADDING_X,
+                        y,
+                        AXIS_FONT_SIZE,
+                        theme.text_secondary,
+                        TextAlign::Left,
+                    );
+                }
             }
         }
         let time_y = l.time_axis.y + l.time_axis.h / 2.0;
@@ -323,7 +386,7 @@ impl Chart {
             });
             if !hidden && t.x - hw >= 0.0 && t.x + hw <= l.pane.w {
                 p.text(
-                    &mut base,
+                    &mut labels,
                     t.label.clone(),
                     t.x,
                     time_y,
@@ -334,10 +397,23 @@ impl Chart {
             }
         }
 
-        self.status_line(&p, &mut base);
+        self.status_line(&p, &mut labels);
+        self.indicator_status_lines(&p, &mut labels);
 
-        // Last price.
-        if let Some(lp) = self.last_price() {
+        // Indicator values on the axes, then the last price on top.
+        for a in axis_labels {
+            self.axis_label(
+                &p,
+                &mut last,
+                &full,
+                a.pane,
+                a.y,
+                a.label,
+                a.color,
+                theme.label_text,
+            );
+        }
+        if let Some(lp) = last_price {
             let color = if lp.up { theme.up } else { theme.down };
             if (0.0..=l.pane.h).contains(&lp.y) {
                 p.hline(
@@ -354,6 +430,7 @@ impl Chart {
                 &p,
                 &mut last,
                 &full,
+                0,
                 lp.y,
                 lp.label,
                 color,
@@ -361,28 +438,45 @@ impl Chart {
             );
         }
 
-        // Crosshair.
+        // Crosshair: the vertical line spans every pane, the horizontal one only the
+        // hovered pane.
         if let Some(ch) = &self.crosshair {
-            p.vline(
-                &mut cross,
-                &pane,
-                ch.x,
-                0.0,
-                l.pane.h,
-                theme.crosshair,
-                CROSSHAIR_DASH,
-            );
-            p.hline(
-                &mut cross,
-                &pane,
-                ch.y,
-                0.0,
-                l.pane.w,
-                theme.crosshair,
-                CROSSHAIR_DASH,
-            );
+            let bottom = l.time_axis.y;
+            for pl in &l.panes {
+                let clip = p.clip(&pl.rect);
+                p.vline(
+                    &mut cross,
+                    &clip,
+                    ch.x,
+                    0.0,
+                    bottom,
+                    theme.crosshair,
+                    CROSSHAIR_DASH,
+                );
+            }
+            if let Some(pl) = l.panes.get(ch.pane) {
+                let clip = p.clip(&pl.rect);
+                p.hline(
+                    &mut cross,
+                    &clip,
+                    ch.y,
+                    0.0,
+                    pl.rect.w,
+                    theme.crosshair,
+                    CROSSHAIR_DASH,
+                );
+            }
             let (bg, fg) = (theme.text_primary, theme.bg_chart);
-            self.axis_label(&p, &mut cross, &full, ch.y, ch.price_label.clone(), bg, fg);
+            self.axis_label(
+                &p,
+                &mut cross,
+                &full,
+                ch.pane,
+                ch.y,
+                ch.price_label.clone(),
+                bg,
+                fg,
+            );
             if !ch.time_label.is_empty() {
                 let w = text_width(&ch.time_label, AXIS_FONT_SIZE) + 2.0 * LABEL_PADDING_X;
                 let x = (ch.x - w / 2.0).clamp(0.0, (l.pane.w - w).max(0.0));
@@ -404,31 +498,46 @@ impl Chart {
             width: full.w.max(0.0) as u32,
             height: full.h.max(0.0) as u32,
             background: theme.bg_chart,
-            layers: vec![base, last, cross],
+            layers: vec![base, indicators, labels, last, cross],
         }
     }
 
-    /// A label on the price axis centred at `y` (clamped into the pane).
+    /// Candle body width in physical px (odd/even matched to the wick so it centres).
+    pub(crate) fn body_width(&self, p: &Painter) -> f64 {
+        let sp = self.time.bar_spacing() * p.s;
+        let wick = p.line_width();
+        let mut body = (sp * 0.8).floor().max(1.0);
+        if body > wick && (body - wick) % 2.0 == 1.0 {
+            body -= 1.0;
+        }
+        body
+    }
+
+    /// A label on pane `pane`'s price axis centred at `y` (clamped into the pane).
     #[allow(clippy::too_many_arguments)]
     fn axis_label(
         &self,
         p: &Painter,
         layer: &mut Layer,
         clip: &Rect,
+        pane: usize,
         y: f64,
         text: String,
         bg: Color,
         fg: Color,
     ) {
-        let l = &self.layout;
+        let Some(pl) = self.layout.panes.get(pane) else {
+            return;
+        };
         let h = AXIS_LABEL_HEIGHT;
-        let cy = y.clamp(h / 2.0, (l.pane.h - h / 2.0).max(h / 2.0));
-        let r = Rect::new(l.price_axis.x + 1.0, cy - h / 2.0, l.price_axis.w - 1.0, h);
+        let lo = pl.rect.y + h / 2.0;
+        let cy = y.clamp(lo, (pl.rect.bottom() - h / 2.0).max(lo));
+        let r = Rect::new(pl.axis.x + 1.0, cy - h / 2.0, pl.axis.w - 1.0, h);
         p.rect(layer, clip, r, bg);
         p.text(
             layer,
             text,
-            l.price_axis.x + LABEL_PADDING_X,
+            pl.axis.x + LABEL_PADDING_X,
             cy,
             AXIS_FONT_SIZE,
             fg,
@@ -440,8 +549,8 @@ impl Chart {
     fn status_line(&self, p: &Painter, layer: &mut Layer) {
         let theme = &self.theme;
         let size = STATUS_FONT_SIZE;
-        let y = 8.0 + size / 2.0;
-        let mut x = 8.0;
+        let y = STATUS_INSET + size / 2.0;
+        let mut x = STATUS_INSET;
         let gap = size * 0.602;
         let mut put = |layer: &mut Layer, text: String, color: Color, gap: f64| {
             let w = text_width(&text, size);
@@ -475,22 +584,64 @@ impl Chart {
             gap,
         );
     }
+
+    /// One status line per indicator (see [`Chart::legend`]).
+    fn indicator_status_lines(&self, p: &Painter, layer: &mut Layer) {
+        let theme = &self.theme;
+        let size = STATUS_FONT_SIZE;
+        let gap = size * 0.602;
+        for e in self.legend() {
+            let Some(pl) = self.layout.panes.get(e.pane) else {
+                continue;
+            };
+            if e.y + size / 2.0 > pl.rect.bottom() || legend_width(&e) <= 0.0 {
+                continue;
+            }
+            let mut x = STATUS_INSET;
+            let title_color = if e.visible {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            };
+            let mut put = |text: &str, color: Color| {
+                if text.is_empty() {
+                    return;
+                }
+                p.text(layer, text.to_owned(), x, e.y, size, color, TextAlign::Left);
+                x += text_width(text, size) + gap;
+            };
+            put(&e.title, title_color);
+            put(&e.inputs, title_color);
+            for v in &e.values {
+                put(&v.text, v.color);
+            }
+            if let Some(err) = &e.error {
+                put(err, theme.down);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::chart::tests::chart;
     use crate::theme::ThemeKind;
 
-    fn all_rects_inside(scene: &Scene) -> bool {
-        scene.layers.iter().flat_map(|l| &l.rects).all(|r| {
-            r.x >= 0.0
-                && r.y >= 0.0
-                && r.w > 0.0
-                && r.h > 0.0
-                && r.x + r.w <= scene.width as f32
-                && r.y + r.h <= scene.height as f32
+    pub(crate) fn all_inside(scene: &Scene) -> bool {
+        let (w, h) = (scene.width as f32, scene.height as f32);
+        scene.layers.iter().all(|l| {
+            l.rects.iter().all(|r| {
+                r.x >= 0.0
+                    && r.y >= 0.0
+                    && r.w > 0.0
+                    && r.h > 0.0
+                    && r.x + r.w <= w
+                    && r.y + r.h <= h
+            }) && l.tris.len() % 3 == 0
+                && l.tris
+                    .iter()
+                    .all(|v| v.x >= -0.01 && v.y >= -0.01 && v.x <= w + 0.01 && v.y <= h + 0.01)
         })
     }
 
@@ -500,7 +651,7 @@ mod tests {
         let scene = c.scene();
         assert_eq!((scene.width, scene.height), (800, 600));
         assert_eq!(scene.background, c.theme().bg_chart);
-        assert_eq!(scene.layers.len(), 3);
+        assert_eq!(scene.layers.len(), 5);
         let base = &scene.layers[LAYER_BASE];
         let (from, to) = c.time_scale().visible_range().unwrap();
         let n = to - from + 1;
@@ -525,12 +676,14 @@ mod tests {
             .filter(|r| r.color.a == VOLUME_ALPHA)
             .count();
         assert!(vol >= n - 1 && vol <= n);
+        let labels = &scene.layers[LAYER_LABELS];
         assert!(
-            base.texts.iter().any(|t| t.align == TextAlign::Center),
+            labels.texts.iter().any(|t| t.align == TextAlign::Center),
             "time labels"
         );
-        assert!(base.texts.iter().any(|t| t.text == "O"), "status line");
-        assert!(all_rects_inside(&scene));
+        assert!(labels.texts.iter().any(|t| t.text == "O"), "status line");
+        assert!(scene.layers[LAYER_INDICATORS].tris.is_empty());
+        assert!(all_inside(&scene));
     }
 
     #[test]
@@ -558,7 +711,7 @@ mod tests {
         let texts: Vec<_> = layer.texts.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(texts, [ch.price_label.as_str(), ch.time_label.as_str()]);
         assert!(layer.rects.iter().any(|r| r.color == c.theme().crosshair));
-        assert!(all_rects_inside(&scene));
+        assert!(all_inside(&scene));
     }
 
     #[test]
@@ -569,8 +722,8 @@ mod tests {
         let scene = c.scene();
         assert_eq!((scene.width, scene.height), (1600, 1200));
         assert_eq!(scene.background, c.theme().bg_chart);
-        assert!(all_rects_inside(&scene));
-        let t = &scene.layers[LAYER_BASE].texts[0];
+        assert!(all_inside(&scene));
+        let t = &scene.layers[LAYER_LABELS].texts[0];
         assert!(t.size >= 24.0);
     }
 
@@ -588,6 +741,6 @@ mod tests {
         let empty = Chart::new(400.0, 300.0, 1.0);
         let scene = empty.scene();
         assert!(scene.layers[LAYER_LAST_PRICE].rects.is_empty());
-        assert!(all_rects_inside(&scene));
+        assert!(all_inside(&scene));
     }
 }

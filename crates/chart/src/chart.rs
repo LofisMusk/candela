@@ -1,10 +1,19 @@
 //! The chart model: bars, scales, layout, crosshair and view operations.
 
-use candela_model::{Bar, TimestampMs};
+use std::collections::BTreeMap;
 
+use candela_model::{Bar, TimestampMs};
+use candela_pine::{HostContext, Lit, SymInfo};
+
+use crate::indicator::{
+    BarsChange, Indicator, IndicatorClock, IndicatorError, IndicatorId, compile_indicator,
+};
 use crate::input::InputState;
 use crate::keymap::Action;
-use crate::layout::{Layout, MIN_PRICE_AXIS_WIDTH, price_axis_width};
+use crate::layout::{
+    INDICATOR_PANE_WEIGHT, Layout, MAIN_PANE_WEIGHT, MIN_PANE_HEIGHT, MIN_PRICE_AXIS_WIDTH,
+    price_axis_width,
+};
 use crate::price_scale::{PriceScale, PriceScaleMode, PriceTick};
 use crate::theme::{Theme, ThemeKind};
 use crate::ticks::{TimeTick, auto_decimals, format_crosshair_time, format_fixed, time_ticks};
@@ -17,6 +26,39 @@ pub const TIME_TICK_SPACING: f64 = 72.0;
 /// Zoom factor of one keyboard zoom step.
 const KEY_ZOOM_FACTOR: f64 = 1.25;
 const DAY_MS: i64 = 86_400_000;
+/// More history is wanted when fewer than this many bars are left of the visible range.
+pub const HISTORY_MARGIN_BARS: f64 = 50.0;
+/// Margins (fraction of the pane height) of indicator pane price scales.
+const INDICATOR_PANE_MARGIN: f64 = 0.1;
+
+/// How numbers of a pane or indicator are formatted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueFormat {
+    /// Like the main series (instrument precision or automatic).
+    Price,
+    /// Fixed number of decimals.
+    Fixed(usize),
+    /// Compact volume (`12.3K`, `4.56M`).
+    Volume,
+    /// Percent with the given decimals.
+    Percent(usize),
+    /// Two decimals for values of 1 and above, more for small values.
+    Auto,
+}
+
+/// An indicator pane below the main pane.
+#[derive(Debug, Clone)]
+pub(crate) struct SubPane {
+    pub(crate) indicator: IndicatorId,
+    pub(crate) price: PriceScale,
+    pub(crate) weight: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct HistoryState {
+    in_flight: bool,
+    exhausted: bool,
+}
 
 /// Crosshair state, snapped to the nearest bar horizontally.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,7 +69,9 @@ pub struct Crosshair {
     pub y: f64,
     /// Bar index under the crosshair (may be past the latest bar).
     pub bar_index: i64,
-    /// Price at `y`.
+    /// Pane under the pointer (`0` = main pane).
+    pub pane: usize,
+    /// Price (value of the pane's scale) at `y`.
     pub price: f64,
     /// Time of the snapped bar (extrapolated in the empty area).
     pub time: Option<TimestampMs>,
@@ -50,12 +94,13 @@ pub struct LastPrice {
     pub label: String,
 }
 
-/// A chart with one main pane (candles plus a volume overlay), a price axis and a time axis.
+/// A chart with a main pane (candles plus a volume overlay and overlay indicators),
+/// indicator panes stacked below it, price axes and a shared time axis.
 ///
 /// All coordinates are logical pixels with the origin at the chart's top-left corner. Every
 /// mutation marks the chart dirty; the host renders when [`Chart::is_dirty`] is true and
 /// then calls [`Chart::mark_clean`] (the renderer does this for you).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Chart {
     pub(crate) bars: Vec<Bar>,
     pub(crate) theme: Theme,
@@ -75,6 +120,13 @@ pub struct Chart {
     pub(crate) crosshair: Option<Crosshair>,
     pub(crate) input: InputState,
     pub(crate) dirty: bool,
+    pub(crate) indicators: Vec<Indicator>,
+    pub(crate) sub_panes: Vec<SubPane>,
+    pub(crate) main_weight: f64,
+    next_indicator: u32,
+    script_host: HostContext,
+    indicator_clock: Option<IndicatorClock>,
+    history: HistoryState,
 }
 
 impl Chart {
@@ -82,6 +134,7 @@ impl Chart {
     /// pixel ratio (physical pixels per logical pixel).
     pub fn new(width: f64, height: f64, scale_factor: f64) -> Self {
         let layout = Layout::compute(width, height, MIN_PRICE_AXIS_WIDTH);
+        let (pane_w, pane_h) = (layout.pane.w, layout.pane.h);
         let mut chart = Self {
             bars: Vec::new(),
             theme: Theme::dark(),
@@ -89,8 +142,8 @@ impl Chart {
             height: height.max(0.0),
             scale_factor: sanitize_scale(scale_factor),
             layout,
-            time: TimeScale::new(layout.pane.w),
-            price: PriceScale::new(layout.pane.h),
+            time: TimeScale::new(pane_w),
+            price: PriceScale::new(pane_h),
             volume_visible: true,
             volume_max: 0.0,
             price_precision: None,
@@ -100,6 +153,13 @@ impl Chart {
             crosshair: None,
             input: InputState::default(),
             dirty: true,
+            indicators: Vec::new(),
+            sub_panes: Vec::new(),
+            main_weight: MAIN_PANE_WEIGHT,
+            next_indicator: 1,
+            script_host: HostContext::default(),
+            indicator_clock: None,
+            history: HistoryState::default(),
         };
         chart.relayout();
         chart
@@ -115,30 +175,333 @@ impl Chart {
         bars.dedup_by_key(|b| b.time);
         bars.reverse();
         self.bars = bars;
+        self.history = HistoryState::default();
         self.time.set_bar_count(self.bars.len());
         self.time.scroll_to_latest();
         self.price.set_auto_scale(true);
+        self.sync_indicators(BarsChange::All);
         self.relayout();
+    }
+
+    /// Inserts bars older than the first one (history paging). Bars at or after the
+    /// current first bar are ignored. The visible range stays where it is (the view is
+    /// anchored to the latest bar), indicators are recalculated from the new first bar, and
+    /// a pending history request is cleared. Prepending nothing means the start of the
+    /// history was reached: no more requests are made until [`Chart::set_bars`]. Returns the
+    /// number of bars inserted.
+    pub fn prepend_bars(&mut self, mut bars: Vec<Bar>) -> usize {
+        self.history.in_flight = false;
+        if let Some(first) = self.bars.first() {
+            let first = first.time;
+            bars.retain(|b| b.time < first);
+        }
+        bars.sort_by_key(|b| b.time);
+        bars.reverse();
+        bars.dedup_by_key(|b| b.time);
+        bars.reverse();
+        let n = bars.len();
+        if n == 0 {
+            self.history.exhausted = true;
+            self.dirty = true;
+            return 0;
+        }
+        bars.append(&mut self.bars);
+        self.bars = bars;
+        self.time.set_bar_count(self.bars.len());
+        for ind in &mut self.indicators {
+            ind.bars_prepended(n);
+        }
+        self.sync_indicators(BarsChange::All);
+        self.relayout();
+        n
+    }
+
+    /// Asks whether older bars should be loaded: returns the time of the first bar when the
+    /// user scrolled within [`HISTORY_MARGIN_BARS`] of it, at most once per request. The
+    /// request stays pending (no further `Some`) until [`Chart::prepend_bars`] or
+    /// [`Chart::history_request_failed`] is called; hosts can poll this every frame.
+    pub fn take_history_request(&mut self) -> Option<TimestampMs> {
+        if self.history.in_flight || self.history.exhausted || !self.wants_history() {
+            return None;
+        }
+        self.history.in_flight = true;
+        self.bars.first().map(|b| b.time)
+    }
+
+    /// Whether the visible range is close enough to the first bar to want older bars
+    /// (ignores pending requests).
+    pub fn wants_history(&self) -> bool {
+        !self.bars.is_empty()
+            && self.layout.pane.w > 0.0
+            && self.time.x_to_index(0.0) < HISTORY_MARGIN_BARS
+    }
+
+    /// The history request failed; a new one may be made.
+    pub fn history_request_failed(&mut self) {
+        self.history.in_flight = false;
+    }
+
+    /// Whether a history request is pending.
+    pub fn history_request_pending(&self) -> bool {
+        self.history.in_flight
     }
 
     /// Updates the latest bar (same time) or appends a new one (later time). Older bars are
     /// ignored and `false` is returned.
     pub fn update_last_bar(&mut self, bar: Bar) -> bool {
         match self.bars.last_mut() {
-            Some(last) if last.time == bar.time => *last = bar,
+            Some(last) if last.time == bar.time => {
+                *last = bar;
+                self.sync_indicators(BarsChange::Last);
+            }
             Some(last) if last.time > bar.time => return false,
             Some(_) => {
                 self.bars.push(bar);
                 self.time.bar_appended();
+                self.sync_indicators(BarsChange::Appended);
             }
             None => {
                 self.bars.push(bar);
                 self.time.set_bar_count(1);
                 self.time.scroll_to_latest();
+                self.sync_indicators(BarsChange::All);
             }
         }
         self.relayout();
         true
+    }
+
+    // ----- indicators -----------------------------------------------------------------
+
+    /// Compiles `source` and adds it as an indicator with the given input values (by input
+    /// id; missing ones use the defaults). Overlay scripts draw on the main pane, others get
+    /// a new pane at the bottom. Compile errors are returned; runtime errors are kept on the
+    /// indicator ([`Indicator::error`]).
+    pub fn add_indicator(
+        &mut self,
+        source: &str,
+        inputs: BTreeMap<u32, Lit>,
+    ) -> Result<IndicatorId, Vec<IndicatorError>> {
+        let program = compile_indicator(source)?;
+        let id = IndicatorId(self.next_indicator);
+        self.next_indicator += 1;
+        let mut ind = Indicator::new(id, source, program, inputs);
+        ind.sync(
+            &self.bars,
+            BarsChange::All,
+            &self.script_host,
+            self.indicator_clock,
+        );
+        if !ind.overlay() {
+            let mut price = PriceScale::new(0.0);
+            price.set_margins(INDICATOR_PANE_MARGIN, INDICATOR_PANE_MARGIN);
+            // New panes get the default share of the current main pane height.
+            let weight = INDICATOR_PANE_WEIGHT * self.main_weight;
+            self.sub_panes.push(SubPane {
+                indicator: id,
+                price,
+                weight,
+            });
+        }
+        self.indicators.push(ind);
+        self.relayout_panes();
+        Ok(id)
+    }
+
+    /// Removes an indicator (and its pane). Returns `false` for an unknown id.
+    pub fn remove_indicator(&mut self, id: IndicatorId) -> bool {
+        let Some(i) = self.indicators.iter().position(|x| x.id() == id) else {
+            return false;
+        };
+        self.indicators.remove(i);
+        self.sub_panes.retain(|p| p.indicator != id);
+        self.relayout_panes();
+        true
+    }
+
+    /// Replaces an indicator's input values and recalculates it.
+    pub fn set_indicator_inputs(&mut self, id: IndicatorId, inputs: BTreeMap<u32, Lit>) -> bool {
+        let (bars, host, clock) = (&self.bars, &self.script_host, self.indicator_clock);
+        let Some(ind) = self.indicators.iter_mut().find(|x| x.id() == id) else {
+            return false;
+        };
+        ind.set_inputs(inputs);
+        ind.sync(bars, BarsChange::All, host, clock);
+        self.relayout();
+        true
+    }
+
+    /// Shows or hides an indicator (a hidden indicator keeps its pane and status line).
+    pub fn set_indicator_visible(&mut self, id: IndicatorId, visible: bool) -> bool {
+        let Some(ind) = self.indicators.iter_mut().find(|x| x.id() == id) else {
+            return false;
+        };
+        ind.set_visible(visible);
+        self.relayout();
+        true
+    }
+
+    /// The indicator with `id`.
+    pub fn indicator(&self, id: IndicatorId) -> Option<&Indicator> {
+        self.indicators.iter().find(|x| x.id() == id)
+    }
+
+    /// All indicators in the order they were added.
+    pub fn indicators(&self) -> &[Indicator] {
+        &self.indicators
+    }
+
+    /// Pane an indicator draws in (`0` = main pane).
+    pub fn indicator_pane(&self, id: IndicatorId) -> Option<usize> {
+        if self.indicator(id)?.overlay() {
+            return Some(0);
+        }
+        self.sub_panes
+            .iter()
+            .position(|p| p.indicator == id)
+            .map(|i| i + 1)
+    }
+
+    /// Symbol information and timeframe passed to scripts (`syminfo.*`, `timeframe.*`).
+    /// Recalculates all indicators.
+    pub fn set_script_context(&mut self, syminfo: SymInfo, timeframe: impl Into<String>) {
+        self.script_host.syminfo = syminfo;
+        self.script_host.timeframe = timeframe.into();
+        self.sync_indicators(BarsChange::All);
+        self.relayout();
+    }
+
+    /// A clock (ms) used to stop scripts that run too long. Without one only Pine's
+    /// deterministic step limits apply.
+    pub fn set_indicator_clock(&mut self, clock: Option<IndicatorClock>) {
+        self.indicator_clock = clock;
+    }
+
+    fn sync_indicators(&mut self, change: BarsChange) {
+        for ind in &mut self.indicators {
+            ind.sync(&self.bars, change, &self.script_host, self.indicator_clock);
+        }
+    }
+
+    // ----- panes ----------------------------------------------------------------------
+
+    /// Number of panes (main pane plus indicator panes).
+    pub fn pane_count(&self) -> usize {
+        1 + self.sub_panes.len()
+    }
+
+    /// Price scale of pane `i` (`0` = main pane).
+    pub fn pane_price_scale(&self, i: usize) -> Option<&PriceScale> {
+        if i == 0 {
+            Some(&self.price)
+        } else {
+            self.sub_panes.get(i - 1).map(|p| &p.price)
+        }
+    }
+
+    pub(crate) fn pane_price_scale_mut(&mut self, i: usize) -> Option<&mut PriceScale> {
+        if i == 0 {
+            Some(&mut self.price)
+        } else {
+            self.sub_panes.get_mut(i - 1).map(|p| &mut p.price)
+        }
+    }
+
+    /// The indicator shown in pane `i` (`None` for the main pane).
+    pub fn pane_indicator(&self, i: usize) -> Option<&Indicator> {
+        let id = self.sub_panes.get(i.checked_sub(1)?)?.indicator;
+        self.indicator(id)
+    }
+
+    /// Relative pane heights (main pane first).
+    pub fn pane_weights(&self) -> Vec<f64> {
+        std::iter::once(self.main_weight)
+            .chain(self.sub_panes.iter().map(|p| p.weight))
+            .collect()
+    }
+
+    /// Moves the separator above pane `i` (`i >= 1`) by `dy` logical px, resizing panes
+    /// `i - 1` and `i` (each keeps at least [`MIN_PANE_HEIGHT`] when possible).
+    pub fn drag_separator(&mut self, i: usize, dy: f64) {
+        if i == 0 || i >= self.pane_count() || !dy.is_finite() {
+            return;
+        }
+        let heights: Vec<f64> = self.layout.panes.iter().map(|p| p.rect.h).collect();
+        let (a, b) = (heights[i - 1], heights[i]);
+        let total = a + b;
+        let min = MIN_PANE_HEIGHT.min(total / 2.0);
+        let new_a = (a + dy).clamp(min, (total - min).max(min));
+        let mut weights = heights;
+        weights[i - 1] = new_a;
+        weights[i] = total - new_a;
+        self.main_weight = weights[0];
+        for (p, w) in self.sub_panes.iter_mut().zip(&weights[1..]) {
+            p.weight = *w;
+        }
+        self.relayout_panes();
+    }
+
+    /// Scales the price range of pane `i` by `factor` (turns its auto-scale off).
+    pub fn scale_pane_price(&mut self, i: usize, factor: f64) {
+        if let Some(scale) = self.pane_price_scale_mut(i) {
+            scale.scale_range(factor);
+            self.relayout();
+        }
+    }
+
+    /// Turns auto-scale of pane `i` on or off.
+    pub fn set_pane_auto_scale(&mut self, i: usize, auto: bool) {
+        if let Some(scale) = self.pane_price_scale_mut(i) {
+            scale.set_auto_scale(auto);
+            self.relayout();
+        }
+    }
+
+    /// How values of pane `i` are formatted.
+    pub fn pane_format(&self, i: usize) -> ValueFormat {
+        match self.pane_indicator(i) {
+            None => ValueFormat::Price,
+            Some(ind) => self.indicator_format(ind),
+        }
+    }
+
+    /// How an indicator's values are formatted (`format`/`precision` of `indicator()`).
+    pub fn indicator_format(&self, ind: &Indicator) -> ValueFormat {
+        let info = ind.info();
+        let precision = info
+            .precision
+            .and_then(|p| usize::try_from(p).ok())
+            .map(|p| p.min(12));
+        match info.format.as_str() {
+            "volume" => ValueFormat::Volume,
+            "percent" => ValueFormat::Percent(precision.unwrap_or(2)),
+            _ => match precision {
+                Some(p) => ValueFormat::Fixed(p),
+                None if ind.overlay() => ValueFormat::Price,
+                None => match self.price_precision {
+                    Some(p) => ValueFormat::Fixed(p),
+                    None => ValueFormat::Auto,
+                },
+            },
+        }
+    }
+
+    /// Formats `v` with `format` (`—` for `na`).
+    pub fn format_value(&self, v: f64, format: ValueFormat) -> String {
+        if !v.is_finite() {
+            return "\u{2014}".to_owned();
+        }
+        match format {
+            ValueFormat::Price => self.format_price(v),
+            ValueFormat::Fixed(d) => format_fixed(v, d),
+            ValueFormat::Volume => format_compact(v),
+            ValueFormat::Percent(d) => {
+                let mut s = format_fixed(v, d);
+                s.push('%');
+                s
+            }
+            ValueFormat::Auto => format_fixed(v, auto_decimals(v)),
+        }
     }
 
     /// All bars, oldest first.
@@ -293,6 +656,31 @@ impl Chart {
         ticks
     }
 
+    /// Labelled ticks of pane `i` (`0` = main pane), formatted for its indicator.
+    pub fn pane_price_ticks(&self, i: usize) -> Vec<PriceTick> {
+        if i == 0 {
+            return self.price_ticks();
+        }
+        let Some(scale) = self.pane_price_scale(i) else {
+            return Vec::new();
+        };
+        let mut ticks = scale.ticks(PRICE_TICK_SPACING);
+        match self.pane_format(i) {
+            ValueFormat::Volume => {
+                for t in &mut ticks {
+                    t.label = format_compact(t.price);
+                }
+            }
+            ValueFormat::Percent(_) => {
+                for t in &mut ticks {
+                    t.label.push('%');
+                }
+            }
+            _ => {}
+        }
+        ticks
+    }
+
     /// Labelled time ticks for the current view.
     pub fn time_ticks(&self) -> Vec<TimeTick> {
         time_ticks(&self.bars, &self.time, TIME_TICK_SPACING)
@@ -361,6 +749,16 @@ impl Chart {
     pub fn pan(&mut self, dx: f64, dy: f64) {
         self.time.pan(dx);
         self.price.pan(dy);
+        self.relayout();
+    }
+
+    /// Pans the time scale by `dx` and pane `pane`'s price scale by `dy` (vertical only
+    /// when that pane's auto-scale is off).
+    pub fn pan_pane(&mut self, pane: usize, dx: f64, dy: f64) {
+        self.time.pan(dx);
+        if let Some(scale) = self.pane_price_scale_mut(pane) {
+            scale.pan(dy);
+        }
         self.relayout();
     }
 
@@ -453,15 +851,27 @@ impl Chart {
     // ----- internals --------------------------------------------------------------------
 
     fn apply_layout(&mut self, price_axis_w: f64) {
-        self.layout = Layout::compute(self.width, self.height, price_axis_w);
+        let weights = self.pane_weights();
+        self.layout = Layout::compute_panes(self.width, self.height, price_axis_w, &weights);
         self.time.set_width(self.layout.pane.w);
         self.price.set_height(self.layout.pane.h);
+        for (p, l) in self.sub_panes.iter_mut().zip(&self.layout.panes[1..]) {
+            p.price.set_height(l.rect.h);
+        }
+    }
+
+    /// Recomputes the pane layout after panes were added, removed or resized.
+    pub(crate) fn relayout_panes(&mut self) {
+        let axis_w = self.layout.price_axis.w;
+        self.apply_layout(axis_w);
+        self.relayout();
     }
 
     /// Recomputes everything derived from the view: auto-scale, axis width, crosshair.
     pub(crate) fn relayout(&mut self) {
         for _ in 0..2 {
             self.autoscale();
+            self.update_crosshair();
             let w = self.required_axis_width();
             if (w - self.layout.price_axis.w).abs() < 0.5 {
                 break;
@@ -479,6 +889,16 @@ impl Chart {
         };
         let visible = &self.bars[from..=to];
         self.price.set_base_value(visible[0].close);
+        for sp in &mut self.sub_panes {
+            let range = self
+                .indicators
+                .iter()
+                .find(|x| x.id() == sp.indicator)
+                .and_then(|ind| ind.value_range(from, to));
+            if let (true, Some((lo, hi))) = (sp.price.auto_scale(), range) {
+                sp.price.fit_prices(lo, hi);
+            }
+        }
         let (mut lo, mut hi, mut vol) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
         for b in visible {
             if b.low.is_finite() {
@@ -492,6 +912,12 @@ impl Chart {
             }
         }
         self.volume_max = vol;
+        for ind in self.indicators.iter().filter(|x| x.overlay()) {
+            if let Some((a, b)) = ind.value_range(from, to) {
+                lo = lo.min(a);
+                hi = hi.max(b);
+            }
+        }
         if self.price.auto_scale() && lo.is_finite() && hi.is_finite() {
             self.price.fit_prices(lo, hi);
         }
@@ -502,33 +928,66 @@ impl Chart {
         if let Some(lp) = self.last_price() {
             labels.push(lp.label);
         }
-        if let Some((_, y)) = self.pointer {
-            labels.push(self.format_axis_price(self.price.y_to_price(y)));
+        for i in 1..self.pane_count() {
+            labels.extend(self.pane_price_ticks(i).into_iter().map(|t| t.label));
+        }
+        labels.extend(self.indicator_axis_labels().into_iter().map(|l| l.label));
+        if let Some(c) = &self.crosshair {
+            labels.push(c.price_label.clone());
         }
         price_axis_width(labels.iter().map(String::as_str))
     }
 
     pub(crate) fn update_crosshair(&mut self) {
         self.crosshair = self.pointer.and_then(|(x, y)| {
-            if !self.layout.pane.contains(x, y) {
-                return None;
-            }
+            let pane = self
+                .layout
+                .panes
+                .iter()
+                .position(|p| p.rect.contains(x, y))?;
+            let rect = self.layout.panes[pane].rect;
             let bar_index = self.time.x_to_bar(x);
-            let price = self.price.y_to_price(y);
+            let price = self.pane_price_scale(pane)?.y_to_price(y - rect.y);
             let time = index_to_time(&self.bars, bar_index);
+            let price_label = if pane == 0 {
+                self.format_axis_price(price)
+            } else {
+                self.format_value(price, self.pane_format(pane))
+            };
             Some(Crosshair {
                 x: self.time.index_to_x(bar_index as f64),
                 y,
                 bar_index,
+                pane,
                 price,
                 time,
-                price_label: self.format_axis_price(price),
+                price_label,
                 time_label: time
                     .map(|t| format_crosshair_time(t, self.is_intraday()))
                     .unwrap_or_default(),
             })
         });
     }
+}
+
+/// Compact number for volumes: `950`, `12.35K`, `4.57M`, `1.2B`.
+pub fn format_compact(v: f64) -> String {
+    let a = v.abs();
+    let (div, suffix) = if a >= 1e12 {
+        (1e12, "T")
+    } else if a >= 1e9 {
+        (1e9, "B")
+    } else if a >= 1e6 {
+        (1e6, "M")
+    } else if a >= 1e3 {
+        (1e3, "K")
+    } else {
+        (1.0, "")
+    };
+    let s = format!("{:.2}", v / div);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    let s = if s == "-0" { "0" } else { s };
+    format!("{s}{suffix}")
 }
 
 fn sanitize_scale(s: f64) -> f64 {
@@ -538,6 +997,7 @@ fn sanitize_scale(s: f64) -> f64 {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::input::PointerEvent;
     use crate::time_scale::DEFAULT_RIGHT_OFFSET;
 
     pub(crate) const HOUR: i64 = 3_600_000;
@@ -776,5 +1236,224 @@ pub(crate) mod tests {
         assert_eq!(c.layout().size.w, 1000.0);
         assert_eq!(c.time_scale().width(), c.layout().pane.w);
         assert_eq!(c.price_scale().height(), c.layout().pane.h);
+    }
+
+    const RSI: &str = "//@version=6\nindicator(\"RSI\", precision = 2)\nplot(ta.rsi(close, 14), \"RSI\", color = #7E57C2)\nhline(70)\nhline(30)\n";
+    const SMA: &str =
+        "//@version=6\nindicator(\"SMA\", overlay = true)\nplot(ta.sma(close, 3) + 50, \"S\")\n";
+
+    #[test]
+    fn indicator_panes_are_added_and_removed() {
+        let mut c = chart(300);
+        let main_h = c.layout().pane.h;
+        let sma = c.add_indicator(SMA, BTreeMap::new()).unwrap();
+        assert_eq!(c.pane_count(), 1, "overlay stays on the main pane");
+        assert_eq!(c.indicator_pane(sma), Some(0));
+        let rsi = c.add_indicator(RSI, BTreeMap::new()).unwrap();
+        assert_eq!(c.pane_count(), 2);
+        assert_eq!(c.indicator_pane(rsi), Some(1));
+        let l = c.layout();
+        assert!(l.pane.h < main_h);
+        let p1 = l.panes[1].rect;
+        assert_eq!(p1.y, l.pane.bottom());
+        assert_eq!(p1.bottom(), l.time_axis.y);
+        assert!(
+            (p1.h / (l.pane.h + p1.h) - 0.3 / 1.3).abs() < 0.01,
+            "default share"
+        );
+        assert_eq!(c.pane_price_scale(1).unwrap().height(), p1.h);
+        // the overlay extends the main pane's auto-scale
+        let (lo, hi) = c.price_scale().price_range();
+        assert!(hi > 140.0 && lo < 100.0, "{lo} {hi}");
+        // the RSI pane fits 30..70 hlines and the RSI values
+        let (lo, hi) = c.pane_price_scale(1).unwrap().price_range();
+        assert!(lo <= 30.0 && (70.0..=100.0).contains(&hi), "{lo} {hi}");
+        assert!(!c.pane_price_ticks(1).is_empty());
+
+        assert!(c.remove_indicator(rsi));
+        assert!(!c.remove_indicator(rsi));
+        assert_eq!(c.pane_count(), 1);
+        assert_eq!(c.layout().pane.h, main_h);
+    }
+
+    #[test]
+    fn compile_errors_are_returned() {
+        let mut c = chart(10);
+        let errs = c
+            .add_indicator(
+                "//@version=6\nindicator(\"x\")\nplot(nope)\n",
+                BTreeMap::new(),
+            )
+            .unwrap_err();
+        assert_eq!(errs[0].line, 3);
+        assert!(c.indicators().is_empty());
+    }
+
+    #[test]
+    fn inputs_and_visibility() {
+        let mut c = chart(100);
+        let src = "//@version=6\nindicator(\"x\", overlay = true)\nlen = input.int(3)\nplot(ta.sma(close, len))\n";
+        let id = c.add_indicator(src, BTreeMap::new()).unwrap();
+        let v3 = c.indicator(id).unwrap().data()[0].value(0, 99);
+        let mut inputs = BTreeMap::new();
+        inputs.insert(0, Lit::Int(10));
+        assert!(c.set_indicator_inputs(id, inputs));
+        let v10 = c.indicator(id).unwrap().data()[0].value(0, 99);
+        let closes: Vec<f64> = c.bars().iter().map(|b| b.close).collect();
+        assert!((v10 - candela_ta::sma(&closes, 10)[99]).abs() < 1e-12);
+        assert!((v3 - candela_ta::sma(&closes, 3)[99]).abs() < 1e-12);
+        assert!(c.set_indicator_visible(id, false));
+        assert!(!c.indicator(id).unwrap().visible());
+        assert!(!c.set_indicator_visible(IndicatorId(999), true));
+    }
+
+    #[test]
+    fn separator_drag_resizes_neighbours() {
+        let mut c = chart(300);
+        c.add_indicator(RSI, BTreeMap::new()).unwrap();
+        let (a, b) = (c.layout().panes[0].rect.h, c.layout().panes[1].rect.h);
+        let y = c.layout().panes[1].rect.y;
+        c.pointer_down(PointerEvent {
+            x: 100.0,
+            y,
+            ..Default::default()
+        });
+        assert_eq!(c.cursor_at(100.0, y), crate::input::Cursor::RowResize);
+        c.pointer_move(PointerEvent {
+            x: 100.0,
+            y: y - 50.0,
+            ..Default::default()
+        });
+        c.pointer_up(PointerEvent {
+            x: 100.0,
+            y: y - 50.0,
+            ..Default::default()
+        });
+        let l = c.layout();
+        assert_eq!(l.panes[0].rect.h, a - 50.0);
+        assert_eq!(l.panes[1].rect.h, b + 50.0);
+        // never below the minimum height
+        c.drag_separator(1, 10_000.0);
+        assert_eq!(c.layout().panes[1].rect.h, MIN_PANE_HEIGHT);
+        // proportions survive a resize
+        let share = c.layout().panes[1].rect.h / c.layout().time_axis.y;
+        c.resize(800.0, 900.0, 1.0);
+        let share2 = c.layout().panes[1].rect.h / c.layout().time_axis.y;
+        assert!((share - share2).abs() < 0.01);
+    }
+
+    #[test]
+    fn crosshair_and_axis_drag_in_indicator_pane() {
+        let mut c = chart(300);
+        c.add_indicator(RSI, BTreeMap::new()).unwrap();
+        let p1 = c.layout().panes[1];
+        c.set_crosshair(300.0, p1.rect.y + p1.rect.h / 2.0);
+        let ch = c.crosshair().unwrap().clone();
+        assert_eq!(ch.pane, 1);
+        let scale = c.pane_price_scale(1).unwrap();
+        assert!((ch.price - scale.y_to_price(p1.rect.h / 2.0)).abs() < 1e-9);
+        assert_eq!(ch.price_label.split('.').nth(1).map(str::len), Some(2));
+        let main_range = c.price_scale().price_range();
+        // dragging the indicator axis scales that pane only
+        let x = p1.axis.x + 5.0;
+        c.pointer_down(PointerEvent {
+            x,
+            y: p1.rect.y + 10.0,
+            ..Default::default()
+        });
+        c.pointer_move(PointerEvent {
+            x,
+            y: p1.rect.y + 40.0,
+            ..Default::default()
+        });
+        c.pointer_up(PointerEvent {
+            x,
+            y: p1.rect.y + 40.0,
+            ..Default::default()
+        });
+        assert!(!c.pane_price_scale(1).unwrap().auto_scale());
+        assert!(c.price_scale().auto_scale());
+        assert_eq!(c.price_scale().price_range(), main_range);
+        c.set_pane_auto_scale(1, true);
+        assert!(c.pane_price_scale(1).unwrap().auto_scale());
+        // the scene draws the crosshair label on the pane's axis
+        let scene = c.scene();
+        let cross = &scene.layers[crate::scene::LAYER_CROSSHAIR];
+        assert!(
+            cross
+                .texts
+                .iter()
+                .any(|t| t.text == c.crosshair().unwrap().price_label)
+        );
+    }
+
+    #[test]
+    fn history_requests_and_prepend_keep_the_view() {
+        let mut c = chart(300);
+        let id = c.add_indicator(SMA, BTreeMap::new()).unwrap();
+        assert!(c.take_history_request().is_none(), "latest bars in view");
+        let t = c.bars()[250].time;
+        let x = c.time_to_x(t).unwrap();
+        c.pan(c.layout().pane.w * 3.0, 0.0); // scroll far back
+        assert!(c.wants_history());
+        let first = c.bars()[0].time;
+        assert_eq!(c.take_history_request(), Some(first));
+        assert_eq!(c.take_history_request(), None, "one request at a time");
+        assert!(c.history_request_pending());
+        let x_first = c.time_to_x(first).unwrap();
+
+        let older: Vec<Bar> = sample_bars(100)
+            .into_iter()
+            .map(|mut b| {
+                b.time -= 100 * HOUR;
+                b
+            })
+            .collect();
+        assert_eq!(c.prepend_bars(older.clone()), 100);
+        assert!(!c.history_request_pending());
+        assert_eq!(c.bars().len(), 400);
+        assert_eq!(c.time_to_x(first), Some(x_first), "visible range is stable");
+        let _ = x;
+        let ind = c.indicator(id).unwrap();
+        assert_eq!(ind.len(), 400);
+        let closes: Vec<f64> = c.bars().iter().map(|b| b.close).collect();
+        let sma = candela_ta::sma(&closes, 3);
+        assert!((ind.data()[0].value(0, 120) - (sma[120] + 50.0)).abs() < 1e-9);
+        // overlapping or newer bars are ignored; nothing older ends the history
+        assert_eq!(c.prepend_bars(older), 0);
+        c.pan(c.layout().pane.w * 3.0, 0.0);
+        assert_eq!(c.take_history_request(), None, "start of history reached");
+        // a failed request can be retried
+        c.set_bars(sample_bars(300));
+        c.pan(c.layout().pane.w * 3.0, 0.0);
+        assert!(c.take_history_request().is_some());
+        c.history_request_failed();
+        assert!(c.take_history_request().is_some());
+    }
+
+    #[test]
+    fn realtime_updates_feed_indicators() {
+        let mut c = chart(50);
+        let id = c.add_indicator(SMA, BTreeMap::new()).unwrap();
+        let mut last = *c.bars().last().unwrap();
+        last.close = 500.0;
+        c.update_last_bar(last);
+        last.time += HOUR;
+        last.close = 10.0;
+        c.update_last_bar(last);
+        let closes: Vec<f64> = c.bars().iter().map(|b| b.close).collect();
+        let sma = candela_ta::sma(&closes, 3);
+        let ind = c.indicator(id).unwrap();
+        assert_eq!(ind.len(), 51);
+        assert!((ind.data()[0].value(0, 50) - (sma[50] + 50.0)).abs() < 1e-9);
+        assert!((ind.data()[0].value(0, 49) - (sma[49] + 50.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn compact_volume_format() {
+        assert_eq!(format_compact(950.0), "950");
+        assert_eq!(format_compact(12_345.0), "12.35K");
+        assert_eq!(format_compact(4_560_000.0), "4.56M");
+        assert_eq!(format_compact(-1_200_000_000.0), "-1.2B");
     }
 }

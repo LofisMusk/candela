@@ -428,6 +428,8 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "candela-model",
+ "candela-pine",
+ "candela-ta",
  "chrono",
  "glyphon",
  "pollster",

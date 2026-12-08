@@ -1,8 +1,11 @@
 //! wgpu renderer: draws a [`Scene`] into any texture view, and [`ChartSurface`] which owns a
 //! window/canvas surface and renders a [`Chart`] on demand.
 //!
-//! - Rectangles (candles, wicks, volume, grid, crosshair, label backgrounds) are one
-//!   instanced draw per layer with a single pipeline (`rect.wgsl`).
+//! - Rectangles (candles, wicks, volume, grid, crosshair, label backgrounds, histograms) are
+//!   one instanced draw per layer with a single pipeline (`rect.wgsl`).
+//! - Per layer the order is rects, then triangles, then text.
+//! - Triangles (indicator lines, areas, fills, shapes) are one non-indexed draw per layer
+//!   (`tri.wgsl`); lines arrive tessellated with per-vertex edge distances for anti-aliasing.
 //! - Text goes through `glyphon` with the embedded Inter font (see `font.rs`), shaped with
 //!   the OpenType `tnum` feature so digits have tabular widths; the web build does not
 //!   depend on system fonts.
@@ -18,7 +21,7 @@ use wgpu::util::DeviceExt;
 
 use crate::chart::Chart;
 use crate::font::{FONT_DATA, FONT_FAMILY};
-use crate::scene::{Scene, TextAlign};
+use crate::scene::{Scene, TextAlign, Vertex};
 use crate::theme::Color;
 
 /// Line height as a multiple of the font size.
@@ -50,6 +53,14 @@ struct RectInstance {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct TriVertex {
+    pos: [f32; 2],
+    color: [f32; 4],
+    aa: [f32; 2],
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct Globals {
     size: [f32; 2],
     _pad: [f32; 2],
@@ -69,10 +80,13 @@ pub struct Renderer {
     queue: wgpu::Queue,
     srgb_target: bool,
     pipeline: wgpu::RenderPipeline,
+    tri_pipeline: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     instances: wgpu::Buffer,
     capacity: usize,
+    vertices: wgpu::Buffer,
+    vertex_capacity: usize,
     font_system: FontSystem,
     swash_cache: SwashCache,
     viewport: Viewport,
@@ -159,8 +173,45 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let tri_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("candela tri shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("tri.wgsl").into()),
+        });
+        let tri_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("candela tri pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &tri_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<TriVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2, 1 => Float32x4, 2 => Float32x2
+                    ],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &tri_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let capacity = 4096;
         let instances = Self::instance_buffer(&device, capacity);
+        let vertex_capacity = 16384;
+        let vertices = Self::vertex_buffer(&device, vertex_capacity);
 
         let mut db = fontdb::Database::new();
         db.load_font_data(FONT_DATA.to_vec());
@@ -181,10 +232,13 @@ impl Renderer {
             queue,
             srgb_target,
             pipeline,
+            tri_pipeline,
             globals,
             bind_group,
             instances,
             capacity,
+            vertices,
+            vertex_capacity,
             font_system,
             swash_cache: SwashCache::new(),
             viewport,
@@ -200,6 +254,23 @@ impl Renderer {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
+    }
+
+    fn vertex_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("candela tri vertices"),
+            size: (capacity * std::mem::size_of::<TriVertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    fn tri_vertex(&self, v: &Vertex) -> TriVertex {
+        TriVertex {
+            pos: [v.x, v.y],
+            color: self.gpu_color(v.color),
+            aa: [v.dist, v.half_width],
+        }
     }
 
     /// The device used by this renderer.
@@ -255,6 +326,24 @@ impl Renderer {
         if !data.is_empty() {
             self.queue
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(&data));
+        }
+
+        // Triangles of all layers in one vertex buffer, same scheme.
+        let mut verts: Vec<TriVertex> = Vec::new();
+        let mut tri_ranges = Vec::with_capacity(scene.layers.len());
+        for layer in &scene.layers {
+            let start = verts.len() as u32;
+            let whole = layer.tris.len() - layer.tris.len() % 3;
+            verts.extend(layer.tris[..whole].iter().map(|v| self.tri_vertex(v)));
+            tri_ranges.push(start..verts.len() as u32);
+        }
+        if verts.len() > self.vertex_capacity {
+            self.vertex_capacity = verts.len().next_power_of_two();
+            self.vertices = Self::vertex_buffer(&self.device, self.vertex_capacity);
+        }
+        if !verts.is_empty() {
+            self.queue
+                .write_buffer(&self.vertices, 0, bytemuck::cast_slice(&verts));
         }
 
         // Text, one glyphon renderer per layer so layers stack correctly.
@@ -359,12 +448,20 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            for (range, text) in ranges.into_iter().zip(&self.text_renderers) {
+            for ((range, tris), text) in
+                ranges.into_iter().zip(tri_ranges).zip(&self.text_renderers)
+            {
                 if !range.is_empty() {
                     pass.set_pipeline(&self.pipeline);
                     pass.set_bind_group(0, &self.bind_group, &[]);
                     pass.set_vertex_buffer(0, self.instances.slice(..));
                     pass.draw(0..6, range);
+                }
+                if !tris.is_empty() {
+                    pass.set_pipeline(&self.tri_pipeline);
+                    pass.set_bind_group(0, &self.bind_group, &[]);
+                    pass.set_vertex_buffer(0, self.vertices.slice(..));
+                    pass.draw(tris, 0..1);
                 }
                 text.render(&self.atlas, &self.viewport, &mut pass)
                     .map_err(|e| RenderError::Text(e.to_string()))?;

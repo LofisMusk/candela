@@ -22,6 +22,8 @@ use crate::layout::HitArea;
 pub const LONG_PRESS_MS: f64 = 500.0;
 /// How far (logical px) a touch may move and still count as a tap or long press.
 pub const TOUCH_SLOP: f64 = 8.0;
+/// Half the height of the zone around a separator that a finger grabs (logical px).
+pub const TOUCH_SEPARATOR_HIT: f64 = 12.0;
 /// Zoom sensitivity of wheel deltas in pixels (`factor = exp(-dy * WHEEL_ZOOM_SPEED)`).
 pub const WHEEL_ZOOM_SPEED: f64 = 0.002;
 /// Sensitivity of axis drags (`factor = exp(d * AXIS_DRAG_SPEED)`).
@@ -49,6 +51,37 @@ pub enum PointerButton {
     Secondary,
     /// Middle button.
     Middle,
+}
+
+/// Mouse cursor the host should show over a point (see [`Chart::cursor_at`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Cursor {
+    /// Normal arrow (outside the panes).
+    Default,
+    /// Crosshair over a pane.
+    Crosshair,
+    /// Dragging the chart.
+    Grabbing,
+    /// Over a price axis (vertical scaling).
+    NsResize,
+    /// Over the time axis (horizontal zoom).
+    EwResize,
+    /// Over a pane separator.
+    RowResize,
+}
+
+impl Cursor {
+    /// The CSS `cursor` value.
+    pub fn css(self) -> &'static str {
+        match self {
+            Cursor::Default => "default",
+            Cursor::Crosshair => "crosshair",
+            Cursor::Grabbing => "grabbing",
+            Cursor::NsResize => "ns-resize",
+            Cursor::EwResize => "ew-resize",
+            Cursor::RowResize => "row-resize",
+        }
+    }
 }
 
 /// One pointer event in logical pixels relative to the chart's top-left corner.
@@ -85,10 +118,12 @@ enum Gesture {
     Idle,
     /// Touch down, waiting to become a pan, tap or long press.
     Pending { id: u64 },
-    /// Dragging the pane.
-    Pan { id: u64 },
-    /// Dragging the price axis.
-    PriceAxis { id: u64 },
+    /// Dragging a pane (vertical moves go to that pane's scale).
+    Pan { id: u64, pane: usize },
+    /// Dragging a pane's price axis.
+    PriceAxis { id: u64, pane: usize },
+    /// Dragging the separator above a pane.
+    Separator { id: u64, pane: usize },
     /// Dragging the time axis.
     TimeAxis { id: u64 },
     /// Two-finger pinch.
@@ -145,8 +180,9 @@ impl Chart {
             return;
         }
         self.input.gesture = match self.layout.hit(ev.x, ev.y) {
-            HitArea::Pane => Gesture::Pan { id: ev.id },
-            HitArea::PriceAxis => Gesture::PriceAxis { id: ev.id },
+            HitArea::Pane(pane) => Gesture::Pan { id: ev.id, pane },
+            HitArea::PriceAxis(pane) => Gesture::PriceAxis { id: ev.id, pane },
+            HitArea::Separator(pane) => Gesture::Separator { id: ev.id, pane },
             HitArea::TimeAxis => Gesture::TimeAxis { id: ev.id },
             HitArea::None => Gesture::Idle,
         };
@@ -156,7 +192,14 @@ impl Chart {
         let touches: Vec<Contact> = self.input.touches().copied().collect();
         match (touches.len(), self.input.gesture) {
             (1, _) => {
-                self.input.gesture = if self.input.touch_crosshair {
+                let sep = self.layout.panes.iter().enumerate().skip(1).find(|(_, p)| {
+                    (ev.y - p.rect.y).abs() <= TOUCH_SEPARATOR_HIT && ev.x < self.layout.size.w
+                });
+                self.input.gesture = if let Some((pane, _)) = sep {
+                    Gesture::Separator { id: ev.id, pane }
+                } else if let HitArea::PriceAxis(pane) = self.layout.hit(ev.x, ev.y) {
+                    Gesture::PriceAxis { id: ev.id, pane }
+                } else if self.input.touch_crosshair {
                     Gesture::Crosshair {
                         id: ev.id,
                         moved: false,
@@ -194,20 +237,24 @@ impl Chart {
             Gesture::Pending { id } if id == ev.id => {
                 let moved = (ev.x - prev.down_x).hypot(ev.y - prev.down_y);
                 if moved > TOUCH_SLOP {
-                    self.input.gesture = Gesture::Pan { id };
+                    let pane = self.layout.pane_at_y(prev.down_y).unwrap_or(0);
+                    self.input.gesture = Gesture::Pan { id, pane };
                     self.pan(ev.x - prev.down_x, ev.y - prev.down_y);
                 } else if ev.time_ms - prev.down_time >= LONG_PRESS_MS {
                     self.start_touch_crosshair(id, ev.x, ev.y);
                 }
             }
-            Gesture::Pan { id } if id == ev.id => {
-                self.pan(dx, dy);
+            Gesture::Pan { id, pane } if id == ev.id => {
+                self.pan_pane(pane, dx, dy);
                 if ev.kind != PointerKind::Touch {
                     self.set_crosshair(ev.x, ev.y);
                 }
             }
-            Gesture::PriceAxis { id } if id == ev.id => {
-                self.scale_price((dy * AXIS_DRAG_SPEED).exp());
+            Gesture::PriceAxis { id, pane } if id == ev.id => {
+                self.scale_pane_price(pane, (dy * AXIS_DRAG_SPEED).exp());
+            }
+            Gesture::Separator { id, pane } if id == ev.id => {
+                self.drag_separator(pane, dy);
             }
             Gesture::TimeAxis { id } if id == ev.id => {
                 let anchor = self.layout.pane.w;
@@ -262,13 +309,17 @@ impl Chart {
             }
             Gesture::Pinch { a, b } if a == ev.id || b == ev.id => {
                 let other = if a == ev.id { b } else { a };
-                self.input.gesture = if self.input.contact(other).is_some() {
-                    Gesture::Pan { id: other }
+                self.input.gesture = if let Some(c) = self.input.contact(other) {
+                    let pane = self.layout.pane_at_y(c.y).unwrap_or(0);
+                    Gesture::Pan { id: other, pane }
                 } else {
                     Gesture::Idle
                 };
             }
-            Gesture::Pan { id } | Gesture::PriceAxis { id } | Gesture::TimeAxis { id }
+            Gesture::Pan { id, .. }
+            | Gesture::PriceAxis { id, .. }
+            | Gesture::Separator { id, .. }
+            | Gesture::TimeAxis { id }
                 if id == ev.id =>
             {
                 self.input.gesture = Gesture::Idle;
@@ -283,8 +334,9 @@ impl Chart {
         let involved = match self.input.gesture {
             Gesture::Idle => false,
             Gesture::Pending { id: g }
-            | Gesture::Pan { id: g }
-            | Gesture::PriceAxis { id: g }
+            | Gesture::Pan { id: g, .. }
+            | Gesture::PriceAxis { id: g, .. }
+            | Gesture::Separator { id: g, .. }
             | Gesture::TimeAxis { id: g }
             | Gesture::Crosshair { id: g, .. } => g == id,
             Gesture::Pinch { a, b } => a == id || b == id,
@@ -308,8 +360,8 @@ impl Chart {
             return;
         }
         match self.layout.hit(x, y) {
-            HitArea::PriceAxis => self.scale_price((dy * WHEEL_ZOOM_SPEED).exp()),
-            HitArea::Pane | HitArea::TimeAxis => {
+            HitArea::PriceAxis(pane) => self.scale_pane_price(pane, (dy * WHEEL_ZOOM_SPEED).exp()),
+            HitArea::Pane(_) | HitArea::TimeAxis => {
                 if mods.shift && dx == 0.0 {
                     self.pan(-dy, 0.0);
                 } else if dy.abs() >= dx.abs() {
@@ -318,7 +370,25 @@ impl Chart {
                     self.pan(-dx, 0.0);
                 }
             }
-            HitArea::None => {}
+            HitArea::None | HitArea::Separator(_) => {}
+        }
+    }
+
+    /// The mouse cursor to show at (x, y), taking an active drag into account.
+    pub fn cursor_at(&self, x: f64, y: f64) -> Cursor {
+        match self.input.gesture {
+            Gesture::Pan { .. } => return Cursor::Grabbing,
+            Gesture::PriceAxis { .. } => return Cursor::NsResize,
+            Gesture::TimeAxis { .. } => return Cursor::EwResize,
+            Gesture::Separator { .. } => return Cursor::RowResize,
+            _ => {}
+        }
+        match self.layout.hit(x, y) {
+            HitArea::Pane(_) => Cursor::Crosshair,
+            HitArea::PriceAxis(_) => Cursor::NsResize,
+            HitArea::TimeAxis => Cursor::EwResize,
+            HitArea::Separator(_) => Cursor::RowResize,
+            HitArea::None => Cursor::Default,
         }
     }
 

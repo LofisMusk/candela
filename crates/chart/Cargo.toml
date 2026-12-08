@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 candela-model.workspace = true
+candela-pine.workspace = true
 chrono.workspace = true
 wgpu.workspace = true
 glyphon.workspace = true
@@ -19,6 +20,7 @@ ttf-parser.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+candela-ta.workspace = true
 serde_json.workspace = true
 winit.workspace = true
 pollster.workspace = true

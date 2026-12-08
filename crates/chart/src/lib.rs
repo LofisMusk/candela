@@ -2,8 +2,9 @@
 //!
 //! The crate is split into a GPU-independent model and a thin renderer:
 //!
-//! - [`Chart`] owns the bars, the [`TimeScale`], the [`PriceScale`], the [`Layout`], the
-//!   crosshair and the gesture state. Platforms forward raw input
+//! - [`Chart`] owns the bars, the [`TimeScale`], the [`PriceScale`]s of its panes, the
+//!   [`Layout`], the crosshair, the gesture state and the Pine [`Indicator`]s (overlay
+//!   indicators on the main pane, the others in panes stacked below it). Platforms forward raw input
 //!   ([`Chart::pointer_down`], [`Chart::wheel`], [`Chart::key`], ...) and the chart turns it
 //!   into pan, zoom and crosshair changes.
 //! - [`Chart::scene`] produces a [`Scene`]: pixel-snapped rectangles and text runs in
@@ -17,9 +18,12 @@
 
 mod chart;
 mod font;
+pub mod indicator;
 pub mod input;
 pub mod keymap;
 pub mod layout;
+pub mod legend;
+mod plots;
 pub mod price_scale;
 pub mod render;
 pub mod scene;
@@ -28,12 +32,18 @@ pub mod ticks;
 pub mod time_scale;
 
 pub use candela_model::Bar;
-pub use chart::{Chart, Crosshair, LastPrice, PRICE_TICK_SPACING, TIME_TICK_SPACING};
-pub use input::{PointerButton, PointerEvent, PointerKind};
+pub use candela_pine::{Lit, SymInfo};
+pub use chart::{
+    Chart, Crosshair, HISTORY_MARGIN_BARS, LastPrice, PRICE_TICK_SPACING, TIME_TICK_SPACING,
+    ValueFormat, format_compact,
+};
+pub use indicator::{Indicator, IndicatorError, IndicatorId, OutputSpec, PlotStyle};
+pub use input::{Cursor, PointerButton, PointerEvent, PointerKind};
 pub use keymap::{Action, Key, Modifiers};
-pub use layout::{HitArea, Layout, Rect};
+pub use layout::{HitArea, Layout, PaneLayout, Rect};
+pub use legend::{AxisValueLabel, LegendEntry, LegendValue};
 pub use price_scale::{PriceScale, PriceScaleMode};
 pub use render::{ChartSurface, RenderError, Renderer};
-pub use scene::{Layer, RectPrim, Scene, TextAlign, TextPrim};
+pub use scene::{Layer, RectPrim, Scene, TextAlign, TextPrim, Vertex};
 pub use theme::{Color, Theme, ThemeKind};
 pub use time_scale::TimeScale;
