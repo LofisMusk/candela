@@ -12,8 +12,10 @@ pub mod db;
 pub mod email;
 pub mod error;
 pub mod extract;
+pub mod market;
 pub mod openapi;
 pub mod rate_limit;
+pub mod ws;
 
 use std::{ops::Deref, sync::Arc};
 
@@ -27,6 +29,11 @@ use crate::{
     auth::tokens::JwtKeys,
     config::Config,
     email::Mailer,
+    market::{
+        Gateway,
+        hub::HubConfig,
+        providers::{LiveProviders, ProviderFactory},
+    },
     rate_limit::{AuthQuotas, RateLimiter},
 };
 
@@ -41,6 +48,7 @@ pub struct AppStateInner {
     pub jwt: JwtKeys,
     pub limiter: RateLimiter,
     pub quotas: AuthQuotas,
+    pub market: Gateway,
 }
 
 impl Deref for AppState {
@@ -52,13 +60,34 @@ impl Deref for AppState {
 }
 
 impl AppState {
+    /// State with the production market-data providers.
     pub fn new(
         config: Config,
         db: PgPool,
         mailer: Mailer,
         quotas: AuthQuotas,
     ) -> anyhow::Result<Self> {
+        Self::with_providers(
+            config,
+            db,
+            mailer,
+            quotas,
+            Arc::new(LiveProviders::default()),
+            HubConfig::default(),
+        )
+    }
+
+    /// State with custom market-data providers (tests use mocks).
+    pub fn with_providers(
+        config: Config,
+        db: PgPool,
+        mailer: Mailer,
+        quotas: AuthQuotas,
+        providers: Arc<dyn ProviderFactory>,
+        hub: HubConfig,
+    ) -> anyhow::Result<Self> {
         let jwt = JwtKeys::new(&config.jwt_secret)?;
+        let market = Gateway::new(providers, &config.secret_key, hub);
         Ok(Self(Arc::new(AppStateInner {
             config,
             db,
@@ -66,6 +95,7 @@ impl AppState {
             jwt,
             limiter: RateLimiter::new(),
             quotas,
+            market,
         })))
     }
 }
@@ -90,6 +120,8 @@ pub async fn healthz() -> Json<Health> {
 pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .nest("/auth", auth::router())
+        .merge(market::router())
+        .route("/ws", get(ws::handler))
         .route("/openapi.json", get(openapi::serve));
     Router::new()
         .route("/healthz", get(healthz))

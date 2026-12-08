@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM bars_cache_ranges WHERE symbol = $1 AND timeframe = $2 AND from_ms = ANY($3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6b72ebe2659e408d43efe3f6a46498d3b9623f299cd755a96acbe2d58826223"
+}

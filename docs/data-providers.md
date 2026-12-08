@@ -27,6 +27,14 @@ Candidates for later: Finnhub, Twelve Data, Tiingo, Polygon/Massive free tiers, 
 - Capabilities declared per provider: native timeframes, history depth limits, realtime/delay, quotes, needs key.
 - Timeframes a provider lacks (2h on Alpaca, 3h on Binance, weekly on Yahoo, …) are resampled on the server from the largest compatible native timeframe.
 
+## Server gateway behaviour
+
+Client contract: [api-market.md](api-market.md).
+
+- **Which instance serves a symbol.** Binance and Yahoo: one shared instance per server. Alpaca: one instance per user key pair. A user without Alpaca keys asking for `ALPACA:X` is served `YAHOO:X` (share classes `BRK.B` → `BRK-B`), and responses name that `source`.
+- **Bar cache.** Closed bars are stored in PostgreSQL per *source* symbol and timeframe, with the time ranges known to be complete, and shared between users. A bar counts as closed once its maximum length (exact for intraday, end of the trading date for daily, generous for multi-day, 31 days per month) plus 2 minutes, plus the feed delay for delayed providers, has passed. Newer bars always come from the provider. Users who fall back to Yahoo never read Alpaca bars that someone else fetched with their key.
+- **Real time.** One upstream subscription per symbol (trades, quotes, 1-minute bars), shared by all subscribers; every timeframe is built on the server from it. Second timeframes are built from trades. Alpaca's minute bars arrive after the minute closed, so trades newer than the last minute bar keep the forming bar live in between. A new timeframe is seeded from history (the current bucket's minute bars, or for daily and longer the forming bar; the latter misses at most one minute of volume). Upstream streams that end are re-subscribed with backoff (1 s doubling to 60 s); when the last subscriber leaves, the upstream subscription ends.
+
 ## Bar time conventions
 
 Shared by every provider and part of the API (implemented by `candela_model::BarAligner`):

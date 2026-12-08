@@ -9,7 +9,7 @@ use utoipa::{
     },
 };
 
-use crate::{auth, error};
+use crate::{auth, error, market, ws};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -29,11 +29,20 @@ use crate::{auth, error};
         auth::forgot_password,
         auth::reset_password,
         auth::me,
+        market::credentials::list_providers,
+        market::credentials::get,
+        market::credentials::save,
+        market::credentials::delete,
+        market::bars,
+        market::search,
+        market::resolve,
+        ws::handler,
     ),
-    components(schemas(error::Problem, error::FieldError)),
+    components(schemas(error::Problem, error::FieldError, market::schema::TickSchema, market::schema::QuoteSchema)),
     modifiers(&BearerAuth),
     tags(
         (name = "auth", description = "Accounts, sign-in and tokens"),
+        (name = "market", description = "Market data: provider keys, history, symbols and the real-time WebSocket"),
         (name = "meta", description = "Server status"),
     ),
 )]

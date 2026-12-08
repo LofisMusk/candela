@@ -43,10 +43,10 @@ const USER_AGENT_MAX: usize = 256;
     request_body = RegisterRequest,
     responses(
         (status = 202, description = "Verification email sent (if possible)", body = Accepted),
-        (status = 403, description = "`registration_closed`", body = Problem),
-        (status = 409, description = "`username_taken`", body = Problem),
-        (status = 422, description = "`validation_failed`", body = Problem),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 403, description = "`registration_closed`", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "`username_taken`", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`validation_failed`", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn register(
     State(state): State<AppState>,
@@ -150,8 +150,8 @@ pub async fn register(
     request_body = TokenRequest,
     responses(
         (status = 204, description = "Email verified"),
-        (status = 401, description = "`invalid_token` (unknown, used or expired)", body = Problem),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 401, description = "`invalid_token` (unknown, used or expired)", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn verify_email(
     State(state): State<AppState>,
@@ -180,7 +180,7 @@ pub async fn verify_email(
     request_body = EmailRequest,
     responses(
         (status = 202, description = "Verification email sent (if possible)", body = Accepted),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn resend_verification(
     State(state): State<AppState>,
@@ -219,9 +219,9 @@ pub async fn resend_verification(
     request_body = LoginRequest,
     responses(
         (status = 200, description = "Signed in", body = TokenResponse),
-        (status = 401, description = "`invalid_credentials`", body = Problem),
-        (status = 403, description = "`email_not_verified`", body = Problem),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 401, description = "`invalid_credentials`", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`email_not_verified`", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn login(
     State(state): State<AppState>,
@@ -300,9 +300,9 @@ pub async fn login(
     request_body = RefreshRequest,
     responses(
         (status = 200, description = "New token pair", body = TokenResponse),
-        (status = 401, description = "`invalid_token`", body = Problem),
-        (status = 403, description = "`email_not_verified`", body = Problem),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 401, description = "`invalid_token`", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`email_not_verified`", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn refresh(
     State(state): State<AppState>,
@@ -380,7 +380,7 @@ pub async fn refresh(
     request_body = RefreshRequest,
     responses(
         (status = 204, description = "Signed out"),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn logout(
     State(state): State<AppState>,
@@ -416,7 +416,7 @@ pub async fn logout(
     request_body = EmailRequest,
     responses(
         (status = 202, description = "Reset email sent (if possible)", body = Accepted),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn forgot_password(
     State(state): State<AppState>,
@@ -460,9 +460,9 @@ pub async fn forgot_password(
     request_body = ResetPasswordRequest,
     responses(
         (status = 204, description = "Password changed; all sessions revoked"),
-        (status = 401, description = "`invalid_token` (unknown, used or expired)", body = Problem),
-        (status = 422, description = "`validation_failed`", body = Problem),
-        (status = 429, description = "`rate_limited`", body = Problem),
+        (status = 401, description = "`invalid_token` (unknown, used or expired)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`validation_failed`", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "`rate_limited`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn reset_password(
     State(state): State<AppState>,
@@ -515,7 +515,7 @@ pub async fn reset_password(
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Current user", body = UserResponse),
-        (status = 401, description = "`unauthorized`", body = Problem),
+        (status = 401, description = "`unauthorized`", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn me(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json<UserResponse>> {
     let user = sqlx::query_as!(

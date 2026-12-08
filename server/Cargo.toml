@@ -20,17 +20,20 @@ path = "src/main.rs"
 # `[workspace.dependencies]`, which is reserved for crates shared by several members.
 [dependencies]
 candela-model.workspace = true
+candela-market.workspace = true
 anyhow.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["ws"] }
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 argon2 = "0.6"
 base64 = "0.23"
+chacha20poly1305 = "0.10"
 getrandom = { version = "0.4", features = ["std"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "rustls-native-certs", "hostname"] }
@@ -44,7 +47,9 @@ utoipa = { version = "6", features = ["uuid"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+async-trait.workspace = true
 http-body-util = "0.1"
+tokio-tungstenite.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [lints]

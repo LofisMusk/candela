@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT from_ms, to_ms FROM bars_cache_ranges\n         WHERE symbol = $1 AND timeframe = $2 AND from_ms <= $4 AND to_ms >= $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "from_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache_ranges",
+            "name": "from_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "to_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "bars_cache_ranges",
+            "name": "to_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "37b8ee7c7a7b22a7c5192d88c36c661d1136661abb45d25a6a1524fb870ec859"
+}

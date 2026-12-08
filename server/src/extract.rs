@@ -29,6 +29,24 @@ where
     }
 }
 
+/// Like [`axum::extract::Query`], but bad parameters become a problem document.
+pub struct ApiQuery<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ApiQuery<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        axum::extract::Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Query(value)| Self(value))
+            .map_err(|_| ApiError::BadRequest)
+    }
+}
+
 /// The client IP used for rate limiting (see [`rate_limit::client_ip`]).
 pub struct ClientIp(pub String);
 

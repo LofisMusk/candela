@@ -21,7 +21,7 @@ cp .env.example .env
 Edit `.env`:
 - `CANDELA_PUBLIC_URL`: the public HTTPS URL.
 - `POSTGRES_PASSWORD`: a long random value.
-- `CANDELA_SECRET_KEY`: 32 random bytes as base64 (`openssl rand -base64 32`). It encrypts stored provider keys; **back it up**, because losing it means users must re-enter their keys.
+- `CANDELA_SECRET_KEY` (required): 32 random bytes as base64 (`openssl rand -base64 32`). It encrypts stored provider keys; **back it up**, because losing or changing it means users must re-enter their keys (the server then ignores the old ones and logs a warning).
 - `CANDELA_JWT_SECRET`: another random value, at least 32 characters (`openssl rand -base64 48`).
 - `CANDELA_REGISTRATION`: `open` (default; anyone can sign up and must verify their email) or `closed`.
 - `CANDELA_TRUST_PROXY`: `true` when the server is only reachable through your reverse proxy (the compose file binds it to `127.0.0.1`), so rate limiting sees real client IPs from `X-Forwarded-For`. Leave it `false` if clients can reach port 8080 directly.
