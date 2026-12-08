@@ -1,0 +1,31 @@
+.mobile-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.ms-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-bg-chart);
+}
+.ms-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: var(--c-bg-toolbar);
+  border-top: 1px solid var(--c-border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.ms-tabs button {
+  min-height: var(--size-touch-target);
+  background: none;
+  border: 0;
+  color: var(--c-text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+.ms-tabs button.active {
+  color: var(--c-accent);
+}

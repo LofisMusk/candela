@@ -21,7 +21,8 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 - [x] `ta`: core functions (sma, ema, rma, wma, rsi, macd, bb, atr, stoch, vwap, …); the whole priority list from [pine.md](pine.md) is implemented
 - [x] `pine`: lexer, parser, AST (with spans and error recovery)
 - [ ] `pine`: type checker, runtime for indicators (`plot*`, `input.*`, `ta.*`, `math.*`, `str.*`, `color.*`)
-- [ ] `apps/web`: SolidJS app shell, design tokens, login/register/reset screens
+- [x] `apps/web`: SolidJS app shell and design tokens (scaffold)
+- [ ] `apps/web`: login/register/reset screens
 - [ ] `apps/web`: desktop layout: chart + watchlist + symbol search, indicators dialog, Pine editor
 - [ ] `apps/web`: mobile layout (bottom tabs: Watchlist, Chart, Trade, Alerts, More), touch gestures on the chart, safe areas
 - [ ] `apps/web`: PWA (manifest, service worker, offline shell, install prompt), tested on iOS Safari and Android Chrome

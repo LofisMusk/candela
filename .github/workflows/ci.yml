@@ -44,6 +44,23 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
+  web:
+    name: Web (typecheck, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v5
+      # pnpm version comes from "packageManager" in apps/web/package.json.
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm build
+
   # >>> app CI jobs: each app workstream adds its build/test job below
   # (apple: macos-latest, android: ubuntu + JDK, windows: windows-latest,
   #  linux: ubuntu + GTK4, web: ubuntu + Node). Keep them path-filtered.

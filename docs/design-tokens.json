@@ -1,0 +1,38 @@
+{
+  "$comment": "Single source of truth for Candela UI tokens. Colours mirror docs/design.md. Platform generators (apps/web/scripts/generate-tokens.ts, ...) read this file; the chart renderer reads the same colours.",
+  "color": {
+    "bg.chart": { "dark": "#0F0F0F", "light": "#FFFFFF" },
+    "bg.panel": { "dark": "#131722", "light": "#FFFFFF" },
+    "bg.toolbar": { "dark": "#131722", "light": "#FFFFFF" },
+    "bg.hover": { "dark": "#2A2E39", "light": "#F0F3FA" },
+    "border": { "dark": "#2A2E39", "light": "#E0E3EB" },
+    "text.primary": { "dark": "#D1D4DC", "light": "#131722" },
+    "text.secondary": { "dark": "#787B86", "light": "#6A6D78" },
+    "accent": { "dark": "#2962FF", "light": "#2962FF" },
+    "up": { "dark": "#089981", "light": "#089981" },
+    "down": { "dark": "#F23645", "light": "#F23645" },
+    "grid": { "dark": "#1E222D", "light": "#F0F3FA" },
+    "crosshair": { "dark": "#9598A1", "light": "#9598A1" }
+  },
+  "spacing": {
+    "1": "4px",
+    "2": "8px",
+    "3": "12px",
+    "4": "16px",
+    "5": "20px",
+    "6": "24px",
+    "8": "32px"
+  },
+  "radius": {
+    "control": "4px",
+    "popover": "6px"
+  },
+  "size": {
+    "toolbar-height": "36px",
+    "touch-target": "44px"
+  },
+  "font": {
+    "ui": "system-ui, -apple-system, \"Segoe UI Variable\", \"Segoe UI\", Cantarell, Inter, sans-serif",
+    "mono": "ui-monospace, \"SF Mono\", \"Cascadia Mono\", Menlo, Consolas, monospace"
+  }
+}

@@ -25,4 +25,18 @@ The web app is the **first client** and the whole of **M1**: one codebase servin
 
 ## Status
 
-Not started. Starts in the second M1 wave, once server auth and the chart viewport exist; the app shell, design tokens and auth screens can start as soon as the auth API is defined.
+Scaffold done: Vite + SolidJS + strict TypeScript + `@solidjs/router`, design tokens generated from `docs/design-tokens.json`, `LayoutSwitch` choosing `DesktopShell` or `MobileShell` (placeholder regions), routes `/` and `/login` (placeholder). Pending: auth screens, API client, WASM chart, PWA, icons.
+
+Run it (Node 22+, pnpm via corepack; the version is pinned in `package.json`):
+
+```bash
+cd apps/web
+corepack enable        # once; on Node 25+ install pnpm yourself (npm i -g pnpm)
+pnpm install
+pnpm dev               # http://localhost:5173, /api is proxied to http://localhost:8080
+pnpm typecheck         # tsc --noEmit
+pnpm lint              # typecheck + prettier --check
+pnpm build             # output in dist/
+```
+
+`src/styles/tokens.css` is generated (git-ignored) from `docs/design-tokens.json` by `scripts/generate-tokens.ts`; `dev` and `build` run it first. Edit the JSON, never the CSS. Colours are `var(--c-*)`, spacing `var(--space-*)`, radii `var(--radius-*)`. Force a theme with `data-theme="dark|light"` on `<html>`.
