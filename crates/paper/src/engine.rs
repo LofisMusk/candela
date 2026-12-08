@@ -144,7 +144,8 @@ impl Engine {
         self.emit(time, Event::BalanceAdjusted { amount, note })
     }
 
-    /// Removes `amount` from the balance; it must not exceed the free margin.
+    /// Removes `amount` from the balance; it must not exceed the balance nor
+    /// the free margin (unrealized profit cannot be withdrawn).
     pub fn withdraw(
         &mut self,
         amount: Decimal,
@@ -152,7 +153,7 @@ impl Engine {
         time: TimestampMs,
     ) -> Result<(), Error> {
         check_amount(amount)?;
-        if amount > self.summary().free_margin {
+        if amount > self.account.balance() || amount > self.summary().free_margin {
             return Err(Error::InsufficientFunds);
         }
         self.emit(
@@ -531,6 +532,12 @@ impl Engine {
         points: &[Decimal],
         volume: Option<Decimal>,
     ) -> Result<(), Error> {
+        if let Some(bad) = points
+            .iter()
+            .find(|p| **p <= Decimal::ZERO || **p > MAX_PRICE)
+        {
+            return Err(Error::InvalidPrice(bad.to_string()));
+        }
         let Some((&first, rest)) = points.split_first() else {
             return Ok(());
         };

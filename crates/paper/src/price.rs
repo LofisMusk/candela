@@ -3,7 +3,7 @@
 use rust_decimal::prelude::FromPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
 
-use crate::Error;
+use crate::{Error, MAX_AMOUNT};
 
 /// How to round a price to the tick grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,13 +50,13 @@ pub fn round_to_tick(price: Decimal, tick: Decimal, mode: TickRounding) -> Decim
     steps.checked_mul(tick).unwrap_or(price)
 }
 
-/// Converts a non-negative `f64` volume into a `Decimal`; anything invalid becomes zero.
+/// Converts a non-negative `f64` volume into a `Decimal`, capped at
+/// [`MAX_AMOUNT`]; NaN and negative values become zero.
 pub(crate) fn volume_from_f64(value: f64) -> Decimal {
-    if value.is_finite() && value > 0.0 {
-        Decimal::from_f64(value).unwrap_or(Decimal::ZERO)
-    } else {
-        Decimal::ZERO
+    if value.is_nan() || value <= 0.0 {
+        return Decimal::ZERO;
     }
+    Decimal::from_f64(value).map_or(MAX_AMOUNT, |v| v.min(MAX_AMOUNT))
 }
 
 /// Rounds to `dp` decimal places in the given direction (used when no tick size is known).

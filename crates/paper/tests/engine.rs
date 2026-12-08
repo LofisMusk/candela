@@ -907,6 +907,14 @@ fn invalid_inputs() {
         e.on_bar(&sym(), &bar(1, f64::NAN, 99.0, 98.0, 100.0)),
         Err(Error::InvalidPrice(_))
     ));
+    assert!(matches!(
+        e.on_price(&sym(), 1, dec!(0), None),
+        Err(Error::InvalidPrice(_))
+    ));
+    assert!(matches!(
+        e.on_bar(&sym(), &bar(1, 1e13, 1e13, 1e13, 1e13)),
+        Err(Error::InvalidPrice(_))
+    ));
     let mut bad = usd(dec!(1));
     bad.leverage = dec!(0);
     assert!(matches!(Engine::new(bad, 0), Err(Error::InvalidConfig(_))));
