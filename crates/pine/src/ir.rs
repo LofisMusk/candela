@@ -1,0 +1,163 @@
+//! Typed intermediate representation produced by the checker and executed by
+//! the runtime. Names are resolved to slots; every stateful call has a site.
+
+use crate::Span;
+use crate::ast::BinaryOp;
+use crate::builtins::{BarVar, HostVar, PureFn, Spec};
+use crate::output::OutputKind;
+use crate::state::StateKind;
+use crate::types::Value;
+
+/// How a variable keeps its value between bars.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Normal,
+    Var,
+    Varip,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SlotInfo {
+    pub mode: Mode,
+    /// Referenced with `[n]`: keep history.
+    pub hist: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SiteKind {
+    User(u32),
+    State,
+}
+
+/// A user function instance (or the script body).
+#[derive(Clone, Debug)]
+pub(crate) struct FnIr {
+    pub params: Vec<u32>,
+    pub slots: Vec<SlotInfo>,
+    pub sites: Vec<SiteKind>,
+    pub body: Block,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Block {
+    pub stmts: Vec<Stmt>,
+    pub tail: Option<Box<Expr>>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Stmt {
+    Decl {
+        slot: u32,
+        mode: Mode,
+        init: Expr,
+    },
+    Tuple {
+        slots: Vec<Option<u32>>,
+        init: Expr,
+        span: Span,
+    },
+    Assign {
+        slot: u32,
+        op: Option<BinaryOp>,
+        value: Expr,
+        span: Span,
+    },
+    Expr(Expr),
+    Break,
+    Continue,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Expr {
+    Lit(Value),
+    Local(u32),
+    Global(u32),
+    Hist {
+        global: bool,
+        slot: u32,
+        offset: Box<Expr>,
+        span: Span,
+    },
+    /// `(expr)[n]`: stores `inner` in a hidden slot with history, then reads it.
+    HistOf {
+        slot: u32,
+        inner: Box<Expr>,
+        offset: Box<Expr>,
+        span: Span,
+    },
+    Bar(BarVar),
+    BarHist {
+        var: BarVar,
+        offset: Box<Expr>,
+        span: Span,
+    },
+    Host(HostVar),
+    ToFloat(Box<Expr>),
+    Neg(Box<Expr>),
+    Not(Box<Expr>),
+    Binary {
+        op: BinaryOp,
+        lhs: Box<Expr>,
+        rhs: Box<Expr>,
+        span: Span,
+    },
+    Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
+    Call {
+        f: PureFn,
+        name: &'static str,
+        args: Vec<Expr>,
+        span: Span,
+    },
+    Spec {
+        kind: Spec,
+        args: Vec<Expr>,
+    },
+    State {
+        kind: StateKind,
+        name: &'static str,
+        site: u32,
+        args: Vec<Expr>,
+        span: Span,
+    },
+    User {
+        func: u32,
+        site: u32,
+        args: Vec<Expr>,
+    },
+    Tuple(Vec<Expr>),
+    If {
+        branches: Vec<(Expr, Block)>,
+        else_body: Option<Block>,
+    },
+    Switch {
+        subject: Option<Box<Expr>>,
+        arms: Vec<(Option<Expr>, Block)>,
+    },
+    For {
+        var: u32,
+        from: Box<Expr>,
+        to: Box<Expr>,
+        step: Option<Box<Expr>>,
+        body: Block,
+        span: Span,
+    },
+    ForIn {
+        index: Option<u32>,
+        var: u32,
+        iter: Box<Expr>,
+        body: Block,
+    },
+    While {
+        cond: Box<Expr>,
+        body: Block,
+        span: Span,
+    },
+    Input(u32),
+    InputSource(u32),
+    Output {
+        id: u32,
+        kind: OutputKind,
+        values: Vec<Expr>,
+        colors: Vec<Expr>,
+    },
+}
