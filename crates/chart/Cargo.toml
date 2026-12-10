@@ -18,10 +18,11 @@ glyphon.workspace = true
 bytemuck.workspace = true
 ttf-parser.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [dev-dependencies]
 candela-ta.workspace = true
-serde_json.workspace = true
 winit.workspace = true
 pollster.workspace = true
 anyhow.workspace = true

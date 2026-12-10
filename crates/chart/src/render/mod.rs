@@ -665,6 +665,26 @@ mod tests {
                 Default::default(),
             )
             .unwrap();
+            // Drawings: one of each kind, a selected one with handles and a measurement.
+            use crate::drawings::{Drawing, DrawingKind as K, DrawingPoint};
+            let p = |i: usize, price: f64| DrawingPoint {
+                time: c.bars()[i].time,
+                price,
+            };
+            let mut hline = Drawing::new("h", K::HorizontalLine, vec![p(250, 101.0)]);
+            hline.style.width = 3.0;
+            for d in [
+                Drawing::new("t", K::TrendLine, vec![p(240, 93.0), p(275, 108.0)]),
+                Drawing::new("r", K::Ray, vec![p(255, 95.0), p(265, 97.0)]),
+                Drawing::new("f", K::FibRetracement, vec![p(245, 92.0), p(270, 109.0)]),
+                Drawing::new("b", K::Rectangle, vec![p(280, 104.0), p(292, 99.0)]),
+                Drawing::new("n", K::Text, vec![p(282, 106.0)]),
+                Drawing::new("v", K::VerticalLine, vec![p(260, 100.0)]),
+                hline,
+            ] {
+                c.add_drawing(d).unwrap();
+            }
+            c.select_drawing(Some("t"));
             c.set_crosshair(300.0, 150.0);
             let scene = c.scene();
             let (w, h) = (scene.width, scene.height);
@@ -753,6 +773,10 @@ mod tests {
                 .filter(|&(x, y)| px(x, y) != theme.bg_chart.to_rgba8())
                 .count();
             assert!(text_pixels > 50, "{text_pixels}");
+            // The drawings layer: the centre row of the 3 px horizontal line is the accent
+            // colour, above the candles.
+            let hy = (c.price_to_y(101.0) - 0.5).round() as u32;
+            assert_eq!(px(40, hy), theme.accent.to_rgba8());
         });
     }
 }

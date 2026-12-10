@@ -7,6 +7,13 @@
 //! show or hide the indicators (built-in Pine scripts: BB and EMA on the price pane, RSI,
 //! MACD and Volume in their own panes; drag the separators to resize them). Scrolling back
 //! past the first bar loads older generated history in pages, like the apps do.
+//!
+//! Drawings: `1`..`9` pick a tool (trend line, ray, extended line, horizontal line,
+//! horizontal ray, vertical line, fib retracement, rectangle, text), `0` the measure tool
+//! (or `Shift`+drag), `M` cycles the magnet (off/weak/strong), `S` toggles "stay in drawing
+//! mode", `K` locks/unlocks all drawings, `H` hides/shows them; the shared shortcuts
+//! (`Alt+T/H/J/V/F`, `Alt+Shift+R`, `Delete`, `Esc`) work too. Changes are printed as JSON,
+//! the way a host would store them.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,7 +21,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use candela_chart::{
-    Bar, Chart, ChartSurface, Key, Modifiers, PointerButton, PointerEvent, PointerKind, ThemeKind,
+    Bar, Chart, ChartSurface, DrawingKind, Key, MagnetMode, Modifiers, PointerButton, PointerEvent,
+    PointerKind, ThemeKind, ToolKind,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -147,6 +155,7 @@ fn pointer(
     button: PointerButton,
     pos: (f64, f64),
     t: f64,
+    mods: Modifiers,
 ) -> PointerEvent {
     PointerEvent {
         id,
@@ -155,6 +164,79 @@ fn pointer(
         x: pos.0,
         y: pos.1,
         time_ms: t,
+        mods,
+    }
+}
+
+/// Demo-only hotkeys without modifiers; `true` if handled.
+fn demo_drawing_key(chart: &mut Chart, code: KeyCode) -> bool {
+    let digits = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ];
+    if let Some(i) = digits.iter().position(|&d| d == code) {
+        chart.set_drawing_tool(Some(ToolKind::Draw(DrawingKind::ALL[i])));
+        println!("tool: {}", DrawingKind::ALL[i].as_str());
+        return true;
+    }
+    match code {
+        KeyCode::Digit0 => {
+            chart.set_drawing_tool(Some(ToolKind::Measure));
+            println!("tool: measure");
+        }
+        KeyCode::KeyM => {
+            let next = match chart.magnet() {
+                MagnetMode::Off => MagnetMode::Weak,
+                MagnetMode::Weak => MagnetMode::Strong,
+                MagnetMode::Strong => MagnetMode::Off,
+            };
+            chart.set_magnet(next);
+            println!("magnet: {}", next.as_str());
+        }
+        KeyCode::KeyS => {
+            chart.set_stay_in_drawing_mode(!chart.stay_in_drawing_mode());
+            println!("stay in drawing mode: {}", chart.stay_in_drawing_mode());
+        }
+        KeyCode::KeyK => {
+            chart.set_drawings_locked(!chart.drawings_locked());
+            println!("all drawings locked: {}", chart.drawings_locked());
+        }
+        KeyCode::KeyH => chart.set_drawings_hidden(!chart.drawings_hidden()),
+        _ => return false,
+    }
+    true
+}
+
+/// Prints what the user changed, like a host persisting drawings would.
+fn print_drawing_changes(chart: &mut Chart) {
+    let changes = chart.take_drawing_changes();
+    if changes.is_empty() {
+        return;
+    }
+    for id in changes.created.iter().chain(&changes.updated) {
+        if let Some(d) = chart.drawing(id) {
+            println!("save {}", d.to_json());
+        }
+    }
+    for id in &changes.removed {
+        println!("delete {id}");
+    }
+    if changes.tool {
+        let tool = chart.drawing_tool().map_or("cursor", |t| t.as_str());
+        println!("tool: {tool}");
+    }
+    if let Some(m) = chart.measurement().filter(|m| !m.active) {
+        println!(
+            "measure: {:+.2} ({:+.2}%), {} bars",
+            m.price_change, m.percent, m.bars
+        );
     }
 }
 
@@ -169,6 +251,13 @@ fn map_key(code: KeyCode) -> Option<Key> {
         KeyCode::ArrowUp => Key::ArrowUp,
         KeyCode::ArrowDown => Key::ArrowDown,
         KeyCode::Escape => Key::Escape,
+        KeyCode::Delete => Key::Delete,
+        KeyCode::Backspace => Key::Backspace,
+        KeyCode::KeyT => Key::Character('t'),
+        KeyCode::KeyH => Key::Character('h'),
+        KeyCode::KeyJ => Key::Character('j'),
+        KeyCode::KeyV => Key::Character('v'),
+        KeyCode::KeyF => Key::Character('f'),
         KeyCode::KeyR => Key::Character('r'),
         KeyCode::KeyI => Key::Character('i'),
         KeyCode::KeyL => Key::Character('l'),
@@ -266,6 +355,7 @@ impl ApplicationHandler for App {
                     PointerButton::Primary,
                     state.cursor,
                     now,
+                    state.mods,
                 );
                 chart.pointer_move(ev);
             }
@@ -280,7 +370,7 @@ impl ApplicationHandler for App {
                     MouseButton::Right => PointerButton::Secondary,
                     _ => PointerButton::Middle,
                 };
-                let ev = pointer(0, PointerKind::Mouse, button, state.cursor, now);
+                let ev = pointer(0, PointerKind::Mouse, button, state.cursor, now, state.mods);
                 match pressed {
                     ElementState::Pressed => chart.pointer_down(ev),
                     ElementState::Released => chart.pointer_up(ev),
@@ -305,6 +395,7 @@ impl ApplicationHandler for App {
                     PointerButton::Primary,
                     pos,
                     now,
+                    state.mods,
                 );
                 match touch.phase {
                     TouchPhase::Started => chart.pointer_down(ev),
@@ -330,6 +421,8 @@ impl ApplicationHandler for App {
                         for (id, visible) in ids {
                             chart.set_indicator_visible(id, visible);
                         }
+                    } else if state.mods == Modifiers::default() && demo_drawing_key(chart, code) {
+                        // handled
                     } else if let Some(key) = map_key(code) {
                         chart.key(key, state.mods);
                     }
@@ -345,6 +438,7 @@ impl ApplicationHandler for App {
                     };
                     chart.prepend_bars(page);
                 }
+                print_drawing_changes(chart);
                 if let Err(e) = state.surface.render(chart) {
                     eprintln!("render error: {e}");
                 }

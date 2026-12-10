@@ -78,7 +78,7 @@ impl<'a> Mesh<'a> {
     }
 
     /// Axis-aligned filled rectangle (no anti-aliasing).
-    fn rect(&mut self, color: Color, x0: f64, y0: f64, x1: f64, y1: f64) {
+    pub(crate) fn rect(&mut self, color: Color, x0: f64, y0: f64, x1: f64, y1: f64) {
         let (x0, x1) = (x0.min(x1), x0.max(x1));
         let (y0, y1) = (y0.min(y1), y0.max(y1));
         let p = |x, y| P { x, y, d: 0.0 };
@@ -95,7 +95,7 @@ impl<'a> Mesh<'a> {
     }
 
     /// Anti-aliased filled circle.
-    fn circle(&mut self, color: Color, cx: f64, cy: f64, r: f64) {
+    pub(crate) fn circle(&mut self, color: Color, cx: f64, cy: f64, r: f64) {
         let outer = r + 1.0;
         let c = P {
             x: cx,
@@ -117,7 +117,7 @@ impl<'a> Mesh<'a> {
 
     /// Anti-aliased polyline `width` px wide with bevel joins. `colors[i]` is the colour of
     /// the segment from `pts[i]` to `pts[i + 1]`.
-    fn polyline(&mut self, pts: &[(f64, f64)], colors: &[Color], width: f64) {
+    pub(crate) fn polyline(&mut self, pts: &[(f64, f64)], colors: &[Color], width: f64) {
         let hw = (width / 2.0).max(0.5);
         let h = hw + 1.0;
         let mut prev_n: Option<(f64, f64)> = None;
