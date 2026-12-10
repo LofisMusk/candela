@@ -339,6 +339,20 @@ impl Engine {
         Ok(())
     }
 
+    /// Expires one open day order (cancel reason `expired`). For hosts that
+    /// track each day order's own session end instead of expiring every day
+    /// order of a symbol at once with [`Engine::expire_day_orders`] (an order
+    /// placed after the close stays valid for the next session).
+    pub fn expire_order(&mut self, id: OrderId, time: TimestampMs) -> Result<(), Error> {
+        let order = self.account.order(id).ok_or(Error::UnknownOrder(id))?;
+        if order.time_in_force != TimeInForce::Day {
+            return Err(Error::InvalidModify(format!(
+                "order {id} is not a day order"
+            )));
+        }
+        self.cancel(id, CancelReason::Expired, time)
+    }
+
     /// Places a reduce-only market order that closes the whole position in
     /// `symbol`. Returns `None` when flat.
     pub fn close_position(

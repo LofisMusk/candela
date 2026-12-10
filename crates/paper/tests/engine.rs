@@ -786,6 +786,35 @@ fn day_orders_expire() {
 }
 
 #[test]
+fn single_day_order_expires() {
+    let mut e = engine(usd(dec!(10000)));
+    let first = e
+        .place_order(
+            OrderRequest::limit(sym(), Side::Buy, dec!(1), dec!(90)).day(),
+            1,
+        )
+        .unwrap();
+    let second = e
+        .place_order(
+            OrderRequest::limit(sym(), Side::Buy, dec!(1), dec!(91)).day(),
+            2,
+        )
+        .unwrap();
+    let gtc = e
+        .place_order(OrderRequest::limit(sym(), Side::Buy, dec!(1), dec!(90)), 3)
+        .unwrap();
+    e.expire_order(first, 100).unwrap();
+    assert_eq!(cancels(&e), vec![(first, CancelReason::Expired)]);
+    assert!(e.account().order(second).is_some());
+    assert!(matches!(
+        e.expire_order(gtc, 100),
+        Err(Error::InvalidModify(_))
+    ));
+    assert_eq!(e.expire_order(first, 100), Err(Error::UnknownOrder(first)));
+    assert!(e.account().order(gtc).is_some());
+}
+
+#[test]
 fn reduce_only_clips_and_cancels() {
     let mut e = engine(usd(dec!(10000)));
     assert_eq!(
