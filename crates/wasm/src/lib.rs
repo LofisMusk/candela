@@ -1,6 +1,7 @@
 //! WebAssembly bindings for the Candela web app.
 //!
-//! Currently exposes the chart (`createChart` → `CandelaChart`). Everything is compiled only
+//! Currently exposes the chart (`createChart` → `CandelaChart`, including drawing tools
+//! in `drawings.rs`). Everything is compiled only
 //! for `wasm32`; on other targets the crate is empty so `cargo build --workspace` stays
 //! cheap. Build with `cargo build -p candela-wasm --target wasm32-unknown-unknown` and run
 //! `wasm-bindgen --target web` on the output (the web app's build does this).
@@ -15,9 +16,10 @@
 //! canvas.style.touchAction = "none";
 //! for (const [type, fn] of [["pointerdown", "pointerDown"], ["pointerup", "pointerUp"]])
 //!   canvas.addEventListener(type, e => chart[fn](e.pointerId, e.pointerType, e.button,
-//!     e.offsetX, e.offsetY, e.timeStamp));
+//!     e.offsetX, e.offsetY, e.timeStamp, e.shiftKey, e.ctrlKey, e.altKey, e.metaKey));
 //! canvas.addEventListener("pointermove", e =>
-//!   chart.pointerMove(e.pointerId, e.pointerType, e.offsetX, e.offsetY, e.timeStamp));
+//!   chart.pointerMove(e.pointerId, e.pointerType, e.offsetX, e.offsetY, e.timeStamp,
+//!     e.shiftKey, e.ctrlKey, e.altKey, e.metaKey));
 //! canvas.addEventListener("pointercancel", e => chart.pointerCancel(e.pointerId));
 //! canvas.addEventListener("pointerleave", () => chart.pointerLeave());
 //! canvas.addEventListener("wheel", e => { e.preventDefault();
@@ -37,6 +39,7 @@
 #![forbid(unsafe_code)]
 
 pub mod api;
+pub mod drawings;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
