@@ -73,7 +73,7 @@ Access tokens expire after 15 minutes. Send `auth` again with the refreshed toke
 | `{"op":"unsubscribe","symbol":"BINANCE:BTCUSDT"}` | Stop everything for the symbol. |
 | `{"op":"ping","id":3}` | Answered with `{"type":"pong","id":3}`. |
 
-At most 100 symbols per connection. The server also sends WebSocket pings every 30 s.
+At most 100 symbols per connection. The server also sends WebSocket pings every 30 s. The same socket carries paper account updates (`account_subscribe`, `account_unsubscribe`): see [api-paper.md](api-paper.md#real-time-updates-websocket).
 
 ### Server → client
 

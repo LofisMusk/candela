@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM journal_entries\n           WHERE user_id = $1\n             AND ($2::uuid IS NULL OR account_id = $2)\n             AND ($3::text IS NULL OR symbol = $3)\n             AND ($4::text IS NULL OR tags @> ARRAY[$4])\n             AND ($5::timestamptz IS NULL OR created_at >= $5)\n             AND ($6::timestamptz IS NULL OR created_at < $6)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c7fe3f327b9baf0b53b55a9be46ea2e7124d8377845c873ea2b19b33ca47c292"
+}

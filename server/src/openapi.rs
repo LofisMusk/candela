@@ -9,7 +9,7 @@ use utoipa::{
     },
 };
 
-use crate::{auth, error, market, ws};
+use crate::{auth, error, journal, market, paper, ws};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -37,12 +37,42 @@ use crate::{auth, error, market, ws};
         market::search,
         market::resolve,
         ws::handler,
+        paper::handlers::list_accounts,
+        paper::handlers::create_account,
+        paper::handlers::get_account,
+        paper::handlers::update_account,
+        paper::handlers::delete_account,
+        paper::handlers::reset_account,
+        paper::handlers::deposit,
+        paper::handlers::withdraw,
+        paper::handlers::list_orders,
+        paper::handlers::place_order,
+        paper::handlers::place_oco,
+        paper::handlers::modify_order,
+        paper::handlers::cancel_order,
+        paper::handlers::list_positions,
+        paper::handlers::close_position,
+        paper::handlers::list_fills,
+        paper::handlers::list_events,
+        journal::list,
+        journal::create,
+        journal::get_one,
+        journal::update,
+        journal::delete,
     ),
-    components(schemas(error::Problem, error::FieldError, market::schema::TickSchema, market::schema::QuoteSchema)),
+    components(schemas(
+        error::Problem,
+        error::FieldError,
+        market::schema::TickSchema,
+        market::schema::QuoteSchema,
+        paper::schema::EventRecordSchema,
+    )),
     modifiers(&BearerAuth),
     tags(
         (name = "auth", description = "Accounts, sign-in and tokens"),
         (name = "market", description = "Market data: provider keys, history, symbols and the real-time WebSocket"),
+        (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
+        (name = "journal", description = "Trading journal entries"),
         (name = "meta", description = "Server status"),
     ),
 )]

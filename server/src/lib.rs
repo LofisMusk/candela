@@ -12,8 +12,10 @@ pub mod db;
 pub mod email;
 pub mod error;
 pub mod extract;
+pub mod journal;
 pub mod market;
 pub mod openapi;
+pub mod paper;
 pub mod rate_limit;
 pub mod ws;
 
@@ -48,7 +50,8 @@ pub struct AppStateInner {
     pub jwt: JwtKeys,
     pub limiter: RateLimiter,
     pub quotas: AuthQuotas,
-    pub market: Gateway,
+    pub market: Arc<Gateway>,
+    pub paper: paper::Paper,
 }
 
 impl Deref for AppState {
@@ -78,6 +81,9 @@ impl AppState {
     }
 
     /// State with custom market-data providers (tests use mocks).
+    ///
+    /// Inside a Tokio runtime this also starts the paper trading service:
+    /// it loads every paper account and starts their price feeds.
     pub fn with_providers(
         config: Config,
         db: PgPool,
@@ -87,7 +93,9 @@ impl AppState {
         hub: HubConfig,
     ) -> anyhow::Result<Self> {
         let jwt = JwtKeys::new(&config.jwt_secret)?;
-        let market = Gateway::new(providers, &config.secret_key, hub);
+        let market = Arc::new(Gateway::new(providers, &config.secret_key, hub));
+        let paper = paper::Paper::new(db.clone(), market.clone());
+        paper.start();
         Ok(Self(Arc::new(AppStateInner {
             config,
             db,
@@ -96,6 +104,7 @@ impl AppState {
             limiter: RateLimiter::new(),
             quotas,
             market,
+            paper,
         })))
     }
 }
@@ -121,6 +130,8 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .nest("/auth", auth::router())
         .merge(market::router())
+        .merge(paper::router())
+        .merge(journal::router())
         .route("/ws", get(ws::handler))
         .route("/openapi.json", get(openapi::serve));
     Router::new()

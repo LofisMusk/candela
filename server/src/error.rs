@@ -76,6 +76,14 @@ pub enum ApiError {
     ProviderRateLimited,
     #[error("The data provider failed")]
     Provider(String),
+    #[error("This name is already in use")]
+    NameTaken,
+    #[error("Limit reached")]
+    LimitReached(String),
+    #[error("Insufficient funds")]
+    InsufficientFunds,
+    #[error("Order rejected")]
+    OrderRejected(String),
     #[error("Internal server error")]
     Internal(#[source] anyhow::Error),
 }
@@ -89,7 +97,10 @@ impl ApiError {
                 StatusCode::UNAUTHORIZED
             }
             Self::EmailNotVerified | Self::RegistrationClosed => StatusCode::FORBIDDEN,
-            Self::UsernameTaken => StatusCode::CONFLICT,
+            Self::UsernameTaken | Self::NameTaken => StatusCode::CONFLICT,
+            Self::LimitReached(_) | Self::InsufficientFunds | Self::OrderRejected(_) => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound | Self::UnknownSymbol => StatusCode::NOT_FOUND,
             Self::Unsupported(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -118,6 +129,10 @@ impl ApiError {
             Self::ProviderUnauthorized => "provider_unauthorized",
             Self::ProviderRateLimited => "provider_rate_limited",
             Self::Provider(_) => "provider_error",
+            Self::NameTaken => "name_taken",
+            Self::LimitReached(_) => "limit_reached",
+            Self::InsufficientFunds => "insufficient_funds",
+            Self::OrderRejected(_) => "order_rejected",
             Self::Internal(_) => "internal",
         }
     }
@@ -129,7 +144,10 @@ impl ApiError {
     /// Occurrence-specific explanation sent as the problem's `detail`.
     pub fn detail(&self) -> Option<String> {
         match self {
-            Self::Unsupported(msg) | Self::Provider(msg) => Some(msg.clone()),
+            Self::Unsupported(msg)
+            | Self::Provider(msg)
+            | Self::LimitReached(msg)
+            | Self::OrderRejected(msg) => Some(msg.clone()),
             _ => None,
         }
     }
