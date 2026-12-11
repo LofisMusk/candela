@@ -85,6 +85,8 @@ interface IndicatorState extends PineScriptInfo {
 // free functions
 compilePine(source: string): PineCompileResult;
 listBuiltinIndicators(): { id: string; title: string; shortTitle: string; category: string }[];
+                                        // also lists the example strategies (category "Strategies"):
+                                        // filter them out of the indicators dialog, run them with runStrategy
 builtinIndicatorSource(id: string): string | undefined;
 
 // CandelaChart
@@ -217,3 +219,68 @@ const frame = (t: number) => {
 };
 styleBar.onColor = (id, color) => chart.updateDrawing(id, JSON.stringify({ style: { color } }));
 ```
+
+### TypeScript contract: strategies
+
+`src/strategy.rs` (JSON conversions unit-tested natively). A strategy also works with `addIndicator` (its plots are drawn); `runStrategy` returns the strategy tester report. Numbers are plain `number`s (money in the account currency), `null` = undefined (e.g. profit factor without losing trades).
+
+```ts
+interface StrategyProps {                // camelCase of the strategy() arguments; every field optional in propsJson
+  initialCapital: number; currency: string;            // "NONE" = the symbol's currency (label only)
+  defaultQtyType: "fixed" | "cash" | "percent_of_equity"; defaultQtyValue: number;
+  pyramiding: number;
+  commissionType: "percent" | "cash_per_contract" | "cash_per_order"; commissionValue: number;
+  slippage: number;                                    // ticks
+  marginLong: number; marginShort: number;             // percent, 100 = no leverage
+  processOrdersOnClose: boolean; calcOnEveryTick: boolean; calcOnOrderFills: boolean;
+  closeEntriesRule: "FIFO" | "ANY"; backtestFillLimitsAssumption: number; riskFreeRate: number;
+  qtyStep: number | null;                              // null: 1 for stocks/funds/futures/indices, else 1e-8
+}
+interface StrategyTrade {
+  tradeNum: number; direction: "long" | "short"; open: boolean;
+  entryId: string; entryComment: string; entryBarIndex: number; entryTime: number; entryPrice: number;
+  exitId: string | null; exitComment: string | null; exitBarIndex: number | null; exitTime: number | null;
+  exitPrice: number | null;
+  qty: number; profit: number; profitPercent: number; commission: number;
+  cumulativeProfit: number | null;                     // closed trades only
+  runUp: number; runUpPercent: number; drawdown: number; drawdownPercent: number; barsInTrade: number;
+}
+interface StrategyFill {                 // chart markers
+  barIndex: number; time: number; price: number; side: "buy" | "sell";
+  id: string; comment: string; qty: number; positionAfter: number;
+}
+interface StrategyEquityPoint {
+  barIndex: number; time: number; equity: number; drawdown: number; drawdownPercent: number;
+  buyHoldEquity: number;
+}
+interface StrategyPerf {                 // one column: all, long or short
+  netProfit: number; netProfitPercent: number; grossProfit: number; grossProfitPercent: number;
+  grossLoss: number; grossLossPercent: number;           // losses are positive
+  profitFactor: number | null; commissionPaid: number; maxContractsHeld: number;
+  openPl: number; openPlPercent: number;
+  totalClosedTrades: number; totalOpenTrades: number;
+  winningTrades: number; losingTrades: number; evenTrades: number; percentProfitable: number | null;
+  avgTrade: number | null; avgTradePercent: number | null;
+  avgWinningTrade: number | null; avgWinningTradePercent: number | null;
+  avgLosingTrade: number | null; avgLosingTradePercent: number | null;
+  ratioAvgWinLoss: number | null;
+  largestWinningTrade: number | null; largestWinningTradePercent: number | null;
+  largestLosingTrade: number | null; largestLosingTradePercent: number | null;
+  avgBarsInTrades: number | null; avgBarsInWinningTrades: number | null; avgBarsInLosingTrades: number | null;
+}
+interface StrategyReport {
+  currency: string; props: StrategyProps; initialCapital: number; finalEquity: number;
+  performance: { all: StrategyPerf; long: StrategyPerf; short: StrategyPerf };
+  maxDrawdown: number; maxDrawdownPercent: number; maxRunUp: number; maxRunUpPercent: number;
+  sharpeRatio: number | null; sortinoRatio: number | null;   // monthly returns, see docs/pine.md
+  buyHoldReturn: number; buyHoldReturnPercent: number;
+  trades: StrategyTrade[]; fills: StrategyFill[]; equity: StrategyEquityPoint[];
+}
+
+// free function; contextJson as setScriptContext, inputsJson as addIndicator ("" = defaults),
+// propsJson overrides strategy() properties ("" or omitted = the script's own)
+runStrategy(source: string, inputsJson: string, flatBars: Float64Array, contextJson: string,
+            propsJson?: string): { ok: true; report: StrategyReport } | { ok: false; diagnostics: PineDiagnostic[] };
+```
+
+Compile errors, a script that is not a `strategy()`, and runtime errors (with `barIndex`) come back as `ok: false`; only malformed JSON or a bar array whose length is not a multiple of 6 throws. Definitions of every metric: [docs/pine.md](../docs/pine.md#strategy-tester-report).
