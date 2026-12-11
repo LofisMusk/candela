@@ -15,6 +15,7 @@ use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt};
 use crate::output::{InputInfo, InputKind, OutputKind, PlotInfo, Prop, ScriptInfo};
 use crate::span::Diagnostic;
 use crate::stdlib;
+use crate::strategy::StrategyProps;
 use crate::types::{QType, Qual, Ty, Value};
 
 /// A compiled script, ready to be run by [`crate::Runtime`].
@@ -74,6 +75,8 @@ pub(crate) struct Checker<'a> {
     info: ScriptInfo,
     inputs: Vec<InputDef>,
     declared: bool,
+    /// First use of a `strategy.*` function or variable.
+    strategy_used: Option<Span>,
 }
 
 /// Checks a parsed script and lowers it to a [`Program`].
@@ -94,6 +97,7 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
         info: ScriptInfo::default(),
         inputs: Vec::new(),
         declared: false,
+        strategy_used: None,
     };
     collect_reassigned(&script.stmts, &mut c.reassigned);
     let mut stmts = Vec::new();
@@ -105,7 +109,18 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
     if !c.declared && c.diags.is_empty() {
         c.err(
             Span::default(),
-            "Script must have an 'indicator()' declaration statement".to_owned(),
+            "Script must have an 'indicator()' or 'strategy()' declaration statement".to_owned(),
+        );
+    }
+    if let Some(span) = c.strategy_used
+        && c.declared
+        && c.info.strategy.is_none()
+    {
+        c.err(
+            span,
+            "'strategy.*' functions and variables can only be used in strategies \
+             (scripts declared with 'strategy()')"
+                .to_owned(),
         );
     }
     let ctx = c.ctxs.pop().unwrap_or_default();
@@ -171,6 +186,24 @@ fn walk_expr(e: &ast::Expr, out: &mut HashSet<String>) {
         | ExprKind::While { body, .. } => collect_reassigned(&body.stmts, out),
         _ => {}
     }
+}
+
+/// A clearer message for `strategy.*` functions that exist in Pine but are not
+/// implemented (listed in `docs/pine.md`).
+fn unsupported_strategy_fn(name: &str) -> Option<String> {
+    const NOT_YET: &[&str] = &[
+        "strategy.risk.max_drawdown",
+        "strategy.risk.max_intraday_loss",
+        "strategy.risk.max_cons_loss_days",
+        "strategy.risk.max_intraday_filled_orders",
+        "strategy.convert_to_account",
+        "strategy.convert_to_symbol",
+        "strategy.default_entry_qty",
+        "strategy.opentrades.capital_held",
+    ];
+    NOT_YET
+        .contains(&name)
+        .then(|| format!("'{name}' is not supported yet"))
 }
 
 fn dotted(e: &ast::Expr) -> Option<String> {
@@ -701,6 +734,9 @@ impl<'a> Checker<'a> {
             ExprKind::Field { base, .. } => match dotted(e) {
                 Some(path) => {
                     if let Some(v) = registry().vars.get(path.as_str()) {
+                        if matches!(v.imp, VarImpl::Strat(_)) {
+                            self.strategy_used.get_or_insert(e.span);
+                        }
                         return Some(self.builtin_var(v));
                     }
                     let head = path.split('.').next().unwrap_or("");
@@ -1188,6 +1224,7 @@ impl<'a> Checker<'a> {
             VarImpl::Lit(x) => Expr::Lit(x.clone()),
             VarImpl::Bar(b) => Expr::Bar(*b),
             VarImpl::Host(h) => Expr::Host(*h),
+            VarImpl::Strat(v) => Expr::StratVar(*v),
             VarImpl::State(kind, bars) => {
                 let site = self.alloc_site(SiteKind::State);
                 Expr::State {
@@ -1302,13 +1339,15 @@ impl<'a> Checker<'a> {
         if let Some(overloads) = registry().fns.get(name.as_str()) {
             return self.builtin_call(&name, overloads, lowered, span);
         }
-        if matches!(name.as_str(), "strategy" | "library") {
+        if name == "library" {
             self.err(
                 span,
-                format!(
-                    "'{name}()' scripts are not supported yet; only indicators run in this version"
-                ),
+                "'library()' scripts are not supported yet; only indicators and strategies run \
+                 in this version"
+                    .to_owned(),
             );
+        } else if let Some(what) = unsupported_strategy_fn(&name) {
+            self.err(span, what);
         } else {
             self.err(
                 callee.span,
@@ -1408,11 +1447,11 @@ impl<'a> Checker<'a> {
             }
             Impl::Out(kind) => self.output(kind, sig, bound, span),
             Impl::Input(kind) => self.input(kind, sig, bound, span),
-            Impl::Indicator => {
+            Impl::Indicator | Impl::Strategy => {
                 if !self.at_global_scope() {
                     self.err(
                         span,
-                        "'indicator()' must be called in the global scope".to_owned(),
+                        format!("'{}()' must be called in the global scope", sig.name),
                     );
                     return None;
                 }
@@ -1425,7 +1464,36 @@ impl<'a> Checker<'a> {
                 }
                 self.declared = true;
                 self.indicator(sig, &bound, span);
+                if matches!(sig.imp, Impl::Strategy) {
+                    match StrategyProps::from_props(&self.info.props) {
+                        Ok(p) => self.info.strategy = Some(p),
+                        Err(m) => self.err(span, m),
+                    }
+                }
                 Some((Expr::Lit(Value::Void), QType::new(Qual::Const, Ty::Void)))
+            }
+            Impl::Strat(cmd) => {
+                self.strategy_used.get_or_insert(span);
+                Some((
+                    Expr::Strat {
+                        cmd,
+                        args: exprs,
+                        span,
+                    },
+                    QType::new(Qual::Series, Ty::Void),
+                ))
+            }
+            Impl::Trade(open, field) => {
+                self.strategy_used.get_or_insert(span);
+                let index = exprs.into_iter().next().unwrap_or(Expr::Lit(Value::Na));
+                Some((
+                    Expr::Trade {
+                        open,
+                        field,
+                        index: Box::new(index),
+                    },
+                    ret,
+                ))
             }
         }
     }
@@ -1824,7 +1892,7 @@ impl<'a> Checker<'a> {
             Some(Lit::Str(t)) => self.info.title = t,
             _ => self.err(
                 span,
-                "The 'title' of 'indicator()' must be a const string".to_owned(),
+                format!("The 'title' of '{}()' must be a const string", sig.name),
             ),
         }
         self.info.shorttitle = match get("shorttitle") {

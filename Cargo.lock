@@ -501,7 +501,10 @@ name = "candela-pine"
 version = "0.0.1"
 dependencies = [
  "candela-model",
+ "candela-paper",
  "candela-ta",
+ "rust_decimal",
+ "serde",
  "serde_json",
 ]
 

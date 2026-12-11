@@ -25,6 +25,8 @@ use crate::output::{
 };
 use crate::state::BState;
 use crate::stdlib;
+use crate::strategy::broker::Broker;
+use crate::strategy::{StrategyProps, StrategyReport};
 use crate::types::{Lit, Value};
 
 #[derive(Clone, Debug)]
@@ -98,6 +100,8 @@ pub struct Runtime {
     epoch: u64,
     /// Output arguments resolved on the first bar (see [`Runtime::plots`]).
     run_props: Option<Vec<(u32, Prop)>>,
+    /// Strategy state (strategies only), as of the last confirmed bar.
+    strategy: Option<Broker>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -127,6 +131,7 @@ impl Runtime {
             })
             .collect();
         let main = Frame::new(&program.main);
+        let strategy = program.info.strategy.clone().map(|p| Broker::new(p, &host));
         Self {
             prog: program,
             host,
@@ -139,7 +144,30 @@ impl Runtime {
             pending: None,
             epoch: 0,
             run_props: None,
+            strategy,
         }
+    }
+
+    /// Replaces the strategy settings from `strategy()` (the strategy
+    /// tester's "Properties"). Only possible before the first bar; returns
+    /// `false` for indicators or once bars were processed.
+    pub fn set_strategy_props(&mut self, props: StrategyProps) -> bool {
+        if self.strategy.is_none() || self.bar_count > 0 || self.pending.is_some() {
+            return false;
+        }
+        self.strategy = Some(Broker::new(props, &self.host));
+        true
+    }
+
+    /// Effective strategy settings (`None` for indicators).
+    pub fn strategy_props(&self) -> Option<&StrategyProps> {
+        self.strategy.as_ref().map(Broker::props)
+    }
+
+    /// The strategy tester report over the confirmed bars processed so far
+    /// (`None` for indicators).
+    pub fn strategy_report(&self) -> Option<StrategyReport> {
+        self.strategy.as_ref().map(Broker::report)
     }
 
     /// Script metadata.
@@ -232,8 +260,26 @@ impl Runtime {
             bar_count,
             epoch,
             run_props,
+            strategy,
             ..
         } = self;
+        let mut preview;
+        let mut broker = match strategy.as_mut() {
+            Some(b) if confirmed => Some(b),
+            Some(b) => {
+                preview = b.clone();
+                Some(&mut preview)
+            }
+            None => None,
+        };
+        let strat_err = |message: String| RuntimeError {
+            message,
+            span: Span::default(),
+            bar_index: *bar_count,
+        };
+        if let Some(b) = broker.as_deref_mut() {
+            b.begin_bar(bar, *bar_count).map_err(strat_err)?;
+        }
         let points = prog
             .info
             .plots
@@ -264,11 +310,13 @@ impl Runtime {
             start,
             points,
             props: run_props.is_none().then(Vec::new),
+            strat: broker,
         };
         main.epoch = *epoch;
         let res = vm.block(main, None, &prog.main.body);
         let points = std::mem::take(&mut vm.points);
         let props = vm.props.take();
+        let broker = vm.strat.take();
         match res {
             Ok(_) => {}
             Err(Ctl::Err(message, span)) => {
@@ -279,6 +327,9 @@ impl Runtime {
                 });
             }
             Err(Ctl::Break | Ctl::Continue) => {}
+        }
+        if let Some(b) = broker {
+            b.end_bar().map_err(strat_err)?;
         }
         if props.is_some() {
             *run_props = props;
@@ -384,6 +435,8 @@ struct Vm<'p> {
     points: Vec<PlotPoint>,
     /// Collects run-time output arguments (first bar only).
     props: Option<Vec<(u32, Prop)>>,
+    /// Strategy state (strategies only).
+    strat: Option<&'p mut Broker>,
 }
 
 fn bar_value(v: BarVar, b: &Bar, index: i64, confirmed: bool) -> Value {
@@ -829,6 +882,21 @@ impl<'p> Vm<'p> {
                     }
                 }
                 Ok(last)
+            }
+            Expr::Strat { cmd, args, span } => {
+                let vals = self.args(fr, g, args)?;
+                if let Some(b) = self.strat.as_deref_mut() {
+                    b.command(*cmd, &vals).or_else(|m| fail(m, *span))?;
+                }
+                Ok(Value::Void)
+            }
+            Expr::StratVar(v) => Ok(self.strat.as_deref().map_or(Value::Na, |b| b.var(*v))),
+            Expr::Trade { open, field, index } => {
+                let n = self.eval(fr, g, index)?;
+                Ok(self
+                    .strat
+                    .as_deref()
+                    .map_or(Value::Na, |b| b.trade(*open, *field, &n)))
             }
             Expr::Input(id) => Ok(self.inputs.get(*id as usize).cloned().unwrap_or(Value::Na)),
             Expr::InputSource(id) => {

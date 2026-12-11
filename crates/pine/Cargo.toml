@@ -12,6 +12,9 @@ publish.workspace = true
 [dependencies]
 candela-model.workspace = true
 candela-ta.workspace = true
+candela-paper.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

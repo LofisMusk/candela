@@ -27,6 +27,7 @@ mod runtime;
 mod span;
 mod state;
 mod stdlib;
+pub mod strategy;
 mod types;
 
 pub use check::Program;
@@ -39,6 +40,7 @@ pub use output::{
 };
 pub use runtime::{Clock, Runtime};
 pub use span::{Diagnostic, LineCol, LineIndex, Span};
+pub use strategy::{StrategyProps, StrategyReport};
 pub use types::{Lit, QType, Qual, Ty};
 
 /// Result of [`parse`]: the AST (possibly partial) and all diagnostics.

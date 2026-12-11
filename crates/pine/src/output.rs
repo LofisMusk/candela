@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::Span;
+use crate::strategy::StrategyProps;
 use crate::types::Lit;
 
 /// Kind of a visual output declared by the script.
@@ -130,7 +131,7 @@ impl InputInfo {
     }
 }
 
-/// Script metadata from `indicator()` plus all inputs and outputs.
+/// Script metadata from `indicator()` or `strategy()` plus all inputs and outputs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScriptInfo {
     /// `title`.
@@ -143,8 +144,10 @@ pub struct ScriptInfo {
     pub precision: Option<i64>,
     /// `format` (`"inherit"`, `"price"`, `"volume"`, `"percent"`, …).
     pub format: String,
-    /// All compile-time `indicator()` arguments.
+    /// All compile-time `indicator()` / `strategy()` arguments.
     pub props: Vec<Prop>,
+    /// `Some` for strategies: the settings from `strategy()`.
+    pub strategy: Option<StrategyProps>,
     /// Inputs in source order.
     pub inputs: Vec<InputInfo>,
     /// Outputs in source order; ids index [`ScriptOutput::plots`].
