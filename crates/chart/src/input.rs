@@ -10,9 +10,11 @@
 //!   long press (500 ms within 8 px) shows the crosshair, which then follows the finger and
 //!   stays after lifting it; a tap hides it again.
 //!
-//! - **Drawings:** on the price pane, a press goes to the drawing tools (see
-//!   [`crate::drawings`]) when a tool is active, `Shift` is held (measure) or a drawing is
-//!   under the pointer; otherwise the gestures above apply.
+//! - **Drawings and trading lines:** on the price pane, a press goes to the drawing tools
+//!   (see [`crate::drawings`]) when a tool is active, a drawing is being created or `Shift`
+//!   is held (measure); else to a trading line or label under the pointer (see
+//!   [`crate::trading`]); else to a drawing under the pointer; otherwise the gestures
+//!   above apply.
 //!
 //! The chart does not read a clock. Events carry `time_ms` (any monotonic milliseconds);
 //! while a touch waits for a long press, [`Chart::next_deadline`] says when to call
@@ -144,6 +146,8 @@ enum Gesture {
     Crosshair { id: u64, moved: bool },
     /// Creating, moving or editing a drawing (or measuring).
     Drawing { id: u64 },
+    /// Dragging a trading line, a bracket out of a position, or pressing a cancel button.
+    Trading { id: u64 },
 }
 
 /// Pointer and gesture state kept inside the chart.
@@ -194,6 +198,13 @@ impl Chart {
             return;
         }
         let hit = self.layout.hit(ev.x, ev.y);
+        if hit == HitArea::Pane(0)
+            && !self.drawing_engaged(ev.mods.shift)
+            && self.trading_pointer_down(&ev)
+        {
+            self.input.gesture = Gesture::Trading { id: ev.id };
+            return;
+        }
         if hit == HitArea::Pane(0) && self.drawing_pointer_down(&ev) {
             self.input.gesture = Gesture::Drawing { id: ev.id };
             return;
@@ -219,9 +230,17 @@ impl Chart {
                     Gesture::Separator { id: ev.id, pane }
                 } else if let HitArea::PriceAxis(pane) = hit {
                     Gesture::PriceAxis { id: ev.id, pane }
+                } else if hit == HitArea::Pane(0)
+                    && !self.drawing_engaged(false)
+                    && self.trading_touch_down(&ev)
+                {
+                    Gesture::Trading { id: ev.id }
                 } else if hit == HitArea::Pane(0) && self.drawing_touch_down(&ev) {
                     Gesture::Drawing { id: ev.id }
-                } else if self.input.touch_crosshair && !self.drawing_touch_pending() {
+                } else if self.input.touch_crosshair
+                    && !self.drawing_touch_pending()
+                    && !self.trading_touch_pending()
+                {
                     Gesture::Crosshair {
                         id: ev.id,
                         moved: false,
@@ -261,6 +280,7 @@ impl Chart {
                 let moved = (ev.x - prev.down_x).hypot(ev.y - prev.down_y);
                 if moved > TOUCH_SLOP {
                     self.drawing_pan_started();
+                    self.trading_touch_cleared();
                     let pane = self.layout.pane_at_y(prev.down_y).unwrap_or(0);
                     self.input.gesture = Gesture::Pan { id, pane };
                     self.pan(ev.x - prev.down_x, ev.y - prev.down_y);
@@ -304,6 +324,12 @@ impl Chart {
                 self.input.gesture = Gesture::Crosshair { id, moved: true };
                 self.set_crosshair(ev.x, ev.y);
             }
+            Gesture::Trading { id } if id == ev.id => {
+                self.trading_pointer_move(&ev);
+                if ev.kind != PointerKind::Touch || self.input.touch_crosshair {
+                    self.set_crosshair(ev.x, ev.y);
+                }
+            }
             Gesture::Drawing { id } if id == ev.id => {
                 self.drawing_pointer_move(&ev);
                 if ev.kind != PointerKind::Touch || self.input.touch_crosshair {
@@ -326,6 +352,7 @@ impl Chart {
             Gesture::Pending { id } if id == ev.id => {
                 // A tap: selects a drawing (or deselects) and hides a long-press crosshair.
                 self.input.gesture = Gesture::Idle;
+                self.trading_touch_cleared();
                 self.drawing_tap();
                 if self.input.touch_crosshair {
                     self.hide_crosshair();
@@ -334,6 +361,10 @@ impl Chart {
             Gesture::Drawing { id } if id == ev.id => {
                 self.input.gesture = Gesture::Idle;
                 self.drawing_pointer_up(&ev);
+            }
+            Gesture::Trading { id } if id == ev.id => {
+                self.input.gesture = Gesture::Idle;
+                self.trading_pointer_up(&ev);
             }
             Gesture::Crosshair { id, moved } if id == ev.id => {
                 self.input.gesture = Gesture::Idle;
@@ -369,9 +400,12 @@ impl Chart {
         if self.input.gesture == (Gesture::Drawing { id }) {
             self.drawing_pointer_cancel();
         }
+        if self.input.gesture == (Gesture::Trading { id }) {
+            self.trading_pointer_cancel();
+        }
         let involved = match self.input.gesture {
             Gesture::Idle => false,
-            Gesture::Drawing { id: g } => g == id,
+            Gesture::Drawing { id: g } | Gesture::Trading { id: g } => g == id,
             Gesture::Pending { id: g }
             | Gesture::Pan { id: g, .. }
             | Gesture::PriceAxis { id: g, .. }
@@ -420,7 +454,13 @@ impl Chart {
             Gesture::PriceAxis { .. } => return Cursor::NsResize,
             Gesture::TimeAxis { .. } => return Cursor::EwResize,
             Gesture::Separator { .. } => return Cursor::RowResize,
+            Gesture::Trading { .. } => return self.trading_op_cursor().unwrap_or(Cursor::Default),
             _ => {}
+        }
+        if !self.drawing_engaged(false)
+            && let Some(c) = self.trading_cursor(x, y)
+        {
+            return c;
         }
         if let Some(c) = self.drawing_cursor(x, y) {
             return c;
@@ -472,9 +512,20 @@ impl Chart {
         }
     }
 
-    /// A touch held still: drags a drawing it started on, else shows the crosshair.
+    /// A touch held still: drags a trading line or drawing it started on, else shows the
+    /// crosshair.
     fn long_press(&mut self, id: u64, x: f64, y: f64) {
-        if self.drawing_long_press(x, y) {
+        let ev = PointerEvent {
+            id,
+            kind: PointerKind::Touch,
+            x,
+            y,
+            ..PointerEvent::default()
+        };
+        if self.trading_long_press(&ev) {
+            self.drawing_pan_started();
+            self.input.gesture = Gesture::Trading { id };
+        } else if self.drawing_long_press(x, y) {
             self.input.gesture = Gesture::Drawing { id };
         } else {
             self.start_touch_crosshair(id, x, y);

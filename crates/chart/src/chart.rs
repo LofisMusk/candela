@@ -19,6 +19,7 @@ use crate::price_scale::{PriceScale, PriceScaleMode, PriceTick};
 use crate::theme::{Theme, ThemeKind};
 use crate::ticks::{TimeTick, auto_decimals, format_crosshair_time, format_fixed, time_ticks};
 use crate::time_scale::{TimeScale, index_to_time, time_to_index};
+use crate::trading::TradingState;
 
 /// Minimum vertical distance between price axis labels (logical px).
 pub const PRICE_TICK_SPACING: f64 = 36.0;
@@ -125,6 +126,7 @@ pub struct Chart {
     pub(crate) sub_panes: Vec<SubPane>,
     pub(crate) main_weight: f64,
     pub(crate) drawings: DrawingState,
+    pub(crate) trading: TradingState,
     next_indicator: u32,
     script_host: HostContext,
     indicator_clock: Option<IndicatorClock>,
@@ -159,6 +161,7 @@ impl Chart {
             sub_panes: Vec::new(),
             main_weight: MAIN_PANE_WEIGHT,
             drawings: DrawingState::default(),
+            trading: TradingState::default(),
             next_indicator: 1,
             script_host: HostContext::default(),
             indicator_clock: None,
@@ -368,6 +371,7 @@ impl Chart {
     /// Symbol information and timeframe passed to scripts (`syminfo.*`, `timeframe.*`).
     /// Recalculates all indicators.
     pub fn set_script_context(&mut self, syminfo: SymInfo, timeframe: impl Into<String>) {
+        self.trading.context_tick = Some(syminfo.mintick).filter(|t| t.is_finite() && *t > 0.0);
         self.script_host.syminfo = syminfo;
         self.script_host.timeframe = timeframe.into();
         self.sync_indicators(BarsChange::All);
@@ -838,7 +842,7 @@ impl Chart {
             Action::ToggleLog => self.toggle_mode(PriceScaleMode::Logarithmic),
             Action::TogglePercent => self.toggle_mode(PriceScaleMode::Percentage),
             Action::Cancel => {
-                if !self.cancel_drawing_interaction() {
+                if !self.cancel_trading_interaction() && !self.cancel_drawing_interaction() {
                     self.hide_crosshair();
                 }
             }
@@ -958,6 +962,7 @@ impl Chart {
             labels.extend(self.pane_price_ticks(i).into_iter().map(|t| t.label));
         }
         labels.extend(self.indicator_axis_labels().into_iter().map(|l| l.label));
+        labels.extend(self.trading_line_layout().into_iter().map(|g| g.axis_label));
         if let Some(c) = &self.crosshair {
             labels.push(c.price_label.clone());
         }

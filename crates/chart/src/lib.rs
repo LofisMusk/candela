@@ -31,6 +31,7 @@ pub mod scene;
 pub mod theme;
 pub mod ticks;
 pub mod time_scale;
+pub mod trading;
 
 pub use candela_model::Bar;
 pub use candela_pine::{Lit, SymInfo};
@@ -52,3 +53,6 @@ pub use render::{ChartSurface, RenderError, Renderer};
 pub use scene::{Layer, RectPrim, Scene, TextAlign, TextPrim, Vertex};
 pub use theme::{Color, Theme, ThemeKind};
 pub use time_scale::TimeScale;
+pub use trading::{
+    BracketKind, MarkerKind, TradeMarker, TradeSide, TradingLine, TradingLineEvent, TradingLineKind,
+};

@@ -101,12 +101,14 @@ pub const LAYER_BASE: usize = 0;
 pub const LAYER_INDICATORS: usize = 1;
 /// Index of the drawings layer (user drawings, handles, measure tool).
 pub const LAYER_DRAWINGS: usize = 2;
+/// Index of the trading layer (order and position lines with their label blocks).
+pub const LAYER_TRADING: usize = 3;
 /// Index of the label layer (axes, separators, tick labels, status lines).
-pub const LAYER_LABELS: usize = 3;
-/// Index of the last price layer (also indicator value labels on the axes).
-pub const LAYER_LAST_PRICE: usize = 4;
+pub const LAYER_LABELS: usize = 4;
+/// Index of the last price layer (also indicator and trading line labels on the axes).
+pub const LAYER_LAST_PRICE: usize = 5;
 /// Index of the crosshair layer.
-pub const LAYER_CROSSHAIR: usize = 5;
+pub const LAYER_CROSSHAIR: usize = 6;
 
 /// Everything needed to draw one frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -165,7 +167,7 @@ impl Painter {
     }
 
     /// Logical rectangle, snapped.
-    fn rect(&self, layer: &mut Layer, clip: &Rect, r: Rect, color: Color) {
+    pub(crate) fn rect(&self, layer: &mut Layer, clip: &Rect, r: Rect, color: Color) {
         let (x0, y0) = (self.px(r.x), self.px(r.y));
         let (x1, y1) = (self.px(r.right()), self.px(r.bottom()));
         Self::push(layer, clip, x0, y0, x1, y1, color);
@@ -173,7 +175,16 @@ impl Painter {
 
     /// Horizontal line at logical y from x0 to x1, optionally dashed (`dash` logical px).
     #[allow(clippy::too_many_arguments)]
-    fn hline(&self, layer: &mut Layer, clip: &Rect, y: f64, x0: f64, x1: f64, c: Color, dash: f64) {
+    pub(crate) fn hline(
+        &self,
+        layer: &mut Layer,
+        clip: &Rect,
+        y: f64,
+        x0: f64,
+        x1: f64,
+        c: Color,
+        dash: f64,
+    ) {
         let t = self.line_width();
         let yp = (y * self.s - t / 2.0).round();
         self.dashes(self.px(x0), self.px(x1), dash, |a, b| {
@@ -240,6 +251,7 @@ impl Chart {
         let mut base = Layer::default();
         let mut indicators = Layer::default();
         let mut drawings = Layer::default();
+        let mut trading = Layer::default();
         let mut labels = Layer::default();
         let mut last = Layer::default();
         let mut cross = Layer::default();
@@ -314,9 +326,14 @@ impl Chart {
 
         // Indicator plots, fills and shapes.
         self.draw_indicators(&p, &mut indicators);
+        // Strategy trade markers on top of the indicators.
+        self.draw_trade_markers(&p, &mut indicators);
 
         // User drawings, the creation preview and the measure tool.
         self.draw_drawings(&p, &mut drawings);
+
+        // Order and position lines.
+        self.draw_trading_lines(&p, &mut trading);
 
         // Axis and pane separators.
         p.vline(
@@ -352,6 +369,7 @@ impl Chart {
         // Axis labels. Tick labels hidden behind the last price / indicator / crosshair
         // labels are skipped.
         let axis_labels = self.indicator_axis_labels();
+        let trading_ys: Vec<f64> = self.trading_line_layout().iter().map(|g| g.y).collect();
         let last_price = self.last_price();
         let half = AXIS_FONT_SIZE / 2.0 + 1.0;
         for (i, (pl, ticks)) in l.panes.iter().zip(&pane_ticks).enumerate() {
@@ -362,6 +380,7 @@ impl Chart {
                 .filter(|_| i == 0)
                 .map(|lp| lp.y)
                 .chain(axis_labels.iter().filter(|a| a.pane == i).map(|a| a.y))
+                .chain(trading_ys.iter().copied().filter(|_| i == 0))
                 .chain(self.crosshair.as_ref().filter(|c| c.pane == i).map(|c| c.y))
                 .map(|y| y.clamp(lo, hi))
                 .collect();
@@ -443,6 +462,8 @@ impl Chart {
                 theme.label_text,
             );
         }
+        // Order and position prices above the last price.
+        self.draw_trading_axis_labels(&p, &mut last, &full);
 
         // Crosshair: the vertical line spans every pane, the horizontal one only the
         // hovered pane.
@@ -504,7 +525,7 @@ impl Chart {
             width: full.w.max(0.0) as u32,
             height: full.h.max(0.0) as u32,
             background: theme.bg_chart,
-            layers: vec![base, indicators, drawings, labels, last, cross],
+            layers: vec![base, indicators, drawings, trading, labels, last, cross],
         }
     }
 
@@ -521,7 +542,7 @@ impl Chart {
 
     /// A label on pane `pane`'s price axis centred at `y` (clamped into the pane).
     #[allow(clippy::too_many_arguments)]
-    fn axis_label(
+    pub(crate) fn axis_label(
         &self,
         p: &Painter,
         layer: &mut Layer,
@@ -657,7 +678,7 @@ pub(crate) mod tests {
         let scene = c.scene();
         assert_eq!((scene.width, scene.height), (800, 600));
         assert_eq!(scene.background, c.theme().bg_chart);
-        assert_eq!(scene.layers.len(), 6);
+        assert_eq!(scene.layers.len(), 7);
         let base = &scene.layers[LAYER_BASE];
         let (from, to) = c.time_scale().visible_range().unwrap();
         let n = to - from + 1;
