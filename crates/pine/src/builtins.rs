@@ -16,6 +16,7 @@ use std::sync::OnceLock;
 use crate::output::{InputKind, OutputKind};
 use crate::state::StateKind as S;
 use crate::stdlib as f;
+use crate::strategy::{StratCmd, StratVar, TradeField};
 use crate::types::{QType, Qual, Ty, Value};
 
 /// A pure built-in: arguments in parameter order, `Err` is a runtime error.
@@ -35,6 +36,12 @@ pub(crate) enum Impl {
     Input(Option<InputKind>),
     Indicator,
     Spec(Spec),
+    /// `strategy()` declaration.
+    Strategy,
+    /// A `strategy.*` command.
+    Strat(StratCmd),
+    /// `strategy.opentrades.*` (`true`) / `strategy.closedtrades.*` (`false`).
+    Trade(bool, TradeField),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +165,7 @@ pub(crate) enum VarImpl {
     Bar(BarVar),
     Host(HostVar),
     State(S, &'static [BarVar]),
+    Strat(StratVar),
 }
 
 #[derive(Clone, Debug)]
@@ -274,6 +282,96 @@ fn build() -> Registry {
              const bool dynamic_requests = false, const bool behind_chart = true",
             "void",
             ind,
+        ),
+        (
+            "strategy",
+            "const string title, const string shorttitle = \"\", const bool overlay = false, \
+             const string format = \"inherit\", const int precision = na, const string scale = na, \
+             const int pyramiding = 0, const bool calc_on_order_fills = false, \
+             const bool calc_on_every_tick = false, const int max_bars_back = na, \
+             const int backtest_fill_limits_assumption = 0, const string default_qty_type = \"fixed\", \
+             const float default_qty_value = 1, const float initial_capital = 1000000, \
+             const string currency = \"NONE\", const int slippage = 0, \
+             const string commission_type = \"percent\", const float commission_value = 0, \
+             const bool process_orders_on_close = false, const string close_entries_rule = \"FIFO\", \
+             const float margin_long = 100, const float margin_short = 100, \
+             const bool explicit_plot_zorder = false, const int max_lines_count = 50, \
+             const int max_labels_count = 50, const int max_boxes_count = 50, \
+             const int calc_bars_count = na, const float risk_free_rate = 2, \
+             const bool use_bar_magnifier = false, const bool fill_orders_on_standard_ohlc = false, \
+             const int max_polylines_count = 50, const bool dynamic_requests = false, \
+             const bool behind_chart = true",
+            "void",
+            Impl::Strategy,
+        ),
+        // ---- strategy orders ----
+        (
+            "strategy.entry",
+            "series string id, series string direction, series float qty = na, series float limit = na, \
+             series float stop = na, series string oca_name = \"\", series string oca_type = \"none\", \
+             series string comment = \"\", series string alert_message = \"\", series bool disable_alert = false",
+            "void",
+            Impl::Strat(StratCmd::Entry),
+        ),
+        (
+            "strategy.order",
+            "series string id, series string direction, series float qty = na, series float limit = na, \
+             series float stop = na, series string oca_name = \"\", series string oca_type = \"none\", \
+             series string comment = \"\", series string alert_message = \"\", series bool disable_alert = false",
+            "void",
+            Impl::Strat(StratCmd::Order),
+        ),
+        (
+            "strategy.exit",
+            "series string id, series string from_entry = \"\", series float qty = na, \
+             series float qty_percent = na, series float profit = na, series float limit = na, \
+             series float loss = na, series float stop = na, series float trail_price = na, \
+             series float trail_points = na, series float trail_offset = na, series string oca_name = \"\", \
+             series string comment = \"\", series string comment_profit = \"\", series string comment_loss = \"\", \
+             series string comment_trailing = \"\", series string alert_message = \"\", \
+             series string alert_profit = \"\", series string alert_loss = \"\", \
+             series string alert_trailing = \"\", series bool disable_alert = false",
+            "void",
+            Impl::Strat(StratCmd::Exit),
+        ),
+        (
+            "strategy.close",
+            "series string id, series string comment = \"\", series float qty = na, \
+             series float qty_percent = na, series string alert_message = \"\", \
+             series bool immediately = false, series bool disable_alert = false",
+            "void",
+            Impl::Strat(StratCmd::Close),
+        ),
+        (
+            "strategy.close_all",
+            "series string comment = \"\", series string alert_message = \"\", \
+             series bool immediately = false, series bool disable_alert = false",
+            "void",
+            Impl::Strat(StratCmd::CloseAll),
+        ),
+        (
+            "strategy.cancel",
+            "series string id",
+            "void",
+            Impl::Strat(StratCmd::Cancel),
+        ),
+        (
+            "strategy.cancel_all",
+            "",
+            "void",
+            Impl::Strat(StratCmd::CancelAll),
+        ),
+        (
+            "strategy.risk.allow_entry_in",
+            "simple string value",
+            "void",
+            Impl::Strat(StratCmd::AllowEntryIn),
+        ),
+        (
+            "strategy.risk.max_position_size",
+            "simple float contracts",
+            "void",
+            Impl::Strat(StratCmd::MaxPositionSize),
         ),
         // ---- core ----
         ("na", "T x", "bool", Pure(f::na)),
@@ -997,8 +1095,144 @@ fn build() -> Registry {
         });
     }
 
+    for (open, ns) in [
+        (false, "strategy.closedtrades."),
+        (true, "strategy.opentrades."),
+    ] {
+        use TradeField as T;
+        for (field, name, ret) in [
+            (T::EntryPrice, "entry_price", TPat::Float),
+            (T::EntryBarIndex, "entry_bar_index", TPat::Int),
+            (T::EntryTime, "entry_time", TPat::Int),
+            (T::EntryId, "entry_id", TPat::Str),
+            (T::EntryComment, "entry_comment", TPat::Str),
+            (T::ExitPrice, "exit_price", TPat::Float),
+            (T::ExitBarIndex, "exit_bar_index", TPat::Int),
+            (T::ExitTime, "exit_time", TPat::Int),
+            (T::ExitId, "exit_id", TPat::Str),
+            (T::ExitComment, "exit_comment", TPat::Str),
+            (T::Size, "size", TPat::Float),
+            (T::Profit, "profit", TPat::Float),
+            (T::ProfitPercent, "profit_percent", TPat::Float),
+            (T::Commission, "commission", TPat::Float),
+            (T::MaxRunup, "max_runup", TPat::Float),
+            (T::MaxRunupPercent, "max_runup_percent", TPat::Float),
+            (T::MaxDrawdown, "max_drawdown", TPat::Float),
+            (T::MaxDrawdownPercent, "max_drawdown_percent", TPat::Float),
+        ] {
+            if open && name.starts_with("exit_") {
+                continue;
+            }
+            let full: &'static str = Box::leak(format!("{ns}{name}").into_boxed_str());
+            let (params, variadic) = parse_params("series int trade_num");
+            fns.entry(full).or_default().push(Builtin {
+                name: full,
+                params,
+                variadic,
+                ret: RPat::One(ret),
+                ret_qual: Some(Qual::Series),
+                imp: Impl::Trade(open, field),
+            });
+        }
+    }
+
     let mut vars: HashMap<&'static str, BVar> = HashMap::new();
     let series = |ty| QType::new(Qual::Series, ty);
+    {
+        use StratVar as V;
+        for (name, var, ty) in [
+            ("strategy.position_size", V::PositionSize, Ty::Float),
+            (
+                "strategy.position_avg_price",
+                V::PositionAvgPrice,
+                Ty::Float,
+            ),
+            (
+                "strategy.position_entry_name",
+                V::PositionEntryName,
+                Ty::Str,
+            ),
+            ("strategy.equity", V::Equity, Ty::Float),
+            ("strategy.netprofit", V::NetProfit, Ty::Float),
+            ("strategy.netprofit_percent", V::NetProfitPercent, Ty::Float),
+            ("strategy.openprofit", V::OpenProfit, Ty::Float),
+            (
+                "strategy.openprofit_percent",
+                V::OpenProfitPercent,
+                Ty::Float,
+            ),
+            ("strategy.grossprofit", V::GrossProfit, Ty::Float),
+            (
+                "strategy.grossprofit_percent",
+                V::GrossProfitPercent,
+                Ty::Float,
+            ),
+            ("strategy.grossloss", V::GrossLoss, Ty::Float),
+            ("strategy.grossloss_percent", V::GrossLossPercent, Ty::Float),
+            ("strategy.closedtrades", V::ClosedTrades, Ty::Int),
+            ("strategy.opentrades", V::OpenTrades, Ty::Int),
+            ("strategy.wintrades", V::WinTrades, Ty::Int),
+            ("strategy.losstrades", V::LossTrades, Ty::Int),
+            ("strategy.eventrades", V::EvenTrades, Ty::Int),
+            ("strategy.initial_capital", V::InitialCapital, Ty::Float),
+            ("strategy.max_drawdown", V::MaxDrawdown, Ty::Float),
+            (
+                "strategy.max_drawdown_percent",
+                V::MaxDrawdownPercent,
+                Ty::Float,
+            ),
+            ("strategy.max_runup", V::MaxRunup, Ty::Float),
+            ("strategy.max_runup_percent", V::MaxRunupPercent, Ty::Float),
+            (
+                "strategy.max_contracts_held_all",
+                V::MaxContractsHeldAll,
+                Ty::Float,
+            ),
+            (
+                "strategy.max_contracts_held_long",
+                V::MaxContractsHeldLong,
+                Ty::Float,
+            ),
+            (
+                "strategy.max_contracts_held_short",
+                V::MaxContractsHeldShort,
+                Ty::Float,
+            ),
+            ("strategy.avg_trade", V::AvgTrade, Ty::Float),
+            ("strategy.avg_trade_percent", V::AvgTradePercent, Ty::Float),
+            ("strategy.avg_winning_trade", V::AvgWinningTrade, Ty::Float),
+            (
+                "strategy.avg_winning_trade_percent",
+                V::AvgWinningTradePercent,
+                Ty::Float,
+            ),
+            ("strategy.avg_losing_trade", V::AvgLosingTrade, Ty::Float),
+            (
+                "strategy.avg_losing_trade_percent",
+                V::AvgLosingTradePercent,
+                Ty::Float,
+            ),
+            ("strategy.account_currency", V::AccountCurrency, Ty::Str),
+            (
+                "strategy.closedtrades.first_index",
+                V::ClosedTradesFirstIndex,
+                Ty::Int,
+            ),
+            (
+                "strategy.margin_liquidation_price",
+                V::MarginLiquidationPrice,
+                Ty::Float,
+            ),
+        ] {
+            vars.insert(
+                name,
+                BVar {
+                    qt: series(ty),
+                    imp: VarImpl::Strat(var),
+                },
+            );
+        }
+    }
     let simple = |ty| QType::new(Qual::Simple, ty);
     for (name, var, ty) in [
         ("open", BarVar::Open, Ty::Float),
@@ -1143,6 +1377,24 @@ fn build() -> Registry {
         ),
         ("scale.", &["right", "left", "none"][..]),
         (
+            "strategy.",
+            &["long", "short", "fixed", "cash", "percent_of_equity"][..],
+        ),
+        (
+            "strategy.commission.",
+            &["percent", "cash_per_contract", "cash_per_order"][..],
+        ),
+        ("strategy.oca.", &["none", "cancel", "reduce"][..]),
+        ("strategy.direction.", &["all", "long", "short"][..]),
+        (
+            "currency.",
+            &[
+                "NONE", "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY", "HKD",
+                "SGD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "TRY", "ZAR", "MXN", "BRL", "INR",
+                "KRW", "RUB", "ILS", "BTC", "ETH", "USDT", "USDC",
+            ][..],
+        ),
+        (
             "display.",
             &[
                 "all",
@@ -1180,6 +1432,8 @@ fn build() -> Registry {
             "format",
             "scale",
             "display",
+            "strategy",
+            "currency",
         ],
     }
 }

@@ -16,7 +16,8 @@ use std::path::{Path, PathBuf};
 
 use candela_model::Bar;
 use candela_pine::{
-    HostContext, Limits, LineIndex, Lit, Prop, Runtime, ScriptInfo, ScriptOutput, compile,
+    HostContext, Limits, LineIndex, Lit, Prop, Runtime, ScriptInfo, ScriptOutput, StrategyReport,
+    compile,
 };
 
 fn dir(sub: &str) -> PathBuf {
@@ -205,10 +206,35 @@ fn compare(name: &str, actual: &str, failures: &mut Vec<String>) {
 }
 
 fn run(src: &str, host: HostContext) -> (ScriptInfo, Vec<ScriptOutput>) {
+    let (info, outs, _) = run_with_report(src, host);
+    (info, outs)
+}
+
+fn run_with_report(
+    src: &str,
+    host: HostContext,
+) -> (ScriptInfo, Vec<ScriptOutput>, Option<StrategyReport>) {
     let prog = compile(src).unwrap_or_else(|d| panic!("compile errors: {d:?}"));
     let mut rt = Runtime::new(prog, host, Limits::default());
     let outs = rt.run_history(&bars()).unwrap();
-    (rt.info().clone(), outs)
+    (rt.info().clone(), outs, rt.strategy_report())
+}
+
+/// `render` plus, for strategies, the whole strategy report.
+fn render_with_report(
+    info: &ScriptInfo,
+    outs: &[ScriptOutput],
+    report: Option<&StrategyReport>,
+) -> String {
+    let mut s = render(info, outs);
+    if let Some(report) = report {
+        s.truncate(s.len() - "}\n".len());
+        s.truncate(s.trim_end().len());
+        let json = serde_json::to_string_pretty(report).unwrap();
+        writeln!(s, ",\n  \"strategy\": {}", json.replace('\n', "\n  ")).unwrap();
+        writeln!(s, "}}").unwrap();
+    }
+    s
 }
 
 #[test]
@@ -217,8 +243,12 @@ fn golden_runs() {
     let scripts = scripts("run_");
     assert!(!scripts.is_empty());
     for (name, src) in scripts.into_iter().chain(library()) {
-        let (info, outs) = run(&src, HostContext::default());
-        compare(&name, &render(&info, &outs), &mut failures);
+        let (info, outs, report) = run_with_report(&src, HostContext::default());
+        compare(
+            &name,
+            &render_with_report(&info, &outs, report.as_ref()),
+            &mut failures,
+        );
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

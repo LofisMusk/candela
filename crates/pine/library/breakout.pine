@@ -1,0 +1,13 @@
+//@version=6
+// Candela built-in strategy: channel breakout with stop orders.
+// Every bar keeps a buy stop at the highest high and a sell stop at the lowest low of the
+// last `length` bars; a breakout opens a position or reverses the current one.
+strategy("Channel Breakout Strategy", "Breakout", overlay = true, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 10)
+length = input.int(20, "Length", minval = 1)
+upper = ta.highest(high, length)
+lower = ta.lowest(low, length)
+if not na(upper)
+    strategy.entry("Long", strategy.long, stop = upper)
+    strategy.entry("Short", strategy.short, stop = lower)
+plot(upper, "Upper", color = #2962FF)
+plot(lower, "Lower", color = #2962FF)

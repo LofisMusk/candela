@@ -1,0 +1,15 @@
+//@version=6
+// Candela built-in strategy: moving average crossover, always in the market.
+// Goes long when the fast average crosses above the slow one and reverses to short on
+// the opposite cross. Orders fill at the next bar's open.
+strategy("MA Cross Strategy", "MA Cross", overlay = true, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 10)
+fastLength = input.int(9, "Fast length", minval = 1)
+slowLength = input.int(21, "Slow length", minval = 1)
+fast = ta.sma(close, fastLength)
+slow = ta.sma(close, slowLength)
+if ta.crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+if ta.crossunder(fast, slow)
+    strategy.entry("Short", strategy.short)
+plot(fast, "Fast", color = #2962FF)
+plot(slow, "Slow", color = #FF6D00)

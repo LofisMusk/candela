@@ -25,13 +25,64 @@ Older versions: `//@version=5` scripts are accepted where semantics match v6. v4
 
 **Phase 2: drawings and strategies** (M2)
 - `line.*`, `label.*`, `box.*`, `table.*`, `polyline.*`, `linefill.*`, with `max_*_count` limits.
-- `strategy()` and `strategy.*` (entries, exits, orders, `strategy.position_*`, `strategy.opentrades.*`, commission and slippage settings) executed through `candela-paper`'s simulator; strategy tester report (overview, performance summary, list of trades).
+- **Done:** `strategy()` and `strategy.*` (entries, exits, orders, `strategy.position_*`, `strategy.opentrades.*`, commission and slippage settings) executed through `candela-paper`'s simulator; strategy tester report (performance summary, list of trades, equity curve). See [Strategies](#strategies).
 - `alert()` and `alertcondition()`.
 
 **Phase 3: advanced** (M5)
 - `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `timeframe.change`, `session.*`.
 - `array.*`, `matrix.*`, `map.*`, user-defined types (`type`), methods, enums, `import` of libraries (from the user's script library).
 - `barstate.*` real-time semantics (`isrealtime`, `isconfirmed`, rollback of `var` on unconfirmed bars, `varip`).
+
+## Strategies
+
+A script declared with `strategy()` runs like an indicator and additionally drives a simulated account. Fills are executed by `candela-paper` (exact `Decimal` money, margin and liquidation); the order semantics below live in `crates/pine/src/strategy/broker.rs`. Using any `strategy.*` function or variable in an `indicator()` is a compile error.
+
+### Supported
+
+- **Declaration:** every `strategy()` argument of v6 is accepted. Used: `initial_capital`, `currency` (a label only, no FX conversion), `default_qty_type` / `default_qty_value`, `pyramiding`, `commission_type` / `commission_value`, `slippage`, `margin_long` / `margin_short`, `process_orders_on_close`, `close_entries_rule`, `backtest_fill_limits_assumption`, `risk_free_rate`. Stored but without effect: `calc_on_every_tick` (see realtime below), `calc_on_order_fills`, `max_bars_back`, `use_bar_magnifier`, `fill_orders_on_standard_ohlc`, display arguments. The host can override the properties before the first bar (`Runtime::set_strategy_props`, `runStrategy(..., propsJson)`), like a "Properties" tab.
+- **Orders:** `strategy.entry`, `strategy.order`, `strategy.exit`, `strategy.close`, `strategy.close_all`, `strategy.cancel`, `strategy.cancel_all`, with `limit`, `stop`, `oca_name` / `oca_type`, `comment*`, `alert_message` (ignored), `immediately`, `disable_alert` (ignored).
+- **Risk:** `strategy.risk.allow_entry_in`, `strategy.risk.max_position_size`.
+- **Variables:** `strategy.position_size`, `position_avg_price`, `position_entry_name`, `equity`, `netprofit(_percent)`, `openprofit(_percent)`, `grossprofit(_percent)`, `grossloss(_percent)`, `max_drawdown(_percent)`, `max_runup(_percent)`, `closedtrades`, `opentrades`, `wintrades`, `losstrades`, `eventrades`, `initial_capital`, `avg_trade(_percent)`, `avg_winning_trade(_percent)`, `avg_losing_trade(_percent)`, `max_contracts_held_all/long/short`, `margin_liquidation_price`, and the constants `strategy.long/short`, `strategy.fixed/cash/percent_of_equity`, `strategy.commission.*`, `strategy.oca.*`, `strategy.direction.*`, `currency.*`.
+- **Trade accessors:** every `strategy.closedtrades.*(trade_num)` and `strategy.opentrades.*(trade_num)` function (entry/exit id, price, time, bar index, comment, size, profit(_percent), commission, max run-up/drawdown(_percent)). An out-of-range `trade_num` gives `na`.
+- **Not supported yet** (compile error "… is not supported yet"): `strategy.risk.max_drawdown`, `max_intraday_loss`, `max_cons_loss_days`, `max_intraday_filled_orders`, `strategy.convert_to_account`, `strategy.convert_to_symbol`, `strategy.default_entry_qty`, `strategy.opentrades.capital_held`.
+
+### Execution model
+
+- **When orders fill.** Orders placed on a bar are processed from the next bar: market orders fill at its open. With `process_orders_on_close = true` they are also tried at the close of the bar that placed them, right after the script ran. `strategy.close(..., immediately = true)` / `close_all(immediately = true)` fill at the current close at once.
+- **Intrabar path.** Like `candela-paper`: `open → nearer extreme → other extreme → close` (ties: high first). An order whose price is already crossed at the open fills at the open (gap); otherwise it fills at its own price when the path reaches it. Orders reached at the same point fill in the order they were created. `backtest_fill_limits_assumption = n` requires the price to move `n` ticks past a limit before it fills (still at the limit price).
+- **Stop-limit** orders become limit orders once the stop is touched, and can fill later on the same path.
+- **Exits** (`strategy.exit`) attach to each open trade of `from_entry` (all trades when empty), including trades opened earlier on the same bar, so an entry and its exit can fill in one bar. `profit`, `loss` and `trail_points` are ticks (`syminfo.mintick`) from the trade's entry price; `limit`, `stop` and `trail_price` are prices. A trailing stop activates when the price reaches the activation level and then trails `trail_offset` ticks behind the best price seen on the path. Each exit id closes a given trade at most once; `qty` / `qty_percent` take a part of the trade (rounded down to the quantity step), several exits on one trade reserve quantity in creation order. Calling `strategy.exit` again with the same id updates it.
+- **Entries.** `strategy.entry` opposite to the position reverses it in one fill (its quantity plus the open position). `pyramiding` limits entries in the same direction (`0` and `1` both mean one); it is checked when the order is placed and again when it would fill. `strategy.order` ignores pyramiding and nets against the position, closing trades oldest first (FIFO); quantity beyond the position opens a new trade in the other direction.
+- **Closing.** `strategy.close(id)` closes the open trades of entry `id`, oldest first (`qty` / `qty_percent` close part of them); its exit id is `"Close <id>"`. `close_all` uses `"Close all"`. `close_entries_rule` is stored; both `"FIFO"` and `"ANY"` close by entry id as described.
+- **Sizing.** Without `qty`, `default_qty_type` decides: `strategy.fixed` (contracts), `strategy.cash` (money / close) or `strategy.percent_of_equity` (percent of the current equity / close), computed with the close of the bar that places the order. Computed sizes are rounded down to the quantity step: `1` for `syminfo.type` `stock`, `fund`, `dr`, `index` and `futures`, `0.00000001` otherwise (`StrategyProps.qtyStep` overrides it).
+- **Costs.** `strategy.commission.percent` (of the fill value), `cash_per_contract`, `cash_per_order`. `slippage` (ticks) worsens market and stop fills, never limit fills.
+- **Margin.** Leverage is `100 / margin_long` (or `margin_short`). An order the account cannot afford is dropped. When equity falls to half of the margin used (`candela-paper`'s maintenance level), the whole position is closed at that point of the path with exit id `"Margin call"`.
+- **OCA groups.** `strategy.oca.cancel` cancels the other orders of the group when one fills; `strategy.oca.reduce` reduces them by the filled quantity; `strategy.oca.none` ignores the group.
+- **Realtime.** The forming bar is recomputed on every update without committing anything; orders and fills of the bar commit when it is confirmed, so a realtime run ends with the same report as a historical one. Pine's `calc_on_every_tick` (orders placed on intrabar ticks) is not simulated.
+
+### Differences from TradingView (known)
+
+- No bar magnifier; the intrabar path is the fixed OHLC rule above.
+- A margin call closes the whole position (TradingView closes only enough to restore margin).
+- `close_entries_rule = "ANY"` behaves like `"FIFO"` for `strategy.close` (both by id); `strategy.order` and reversals always reduce FIFO.
+- Exits stay attached while their entry order is pending and are removed at the end of a bar when they match neither an open trade nor a pending entry.
+- The default quantity step comes from `syminfo.type`, not `syminfo.mincontract`.
+- `currency` does not convert anything: the account is in the symbol's currency.
+
+### Strategy tester report
+
+`Runtime::strategy_report()` (and `runStrategy` in the web build) returns a `StrategyReport`: the effective properties, the performance summary in three columns (all, long, short), the list of trades (closed, then open), every fill (for chart markers: bar index, time, price, side, order id, qty, position after) and the equity curve with drawdown and buy & hold per bar. Definitions:
+
+- A trade's profit includes the commission of its entry and exit; profit percent is relative to the entry value (`price × qty × point value`).
+- A trade's run-up / drawdown is the best / worst price excursion along the intrabar path between its entry and exit fills, times qty and point value, without commission.
+- Max drawdown / run-up are measured on the equity at each bar close, starting from the initial capital. Their percentages are the largest `drawdown / running peak` and `run-up / running trough`, measured independently of the money values.
+- Sharpe and Sortino ratios use calendar-month (UTC) returns of that equity curve and a monthly risk-free rate of `risk_free_rate / 12`: Sharpe = `(mean − rf) / stdev` (population), Sortino = `(mean − rf) / sqrt(Σ min(0, r − rf)² / n)`. They need at least two months, else `null`.
+- Buy & hold invests the initial capital at the first bar's close and holds it to the last close (no commission).
+- Losses (`grossLoss`, `avgLosingTrade`, `largestLosingTrade`) are positive numbers. A value that is undefined (profit factor without losing trades, averages without trades) is `null`.
+
+### Built-in strategies
+
+The library ships three example strategies written by us (category `"Strategies"`): `ma_cross` (SMA 9/21 crossover, always in the market), `rsi_reversion` (long when RSI 14 comes back above 30, out above 70, 5 % stop) and `breakout` (stop orders at the 20-bar high/low, reversing).
 
 ## Non-goals
 

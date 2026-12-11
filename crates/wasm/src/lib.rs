@@ -40,6 +40,7 @@
 
 pub mod api;
 pub mod drawings;
+pub mod strategy;
 
 #[cfg(target_arch = "wasm32")]
 mod web;

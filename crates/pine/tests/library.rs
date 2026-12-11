@@ -259,6 +259,10 @@ fn library_is_covered() {
         "atr",
         "supertrend",
         "dmi",
+        // Strategies: golden reports in tests/expected/lib_*.json, semantics in tests/strategy.rs.
+        "ma_cross",
+        "rsi_reversion",
+        "breakout",
     ];
     for s in builtin_scripts() {
         assert!(covered.contains(&s.id), "{} has no golden test", s.id);

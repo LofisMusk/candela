@@ -6,6 +6,7 @@ use crate::ast::BinaryOp;
 use crate::builtins::{BarVar, HostVar, PureFn, Spec};
 use crate::output::OutputKind;
 use crate::state::StateKind;
+use crate::strategy::{StratCmd, StratVar, TradeField};
 use crate::types::Value;
 
 /// How a variable keeps its value between bars.
@@ -154,6 +155,20 @@ pub(crate) enum Expr {
     },
     Input(u32),
     InputSource(u32),
+    /// A `strategy.*` command.
+    Strat {
+        cmd: StratCmd,
+        args: Vec<Expr>,
+        span: Span,
+    },
+    /// A `strategy.*` variable.
+    StratVar(StratVar),
+    /// `strategy.opentrades.*` / `strategy.closedtrades.*`.
+    Trade {
+        open: bool,
+        field: TradeField,
+        index: Box<Expr>,
+    },
     Output {
         id: u32,
         kind: OutputKind,
