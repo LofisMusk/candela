@@ -202,6 +202,87 @@ const PATHS = {
       <path d="M10 12h10M16.5 8.5L20 12l-3.5 3.5" />
     </>
   ),
+  cursor: () => <path d="M6.5 3.5l11 9-5 .8 3 6.2-2.2 1-3-6.3-3.8 3.4z" />,
+  ray: () => (
+    <>
+      <path d="M6.3 17.7L21 3" />
+      <circle cx="5" cy="19" r="1.8" />
+    </>
+  ),
+  extline: () => (
+    <>
+      <path d="M2.5 21.5l19-19" />
+      <circle cx="9" cy="15" r="1.8" />
+      <circle cx="15" cy="9" r="1.8" />
+    </>
+  ),
+  hline: () => (
+    <>
+      <path d="M3 12h7.2M13.8 12H21" />
+      <circle cx="12" cy="12" r="1.8" />
+    </>
+  ),
+  hray: () => (
+    <>
+      <path d="M8.8 12H21" />
+      <circle cx="7" cy="12" r="1.8" />
+    </>
+  ),
+  vline: () => (
+    <>
+      <path d="M12 3v7.2M12 13.8V21" />
+      <circle cx="12" cy="12" r="1.8" />
+    </>
+  ),
+  pencil: () => (
+    <>
+      <path d="M4.5 19.5l1-4L16 5l3 3L8.5 18.5z" />
+      <path d="M14 7l3 3" />
+    </>
+  ),
+  /** Stay in drawing mode: a pencil that stays down. */
+  stay: () => (
+    <>
+      <path d="M4.5 15.5l1-4L14 3l3 3-8.5 8.5z" />
+      <path d="M4 20.5h16" />
+    </>
+  ),
+  unlock: () => (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="1.5" />
+      <path d="M8 11V8a4 4 0 0 1 7.6-1.7" />
+    </>
+  ),
+  "eye-off": () => (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="2.8" />
+      <path d="M4 4l16 16" />
+    </>
+  ),
+  /** Small corner marker on toolbar buttons that open a flyout. */
+  corner: () => <path d="M20 15v5h-5z" fill="currentColor" stroke="none" />,
+  edit: () => (
+    <>
+      <path d="M4.5 19.5l1-4L16 5l3 3L8.5 18.5z" />
+    </>
+  ),
+  check: () => <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  refresh: () => (
+    <>
+      <path d="M19.5 11a7.5 7.5 0 1 0-2 5.5" />
+      <path d="M20 4.5V10h-5.5" />
+    </>
+  ),
+  star: () => (
+    <path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z" />
+  ),
+  flask: () => (
+    <>
+      <path d="M9.5 3.5h5M10.5 3.5v6L5 19a1 1 0 0 0 .9 1.5h12.2A1 1 0 0 0 19 19l-5.5-9.5v-6" />
+      <path d="M7.5 15h9" />
+    </>
+  ),
   back: () => <path d="M15 5l-7 7 7 7" />,
   install: () => (
     <>

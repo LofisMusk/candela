@@ -1,0 +1,315 @@
+/* Drawing toolbar flyouts, the selected drawing's style bar and the phone sheet. */
+.dt-group {
+  position: relative;
+  display: flex;
+}
+
+.dt-more {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: end;
+  width: 14px;
+  height: 14px;
+  padding: 0 1px 1px 0;
+  border: 0;
+  background: none;
+  color: var(--c-text-secondary);
+  cursor: pointer;
+}
+
+.dt-more:hover {
+  color: var(--c-text-primary);
+}
+
+.dt-flyout {
+  position: absolute;
+  z-index: 30;
+  left: calc(100% + 6px);
+  top: 0;
+  min-width: 220px;
+  padding: 4px;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.dt-flyout button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dt-flyout button:hover {
+  background: var(--c-bg-hover);
+}
+
+.dt-flyout button.active {
+  color: var(--c-accent);
+}
+
+.dt-flyout span:nth-child(2) {
+  flex: 1;
+}
+
+.dt-key {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+}
+
+/* ---------- style bar ---------- */
+/* Below the chart's first status line (symbol + OHLC). */
+.dsb {
+  position: absolute;
+  z-index: 6;
+  top: 30px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.dsb.touch {
+  top: auto;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+}
+
+.dsb-item {
+  position: relative;
+}
+
+.dsb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsb.touch .dsb-btn {
+  min-width: 44px;
+  height: 44px;
+}
+
+.dsb-btn:hover:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+.dsb-btn.on {
+  color: var(--c-accent);
+}
+
+.dsb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.dsb-text {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dsb-num {
+  font-size: 11px;
+  color: var(--c-text-secondary);
+}
+
+.dsb-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--c-border);
+}
+
+.dsb-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 3px;
+  background: var(--c-accent);
+  cursor: pointer;
+}
+
+/* Theme accent: stored as "no colour", so the drawing follows the theme. */
+.dsb-swatch.auto {
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.dsb-swatch.auto::after {
+  content: "A";
+}
+
+.dsb-swatch.on {
+  outline: 2px solid var(--c-text-primary);
+  outline-offset: 1px;
+}
+
+.dsb-pop {
+  position: absolute;
+  z-index: 7;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 6px;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.dsb.touch .dsb-pop {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.dsb-colors {
+  display: grid;
+  grid-template-columns: repeat(6, 22px);
+  gap: 6px;
+}
+
+.dsb.touch .dsb-colors {
+  grid-template-columns: repeat(6, 36px);
+}
+
+.dsb.touch .dsb-colors .dsb-swatch {
+  width: 36px;
+  height: 36px;
+}
+
+.dsb-colors .dsb-swatch {
+  width: 22px;
+  height: 22px;
+}
+
+.dsb-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 110px;
+}
+
+.dsb-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsb.touch .dsb-list button {
+  height: 44px;
+}
+
+.dsb-list button:hover,
+.dsb-list button.on {
+  background: var(--c-bg-hover);
+}
+
+/* ---------- phone sheet ---------- */
+.dsh {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dsh-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-2);
+}
+
+.dsh-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 64px;
+  padding: 6px 2px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+}
+
+.dsh-grid button.on {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.dsh-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.dsh-row .seg {
+  width: 210px;
+}
+
+.dsh-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+}
+
+.dsh-danger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-down);
+  font: inherit;
+  font-size: 15px;
+}
+
+.dsh-danger:disabled {
+  opacity: 0.4;
+}

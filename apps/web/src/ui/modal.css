@@ -1,0 +1,189 @@
+/* Shared dialog body/footer (pd-* classes come from pine/pine.css). */
+.md-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+}
+
+.md-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex: none;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--c-border);
+}
+
+.sheet .md-foot .pd-btn,
+.full .md-foot .pd-btn {
+  flex: 1;
+  height: 44px;
+  font-size: 16px;
+}
+
+.md-text p {
+  margin: 0 0 var(--space-2);
+}
+
+.md-error {
+  margin: var(--space-2) 0 0;
+  color: var(--c-down);
+}
+
+.pd-btn.primary.danger {
+  border-color: var(--c-down);
+  background: var(--c-down);
+}
+
+.md-back {
+  width: 44px;
+  height: 44px;
+  color: var(--c-accent);
+}
+
+/* ---------- form rows ---------- */
+.fm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.fm-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fm-row > label,
+.fm-row > .fm-label {
+  color: var(--c-text-secondary);
+}
+
+.fm-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.fm input[type="text"],
+.fm input[type="number"],
+.fm input[type="date"],
+.fm input:not([type]),
+.fm select,
+.fm textarea {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-chart);
+  color: var(--c-text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.fm textarea {
+  height: auto;
+  min-height: 140px;
+  padding: var(--space-2);
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fm input:focus,
+.fm select:focus,
+.fm textarea:focus {
+  outline: none;
+  border-color: var(--c-accent);
+}
+
+.fm input[aria-invalid="true"] {
+  border-color: var(--c-down);
+}
+
+.fm-section {
+  margin: var(--space-2) 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+
+.fm-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fm-hint {
+  font-size: 11px;
+  color: var(--c-text-secondary);
+}
+
+/* Phones: 44 px targets, 16 px inputs (Safari zooms in on smaller ones). */
+.sheet .fm-row,
+.full .fm-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.sheet .fm input,
+.sheet .fm select,
+.full .fm input,
+.full .fm select,
+.full .fm textarea,
+.sheet .fm textarea {
+  height: 44px;
+  font-size: 16px;
+}
+
+.sheet .fm textarea,
+.full .fm textarea {
+  height: auto;
+  min-height: 180px;
+}
+
+.sheet .fm input[type="checkbox"],
+.full .fm input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+}
+
+/* Segmented control (side, order type, tabs inside dialogs). */
+.seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+}
+
+.seg button {
+  flex: 1;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--c-text-secondary);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg button.on {
+  background: var(--c-bg-hover);
+  color: var(--c-text-primary);
+}
+
+.sheet .seg button,
+.full .seg button {
+  height: 40px;
+  font-size: 15px;
+}
