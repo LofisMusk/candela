@@ -20,6 +20,7 @@ async fn main() -> anyhow::Result<()> {
     let mailer = Mailer::from_config(config.smtp.as_ref())?;
     let bind = config.bind;
     let state = AppState::new(config, pool, mailer, AuthQuotas::default())?;
+    state.attachments.start_sweeper(state.db.clone());
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(addr = %bind, version = env!("CARGO_PKG_VERSION"), "candela-server listening");

@@ -5,6 +5,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use std::{
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -171,9 +172,33 @@ pub struct TestApp {
     pub pool: PgPool,
     pub mocks: Arc<MockFactory>,
     pub state: AppState,
+    pub data_dir: Arc<DataDir>,
 }
 
-fn config() -> Config {
+/// A fresh `CANDELA_DATA_DIR` for one test, removed on drop.
+pub struct DataDir(pub PathBuf);
+
+impl DataDir {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self(
+            std::env::temp_dir().join(format!("candela-test-{}", Uuid::new_v4())),
+        ))
+    }
+
+    /// Directory holding the stored attachment files.
+    pub fn attachments(&self) -> PathBuf {
+        self.0.join("attachments")
+    }
+}
+
+impl Drop for DataDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn config(data_dir: &DataDir, extra: &[(&str, &str)]) -> Config {
+    let data_dir = data_dir.0.to_string_lossy().into_owned();
     let vars = [
         ("CANDELA_PUBLIC_URL", "https://candela.test"),
         ("DATABASE_URL", "postgres://unused"),
@@ -184,7 +209,12 @@ fn config() -> Config {
         ),
     ];
     Config::from_lookup(|key| {
-        vars.iter()
+        if key == "CANDELA_DATA_DIR" {
+            return Some(data_dir.clone());
+        }
+        extra
+            .iter()
+            .chain(vars.iter())
             .find(|(k, _)| *k == key)
             .map(|(_, v)| (*v).to_owned())
     })
@@ -195,6 +225,12 @@ impl TestApp {
     /// A server on `pool`. A second `TestApp` on the same pool behaves like
     /// the same server after a restart.
     pub fn new(pool: PgPool) -> Self {
+        Self::with_env(pool, &[])
+    }
+
+    /// A server with extra environment variables (e.g. attachment limits).
+    pub fn with_env(pool: PgPool, env: &[(&str, &str)]) -> Self {
+        let data_dir = DataDir::new();
         let mocks = Arc::new(MockFactory {
             binance: MockProvider::new("BINANCE"),
             yahoo: MockProvider::new("YAHOO"),
@@ -206,7 +242,7 @@ impl TestApp {
             backoff_max: Duration::from_millis(100),
         };
         let state = AppState::with_providers(
-            config(),
+            config(&data_dir, env),
             pool.clone(),
             Mailer::Capture(Arc::default()),
             AuthQuotas::unlimited(),
@@ -219,6 +255,7 @@ impl TestApp {
             pool,
             mocks,
             state,
+            data_dir,
         }
     }
 
@@ -263,6 +300,79 @@ impl TestApp {
             serde_json::from_slice(&bytes).unwrap()
         };
         (status, body)
+    }
+
+    /// Sends `req` and returns the raw response parts.
+    pub async fn send(
+        &self,
+        req: Request<Body>,
+    ) -> (StatusCode, axum::http::HeaderMap, axum::body::Bytes) {
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let headers = res.headers().clone();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, bytes)
+    }
+
+    /// Posts `parts` as `multipart/form-data`: `(name, file name, content type, bytes)`.
+    pub async fn multipart(
+        &self,
+        path: &str,
+        token: &str,
+        parts: &[(&str, Option<&str>, &str, &[u8])],
+    ) -> (StatusCode, Value) {
+        const BOUNDARY: &str = "candela-test-boundary-7d1f";
+        let mut body = Vec::new();
+        for (name, file_name, content_type, bytes) in parts {
+            body.extend_from_slice(format!("--{BOUNDARY}\r\n").as_bytes());
+            let disposition = match file_name {
+                Some(f) => format!("form-data; name=\"{name}\"; filename=\"{f}\""),
+                None => format!("form-data; name=\"{name}\""),
+            };
+            body.extend_from_slice(
+                format!(
+                    "Content-Disposition: {disposition}\r\nContent-Type: {content_type}\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+        let req = Request::builder()
+            .method("POST")
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let (status, _, bytes) = self.send(req).await;
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, body)
+    }
+
+    /// Uploads one file as the `file` part.
+    pub async fn upload(
+        &self,
+        path: &str,
+        token: &str,
+        file_name: &str,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> (StatusCode, Value) {
+        self.multipart(
+            path,
+            token,
+            &[("file", Some(file_name), content_type, bytes)],
+        )
+        .await
     }
 
     pub async fn get(&self, path: &str, token: &str) -> (StatusCode, Value) {

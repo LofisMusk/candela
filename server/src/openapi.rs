@@ -59,6 +59,11 @@ use crate::{auth, error, journal, market, paper, ws};
         journal::get_one,
         journal::update,
         journal::delete,
+        journal::attachments::upload,
+        journal::attachments::list,
+        journal::attachments::download,
+        journal::attachments::delete,
+        journal::attachments::usage_view,
     ),
     components(schemas(
         error::Problem,
@@ -72,7 +77,7 @@ use crate::{auth, error, journal, market, paper, ws};
         (name = "auth", description = "Accounts, sign-in and tokens"),
         (name = "market", description = "Market data: provider keys, history, symbols and the real-time WebSocket"),
         (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
-        (name = "journal", description = "Trading journal entries"),
+        (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),
         (name = "meta", description = "Server status"),
     ),
 )]

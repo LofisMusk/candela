@@ -25,9 +25,12 @@ Edit `.env`:
 - `CANDELA_JWT_SECRET`: another random value, at least 32 characters (`openssl rand -base64 48`).
 - `CANDELA_REGISTRATION`: `open` (default; anyone can sign up and must verify their email) or `closed`.
 - `CANDELA_TRUST_PROXY`: `true` when the server is only reachable through your reverse proxy (the compose file binds it to `127.0.0.1`), so rate limiting sees real client IPs from `X-Forwarded-For`. Leave it `false` if clients can reach port 8080 directly.
+- `CANDELA_ATTACHMENT_MAX_SIZE` (default `10MiB`) and `CANDELA_ATTACHMENT_QUOTA` (default `1GiB` per user): limits for journal screenshots. Sizes are bytes or a number with `KiB`/`MiB`/`GiB` (or decimal `KB`/`MB`/`GB`).
 - SMTP settings: `SMTP_HOST`, `SMTP_TLS` (`starttls`, `tls` or `none`), `SMTP_PORT` (defaults to 587, or 465 with `tls`), `SMTP_USER` + `SMTP_PASSWORD` (both or neither), `SMTP_FROM`. Without `SMTP_HOST` the server writes every email, including verification and reset links, to its log at info level: handy for a first test, but anyone who can read the log can take over accounts.
 
 The server checks all variables at startup and lists every missing or invalid one before exiting.
+
+Journal attachments (screenshots) are stored as files on the `data` volume: the compose file sets `CANDELA_DATA_DIR=/var/lib/candela/data` and the server keeps them in `attachments/` below it. The server creates the directory at startup and refuses to start if it is not writable. Back the volume up with the database (see [Backups](#backups)).
 
 ```bash
 docker compose up -d
@@ -64,7 +67,7 @@ Database migrations run automatically on start.
    cargo build --release -p candela-server
    sudo install -m 755 target/release/candela-server /usr/local/bin/
    ```
-3. Create `/etc/candela/candela.env` with the same variables as `deploy/.env.example` (set `DATABASE_URL=postgres://candela:...@localhost/candela`). Run `chmod 600` on it.
+3. Create `/etc/candela/candela.env` with the same variables as `deploy/.env.example` (set `DATABASE_URL=postgres://candela:...@localhost/candela` and `CANDELA_DATA_DIR=/var/lib/candela/data`, which the unit below makes writable). Run `chmod 600` on it.
 4. Create a system user and unit `/etc/systemd/system/candela.service`:
    ```ini
    [Unit]
@@ -76,6 +79,7 @@ Database migrations run automatically on start.
    User=candela
    EnvironmentFile=/etc/candela/candela.env
    ExecStart=/usr/local/bin/candela-server
+   WorkingDirectory=/var/lib/candela
    Restart=on-failure
    NoNewPrivileges=true
    ProtectSystem=strict
@@ -97,7 +101,13 @@ Emails link to `<CANDELA_PUBLIC_URL>/verify-email#token=…` and `<CANDELA_PUBLI
 
 ## Backups
 
-Back up the PostgreSQL database (`pg_dump`), the journal attachments directory/volume, and the `CANDELA_SECRET_KEY`.
+Back up three things together:
+
+- the PostgreSQL database (`pg_dump`);
+- the journal attachments: `$CANDELA_DATA_DIR/attachments` (the `data` volume with Docker Compose, `/var/lib/candela/data` with systemd), e.g. `docker run --rm -v candela_data:/data -v "$PWD":/backup alpine tar czf /backup/candela-data.tgz -C /data .`;
+- the `CANDELA_SECRET_KEY`.
+
+Take the database dump and the attachments copy at about the same time. If they drift apart after a restore, nothing breaks: files without a database row are removed by the server's hourly sweep (once they are an hour old), and an attachment whose file is missing answers `404`.
 
 ## Push notifications
 

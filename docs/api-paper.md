@@ -132,4 +132,31 @@ Errors carry the account: `{ "type": "error", "id": 1, "code": "not_found", "mes
 - `tags`: up to 20, 1–40 characters, stored lower-case, duplicates dropped. `mistakes`: up to 20 labels, kept as typed. `setup`: up to 100 characters. `rating`: 1–5.
 - Filters: `account_id`, `symbol`, `tag` (case-insensitive), `from`/`to` on `created_at` (`[from, to)`). `limit` default 50, max 200; `offset` max 100 000; `total` counts all matches.
 - Deleting a paper account keeps its entries but clears `account_id` and `fill_ids`.
-- **Attachments/screenshots are not available yet** (TODO: they will be stored on the server's local disk volume, see [roadmap.md](roadmap.md)).
+- Every `JournalEntry` has `attachments: [JournalAttachment]` (oldest first; `[]` for a new entry). `PUT` does not touch them. Deleting an entry deletes its attachments.
+
+### Attachments
+
+Screenshots and other images attached to an entry. Only PNG, JPEG, WebP and GIF are accepted; the server detects the type from the file's bytes and ignores the client's `Content-Type` and file name extension (SVG is refused).
+
+| Request | Success |
+|---|---|
+| `POST /journal/entries/{id}/attachments` `multipart/form-data` with a part `file` | `201 JournalAttachment` |
+| `GET /journal/entries/{id}/attachments` | `200 [JournalAttachment]`, oldest first |
+| `GET /journal/entries/{id}/attachments/{attachment_id}[?download=true]` | `200` the image bytes |
+| `DELETE /journal/entries/{id}/attachments/{attachment_id}` | `204` |
+| `GET /journal/attachments/usage` | `200 JournalAttachmentUsage` |
+
+```json
+{ "id": "…", "entry_id": "…", "file_name": "btc-breakout.png", "content_type": "image/png",
+  "size": 182044, "sha256": "9f86d0…", "created_at": 1765400000000 }
+```
+
+```json
+{ "used_bytes": 182044, "quota_bytes": 1073741824, "max_file_bytes": 10485760, "max_per_entry": 20,
+  "content_types": ["image/png", "image/jpeg", "image/webp", "image/gif"] }
+```
+
+- Upload one file per request (`FormData` with `file`); other parts are ignored. `file_name` is the uploaded name without any directory part (display only). `content_type` is the detected type.
+- Errors: `unsupported_type` (415, not an accepted image), `too_large` (413, over `max_file_bytes`), `quota_exceeded` (422, the user's total would exceed `quota_bytes`), `limit_reached` (422, 20 per entry), `validation_failed` (422, no `file` part or an empty file), `bad_request` (400, not multipart), `not_found` (404, unknown or someone else's entry). The problem's `detail` names the limit. Read the limits from `GET /journal/attachments/usage` to check before uploading.
+- Download needs the `Authorization` header like every request, so an `<img src>` cannot point at it directly: fetch it and show a blob URL (`URL.createObjectURL`). The response has the stored `Content-Type`, `Content-Length`, `Content-Disposition` (`inline`, or `attachment` with `?download=true`; the original name in `filename*`), `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=31536000, immutable` and `ETag: "<sha256>"`. An attachment's bytes never change, so caching by id is safe; `If-None-Match` gets `304`.
+- An attachment belongs to its entry: the same id under another entry's path is `404`.
