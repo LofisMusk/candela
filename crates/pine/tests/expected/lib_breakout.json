@@ -1,0 +1,950 @@
+{
+  "title": "Channel Breakout Strategy",
+  "shorttitle": "Breakout",
+  "overlay": true,
+  "precision": null,
+  "inputs": [
+    {"id": 0, "kind": "Int", "defval": 20, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+  ],
+  "plots": [
+    {
+      "id": 0, "kind": "plot",
+      "props": {"title": "Upper", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 101.69, 101.69, 101.69, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.18, 101.98, 102.82, 102.82, 102.82, 102.82, 102.82, 102.82, 102.82, 102.82, 103.03, 103.57, 103.57, 103.57, 104.0, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 102.97, 102.97, 102.95]
+      ],
+      "colors": [
+        ["#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF"]
+      ]
+    },
+    {
+      "id": 1, "kind": "plot",
+      "props": {"title": "Lower", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "values": [
+        [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 96.29, 96.11, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 96.56, 96.56, 96.56, 96.56, 96.94, 96.94, 96.94, 96.94, 96.94, 97.13, 97.13, 97.13, 97.13, 97.13, 95.41, 94.49, 94.25, 94.25, 93.45, 92.81, 92.81, 92.81, 92.81, 92.81, 92.69, 90.08, 89.95, 89.95]
+      ],
+      "colors": [
+        ["#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF", "#2962FFFF"]
+      ]
+    }
+  ],
+  "strategy": {
+    "currency": "USD",
+    "props": {
+      "initialCapital": 10000.0,
+      "currency": "NONE",
+      "defaultQtyType": "percent_of_equity",
+      "defaultQtyValue": 10.0,
+      "pyramiding": 0,
+      "commissionType": "percent",
+      "commissionValue": 0.0,
+      "slippage": 0,
+      "marginLong": 100.0,
+      "marginShort": 100.0,
+      "processOrdersOnClose": false,
+      "calcOnEveryTick": false,
+      "calcOnOrderFills": false,
+      "closeEntriesRule": "FIFO",
+      "backtestFillLimitsAssumption": 0,
+      "riskFreeRate": 2.0,
+      "qtyStep": null
+    },
+    "initialCapital": 10000.0,
+    "finalEquity": 9923.5939233226,
+    "performance": {
+      "all": {
+        "netProfit": -143.7427508397,
+        "netProfitPercent": -1.437427508397,
+        "grossProfit": -0.0,
+        "grossProfitPercent": -0.0,
+        "grossLoss": 143.7427508397,
+        "grossLossPercent": 1.437427508397,
+        "profitFactor": -0.0,
+        "commissionPaid": 0.0,
+        "maxContractsHeld": 10.18719203,
+        "openPl": 67.33667416229999,
+        "openPlPercent": 0.6733667416229999,
+        "totalClosedTrades": 3,
+        "totalOpenTrades": 1,
+        "winningTrades": 0,
+        "losingTrades": 3,
+        "evenTrades": 0,
+        "percentProfitable": 0.0,
+        "avgTrade": -47.914250279899996,
+        "avgTradePercent": -4.797144326874965,
+        "avgWinningTrade": null,
+        "avgWinningTradePercent": null,
+        "avgLosingTrade": 47.914250279899996,
+        "avgLosingTradePercent": 4.797144326874965,
+        "ratioAvgWinLoss": null,
+        "largestWinningTrade": null,
+        "largestWinningTradePercent": null,
+        "largestLosingTrade": 53.811659178,
+        "largestLosingTradePercent": 5.31025666240535,
+        "avgBarsInTrades": 14.666666666666666,
+        "avgBarsInWinningTrades": null,
+        "avgBarsInLosingTrades": 14.666666666666666
+      },
+      "long": {
+        "netProfit": -93.927381813,
+        "netProfitPercent": -0.93927381813,
+        "grossProfit": -0.0,
+        "grossProfitPercent": -0.0,
+        "grossLoss": 93.927381813,
+        "grossLossPercent": 0.93927381813,
+        "profitFactor": -0.0,
+        "commissionPaid": 0.0,
+        "maxContractsHeld": 9.96512207,
+        "openPl": -0.0,
+        "openPlPercent": -0.0,
+        "totalClosedTrades": 2,
+        "totalOpenTrades": 0,
+        "winningTrades": 0,
+        "losingTrades": 2,
+        "evenTrades": 0,
+        "percentProfitable": 0.0,
+        "avgTrade": -46.9636909065,
+        "avgTradePercent": -4.656512003865256,
+        "avgWinningTrade": null,
+        "avgWinningTradePercent": null,
+        "avgLosingTrade": 46.9636909065,
+        "avgLosingTradePercent": 4.656512003865256,
+        "ratioAvgWinLoss": null,
+        "largestWinningTrade": null,
+        "largestWinningTradePercent": null,
+        "largestLosingTrade": 53.811659178,
+        "largestLosingTradePercent": 5.31025666240535,
+        "avgBarsInTrades": 16.0,
+        "avgBarsInWinningTrades": null,
+        "avgBarsInLosingTrades": 16.0
+      },
+      "short": {
+        "netProfit": -49.8153690267,
+        "netProfitPercent": -0.49815369026699996,
+        "grossProfit": -0.0,
+        "grossProfitPercent": -0.0,
+        "grossLoss": 49.8153690267,
+        "grossLossPercent": 0.49815369026699996,
+        "profitFactor": -0.0,
+        "commissionPaid": 0.0,
+        "maxContractsHeld": 10.18719203,
+        "openPl": 67.33667416229999,
+        "openPlPercent": 0.6733667416229999,
+        "totalClosedTrades": 1,
+        "totalOpenTrades": 1,
+        "winningTrades": 0,
+        "losingTrades": 1,
+        "evenTrades": 0,
+        "percentProfitable": 0.0,
+        "avgTrade": -49.8153690267,
+        "avgTradePercent": -5.0784089728943815,
+        "avgWinningTrade": null,
+        "avgWinningTradePercent": null,
+        "avgLosingTrade": 49.8153690267,
+        "avgLosingTradePercent": 5.0784089728943815,
+        "ratioAvgWinLoss": null,
+        "largestWinningTrade": null,
+        "largestWinningTradePercent": null,
+        "largestLosingTrade": 49.8153690267,
+        "largestLosingTradePercent": 5.0784089728943815,
+        "avgBarsInTrades": 12.0,
+        "avgBarsInWinningTrades": null,
+        "avgBarsInLosingTrades": 12.0
+      }
+    },
+    "maxDrawdown": 139.71664177169987,
+    "maxDrawdownPercent": 1.3971664177169987,
+    "maxRunUp": 63.31056509429982,
+    "maxRunUpPercent": 0.6420765285763095,
+    "sharpeRatio": null,
+    "sortinoRatio": null,
+    "buyHoldReturn": -1018.8679245283028,
+    "buyHoldReturnPercent": -10.188679245283028,
+    "trades": [
+      {
+        "tradeNum": 1,
+        "direction": "long",
+        "open": false,
+        "entryId": "Long",
+        "entryComment": "",
+        "entryBarIndex": 22,
+        "entryTime": 1704146400000,
+        "entryPrice": 101.69,
+        "exitId": "Short",
+        "exitComment": "",
+        "exitBarIndex": 31,
+        "exitTime": 1704178800000,
+        "exitPrice": 96.29,
+        "qty": 9.96512207,
+        "profit": -53.811659178,
+        "profitPercent": -5.31025666240535,
+        "commission": 0.0,
+        "cumulativeProfit": -53.811659178,
+        "runUp": 1.4947683105000567,
+        "runUpPercent": 0.14750712951126532,
+        "drawdown": 53.811659177999914,
+        "drawdownPercent": 5.310256662405342,
+        "barsInTrade": 9
+      },
+      {
+        "tradeNum": 2,
+        "direction": "short",
+        "open": false,
+        "entryId": "Short",
+        "entryComment": "",
+        "entryBarIndex": 31,
+        "entryTime": 1704178800000,
+        "entryPrice": 96.29,
+        "exitId": "Long",
+        "exitComment": "",
+        "exitBarIndex": 43,
+        "exitTime": 1704222000000,
+        "exitPrice": 101.18,
+        "qty": 10.18719203,
+        "profit": -49.8153690267,
+        "profitPercent": -5.0784089728943815,
+        "commission": 0.0,
+        "cumulativeProfit": -103.6270282047,
+        "runUp": 4.991724094700093,
+        "runUpPercent": 0.5088794267317572,
+        "drawdown": 49.815369026700004,
+        "drawdownPercent": 5.0784089728943815,
+        "barsInTrade": 12
+      },
+      {
+        "tradeNum": 3,
+        "direction": "long",
+        "open": false,
+        "entryId": "Long",
+        "entryComment": "",
+        "entryBarIndex": 43,
+        "entryTime": 1704222000000,
+        "entryPrice": 101.18,
+        "exitId": "Short",
+        "exitComment": "",
+        "exitBarIndex": 66,
+        "exitTime": 1704304800000,
+        "exitPrice": 97.13,
+        "qty": 9.9051167,
+        "profit": -40.115722635,
+        "profitPercent": -4.002767345325163,
+        "commission": 0.0,
+        "cumulativeProfit": -143.7427508397,
+        "runUp": 35.262215451999886,
+        "runUpPercent": 3.518481913421613,
+        "drawdown": 40.11572263500012,
+        "drawdownPercent": 4.002767345325174,
+        "barsInTrade": 23
+      },
+      {
+        "tradeNum": 4,
+        "direction": "short",
+        "open": true,
+        "entryId": "Short",
+        "entryComment": "",
+        "entryBarIndex": 66,
+        "entryTime": 1704304800000,
+        "entryPrice": 97.13,
+        "exitId": null,
+        "exitComment": null,
+        "exitBarIndex": null,
+        "exitTime": null,
+        "exitPrice": null,
+        "qty": 10.06527267,
+        "profit": 67.33667416229999,
+        "profitPercent": 6.887676310099865,
+        "commission": 0.0,
+        "cumulativeProfit": null,
+        "runUp": 72.26865777059993,
+        "runUpPercent": 7.392154844023466,
+        "drawdown": 8.052218136000114,
+        "drawdownPercent": 0.8236384227324322,
+        "barsInTrade": 13
+      }
+    ],
+    "fills": [
+      {
+        "barIndex": 22,
+        "time": 1704146400000,
+        "price": 101.69,
+        "side": "buy",
+        "id": "Long",
+        "comment": "",
+        "qty": 9.96512207,
+        "positionAfter": 9.96512207
+      },
+      {
+        "barIndex": 31,
+        "time": 1704178800000,
+        "price": 96.29,
+        "side": "sell",
+        "id": "Short",
+        "comment": "",
+        "qty": 20.1523141,
+        "positionAfter": -10.18719203
+      },
+      {
+        "barIndex": 43,
+        "time": 1704222000000,
+        "price": 101.18,
+        "side": "buy",
+        "id": "Long",
+        "comment": "",
+        "qty": 20.09230873,
+        "positionAfter": 9.9051167
+      },
+      {
+        "barIndex": 66,
+        "time": 1704304800000,
+        "price": 97.13,
+        "side": "sell",
+        "id": "Short",
+        "comment": "",
+        "qty": 19.97038937,
+        "positionAfter": -10.06527267
+      }
+    ],
+    "equity": [
+      {
+        "barIndex": 0,
+        "time": 1704067200000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 10000.0
+      },
+      {
+        "barIndex": 1,
+        "time": 1704070800000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 10014.895729890764
+      },
+      {
+        "barIndex": 2,
+        "time": 1704074400000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9926.51439920556
+      },
+      {
+        "barIndex": 3,
+        "time": 1704078000000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9854.021847070506
+      },
+      {
+        "barIndex": 4,
+        "time": 1704081600000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9981.132075471698
+      },
+      {
+        "barIndex": 5,
+        "time": 1704085200000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9889.771598808342
+      },
+      {
+        "barIndex": 6,
+        "time": 1704088800000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9830.188679245282
+      },
+      {
+        "barIndex": 7,
+        "time": 1704092400000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9708.043694141013
+      },
+      {
+        "barIndex": 8,
+        "time": 1704096000000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9754.716981132075
+      },
+      {
+        "barIndex": 9,
+        "time": 1704099600000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9721.946375372392
+      },
+      {
+        "barIndex": 10,
+        "time": 1704103200000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9652.432969215492
+      },
+      {
+        "barIndex": 11,
+        "time": 1704106800000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9741.80734856008
+      },
+      {
+        "barIndex": 12,
+        "time": 1704110400000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9829.195630585898
+      },
+      {
+        "barIndex": 13,
+        "time": 1704114000000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9883.813306852035
+      },
+      {
+        "barIndex": 14,
+        "time": 1704117600000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9915.590863952333
+      },
+      {
+        "barIndex": 15,
+        "time": 1704121200000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9753.72393247269
+      },
+      {
+        "barIndex": 16,
+        "time": 1704124800000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9781.529294935452
+      },
+      {
+        "barIndex": 17,
+        "time": 1704128400000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9770.605759682225
+      },
+      {
+        "barIndex": 18,
+        "time": 1704132000000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9955.312810327705
+      },
+      {
+        "barIndex": 19,
+        "time": 1704135600000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9772.591857000993
+      },
+      {
+        "barIndex": 20,
+        "time": 1704139200000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9878.848063555113
+      },
+      {
+        "barIndex": 21,
+        "time": 1704142800000,
+        "equity": 10000.0,
+        "drawdown": 0.0,
+        "drawdownPercent": 0.0,
+        "buyHoldEquity": 9965.24329692155
+      },
+      {
+        "barIndex": 22,
+        "time": 1704146400000,
+        "equity": 9973.8913801766,
+        "drawdown": 26.10861982340066,
+        "drawdownPercent": 0.2610861982340066,
+        "buyHoldEquity": 9838.133068520356
+      },
+      {
+        "barIndex": 23,
+        "time": 1704150000000,
+        "equity": 9964.4245142101,
+        "drawdown": 35.575485789899176,
+        "drawdownPercent": 0.35575485789899175,
+        "buyHoldEquity": 9743.793445878848
+      },
+      {
+        "barIndex": 24,
+        "time": 1704153600000,
+        "equity": 9962.8300946789,
+        "drawdown": 37.16990532109958,
+        "drawdownPercent": 0.3716990532109958,
+        "buyHoldEquity": 9727.904667328698
+      },
+      {
+        "barIndex": 25,
+        "time": 1704157200000,
+        "equity": 9974.7882411629,
+        "drawdown": 25.211758837100206,
+        "drawdownPercent": 0.25211758837100207,
+        "buyHoldEquity": 9847.070506454816
+      },
+      {
+        "barIndex": 26,
+        "time": 1704160800000,
+        "equity": 9960.8370702649,
+        "drawdown": 39.16292973509917,
+        "drawdownPercent": 0.39162929735099167,
+        "buyHoldEquity": 9708.043694141013
+      },
+      {
+        "barIndex": 27,
+        "time": 1704164400000,
+        "equity": 9971.3004484384,
+        "drawdown": 28.699551561599947,
+        "drawdownPercent": 0.28699551561599945,
+        "buyHoldEquity": 9812.313803376364
+      },
+      {
+        "barIndex": 28,
+        "time": 1704168000000,
+        "equity": 9978.9735924323,
+        "drawdown": 21.026407567700517,
+        "drawdownPercent": 0.21026407567700517,
+        "buyHoldEquity": 9888.778550148956
+      },
+      {
+        "barIndex": 29,
+        "time": 1704171600000,
+        "equity": 9965.122072755,
+        "drawdown": 34.87792724499923,
+        "drawdownPercent": 0.3487792724499923,
+        "buyHoldEquity": 9750.744786494539
+      },
+      {
+        "barIndex": 30,
+        "time": 1704175200000,
+        "equity": 9961.0363727063,
+        "drawdown": 38.96362729370048,
+        "drawdownPercent": 0.3896362729370048,
+        "buyHoldEquity": 9710.029791459781
+      },
+      {
+        "barIndex": 31,
+        "time": 1704178800000,
+        "equity": 9941.5022324882,
+        "drawdown": 58.4977675118007,
+        "drawdownPercent": 0.584977675118007,
+        "buyHoldEquity": 9607.745779543196
+      },
+      {
+        "barIndex": 32,
+        "time": 1704182400000,
+        "equity": 9928.9719862913,
+        "drawdown": 71.02801370869929,
+        "drawdownPercent": 0.7102801370869929,
+        "buyHoldEquity": 9729.890764647467
+      },
+      {
+        "barIndex": 33,
+        "time": 1704186000000,
+        "equity": 9925.3045971605,
+        "drawdown": 74.69540283949937,
+        "drawdownPercent": 0.7469540283949937,
+        "buyHoldEquity": 9765.640516385303
+      },
+      {
+        "barIndex": 34,
+        "time": 1704189600000,
+        "equity": 9928.3607547695,
+        "drawdown": 71.63924523050082,
+        "drawdownPercent": 0.7163924523050081,
+        "buyHoldEquity": 9735.849056603774
+      },
+      {
+        "barIndex": 35,
+        "time": 1704193200000,
+        "equity": 9929.3794739725,
+        "drawdown": 70.62052602750009,
+        "drawdownPercent": 0.7062052602750009,
+        "buyHoldEquity": 9725.91857000993
+      },
+      {
+        "barIndex": 36,
+        "time": 1704196800000,
+        "equity": 9916.7473558553,
+        "drawdown": 83.25264414470075,
+        "drawdownPercent": 0.8325264414470075,
+        "buyHoldEquity": 9849.056603773586
+      },
+      {
+        "barIndex": 37,
+        "time": 1704200400000,
+        "equity": 9909.4125775937,
+        "drawdown": 90.5874224063009,
+        "drawdownPercent": 0.905874224063009,
+        "buyHoldEquity": 9920.556107249255
+      },
+      {
+        "barIndex": 38,
+        "time": 1704204000000,
+        "equity": 9926.7308040447,
+        "drawdown": 73.26919595529944,
+        "drawdownPercent": 0.7326919595529944,
+        "buyHoldEquity": 9751.737835153923
+      },
+      {
+        "barIndex": 39,
+        "time": 1704207600000,
+        "equity": 9919.8035134643,
+        "drawdown": 80.19648653570039,
+        "drawdownPercent": 0.801964865357004,
+        "buyHoldEquity": 9819.265143992056
+      },
+      {
+        "barIndex": 40,
+        "time": 1704211200000,
+        "equity": 9910.2275529561,
+        "drawdown": 89.77244704390068,
+        "drawdownPercent": 0.8977244704390067,
+        "buyHoldEquity": 9912.61171797418
+      },
+      {
+        "barIndex": 41,
+        "time": 1704214800000,
+        "equity": 9925.5083410011,
+        "drawdown": 74.49165899890068,
+        "drawdownPercent": 0.7449165899890068,
+        "buyHoldEquity": 9763.654419066534
+      },
+      {
+        "barIndex": 42,
+        "time": 1704218400000,
+        "equity": 9908.0882426298,
+        "drawdown": 91.91175737020058,
+        "drawdownPercent": 0.9191175737020058,
+        "buyHoldEquity": 9933.465739821251
+      },
+      {
+        "barIndex": 43,
+        "time": 1704222000000,
+        "equity": 9899.3445068053,
+        "drawdown": 100.65549319469937,
+        "drawdownPercent": 1.0065549319469937,
+        "buyHoldEquity": 10077.457795431976
+      },
+      {
+        "barIndex": 44,
+        "time": 1704225600000,
+        "equity": 9880.9209897433,
+        "drawdown": 119.07901025670071,
+        "drawdownPercent": 1.1907901025670071,
+        "buyHoldEquity": 9892.750744786494
+      },
+      {
+        "barIndex": 45,
+        "time": 1704229200000,
+        "equity": 9866.2614170273,
+        "drawdown": 133.7385829727009,
+        "drawdownPercent": 1.337385829727009,
+        "buyHoldEquity": 9745.779543197616
+      },
+      {
+        "barIndex": 46,
+        "time": 1704232800000,
+        "equity": 9872.2044870473,
+        "drawdown": 127.79551295269994,
+        "drawdownPercent": 1.2779551295269995,
+        "buyHoldEquity": 9805.362462760675
+      },
+      {
+        "barIndex": 47,
+        "time": 1704236400000,
+        "equity": 9863.2898820173,
+        "drawdown": 136.71011798270047,
+        "drawdownPercent": 1.3671011798270047,
+        "buyHoldEquity": 9715.988083416087
+      },
+      {
+        "barIndex": 48,
+        "time": 1704240000000,
+        "equity": 9881.0200409103,
+        "drawdown": 118.97995908970006,
+        "drawdownPercent": 1.1897995908970007,
+        "buyHoldEquity": 9893.74379344588
+      },
+      {
+        "barIndex": 49,
+        "time": 1704243600000,
+        "equity": 9892.2128227813,
+        "drawdown": 107.78717721870089,
+        "drawdownPercent": 1.0778717721870088,
+        "buyHoldEquity": 10005.958291956305
+      },
+      {
+        "barIndex": 50,
+        "time": 1704247200000,
+        "equity": 9887.9536226003,
+        "drawdown": 112.04637739969985,
+        "drawdownPercent": 1.1204637739969985,
+        "buyHoldEquity": 9963.25719960278
+      },
+      {
+        "barIndex": 51,
+        "time": 1704250800000,
+        "equity": 9895.8777159603,
+        "drawdown": 104.12228403970039,
+        "drawdownPercent": 1.0412228403970039,
+        "buyHoldEquity": 10042.701092353525
+      },
+      {
+        "barIndex": 52,
+        "time": 1704254400000,
+        "equity": 9910.6363398433,
+        "drawdown": 89.36366015669955,
+        "drawdownPercent": 0.8936366015669956,
+        "buyHoldEquity": 10190.665342601787
+      },
+      {
+        "barIndex": 53,
+        "time": 1704258000000,
+        "equity": 9907.7638560003,
+        "drawdown": 92.23614399970029,
+        "drawdownPercent": 0.9223614399970029,
+        "buyHoldEquity": 10161.866931479643
+      },
+      {
+        "barIndex": 54,
+        "time": 1704261600000,
+        "equity": 9893.9957437873,
+        "drawdown": 106.00425621270006,
+        "drawdownPercent": 1.0600425621270007,
+        "buyHoldEquity": 10023.833167825223
+      },
+      {
+        "barIndex": 55,
+        "time": 1704265200000,
+        "equity": 9908.9524700043,
+        "drawdown": 91.04752999569973,
+        "drawdownPercent": 0.9104752999569973,
+        "buyHoldEquity": 10173.783515392253
+      },
+      {
+        "barIndex": 56,
+        "time": 1704268800000,
+        "equity": 9918.7585355373,
+        "drawdown": 81.2414644627006,
+        "drawdownPercent": 0.8124146446270062,
+        "buyHoldEquity": 10272.0953326713
+      },
+      {
+        "barIndex": 57,
+        "time": 1704272400000,
+        "equity": 9900.3350184753,
+        "drawdown": 99.66498152470012,
+        "drawdownPercent": 0.9966498152470014,
+        "buyHoldEquity": 10087.388282025819
+      },
+      {
+        "barIndex": 58,
+        "time": 1704276000000,
+        "equity": 9886.3688039283,
+        "drawdown": 113.63119607169938,
+        "drawdownPercent": 1.1363119607169938,
+        "buyHoldEquity": 9947.368421052632
+      },
+      {
+        "barIndex": 59,
+        "time": 1704279600000,
+        "equity": 9900.7312231433,
+        "drawdown": 99.26877685669933,
+        "drawdownPercent": 0.9926877685669933,
+        "buyHoldEquity": 10091.360476663356
+      },
+      {
+        "barIndex": 60,
+        "time": 1704283200000,
+        "equity": 9897.6606369663,
+        "drawdown": 102.33936303369956,
+        "drawdownPercent": 1.0233936303369955,
+        "buyHoldEquity": 10060.575968222443
+      },
+      {
+        "barIndex": 61,
+        "time": 1704286800000,
+        "equity": 9901.2264789783,
+        "drawdown": 98.77352102169971,
+        "drawdownPercent": 0.9877352102169971,
+        "buyHoldEquity": 10096.325719960278
+      },
+      {
+        "barIndex": 62,
+        "time": 1704290400000,
+        "equity": 9889.4393901053,
+        "drawdown": 110.56060989469916,
+        "drawdownPercent": 1.1056060989469916,
+        "buyHoldEquity": 9978.152929493544
+      },
+      {
+        "barIndex": 63,
+        "time": 1704294000000,
+        "equity": 9885.3782922583,
+        "drawdown": 114.62170774170045,
+        "drawdownPercent": 1.1462170774170044,
+        "buyHoldEquity": 9937.437934458787
+      },
+      {
+        "barIndex": 64,
+        "time": 1704297600000,
+        "equity": 9866.9547751963,
+        "drawdown": 133.04522480369997,
+        "drawdownPercent": 1.3304522480369996,
+        "buyHoldEquity": 9752.730883813305
+      },
+      {
+        "barIndex": 65,
+        "time": 1704301200000,
+        "equity": 9864.9737518563,
+        "drawdown": 135.0262481437003,
+        "drawdownPercent": 1.350262481437003,
+        "buyHoldEquity": 9732.86991062562
+      },
+      {
+        "barIndex": 66,
+        "time": 1704304800000,
+        "equity": 9863.0009818492,
+        "drawdown": 136.9990181508001,
+        "drawdownPercent": 1.3699901815080011,
+        "buyHoldEquity": 9578.947368421052
+      },
+      {
+        "barIndex": 67,
+        "time": 1704308400000,
+        "equity": 9870.8518945318,
+        "drawdown": 129.1481054682008,
+        "drawdownPercent": 1.2914810546820081,
+        "buyHoldEquity": 9501.489572989078
+      },
+      {
+        "barIndex": 68,
+        "time": 1704312000000,
+        "equity": 9875.5825726867,
+        "drawdown": 124.41742731329941,
+        "drawdownPercent": 1.2441742731329941,
+        "buyHoldEquity": 9454.816285998013
+      },
+      {
+        "barIndex": 69,
+        "time": 1704315600000,
+        "equity": 9866.3225218303,
+        "drawdown": 133.6774781697004,
+        "drawdownPercent": 1.3367747816970041,
+        "buyHoldEquity": 9546.176762661371
+      },
+      {
+        "barIndex": 70,
+        "time": 1704319200000,
+        "equity": 9885.54719263,
+        "drawdown": 114.4528073700003,
+        "drawdownPercent": 1.144528073700003,
+        "buyHoldEquity": 9356.504468718967
+      },
+      {
+        "barIndex": 71,
+        "time": 1704322800000,
+        "equity": 9871.6571163454,
+        "drawdown": 128.34288365460088,
+        "drawdownPercent": 1.283428836546009,
+        "buyHoldEquity": 9493.545183714
+      },
+      {
+        "barIndex": 72,
+        "time": 1704326400000,
+        "equity": 9879.7093344814,
+        "drawdown": 120.29066551859978,
+        "drawdownPercent": 1.2029066551859977,
+        "buyHoldEquity": 9414.101290963257
+      },
+      {
+        "barIndex": 73,
+        "time": 1704330000000,
+        "equity": 9872.462338159,
+        "drawdown": 127.53766184099914,
+        "drawdownPercent": 1.2753766184099913,
+        "buyHoldEquity": 9485.600794438928
+      },
+      {
+        "barIndex": 74,
+        "time": 1704333600000,
+        "equity": 9860.2833582283,
+        "drawdown": 139.71664177169987,
+        "drawdownPercent": 1.3971664177169987,
+        "buyHoldEquity": 9605.759682224429
+      },
+      {
+        "barIndex": 75,
+        "time": 1704337200000,
+        "equity": 9876.6897526804,
+        "drawdown": 123.31024731959951,
+        "drawdownPercent": 1.233102473195995,
+        "buyHoldEquity": 9443.892750744786
+      },
+      {
+        "barIndex": 76,
+        "time": 1704340800000,
+        "equity": 9895.3105071199,
+        "drawdown": 104.68949288009935,
+        "drawdownPercent": 1.0468949288009934,
+        "buyHoldEquity": 9260.178748758688
+      },
+      {
+        "barIndex": 77,
+        "time": 1704344400000,
+        "equity": 9913.2266924725,
+        "drawdown": 86.77330752749913,
+        "drawdownPercent": 0.8677330752749913,
+        "buyHoldEquity": 9083.416087388281
+      },
+      {
+        "barIndex": 78,
+        "time": 1704348000000,
+        "equity": 9916.4475797269,
+        "drawdown": 83.55242027309941,
+        "drawdownPercent": 0.8355242027309941,
+        "buyHoldEquity": 9051.638530287984
+      },
+      {
+        "barIndex": 79,
+        "time": 1704351600000,
+        "equity": 9923.5939233226,
+        "drawdown": 76.40607667740005,
+        "drawdownPercent": 0.7640607667740006,
+        "buyHoldEquity": 8981.132075471698
+      }
+    ]
+  }
+}

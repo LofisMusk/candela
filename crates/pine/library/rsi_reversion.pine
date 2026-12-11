@@ -1,0 +1,19 @@
+//@version=6
+// Candela built-in strategy: RSI mean reversion, long only.
+// Buys when the RSI comes back above the oversold level and sells when it reaches the
+// overbought level. An optional stop loss (percent of the entry price) limits the loss.
+strategy("RSI Mean Reversion Strategy", "RSI MR", overlay = false, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 10)
+length = input.int(14, "RSI length", minval = 1)
+oversold = input.float(30, "Oversold", minval = 0, maxval = 100)
+overbought = input.float(70, "Overbought", minval = 0, maxval = 100)
+stopPercent = input.float(5, "Stop loss %", minval = 0)
+r = ta.rsi(close, length)
+if ta.crossover(r, oversold)
+    strategy.entry("Long", strategy.long)
+if r > overbought
+    strategy.close("Long")
+if stopPercent > 0
+    strategy.exit("Stop", "Long", stop = strategy.position_avg_price * (1 - stopPercent / 100))
+plot(r, "RSI", color = #7E57C2)
+hline(overbought, "Overbought", color = #787B86)
+hline(oversold, "Oversold", color = #787B86)
