@@ -1,0 +1,183 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE journal_entries SET\n             account_id = $3, fill_ids = $4, symbol = $5, side = $6, title = $7, notes = $8,\n             tags = $9, rating = $10, setup = $11, mistakes = $12, updated_at = now()\n           WHERE id = $1 AND user_id = $2\n           RETURNING id, account_id, fill_ids, symbol, side, title, notes, tags, rating, setup,\n                     mistakes, created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "fill_ids",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "fill_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "symbol",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "symbol"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "side",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "side"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "tags",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "tags"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "rating",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "rating"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "setup",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "setup"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "mistakes",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "mistakes"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "journal_entries",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8Array",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "Int2",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4cf5bb5d8bb4ffcd8db4b6cb1cf739490905c7b12c1eef367e6f33ffa0328a8d"
+}

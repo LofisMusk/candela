@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO paper_events (account_id, seq, time, event)\n         SELECT $1, * FROM UNNEST($2::bigint[], $3::bigint[], $4::jsonb[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8Array",
+        "Int8Array",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddc34c0eb1504a5398b6aa4a40dd7109a60e87e184079a5f5e03012be50d2dcd"
+}

@@ -1,0 +1,312 @@
+//! Harness shared by the paper and journal integration tests: a real
+//! PostgreSQL (`DATABASE_URL`, one database per test via `sqlx::test`) and
+//! mock market-data providers whose streams the tests drive.
+
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use axum::{
+    Router,
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use candela_market::{
+    Capabilities, EventStream, HistoryRequest, Provider, Realtime, StreamEvent, StreamRequest,
+};
+use candela_model::{Bar, Instrument, InstrumentKind, Session, Symbol, Tick, Timeframe, Timezone};
+use candela_server::{
+    AppState,
+    auth::tokens::JwtKeys,
+    config::Config,
+    email::Mailer,
+    market::{
+        hub::HubConfig,
+        providers::{Credentials, KeyEnvironment, ProviderFactory},
+    },
+    rate_limit::AuthQuotas,
+    router,
+};
+use futures_util::StreamExt;
+use http_body_util::BodyExt;
+use serde_json::Value;
+use sqlx::PgPool;
+use tokio::sync::mpsc;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+pub const JWT_SECRET: &str = "integration-test-secret-0123456789";
+
+type Sender = mpsc::UnboundedSender<candela_market::Result<StreamEvent>>;
+
+pub struct MockProvider {
+    id: &'static str,
+    streams: Mutex<Vec<(StreamRequest, Sender)>>,
+}
+
+impl MockProvider {
+    fn new(id: &'static str) -> Arc<Self> {
+        Arc::new(Self {
+            id,
+            streams: Mutex::default(),
+        })
+    }
+
+    /// Whether an upstream stream for `ticker` is open.
+    pub fn streams(&self, ticker: &str) -> bool {
+        self.streams
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(req, tx)| !tx.is_closed() && req.tickers.iter().any(|t| t == ticker))
+    }
+
+    /// Sends a trade on every open stream that carries `ticker`.
+    pub fn trade(&self, ticker: &str, price: f64) {
+        let symbol = Symbol::new(self.id, ticker).unwrap();
+        let tick = Tick {
+            time: now_ms(),
+            price,
+            size: 1.0,
+        };
+        for (req, tx) in self.streams.lock().unwrap().iter() {
+            if req.tickers.iter().any(|t| t == ticker) {
+                let _ = tx.send(Ok(StreamEvent::Trade {
+                    symbol: symbol.clone(),
+                    tick,
+                }));
+            }
+        }
+    }
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+#[async_trait]
+impl Provider for MockProvider {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            native_timeframes: vec![Timeframe::Minutes(1)],
+            needs_key: false,
+            realtime: Realtime::Live,
+            quotes: false,
+            history_limits: Vec::new(),
+        }
+    }
+
+    async fn search(&self, _query: &str) -> candela_market::Result<Vec<Instrument>> {
+        Ok(Vec::new())
+    }
+
+    async fn instrument(&self, ticker: &str) -> candela_market::Result<Instrument> {
+        if ticker == "MISSING" {
+            return Err(candela_market::Error::NotFound(ticker.into()));
+        }
+        Ok(Instrument {
+            symbol: Symbol::new(self.id, ticker).unwrap(),
+            name: format!("{ticker} test instrument"),
+            kind: InstrumentKind::Crypto,
+            exchange: self.id.into(),
+            currency: "USD".into(),
+            base_currency: None,
+            tick_size: 0.01,
+            timezone: Timezone::UTC,
+            session: Session::always(),
+        })
+    }
+
+    async fn history(&self, _req: HistoryRequest) -> candela_market::Result<Vec<Bar>> {
+        Ok(Vec::new())
+    }
+
+    async fn subscribe(&self, req: StreamRequest) -> candela_market::Result<EventStream> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.streams.lock().unwrap().push((req, tx));
+        Ok(futures_util::stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|item| (item, rx))
+        })
+        .boxed())
+    }
+}
+
+pub struct MockFactory {
+    pub binance: Arc<MockProvider>,
+    pub yahoo: Arc<MockProvider>,
+}
+
+impl ProviderFactory for MockFactory {
+    fn shared(&self, id: &str) -> Option<Arc<dyn Provider>> {
+        match id {
+            "BINANCE" => Some(self.binance.clone()),
+            "YAHOO" => Some(self.yahoo.clone()),
+            _ => None,
+        }
+    }
+
+    fn keyed(
+        &self,
+        _id: &str,
+        _credentials: &Credentials,
+        _environment: KeyEnvironment,
+    ) -> Option<Arc<dyn Provider>> {
+        None
+    }
+}
+
+pub struct TestApp {
+    pub router: Router,
+    pub pool: PgPool,
+    pub mocks: Arc<MockFactory>,
+    pub state: AppState,
+}
+
+fn config() -> Config {
+    let vars = [
+        ("CANDELA_PUBLIC_URL", "https://candela.test"),
+        ("DATABASE_URL", "postgres://unused"),
+        ("CANDELA_JWT_SECRET", JWT_SECRET),
+        (
+            "CANDELA_SECRET_KEY",
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        ),
+    ];
+    Config::from_lookup(|key| {
+        vars.iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| (*v).to_owned())
+    })
+    .unwrap()
+}
+
+impl TestApp {
+    /// A server on `pool`. A second `TestApp` on the same pool behaves like
+    /// the same server after a restart.
+    pub fn new(pool: PgPool) -> Self {
+        let mocks = Arc::new(MockFactory {
+            binance: MockProvider::new("BINANCE"),
+            yahoo: MockProvider::new("YAHOO"),
+        });
+        let hub = HubConfig {
+            channel_capacity: 64,
+            resubscribe_delay: Duration::from_millis(10),
+            backoff_min: Duration::from_millis(20),
+            backoff_max: Duration::from_millis(100),
+        };
+        let state = AppState::with_providers(
+            config(),
+            pool.clone(),
+            Mailer::Capture(Arc::default()),
+            AuthQuotas::unlimited(),
+            mocks.clone(),
+            hub,
+        )
+        .unwrap();
+        Self {
+            router: router(state.clone()),
+            pool,
+            mocks,
+            state,
+        }
+    }
+
+    /// A verified user and an access token for them.
+    pub async fn user(&self, name: &str) -> (Uuid, String) {
+        let id = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO users (email, username, password_hash, email_verified_at)
+             VALUES ($1, $2, 'x', now()) RETURNING id",
+        )
+        .bind(format!("{name}@example.com"))
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        (id, token_for(id))
+    }
+
+    pub async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut req = Request::builder().method(method).uri(path);
+        if let Some(t) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        let req = match body {
+            Some(b) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        };
+        (status, body)
+    }
+
+    pub async fn get(&self, path: &str, token: &str) -> (StatusCode, Value) {
+        self.call("GET", path, Some(token), None).await
+    }
+
+    pub async fn post(&self, path: &str, token: &str, body: Value) -> (StatusCode, Value) {
+        self.call("POST", path, Some(token), Some(body)).await
+    }
+
+    /// Serves the router on a local port; returns the WebSocket URL.
+    pub async fn serve(&self) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = router(self.state.clone());
+        tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+        format!("ws://{addr}/api/v1/ws")
+    }
+}
+
+pub fn token_for(user: Uuid) -> String {
+    JwtKeys::new(JWT_SECRET.as_bytes())
+        .unwrap()
+        .issue(user, Uuid::new_v4(), time::OffsetDateTime::now_utc())
+        .unwrap()
+}
+
+/// Polls `check` until it returns `Some`, for up to 5 seconds.
+pub async fn eventually<T, F, Fut>(what: &str, mut check: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<T>>,
+{
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(v) = check().await {
+            return v;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

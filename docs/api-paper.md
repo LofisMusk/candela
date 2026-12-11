@@ -1,0 +1,135 @@
+# Paper trading and journal API (client contract)
+
+Paper accounts live on the server: orders fill there, against the same market data the chart shows, whether or not an app is open. REST endpoints are under `/api/v1`, need `Authorization: Bearer <access token>` and are described in the OpenAPI document (`GET /api/v1/openapi.json`, tags `paper` and `journal`; schema names start with `Paper` / `Journal`). Errors are problem documents as in [api-auth.md](api-auth.md#errors).
+
+The engine behind it is `crates/paper`; its fill, margin and liquidation rules are in that crate's docs and summarised in [roadmap.md](roadmap.md#decided) ("Paper: …").
+
+## Conventions
+
+- **Decimals are strings** in every response: `"10000"`, `"97.25"`, `"0.001"`. They are exact (no float rounding); show them with the precision you like. Requests accept strings (recommended) or JSON numbers.
+- Times are UTC milliseconds.
+- Prices you send are rounded to the instrument's tick size (`90.004` → `90.00` for a 0.01 tick).
+- Order and fill ids are small integers, **per account**, and never reused (not even after a reset). A journal entry references a fill as `(account_id, fill id)`.
+- Every symbol is assumed to be quoted in the account currency (no FX conversion yet). Contract multipliers are 1 for now (the gateway has no multiplier data).
+
+Error codes added for these endpoints: `name_taken` (409), `limit_reached` (422, 20 accounts per user; see `detail`), `insufficient_funds` (422, withdrawal above the balance or the free margin), `order_rejected` (422, see `detail`, e.g. a reduce-only order without a position). Engine validation errors are `validation_failed` with these `field`s: `config`, `config.currency`, `quantity`, `price`, `amount`, `bracket`, `order` (the change does not apply to this order type), `symbol`, `tag`, `note`, `orders`, `name`. Unknown or foreign accounts and orders are `not_found`; unknown symbols `unknown_symbol` (404).
+
+## Accounts
+
+| Request | Success |
+|---|---|
+| `GET /paper/accounts` | `200 [PaperAccount]`, oldest first |
+| `POST /paper/accounts` `{ name, config }` | `201 PaperAccount` |
+| `GET /paper/accounts/{id}` | `200 PaperAccount` |
+| `PATCH /paper/accounts/{id}` `{ name?, config? }` | `200 PaperAccount` |
+| `DELETE /paper/accounts/{id}` | `204` (history deleted; journal entries kept without the account and fill references) |
+| `POST /paper/accounts/{id}/reset` `{ starting_balance? }` or no body | `200 PaperAccount` |
+| `POST /paper/accounts/{id}/deposit` `{ amount, note? }` | `200 PaperAccount` |
+| `POST /paper/accounts/{id}/withdraw` `{ amount, note? }` | `200 PaperAccount` |
+
+```json
+{
+  "id": "0b8e…", "name": "Swing", "created_at": 1765400000000,
+  "config": {
+    "currency": "USD", "starting_balance": "10000",
+    "commission": { "per_order": "1", "per_unit": "0", "percent": "0.1", "minimum": "0", "maximum": "10" },
+    "leverage": "1", "maintenance_margin": "0.5", "allow_short": true,
+    "slippage": { "type": "ticks", "ticks": 1 }
+  },
+  "summary": {
+    "currency": "USD", "balance": "10015", "unrealized_pnl": "20.00", "equity": "10035.00",
+    "margin_used": "220.00", "maintenance_margin": "110.000", "free_margin": "9815.00", "margin_level": "45.6136…",
+    "stats": { "realized_pnl": "15", "commission": "0", "net_deposits": "0", "fills": 3, "liquidations": 0 }
+  },
+  "positions": [ { "position": { "symbol": "BINANCE:BTCUSDT", "quantity": "2", "average_price": "100.00", "opened_at": 1765400001000 },
+                   "mark_price": "110.00", "unrealized_pnl": "20.00", "notional": "220.00", "margin": "220.00" } ],
+  "orders": [ /* PaperOrder, see below */ ]
+}
+```
+
+- `name`: 1–64 characters, unique per user (case-insensitive).
+- `config` on create needs `currency` (1–10 characters `A-Z0-9`) and `starting_balance`; everything else has the defaults shown in the OpenAPI schema (`PaperAccountConfig`): no commission, leverage 1, maintenance 0.5, shorts allowed, no slippage, full fills. `volume_limit` (`"0.5"`) turns on partial fills.
+- `PATCH config` replaces the whole configuration. It applies to the next fills and prices; the balance only changes with a reset (`starting_balance` is what a reset without a body uses).
+- Reset drops every position and order without closing fills (nothing is realised) and sets the balance.
+- `summary.margin_level` is `null` without positions. `mark_price` is the last trade the server saw; right after a server restart it is the average price until the next trade.
+- Liquidation: when `equity <= maintenance_margin`, every order is cancelled and every position closed (`liquidated` event, fills with `"liquidation": true`).
+
+## Orders and positions
+
+| Request | Success |
+|---|---|
+| `GET /paper/accounts/{id}/orders` | `200 [PaperOrder]`: open orders. Filled and cancelled ones are in the event log |
+| `POST /paper/accounts/{id}/orders` `PaperOrderRequest` | `201 PaperOrder` |
+| `POST /paper/accounts/{id}/oco` `{ orders: [PaperOrderRequest, PaperOrderRequest] }` | `201 [PaperOrder, PaperOrder]` |
+| `PATCH /paper/accounts/{id}/orders/{order_id}` `{ quantity?, limit_price?, stop_price? }` | `200 PaperOrder` |
+| `DELETE /paper/accounts/{id}/orders/{order_id}` | `204` |
+| `GET /paper/accounts/{id}/positions` | `200 [PaperPosition]` |
+| `POST /paper/accounts/{id}/positions/{symbol}/close` | `201 PaperOrder` (a reduce-only market order), `404` when flat |
+
+```json
+{ "symbol": "BINANCE:BTCUSDT", "side": "buy", "quantity": "0.5",
+  "kind": { "type": "limit", "limit_price": "60000" },
+  "time_in_force": "gtc", "reduce_only": false,
+  "bracket": { "take_profit": "66000", "stop_loss": "58000" }, "tag": "breakout" }
+```
+
+- `kind`: `{"type":"market"}`, `{"type":"limit","limit_price"}`, `{"type":"stop","stop_price"}`, `{"type":"stop_limit","stop_price","limit_price"}`.
+- **Fills happen on the server**, from real trades of the symbol (as the user sees it: their Alpaca keys, else the Yahoo fallback, like the chart). A market order is accepted first and fills at the next trade, so the `201` response shows it unfilled; the fill arrives over the WebSocket (or the next `GET`). With no trades (market closed), market orders wait for the open.
+- A limit fills at its price, or at the trade price when the market jumps through it; stops fill at the trade price plus slippage.
+- `bracket`: take-profit (limit) and stop-loss (stop) legs, reduce-only and OCO-linked, created when the entry fills (orders with `parent` and `leg`). Cancelling a partly filled entry keeps its legs.
+- OCO: a fill of one order reduces the other by the same quantity (`oco_group` = id of the first). Orders that are `reduce_only` are cancelled (`position_closed`) once the position is flat.
+- `time_in_force: "day"` orders expire at the end of the instrument's regular session (an order placed while the market is closed is valid for the next session); 24×7 instruments use midnight in the instrument's timezone. The server checks every 15 s; the expiry event carries the session-end time.
+- `PATCH` quantity is the new total and must exceed what has filled; `limit_price` only for limit/stop-limit, `stop_price` only for stop/stop-limit (not after a stop-limit triggered): otherwise `validation_failed` (`field: "order"`).
+
+## History
+
+| Request | Success |
+|---|---|
+| `GET /paper/accounts/{id}/fills?before&limit` | `200 { fills: [{ seq, time, fill }], next_before? }` |
+| `GET /paper/accounts/{id}/events?before&limit` | `200 { events: [PaperEventRecord], next_before? }` |
+
+Newest first, `limit` default 100, max 500. Pass `next_before` as `before` for the next (older) page; it is absent on the last page. Fills survive resets.
+
+The event log is the account's complete history (the server rebuilds accounts from it). Every record is `{ seq, time, event }` with `event.type` one of: `account_opened`, `config_changed`, `account_reset`, `balance_adjusted` (`amount` negative for withdrawals), `symbol_registered`, `order_accepted` (`order`), `order_modified`, `order_triggered`, `order_cancelled` (`reason`: `user`, `oco`, `expired`, `insufficient_margin`, `shorting_disabled`, `position_closed`, `liquidation`), `filled` (`fill`), `liquidated`. An order history UI folds `order_accepted` … `order_cancelled`/`filled` by `order_id`.
+
+## Real-time updates (WebSocket)
+
+The market WebSocket (`/api/v1/ws`, see [api-market.md](api-market.md#real-time-websocket-apiv1ws)) also carries paper account updates. After `auth`:
+
+```json
+→ { "op": "account_subscribe", "id": 1, "account": "0b8e…" }
+← { "type": "account_subscribed", "id": 1, "account": "0b8e…" }
+← { "type": "account", "account": { /* PaperAccount */ } }
+```
+
+Then, for as long as the socket lives:
+
+- `{ "type": "account_events", "account": "…", "events": [PaperEventRecord, …] }` whenever events are appended (order accepted, fill, cancel, deposit, …), oldest first; always followed by
+- `{ "type": "account", "account": PaperAccount }`: the full new state. While prices move without events, the state is also sent, at most once per second.
+- `{ "type": "account_deleted", "account": "…" }`: the subscription is gone.
+- `→ { "op": "account_unsubscribe", "id": 2, "account": "…" }` → `account_unsubscribed`, or `error` `not_subscribed`.
+
+Errors carry the account: `{ "type": "error", "id": 1, "code": "not_found", "message": "…", "account": "…" }` (unknown or foreign accounts). On `lagged` (a slow connection dropped updates) the server re-sends every subscribed account's state; reload events with `GET …/events` if the UI shows them. Account subscriptions do not count against the 100-symbol limit. Each user has at most 20 accounts.
+
+## Journal
+
+| Request | Success |
+|---|---|
+| `GET /journal/entries?account_id&symbol&tag&from&to&limit&offset` | `200 { entries: [JournalEntry], total }`, newest first |
+| `POST /journal/entries` `JournalEntryInput` | `201 JournalEntry` |
+| `GET /journal/entries/{id}` | `200 JournalEntry` |
+| `PUT /journal/entries/{id}` `JournalEntryInput` | `200 JournalEntry` (full replacement) |
+| `DELETE /journal/entries/{id}` | `204` |
+
+```json
+{ "id": "…", "account_id": "0b8e…", "fill_ids": [1, 2], "symbol": "BINANCE:BTCUSDT", "side": "long",
+  "title": "Breakout retest", "notes": "## Plan\n…", "tags": ["breakout", "btc"], "rating": 4,
+  "setup": "Bull flag", "mistakes": ["Moved stop"], "created_at": 1765400000000, "updated_at": 1765400000000 }
+```
+
+- Only `title` (1–200 characters) is required. `notes` is Markdown (up to 50 000 characters); render it on the client.
+- `fill_ids` need an `account_id` of yours and must exist in it (`validation_failed` lists the unknown ones). Without `symbol`/`side`, they default to the first referenced fill's symbol and direction (`buy` → `long`).
+- `tags`: up to 20, 1–40 characters, stored lower-case, duplicates dropped. `mistakes`: up to 20 labels, kept as typed. `setup`: up to 100 characters. `rating`: 1–5.
+- Filters: `account_id`, `symbol`, `tag` (case-insensitive), `from`/`to` on `created_at` (`[from, to)`). `limit` default 50, max 200; `offset` max 100 000; `total` counts all matches.
+- Deleting a paper account keeps its entries but clears `account_id` and `fill_ids`.
+- **Attachments/screenshots are not available yet** (TODO: open decision #4 in [roadmap.md](roadmap.md), storage backend not chosen).

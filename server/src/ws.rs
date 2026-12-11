@@ -11,8 +11,13 @@
 //!   the socket with code 4401.
 //! - **Subscriptions** are per symbol, each with any number of bar timeframes.
 //!   Trades and quotes of a symbol are sent once regardless of timeframes.
+//! - **Paper accounts** (`account_subscribe`) push the account's new events
+//!   and state; see `docs/api-paper.md`.
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use axum::{
     extract::{
@@ -24,6 +29,7 @@ use axum::{
 };
 use candela_market::Realtime;
 use candela_model::{Bar, BarAligner, Instrument, Quote, Symbol, Tick, Timeframe, TimestampMs};
+use candela_paper::EventRecord;
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::{broadcast, mpsc},
@@ -42,6 +48,7 @@ use crate::{
         live::{LiveBars, Seed, SeedKind},
         now_ms,
     },
+    paper::{AccountView, Push},
 };
 
 /// Time allowed for the first `auth` message.
@@ -84,6 +91,18 @@ pub enum ClientMessage {
     Ping {
         #[serde(default)]
         id: Option<u64>,
+    },
+    /// Start real-time updates of one of the user's paper accounts.
+    AccountSubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+        account: Uuid,
+    },
+    /// Stop updates of a paper account.
+    AccountUnsubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+        account: Uuid,
     },
 }
 
@@ -139,11 +158,34 @@ pub enum ServerMessage {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         symbol: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<Uuid>,
     },
     Pong {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u64>,
     },
+    AccountSubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+        account: Uuid,
+    },
+    AccountUnsubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+        account: Uuid,
+    },
+    /// The account's full state: right after `account_subscribed`, after
+    /// every change, and at most once per second while prices move.
+    Account { account: Box<AccountView> },
+    /// Events appended to the account's log, oldest first (always followed
+    /// by an `account` message with the new state).
+    AccountEvents {
+        account: Uuid,
+        events: Vec<EventRecord>,
+    },
+    /// The account was deleted; its subscription is gone.
+    AccountDeleted { account: Uuid },
 }
 
 impl ServerMessage {
@@ -153,6 +195,7 @@ impl ServerMessage {
             code,
             message: message.into(),
             symbol: None,
+            account: None,
         }
     }
 
@@ -178,6 +221,7 @@ impl ServerMessage {
             code: err.code(),
             message,
             symbol: Some(symbol.to_owned()),
+            account: None,
         }
     }
 }
@@ -241,6 +285,9 @@ struct Connection {
     next_sub: u64,
     events_tx: mpsc::Sender<(Symbol, u64, Forward)>,
     events_rx: mpsc::Receiver<(Symbol, u64, Forward)>,
+    /// Paper account updates of this user (after the first `account_subscribe`).
+    pushes: Option<broadcast::Receiver<Push>>,
+    accounts: HashSet<Uuid>,
 }
 
 /// Monotonic instant of a UTC expiry in seconds.
@@ -270,6 +317,8 @@ impl Connection {
             next_sub: 0,
             events_tx,
             events_rx,
+            pushes: None,
+            accounts: HashSet::new(),
         }
     }
 
@@ -321,6 +370,7 @@ impl Connection {
                     Some(Ok(_)) => Flow::Continue, // ping/pong are handled by axum
                 },
                 Some((symbol, id, fwd)) = self.events_rx.recv() => self.on_forward(symbol, id, fwd).await,
+                push = next_push(&mut self.pushes) => self.on_push(push).await,
                 () = tokio::time::sleep_until(self.deadline) => {
                     let (code, message) = if self.user.is_some() {
                         ("token_expired", "access token expired; reconnect")
@@ -400,7 +450,115 @@ impl Connection {
                 let reply = self.unsubscribe(id, &symbol, timeframe.as_deref());
                 self.send(&reply).await
             }
+            ClientMessage::AccountSubscribe { id, account } => {
+                self.account_subscribe(user, id, account).await
+            }
+            ClientMessage::AccountUnsubscribe { id, account } => {
+                let reply = if self.accounts.remove(&account) {
+                    ServerMessage::AccountUnsubscribed { id, account }
+                } else {
+                    ServerMessage::Error {
+                        id,
+                        code: "not_subscribed",
+                        message: "not subscribed".into(),
+                        symbol: None,
+                        account: Some(account),
+                    }
+                };
+                self.send(&reply).await
+            }
         }
+    }
+
+    async fn account_subscribe(&mut self, user: Uuid, id: Option<u64>, account: Uuid) -> Flow {
+        // Listen first, so no change between the snapshot and the first push is lost.
+        if self.pushes.is_none() {
+            self.pushes = Some(self.state.paper.subscribe_user(user));
+        }
+        match self.state.paper.view(user, account).await {
+            Ok(view) => {
+                self.accounts.insert(account);
+                if let Flow::Stop = self
+                    .send(&ServerMessage::AccountSubscribed { id, account })
+                    .await
+                {
+                    return Flow::Stop;
+                }
+                self.send(&ServerMessage::Account {
+                    account: Box::new(view),
+                })
+                .await
+            }
+            Err(err) => {
+                if let ApiError::Internal(e) = &err {
+                    tracing::error!(error = %format!("{e:#}"), "internal error on websocket");
+                }
+                self.send(&ServerMessage::Error {
+                    id,
+                    code: err.code(),
+                    message: err.to_string(),
+                    symbol: None,
+                    account: Some(account),
+                })
+                .await
+            }
+        }
+    }
+
+    async fn on_push(&mut self, push: Result<Push, broadcast::error::RecvError>) -> Flow {
+        let msg = match push {
+            Ok(Push::Events { account, events }) if self.accounts.contains(&account) => {
+                ServerMessage::AccountEvents {
+                    account,
+                    events: events.to_vec(),
+                }
+            }
+            Ok(Push::State(view)) if self.accounts.contains(&view.id) => ServerMessage::Account {
+                account: Box::new((*view).clone()),
+            },
+            Ok(Push::Deleted { account }) if self.accounts.remove(&account) => {
+                ServerMessage::AccountDeleted { account }
+            }
+            Ok(_) => return Flow::Continue,
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                // Events were lost: say so, then resend every account's state.
+                let lagged = ServerMessage::error(
+                    None,
+                    "lagged",
+                    format!(
+                        "{n} account updates dropped: the connection is too slow; reload events with GET /paper/accounts/{{id}}/events"
+                    ),
+                );
+                if let Flow::Stop = self.send(&lagged).await {
+                    return Flow::Stop;
+                }
+                let Some(user) = self.user else {
+                    return Flow::Continue;
+                };
+                let accounts: Vec<Uuid> = self.accounts.iter().copied().collect();
+                for account in accounts {
+                    match self.state.paper.view(user, account).await {
+                        Ok(view) => {
+                            let msg = ServerMessage::Account {
+                                account: Box::new(view),
+                            };
+                            if let Flow::Stop = self.send(&msg).await {
+                                return Flow::Stop;
+                            }
+                        }
+                        Err(_) => {
+                            self.accounts.remove(&account);
+                        }
+                    }
+                }
+                return Flow::Continue;
+            }
+            Err(broadcast::error::RecvError::Closed) => {
+                self.pushes = None;
+                return Flow::Continue;
+            }
+        };
+        self.send(&msg).await
     }
 
     async fn on_auth(&mut self, token: &str) -> Flow {
@@ -532,6 +690,7 @@ impl Connection {
             code: "not_subscribed",
             message: "not subscribed".into(),
             symbol: Some(raw_symbol.to_owned()),
+            account: None,
         };
         let Ok(symbol) = raw_symbol.parse::<Symbol>() else {
             return not_subscribed();
@@ -600,6 +759,7 @@ impl Connection {
                 code: "lagged",
                 message: format!("{n} updates dropped: the connection is too slow"),
                 symbol: Some(name),
+                account: None,
             },
             Forward::Closed => {
                 self.subs.remove(&symbol);
@@ -610,6 +770,16 @@ impl Connection {
             }
         };
         self.send(&msg).await
+    }
+}
+
+/// The next paper push, or never without a receiver.
+async fn next_push(
+    rx: &mut Option<broadcast::Receiver<Push>>,
+) -> Result<Push, broadcast::error::RecvError> {
+    match rx {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -710,6 +880,21 @@ mod tests {
         );
         let m: ClientMessage = serde_json::from_str(r#"{"op":"ping"}"#).unwrap();
         assert_eq!(m, ClientMessage::Ping { id: None });
+        let m: ClientMessage = serde_json::from_str(
+            r#"{"op":"account_subscribe","id":2,"account":"6f1c2a52-0f3e-4b39-9d2b-3f0f5b1c9a10"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            m,
+            ClientMessage::AccountSubscribe {
+                id: Some(2),
+                account: "6f1c2a52-0f3e-4b39-9d2b-3f0f5b1c9a10".parse().unwrap()
+            }
+        );
+        assert!(
+            serde_json::from_str::<ClientMessage>(r#"{"op":"account_unsubscribe","account":"x"}"#)
+                .is_err()
+        );
         assert!(serde_json::from_str::<ClientMessage>(r#"{"op":"nope"}"#).is_err());
         assert!(serde_json::from_str::<ClientMessage>(r#"{"op":"subscribe"}"#).is_err());
     }
@@ -774,6 +959,29 @@ mod tests {
         assert_eq!(
             json(ServerMessage::Pong { id: None }),
             json!({"type": "pong"})
+        );
+        let account: Uuid = "6f1c2a52-0f3e-4b39-9d2b-3f0f5b1c9a10".parse().unwrap();
+        assert_eq!(
+            json(ServerMessage::AccountEvents {
+                account,
+                events: vec![EventRecord {
+                    seq: 3,
+                    time: 5,
+                    event: candela_paper::Event::OrderTriggered {
+                        order_id: candela_paper::OrderId(1)
+                    },
+                }],
+            }),
+            json!({"type": "account_events", "account": account,
+                   "events": [{"seq": 3, "time": 5, "event": {"type": "order_triggered", "order_id": 1}}]})
+        );
+        assert_eq!(
+            json(ServerMessage::AccountDeleted { account }),
+            json!({"type": "account_deleted", "account": account})
+        );
+        assert_eq!(
+            json(ServerMessage::AccountSubscribed { id: None, account }),
+            json!({"type": "account_subscribed", "account": account})
         );
         assert_eq!(
             json(ServerMessage::Quote {

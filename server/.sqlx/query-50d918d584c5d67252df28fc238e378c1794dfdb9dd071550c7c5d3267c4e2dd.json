@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE journal_entries SET fill_ids = '{}' WHERE account_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50d918d584c5d67252df28fc238e378c1794dfdb9dd071550c7c5d3267c4e2dd"
+}
