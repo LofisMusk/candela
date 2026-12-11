@@ -284,3 +284,87 @@ runStrategy(source: string, inputsJson: string, flatBars: Float64Array, contextJ
 ```
 
 Compile errors, a script that is not a `strategy()`, and runtime errors (with `barIndex`) come back as `ok: false`; only malformed JSON or a bar array whose length is not a multiple of 6 throws. Definitions of every metric: [docs/pine.md](../docs/pine.md#strategy-tester-report).
+
+### TypeScript contract: trading overlays
+
+Bindings in `src/trading.rs` (JSON conversions unit-tested natively). Coordinates are CSS pixels, times UTC milliseconds, prices and quantities plain `number`s (convert the paper API's decimal strings with `Number(...)`). The chart never talks to the server: it draws what the host sets and reports what the user did.
+
+```ts
+interface TradingLineJson {
+  id: string;                         // unique, non-empty; echoed in events (order id, or e.g. "pos:BTCUSDT")
+  kind: "position" | "order" | "takeProfit" | "stopLoss";
+  side: "buy" | "sell";               // position: buy = long, sell = short
+  price: number;                      // position: average price
+  qty: number;
+  label?: string;                     // replaces the type text: default LONG/SHORT, BUY/SELL, TP, SL (e.g. "BUY LMT")
+  pnl?: number | null;                // unrealised P&L in the account currency, shown with 2 decimals
+  draggable?: boolean;                // default false. Orders/legs: drag moves the line. Positions: drag creates TP/SL
+  cancellable?: boolean;              // default false. Shows a "×" (cancel the order / close the position)
+}
+type TradingLineEvent =
+  | { type: "move"; id: string; price: number }                 // snapped to the tick size
+  | { type: "cancel"; id: string }
+  | { type: "createBracket"; id: string; kind: "takeProfit" | "stopLoss"; price: number };
+interface TradeMarkerJson {
+  time: number;                       // bar time (integer UTC ms)
+  price: number;                      // fill price (connecting lines)
+  side: "buy" | "sell";               // buy: arrow below the bar, sell: above
+  kind: "entry" | "exit";
+  label?: string;                     // default ""
+  qty?: number;                       // default 0 (hidden); shown as +qty / -qty
+}
+
+// CandelaChart
+setTradingLines(json: string): void;          // TradingLineJson[] (or { lines }); throws for invalid entries, nothing changes
+tradingLines(): TradingLineJson[];            // as last set; a moved line keeps its new price until the next set
+takeTradingLineEvents(): TradingLineEvent[];  // take semantics, oldest first; [] when nothing happened. Poll per frame
+setTickSize(tick?: number | null): void;      // snapping; unset = setScriptContext's mintick, else the price precision
+tickSize(): number;
+tradingLineAt(x: number, y: number): string | undefined;   // e.g. a context menu on right click
+setTradeMarkers(json: string): void;          // TradeMarkerJson[] (or { markers }); throws for invalid entries
+clearTradeMarkers(): void;
+setTradeMarkerConnectors(on: boolean): void;  // thin lines entry -> exit (FIFO pairing), on by default
+tradeMarkerConnectors(): boolean;
+
+// free function: the strategy report's fills (or the whole report) -> TradeMarkerJson[]
+// (entry if the fill grows or reverses the position, else exit; label = comment, else the order id)
+tradeMarkersFromFills(json: string): TradeMarkerJson[];
+```
+
+Behaviour the host relies on:
+- **Confirm by setting.** After an event, carry it out (PATCH/DELETE/POST on the paper API) and call `setTradingLines` with the account state. Whatever is set wins: a move the host does not confirm snaps back on the next set. A moved line stays at its new price locally until then, so a host that re-sets lines on every P&L tick should put the requested price into its own state (optimistically) to avoid a flicker while the request is in flight.
+- Re-setting lines during a drag (P&L ticks) is fine: the drag continues on the line with the same id, and ends silently if the line is gone (e.g. it filled).
+- Positions never move. Dragging a draggable position (line or label) previews a take profit or stop loss by direction (long: up = TP, down = SL; short: the reverse) and reports `createBracket` on release; the host creates or updates the bracket legs.
+- `cancel` on a position means "close it"; on an order or leg, "cancel it".
+- Routing: an active drawing tool, a drawing being created and `Shift` (measure) take a press first; otherwise a line, label or "×" under the pointer wins over drawings and panning. On touch the "×" and labels react directly (44 px targets); the bare line needs a long press, so swipes across it still pan. `Esc` ends a drag without an event. `cursorAt` returns `"ns-resize"` over draggable lines and labels and while dragging, `"pointer"` over a "×".
+- Markers follow `setDrawingsHidden` (hide all); lines do not (send `[]` to hide them). Lines outside the visible price range are not drawn and do not extend the auto-scale.
+
+```ts
+chart.setTickSize(Number(instrument.tickSize));
+const toLines = (acct: PaperAccount): TradingLineJson[] => [
+  ...acct.positions.filter(p => p.symbol === symbol).map(p => ({
+    id: `pos:${p.symbol}`, kind: "position", side: Number(p.quantity) > 0 ? "buy" : "sell",
+    price: Number(p.avg_price), qty: Math.abs(Number(p.quantity)), pnl: Number(p.unrealized_pnl),
+    draggable: true, cancellable: true })),
+  ...acct.orders.filter(o => o.symbol === symbol && o.status === "open").map(o => ({
+    id: o.id, kind: o.leg === "take_profit" ? "takeProfit" : o.leg === "stop_loss" ? "stopLoss" : "order",
+    side: o.side, price: Number(o.kind.limit_price ?? o.kind.stop_price), qty: Number(o.quantity),
+    label: o.leg ? undefined : `${o.side.toUpperCase()} ${o.kind.type === "limit" ? "LMT" : "STP"}`,
+    draggable: true, cancellable: true })),
+];
+ws.onAccount = acct => chart.setTradingLines(JSON.stringify(toLines(acct)));
+const frame = (t: number) => {
+  chart.tick(t); chart.render();
+  for (const e of chart.takeTradingLineEvents()) {
+    if (e.type === "move") api.patchOrder(e.id, priceField(e.id, e.price));
+    else if (e.type === "cancel") e.id.startsWith("pos:") ? api.closePosition(symbol) : api.cancelOrder(e.id);
+    else api.setBracket(symbol, e.kind, e.price);
+  }
+  requestAnimationFrame(frame);
+};
+// Strategy Tester
+const run = runStrategy(source, "", bars, context);
+if (run.ok) chart.setTradeMarkers(JSON.stringify(tradeMarkersFromFills(JSON.stringify(run.report.fills))));
+```
+
+(Field names of `PaperAccount` above are illustrative; see [docs/api-paper.md](../docs/api-paper.md) for the real shapes.)
