@@ -3,6 +3,11 @@ import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import DrawingSheet from "../drawings/DrawingSheet";
+import StyleBar from "../drawings/StyleBar";
+import TextEditor from "../drawings/TextEditor";
+import { activeTool, pickTool, textEditId } from "../drawings/store";
+import { toolInfo } from "../drawings/tools";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog from "../pine/IndicatorsDialog";
@@ -53,6 +58,7 @@ export default function MobileShell() {
   const [indicatorMenu, setIndicatorMenu] = createSignal<string>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
   const [scripts, setScripts] = createSignal(false);
+  const [drawSheet, setDrawSheet] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
 
@@ -85,6 +91,15 @@ export default function MobileShell() {
               <button
                 type="button"
                 class="ms-btn"
+                classList={{ "ms-on": activeTool() !== null }}
+                aria-label="Drawing tools"
+                onClick={() => setDrawSheet(true)}
+              >
+                <Icon name="pencil" />
+              </button>
+              <button
+                type="button"
+                class="ms-btn"
                 aria-label="Indicators"
                 onClick={() => setIndicators(true)}
               >
@@ -97,6 +112,22 @@ export default function MobileShell() {
           </Show>
           <main class="ms-chart">
             <ChartView onIndicatorTap={(uid) => setIndicatorMenu(uid)} />
+            <Show when={activeTool()}>
+              {(t) => (
+                <div class="ms-tool-chip" role="status">
+                  <Icon name={toolInfo(t())?.icon ?? "pencil"} size={16} />
+                  <span>{toolInfo(t())?.label}</span>
+                  <button
+                    type="button"
+                    aria-label="Stop drawing"
+                    onClick={() => pickTool(null)}
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </div>
+              )}
+            </Show>
+            <StyleBar touch />
           </main>
         </Match>
 
@@ -233,6 +264,10 @@ export default function MobileShell() {
           />
         )}
       </Show>
+      <Show when={drawSheet()}>
+        <DrawingSheet onClose={() => setDrawSheet(false)} />
+      </Show>
+      <Show when={textEditId()}>{(id) => <TextEditor sheet id={id()} />}</Show>
       <Show when={scripts()}>
         <ScriptsScreen
           onClose={() => setScripts(false)}

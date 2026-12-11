@@ -1,0 +1,249 @@
+// Desktop left toolbar: cursor, tool groups with flyouts (last-used tool
+// remembered), magnet, stay in drawing mode, lock all, hide all, remove all.
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import Icon, { type IconName } from "../ui/Icon";
+import { Confirm } from "../ui/Modal";
+import {
+  activeTool,
+  drawingCount,
+  drawingPrefs,
+  pickTool,
+  removeAllDrawings,
+  setMagnetMode,
+  toggleHideAll,
+  toggleLockAll,
+  toggleMagnet,
+  toggleStay,
+} from "./store";
+import { TOOL_GROUPS, shortcutLabel, type ToolGroup } from "./tools";
+import type { MagnetMode } from "./types";
+import "./drawings.css";
+
+const isApple =
+  /Mac|iPhone|iPad/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
+
+function Btn(props: {
+  icon: IconName;
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  pressed?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      class="ds-btn"
+      classList={{ active: props.active }}
+      aria-label={props.label}
+      aria-pressed={props.pressed}
+      title={props.disabled ? `${props.label} (not available yet)` : props.label}
+      disabled={props.disabled}
+      onClick={() => props.onClick?.()}
+    >
+      <Icon name={props.icon} />
+    </button>
+  );
+}
+
+const MAGNETS: { mode: MagnetMode; label: string }[] = [
+  { mode: "weak", label: "Weak magnet" },
+  { mode: "strong", label: "Strong magnet" },
+];
+
+export default function DrawingToolbar() {
+  const [flyout, setFlyout] = createSignal<string>();
+  const [confirmRemove, setConfirmRemove] = createSignal(false);
+  let nav!: HTMLElement;
+
+  onMount(() => {
+    const down = (e: PointerEvent) => {
+      if (flyout() && !nav.contains(e.target as Node)) setFlyout(undefined);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && flyout()) setFlyout(undefined);
+    };
+    document.addEventListener("pointerdown", down);
+    document.addEventListener("keydown", key);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", down);
+      document.removeEventListener("keydown", key);
+    });
+  });
+
+  const current = (g: ToolGroup) => {
+    const t = activeTool();
+    const inGroup = g.tools.find((x) => x.tool === t);
+    if (inGroup) return inGroup;
+    const last = drawingPrefs().last[g.id];
+    return g.tools.find((x) => x.tool === last) ?? g.tools[0]!;
+  };
+
+  const tip = (label: string, shortcut?: string) =>
+    shortcut ? `${label} (${shortcutLabel(shortcut, isApple)})` : label;
+
+  return (
+    <nav class="ds-left" aria-label="Drawing tools" ref={nav}>
+      <Btn
+        icon="cursor"
+        label="Cursor"
+        active={activeTool() === null}
+        pressed={activeTool() === null}
+        onClick={() => pickTool(null)}
+      />
+      <For each={TOOL_GROUPS}>
+        {(g) => {
+          const info = () => current(g);
+          const on = () => g.tools.some((t) => t.tool === activeTool());
+          return (
+            <div class="dt-group">
+              <button
+                type="button"
+                class="ds-btn"
+                classList={{ active: on() }}
+                aria-pressed={on()}
+                aria-label={info().label}
+                title={tip(info().label, info().shortcut)}
+                onClick={() => {
+                  setFlyout(undefined);
+                  pickTool(on() ? null : info().tool);
+                }}
+                onContextMenu={(e) => {
+                  if (g.tools.length < 2) return;
+                  e.preventDefault();
+                  setFlyout(flyout() === g.id ? undefined : g.id);
+                }}
+              >
+                <Icon name={info().icon} />
+              </button>
+              <Show when={g.tools.length > 1}>
+                <button
+                  type="button"
+                  class="dt-more"
+                  aria-label={`More ${g.label.toLowerCase()}`}
+                  aria-expanded={flyout() === g.id}
+                  onClick={() => setFlyout(flyout() === g.id ? undefined : g.id)}
+                >
+                  <Icon name="corner" size={10} />
+                </button>
+              </Show>
+              <Show when={flyout() === g.id}>
+                <div class="dt-flyout" role="menu" aria-label={g.label}>
+                  <For each={g.tools}>
+                    {(t) => (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={activeTool() === t.tool}
+                        classList={{ active: activeTool() === t.tool }}
+                        onClick={() => {
+                          setFlyout(undefined);
+                          pickTool(t.tool);
+                        }}
+                      >
+                        <Icon name={t.icon} />
+                        <span>{t.label}</span>
+                        <span class="dt-key">
+                          {t.shortcut ? shortcutLabel(t.shortcut, isApple) : ""}
+                        </span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          );
+        }}
+      </For>
+      <Btn icon="pattern" label="Patterns" disabled />
+      <Btn icon="position" label="Long / short position" disabled />
+      <Btn icon="zoom" label="Zoom in" disabled />
+      <span class="ds-hsep" />
+      <div class="dt-group">
+        <Btn
+          icon="magnet"
+          label={
+            drawingPrefs().magnet === "off"
+              ? `Magnet (hold ${isApple ? "⌘" : "Ctrl"} to toggle while drawing)`
+              : `${drawingPrefs().magnet === "strong" ? "Strong" : "Weak"} magnet on`
+          }
+          active={drawingPrefs().magnet !== "off"}
+          pressed={drawingPrefs().magnet !== "off"}
+          onClick={toggleMagnet}
+        />
+        <button
+          type="button"
+          class="dt-more"
+          aria-label="Magnet mode"
+          aria-expanded={flyout() === "magnet"}
+          onClick={() => setFlyout(flyout() === "magnet" ? undefined : "magnet")}
+        >
+          <Icon name="corner" size={10} />
+        </button>
+        <Show when={flyout() === "magnet"}>
+          <div class="dt-flyout" role="menu" aria-label="Magnet">
+            <For each={MAGNETS}>
+              {(m) => (
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={drawingPrefs().magnet === m.mode}
+                  classList={{ active: drawingPrefs().magnet === m.mode }}
+                  onClick={() => {
+                    setFlyout(undefined);
+                    setMagnetMode(m.mode);
+                  }}
+                >
+                  <Icon name="magnet" />
+                  <span>{m.label}</span>
+                  <span class="dt-key" />
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+      </div>
+      <Btn
+        icon="stay"
+        label="Stay in drawing mode"
+        active={drawingPrefs().stay}
+        pressed={drawingPrefs().stay}
+        onClick={toggleStay}
+      />
+      <Btn
+        icon={drawingPrefs().locked ? "lock" : "unlock"}
+        label={drawingPrefs().locked ? "Unlock all drawings" : "Lock all drawings"}
+        active={drawingPrefs().locked}
+        pressed={drawingPrefs().locked}
+        onClick={toggleLockAll}
+      />
+      <Btn
+        icon={drawingPrefs().hidden ? "eye-off" : "eye"}
+        label={`${drawingPrefs().hidden ? "Show" : "Hide"} all drawings (${shortcutLabel("Mod+Alt+H", isApple)})`}
+        active={drawingPrefs().hidden}
+        pressed={drawingPrefs().hidden}
+        onClick={toggleHideAll}
+      />
+      <span class="ds-hsep" />
+      <Btn
+        icon="trash"
+        label="Remove all drawings"
+        disabled={drawingCount() === 0}
+        onClick={() => setConfirmRemove(true)}
+      />
+      <Show when={confirmRemove()}>
+        <Confirm
+          title="Remove drawings"
+          message={<p>Remove all {drawingCount()} drawings on this symbol?</p>}
+          confirm="Remove"
+          danger
+          onConfirm={() => {
+            removeAllDrawings();
+            setConfirmRemove(false);
+          }}
+          onClose={() => setConfirmRemove(false)}
+        />
+      </Show>
+    </nav>
+  );
+}

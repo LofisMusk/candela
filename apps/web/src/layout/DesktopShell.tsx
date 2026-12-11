@@ -14,6 +14,10 @@ import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import DrawingToolbar from "../drawings/DrawingToolbar";
+import StyleBar from "../drawings/StyleBar";
+import TextEditor from "../drawings/TextEditor";
+import { drawingKey, textEditId } from "../drawings/store";
 import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
@@ -199,7 +203,20 @@ export default function DesktopShell() {
         else showEditor();
         return;
       }
-      if (search() || indicators() || settingsFor()) return;
+      if (search() || indicators() || settingsFor() || textEditId()) return;
+      // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
+      // chart canvas does not have focus; on the canvas the engine got them already.
+      if (
+        !e.defaultPrevented &&
+        !inField &&
+        !t?.isContentEditable &&
+        !(t instanceof HTMLButtonElement && e.key === "Escape") &&
+        (e.altKey || e.key === "Delete" || e.key === "Backspace" || e.key === "Escape") &&
+        drawingKey(e)
+      ) {
+        e.preventDefault();
+        return;
+      }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (t && (t.isContentEditable || inField)) return;
       if (intervalInput() !== null) {
@@ -352,23 +369,7 @@ export default function DesktopShell() {
         <ToolButton icon="camera" label="Screenshot" disabled />
       </header>
 
-      <nav class="ds-left" aria-label="Drawing tools">
-        <ToolButton icon="cross" label="Cross" active />
-        <ToolButton icon="trend" label="Trend line" disabled />
-        <ToolButton icon="fib" label="Fib retracement" disabled />
-        <ToolButton icon="pattern" label="Patterns" disabled />
-        <ToolButton icon="rect" label="Shapes" disabled />
-        <ToolButton icon="text" label="Text" disabled />
-        <ToolButton icon="position" label="Long / short position" disabled />
-        <ToolButton icon="ruler" label="Measure" disabled />
-        <ToolButton icon="zoom" label="Zoom in" disabled />
-        <span class="ds-hsep" />
-        <ToolButton icon="magnet" label="Magnet" disabled />
-        <ToolButton icon="lock" label="Lock drawings" disabled />
-        <ToolButton icon="eye" label="Hide drawings" disabled />
-        <span class="ds-hsep" />
-        <ToolButton icon="trash" label="Remove drawings" disabled />
-      </nav>
+      <DrawingToolbar />
 
       <main class="ds-center" ref={center} aria-label="Chart">
         <div class="ds-chart">
@@ -378,6 +379,7 @@ export default function DesktopShell() {
               setIndicatorMenu({ uid, x, y });
             }}
           />
+          <StyleBar />
           <Show when={intervalInput() !== null}>
             <div class="ds-interval" role="status">
               <span class="muted">Interval</span>
@@ -531,6 +533,8 @@ export default function DesktopShell() {
           <IndicatorSettings uid={uid()} onClose={() => setSettingsFor(undefined)} />
         )}
       </Show>
+
+      <Show when={textEditId()}>{(id) => <TextEditor id={id()} />}</Show>
 
       <Show when={search()}>
         {(s) => (
