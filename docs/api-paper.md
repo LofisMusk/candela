@@ -132,4 +132,4 @@ Errors carry the account: `{ "type": "error", "id": 1, "code": "not_found", "mes
 - `tags`: up to 20, 1–40 characters, stored lower-case, duplicates dropped. `mistakes`: up to 20 labels, kept as typed. `setup`: up to 100 characters. `rating`: 1–5.
 - Filters: `account_id`, `symbol`, `tag` (case-insensitive), `from`/`to` on `created_at` (`[from, to)`). `limit` default 50, max 200; `offset` max 100 000; `total` counts all matches.
 - Deleting a paper account keeps its entries but clears `account_id` and `fill_ids`.
-- **Attachments/screenshots are not available yet** (TODO: open decision #4 in [roadmap.md](roadmap.md), storage backend not chosen).
+- **Attachments/screenshots are not available yet** (TODO: they will be stored on the server's local disk volume, see [roadmap.md](roadmap.md)).

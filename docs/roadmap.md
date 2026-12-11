@@ -31,7 +31,8 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 
 ### M2: Trading
 - [x] `paper`: accounts, market/limit/stop orders, brackets (TP/SL), commission models, leverage and margin, liquidation (tiered commissions, margin-call warnings and FX conversion still open, see [crates/paper/AGENTS.md](../crates/paper/AGENTS.md#status))
-- [x] `server`: paper API + journal API (journal attachments wait for open decision #4); client contract in [api-paper.md](api-paper.md)
+- [x] `server`: paper API + journal API; client contract in [api-paper.md](api-paper.md)
+- [ ] `server`: journal attachments (screenshots) stored on a local disk volume
 - [ ] `pine`: `strategy.*` + strategy tester report
 - [x] `chart`: drawings (trend line, ray, extended line, horizontal line/ray, vertical line, fib retracement, rectangle, text, measure) with magnet, angle constraint, lock/hide, touch; JSON format and `candela-wasm` drawing API
 - [ ] Drawings: web toolbar and storage, server sync
@@ -58,7 +59,6 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | # | Question | Context |
 |---|---|---|
 | 2 | Linux chart surface approach (texture via GdkTexture vs. GtkGLArea) | Spike in the `chart` workstream. |
-| 4 | Journal attachment storage: local disk volume only, or optional S3-compatible | Server journal session. |
 | 6 | Windows distribution: MSIX + App Installer (auto-update) vs. Velopack-style installer | Windows workstream; signing affects SmartScreen. |
 | 7 | Docker Hub namespace, once Docker Hub publishing is wanted | Owner picked GHCR-only for now. |
 
@@ -80,6 +80,7 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | Registration | Open by default (`CANDELA_REGISTRATION=open`) with email verification; `closed` disables sign-up. No invite mode and no admin role for now (owner, Dec 2026) (was open decision #3) |
 | Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
 | v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Finnhub, Twelve Data later (was open decision #5) |
+| Journal attachments | Stored on a local disk volume only (a directory mounted into the server container, backed up with the database); no S3-compatible storage for now (owner, Dec 2026) (was open decision #4) |
 | GitHub Actions versions | Keep the versions currently pinned in the workflows; Dependabot bump PRs were declined by the owner |
 | Pine: numeric semantics | `int / int` always yields `float` (v6 manual); division or `%` by zero yields `na`; comparisons with `na` are `false`; `bool` is never `na`. Provisional (overnight), confirm with owner |
 | Pine: qualifiers | Variables reassigned with `:=` anywhere are `series`; `ta.*` lengths must be `simple int` (no series lengths yet). Provisional (overnight), confirm with owner |
@@ -121,4 +122,4 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | Server: paper accounts | The engine's event log in PostgreSQL is the only source of truth (no snapshots yet); every account is loaded into memory at startup and rebuilt with `Engine::restore`; one server process per database. At most 20 accounts per user, names unique per user (case-insensitive), currency 1–10 characters `A-Z0-9`. Fills come from the trades of the gateway stream the user would see (own Alpaca keys or the Yahoo fallback); last prices are not stored, so after a restart positions are valued at their average price until the next trade. Contract multiplier 1 (the gateway has none yet). Provisional (overnight), confirm with owner |
 | Server: day orders | A day order expires at the end of the first regular session of its instrument that ends after it was placed (placed while closed: valid for the next session); 24×7 instruments expire at midnight in the instrument's timezone; checked every 15 s. Provisional (overnight), confirm with owner |
 | Server: paper real-time | Opt-in per account on the market WebSocket (`account_subscribe`); the server pushes the new events (`account_events`) and then the full account state (`account`); price moves alone push the state at most once per second. Provisional (overnight), confirm with owner |
-| Server: journal | Entries: title (required), Markdown notes, symbol, side `long`/`short`, tags (lower-cased), 1–5 rating, one setup label, mistake labels, optional paper account + fill ids (validated; symbol/side default to the first fill's). `PUT` replaces an entry; list is newest first with `limit`/`offset` and a `total`; deleting a paper account keeps its entries but clears the account and fill references. No attachments until open decision #4. Provisional (overnight), confirm with owner |
+| Server: journal | Entries: title (required), Markdown notes, symbol, side `long`/`short`, tags (lower-cased), 1–5 rating, one setup label, mistake labels, optional paper account + fill ids (validated; symbol/side default to the first fill's). `PUT` replaces an entry; list is newest first with `limit`/`offset` and a `total`; deleting a paper account keeps its entries but clears the account and fill references. Attachments: see "Journal attachments" (not built yet). Provisional (overnight), confirm with owner |
