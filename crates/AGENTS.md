@@ -132,3 +132,88 @@ canvas.addEventListener("click", e => {
   if (id !== undefined) openIndicatorMenu(chart.indicators().find(i => i.id === id)!);
 });
 ```
+
+### TypeScript contract: drawings
+
+Bindings in `src/drawings.rs` (JSON conversions unit-tested natively). Coordinates are CSS pixels, times UTC milliseconds, colours `"#RRGGBBAA"`. One drawing is one self-contained JSON object; store it as-is (localStorage now; a later server endpoint can keep it as an opaque JSON column keyed by user, symbol and `id`). Drawings belong to a **symbol**: call `setDrawings` with that symbol's list after switching symbols (timeframe changes keep them).
+
+```ts
+type DrawingKind = "trend_line" | "ray" | "extended_line" | "horizontal_line" | "horizontal_ray"
+  | "vertical_line" | "fib_retracement" | "rectangle" | "text";
+type DrawingTool = DrawingKind | "measure";                 // measure is transient, never saved
+interface DrawingPoint { time: number; price: number }     // time: integer UTC ms (bar open time, or extrapolated)
+interface FibLevel { value: number; color?: string; visible?: boolean }   // value 0 = 2nd point, 1 = 1st point
+interface DrawingStyle {                                    // every field optional when writing
+  color?: string;               // absent = theme accent (follows the theme)
+  width?: number;               // logical px, default 1 (clamped 0.5..10)
+  lineStyle?: "solid" | "dashed" | "dotted";
+  extendLeft?: boolean;         // past the first point (fib/rectangle: to the left edge)
+  extendRight?: boolean;        // past the second point (fib/rectangle: to the right edge)
+  fillColor?: string;           // rectangle; absent = color at 20 %
+  text?: string;                // text note, lines separated by "\n"
+  fontSize?: number;            // text note, default 14 (clamped 6..72)
+  levels?: FibLevel[];          // absent = 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1
+  hideLabels?: boolean;         // fib level labels
+}
+interface DrawingJson {
+  version: 1;                   // format version; absent on input = 1, newer = refused (skipped)
+  id: string;                   // host-chosen, or generated "<prefix><n>" when empty/absent
+  kind: DrawingKind;
+  points: DrawingPoint[];       // 1 point (horizontal_line/ray, vertical_line, text) or 2
+  style: DrawingStyle;
+  locked: boolean;              // selectable, not movable or deletable with the keyboard
+  visible: boolean;
+}
+interface DrawingChanges { created: string[]; updated: string[]; removed: string[]; tool: boolean; selection: boolean; hidden: boolean }
+interface Measurement {
+  from: DrawingPoint; to: DrawingPoint; priceChange: number;
+  percent: number | null; bars: number; durationMs: number; active: boolean;
+}
+
+// CandelaChart
+setDrawingTool(tool: DrawingTool | null): void;   // throws for unknown names
+drawingTool(): DrawingTool | undefined;           // undefined = cursor
+setMagnet(mode: "off" | "weak" | "strong"): void; magnet(): string;
+setStayInDrawingMode(stay: boolean): void;
+setDrawingsHidden(hidden: boolean): void; drawingsHidden(): boolean;
+setDrawingsLocked(locked: boolean): void; drawingsLocked(): boolean;
+setDrawingIdPrefix(prefix: string): void;         // e.g. crypto.randomUUID().slice(0, 8) + "-"
+drawings(): DrawingJson[];
+setDrawings(json: string): { loaded: number; skipped: { index: number; id?: string; error: string }[] };
+addDrawing(json: string): string;                 // upsert by id; returns the id
+updateDrawing(id: string, patchJson: string): boolean;   // JSON merge patch; false = unknown id
+removeDrawing(id: string): boolean;
+selectedDrawing(): string | undefined; selectDrawing(id: string | null): void;
+deleteSelectedDrawing(): boolean;                 // toolbar trash button; false if none or locked
+drawingAt(x: number, y: number): string | undefined;      // e.g. context menu on right click
+takeDrawingChanges(): DrawingChanges | undefined; // take semantics, user changes only; poll per frame
+measurement(): Measurement | undefined;
+cancelDrawing(): boolean;                         // what Esc does
+// pointerDown/pointerMove/pointerUp take optional trailing (shiftKey, ctrlKey, altKey, metaKey):
+// Shift constrains angles / moves, Mod (Ctrl, ⌘ with setAppleKeymap) toggles the magnet.
+// key() also handles Delete/Backspace and the tool shortcuts (Alt+T/H/J/V/F, Alt+Shift+R, Mod+Alt+H).
+```
+
+Behaviour the host relies on:
+- Only **user** actions are reported by `takeDrawingChanges` (created by a tool, moved/edited by dragging, deleted with the keyboard); `setDrawings`/`addDrawing`/`updateDrawing`/`removeDrawing` are not echoed back. Within one poll, created-then-updated is `created`, created-then-removed is nothing. `tool: true` means the chart switched the tool itself (back to the cursor after a drawing, `Esc`, or a shortcut such as `Alt+T`): re-read `drawingTool()` to update the toolbar. `hidden: true`: `Mod+Alt+H` toggled hide-all; re-read `drawingsHidden()`. `selection: true`: re-read `selectedDrawing()` (e.g. to show the floating style bar).
+- `setDrawings` never throws for bad entries; keep the raw JSON of `skipped` ones (written by a newer app) so they are not lost on the next save.
+- A new `text` drawing has the text `"Text"`; open an editor when it appears in `created` and write the text with `updateDrawing(id, JSON.stringify({ style: { text } }))`.
+- `cursorAt` returns `"pointer"` over a drawing, `"move"` over a handle or while dragging, `"crosshair"` while a tool is active.
+
+```ts
+chart.setDrawingIdPrefix(crypto.randomUUID().slice(0, 8) + "-");
+chart.setDrawings(localStorage.getItem(`candela.drawings.v1.${symbol}`) ?? "[]");
+toolbar.onPick = tool => chart.setDrawingTool(tool);            // null = cursor
+const frame = (t: number) => {
+  chart.tick(t); chart.render();
+  const ch = chart.takeDrawingChanges();
+  if (ch) {
+    if (ch.created.length || ch.updated.length || ch.removed.length)
+      localStorage.setItem(`candela.drawings.v1.${symbol}`, JSON.stringify(chart.drawings()));
+    if (ch.tool) toolbar.setActive(chart.drawingTool() ?? null);
+    if (ch.selection) styleBar.show(chart.selectedDrawing());
+  }
+  requestAnimationFrame(frame);
+};
+styleBar.onColor = (id, color) => chart.updateDrawing(id, JSON.stringify({ style: { color } }));
+```

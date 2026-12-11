@@ -4,6 +4,10 @@
 //! key (on the web derive it from `KeyboardEvent.code`, because `Alt+R` on macOS produces
 //! `®` in `KeyboardEvent.key`). Rebinding (stored on the server) is not implemented yet.
 //!
+//! Drawing tools: `Alt+T` trend line, `Alt+H` horizontal line, `Alt+J` horizontal ray,
+//! `Alt+V` vertical line, `Alt+F` fib retracement, `Alt+Shift+R` rectangle; `Delete` /
+//! `Backspace` delete the selected drawing; `Mod+Alt+H` hides all drawings.
+//!
 //! Verification against current platform conventions (per keybindings.md): the bindings
 //! below follow the table in keybindings.md and have not been re-verified yet.
 
@@ -20,9 +24,15 @@ pub enum Key {
     ArrowDown,
     /// Escape.
     Escape,
+    /// Delete (forward delete).
+    Delete,
+    /// Backspace.
+    Backspace,
     /// A character key, lowercase and unmodified.
     Character(char),
 }
+
+use crate::drawings::{DrawingKind, ToolKind};
 
 /// Modifier keys held during an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -48,7 +58,7 @@ impl Modifiers {
     }
 }
 
-/// A chart navigation action triggered by a shortcut.
+/// A chart action triggered by a shortcut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     /// Scroll towards older bars (`←`).
@@ -69,8 +79,14 @@ pub enum Action {
     ToggleLog,
     /// Toggle the percent scale (`Alt+P`).
     TogglePercent,
-    /// Hide the crosshair / cancel (`Esc`).
+    /// Cancel a drawing, the measure tool or the selection, else hide the crosshair (`Esc`).
     Cancel,
+    /// Delete the selected drawing (`Delete` / `Backspace`).
+    DeleteDrawing,
+    /// Pick a drawing tool (`Alt+T`, `Alt+H`, ...).
+    SelectTool(ToolKind),
+    /// Hide or show all drawings (`Mod+Alt+H`, tentative).
+    ToggleDrawingsHidden,
 }
 
 /// The action bound to `key` with `mods`, if any. `apple` selects ⌘ as `Mod`.
@@ -89,13 +105,40 @@ pub fn action_for(key: Key, mods: Modifiers, apple: bool) -> Option<Action> {
         Key::ArrowUp if primary_only => Some(Action::ZoomIn),
         Key::ArrowDown if primary_only => Some(Action::ZoomOut),
         Key::Escape if mods.none() => Some(Action::Cancel),
-        Key::Character(c) if alt_only => match c.to_ascii_lowercase() {
-            'r' => Some(Action::ResetView),
-            'i' => Some(Action::ToggleInvert),
-            'l' => Some(Action::ToggleLog),
-            'p' => Some(Action::TogglePercent),
-            _ => None,
-        },
+        Key::Delete | Key::Backspace if mods.none() => Some(Action::DeleteDrawing),
+        Key::Character(c) if alt_only => {
+            let draw = |k| Some(Action::SelectTool(ToolKind::Draw(k)));
+            match c.to_ascii_lowercase() {
+                'r' => Some(Action::ResetView),
+                'i' => Some(Action::ToggleInvert),
+                'l' => Some(Action::ToggleLog),
+                'p' => Some(Action::TogglePercent),
+                't' => draw(DrawingKind::TrendLine),
+                'h' => draw(DrawingKind::HorizontalLine),
+                'j' => draw(DrawingKind::HorizontalRay),
+                'v' => draw(DrawingKind::VerticalLine),
+                'f' => draw(DrawingKind::FibRetracement),
+                _ => None,
+            }
+        }
+        Key::Character(c)
+            if mods.alt
+                && mods.shift
+                && !mods.ctrl
+                && !mods.meta
+                && c.eq_ignore_ascii_case(&'r') =>
+        {
+            Some(Action::SelectTool(ToolKind::Draw(DrawingKind::Rectangle)))
+        }
+        Key::Character(c)
+            if mods.alt
+                && mods.primary(apple)
+                && !mods.shift
+                && (if apple { !mods.ctrl } else { !mods.meta })
+                && c.eq_ignore_ascii_case(&'h') =>
+        {
+            Some(Action::ToggleDrawingsHidden)
+        }
         _ => None,
     }
 }
@@ -147,6 +190,44 @@ mod tests {
             action_for(Key::ArrowRight, alt_shift, false),
             Some(Action::ScrollToLatest)
         );
+    }
+
+    #[test]
+    fn drawing_bindings() {
+        let tool = |k| Some(Action::SelectTool(ToolKind::Draw(k)));
+        assert_eq!(
+            action_for(Key::Character('t'), ALT, false),
+            tool(DrawingKind::TrendLine)
+        );
+        assert_eq!(
+            action_for(Key::Character('f'), ALT, true),
+            tool(DrawingKind::FibRetracement)
+        );
+        let alt_shift = Modifiers { shift: true, ..ALT };
+        assert_eq!(
+            action_for(Key::Character('r'), alt_shift, false),
+            tool(DrawingKind::Rectangle)
+        );
+        assert_eq!(
+            action_for(Key::Delete, NONE, false),
+            Some(Action::DeleteDrawing)
+        );
+        assert_eq!(
+            action_for(Key::Backspace, NONE, true),
+            Some(Action::DeleteDrawing)
+        );
+        assert_eq!(action_for(Key::Backspace, CTRL, false), None);
+        let ctrl_alt = Modifiers { alt: true, ..CTRL };
+        let cmd_alt = Modifiers { alt: true, ..META };
+        assert_eq!(
+            action_for(Key::Character('h'), ctrl_alt, false),
+            Some(Action::ToggleDrawingsHidden)
+        );
+        assert_eq!(
+            action_for(Key::Character('h'), cmd_alt, true),
+            Some(Action::ToggleDrawingsHidden)
+        );
+        assert_eq!(action_for(Key::Character('h'), cmd_alt, false), None);
     }
 
     #[test]

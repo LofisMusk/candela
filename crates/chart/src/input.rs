@@ -10,12 +10,16 @@
 //!   long press (500 ms within 8 px) shows the crosshair, which then follows the finger and
 //!   stays after lifting it; a tap hides it again.
 //!
+//! - **Drawings:** on the price pane, a press goes to the drawing tools (see
+//!   [`crate::drawings`]) when a tool is active, `Shift` is held (measure) or a drawing is
+//!   under the pointer; otherwise the gestures above apply.
+//!
 //! The chart does not read a clock. Events carry `time_ms` (any monotonic milliseconds);
 //! while a touch waits for a long press, [`Chart::next_deadline`] says when to call
 //! [`Chart::tick`] so the press is recognised without further movement.
 
 use crate::chart::Chart;
-use crate::keymap::{Key, Modifiers, action_for};
+use crate::keymap::{Action, Key, Modifiers, action_for};
 use crate::layout::HitArea;
 
 /// How long a touch must be held still to become a long press.
@@ -68,6 +72,10 @@ pub enum Cursor {
     EwResize,
     /// Over a pane separator.
     RowResize,
+    /// Over a drawing (click selects it).
+    Pointer,
+    /// Over a drawing handle, or dragging a drawing.
+    Move,
 }
 
 impl Cursor {
@@ -80,6 +88,8 @@ impl Cursor {
             Cursor::NsResize => "ns-resize",
             Cursor::EwResize => "ew-resize",
             Cursor::RowResize => "row-resize",
+            Cursor::Pointer => "pointer",
+            Cursor::Move => "move",
         }
     }
 }
@@ -99,6 +109,8 @@ pub struct PointerEvent {
     pub y: f64,
     /// Timestamp in milliseconds from any monotonic clock.
     pub time_ms: f64,
+    /// Modifier keys held (`Shift` constrains drawings, `Mod` toggles the magnet).
+    pub mods: Modifiers,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -130,6 +142,8 @@ enum Gesture {
     Pinch { a: u64, b: u64 },
     /// Finger moving the crosshair.
     Crosshair { id: u64, moved: bool },
+    /// Creating, moving or editing a drawing (or measuring).
+    Drawing { id: u64 },
 }
 
 /// Pointer and gesture state kept inside the chart.
@@ -179,7 +193,12 @@ impl Chart {
         if ev.button != PointerButton::Primary || self.input.gesture != Gesture::Idle {
             return;
         }
-        self.input.gesture = match self.layout.hit(ev.x, ev.y) {
+        let hit = self.layout.hit(ev.x, ev.y);
+        if hit == HitArea::Pane(0) && self.drawing_pointer_down(&ev) {
+            self.input.gesture = Gesture::Drawing { id: ev.id };
+            return;
+        }
+        self.input.gesture = match hit {
             HitArea::Pane(pane) => Gesture::Pan { id: ev.id, pane },
             HitArea::PriceAxis(pane) => Gesture::PriceAxis { id: ev.id, pane },
             HitArea::Separator(pane) => Gesture::Separator { id: ev.id, pane },
@@ -195,11 +214,14 @@ impl Chart {
                 let sep = self.layout.panes.iter().enumerate().skip(1).find(|(_, p)| {
                     (ev.y - p.rect.y).abs() <= TOUCH_SEPARATOR_HIT && ev.x < self.layout.size.w
                 });
+                let hit = self.layout.hit(ev.x, ev.y);
                 self.input.gesture = if let Some((pane, _)) = sep {
                     Gesture::Separator { id: ev.id, pane }
-                } else if let HitArea::PriceAxis(pane) = self.layout.hit(ev.x, ev.y) {
+                } else if let HitArea::PriceAxis(pane) = hit {
                     Gesture::PriceAxis { id: ev.id, pane }
-                } else if self.input.touch_crosshair {
+                } else if hit == HitArea::Pane(0) && self.drawing_touch_down(&ev) {
+                    Gesture::Drawing { id: ev.id }
+                } else if self.input.touch_crosshair && !self.drawing_touch_pending() {
                     Gesture::Crosshair {
                         id: ev.id,
                         moved: false,
@@ -223,6 +245,7 @@ impl Chart {
         let Some(prev) = self.input.contact(ev.id) else {
             // Hover (mouse/pen without a button pressed).
             if ev.kind != PointerKind::Touch {
+                self.drawing_pointer_move(&ev);
                 self.set_crosshair(ev.x, ev.y);
             }
             return;
@@ -237,11 +260,12 @@ impl Chart {
             Gesture::Pending { id } if id == ev.id => {
                 let moved = (ev.x - prev.down_x).hypot(ev.y - prev.down_y);
                 if moved > TOUCH_SLOP {
+                    self.drawing_pan_started();
                     let pane = self.layout.pane_at_y(prev.down_y).unwrap_or(0);
                     self.input.gesture = Gesture::Pan { id, pane };
                     self.pan(ev.x - prev.down_x, ev.y - prev.down_y);
                 } else if ev.time_ms - prev.down_time >= LONG_PRESS_MS {
-                    self.start_touch_crosshair(id, ev.x, ev.y);
+                    self.long_press(id, ev.x, ev.y);
                 }
             }
             Gesture::Pan { id, pane } if id == ev.id => {
@@ -280,6 +304,12 @@ impl Chart {
                 self.input.gesture = Gesture::Crosshair { id, moved: true };
                 self.set_crosshair(ev.x, ev.y);
             }
+            Gesture::Drawing { id } if id == ev.id => {
+                self.drawing_pointer_move(&ev);
+                if ev.kind != PointerKind::Touch || self.input.touch_crosshair {
+                    self.set_crosshair(ev.x, ev.y);
+                }
+            }
             _ => {
                 if ev.kind != PointerKind::Touch {
                     self.set_crosshair(ev.x, ev.y);
@@ -294,11 +324,16 @@ impl Chart {
         self.input.contacts.retain(|c| c.id != ev.id);
         match self.input.gesture {
             Gesture::Pending { id } if id == ev.id => {
-                // A tap: hide a long-press crosshair.
+                // A tap: selects a drawing (or deselects) and hides a long-press crosshair.
                 self.input.gesture = Gesture::Idle;
+                self.drawing_tap();
                 if self.input.touch_crosshair {
                     self.hide_crosshair();
                 }
+            }
+            Gesture::Drawing { id } if id == ev.id => {
+                self.input.gesture = Gesture::Idle;
+                self.drawing_pointer_up(&ev);
             }
             Gesture::Crosshair { id, moved } if id == ev.id => {
                 self.input.gesture = Gesture::Idle;
@@ -331,8 +366,12 @@ impl Chart {
     /// A pointer contact was cancelled by the system (treated like a release without tap).
     pub fn pointer_cancel(&mut self, id: u64) {
         self.input.contacts.retain(|c| c.id != id);
+        if self.input.gesture == (Gesture::Drawing { id }) {
+            self.drawing_pointer_cancel();
+        }
         let involved = match self.input.gesture {
             Gesture::Idle => false,
+            Gesture::Drawing { id: g } => g == id,
             Gesture::Pending { id: g }
             | Gesture::Pan { id: g, .. }
             | Gesture::PriceAxis { id: g, .. }
@@ -383,6 +422,9 @@ impl Chart {
             Gesture::Separator { .. } => return Cursor::RowResize,
             _ => {}
         }
+        if let Some(c) = self.drawing_cursor(x, y) {
+            return c;
+        }
         match self.layout.hit(x, y) {
             HitArea::Pane(_) => Cursor::Crosshair,
             HitArea::PriceAxis(_) => Cursor::NsResize,
@@ -403,6 +445,7 @@ impl Chart {
     /// suppress its default action).
     pub fn key(&mut self, key: Key, mods: Modifiers) -> bool {
         match action_for(key, mods, self.apple_keys) {
+            Some(Action::DeleteDrawing) => self.delete_selected_drawing(),
             Some(action) => {
                 self.apply(action);
                 true
@@ -417,7 +460,7 @@ impl Chart {
             && let Some(c) = self.input.contact(id)
             && now_ms - c.down_time >= LONG_PRESS_MS
         {
-            self.start_touch_crosshair(id, c.x, c.y);
+            self.long_press(id, c.x, c.y);
         }
     }
 
@@ -426,6 +469,15 @@ impl Chart {
         match self.input.gesture {
             Gesture::Pending { id } => self.input.contact(id).map(|c| c.down_time + LONG_PRESS_MS),
             _ => None,
+        }
+    }
+
+    /// A touch held still: drags a drawing it started on, else shows the crosshair.
+    fn long_press(&mut self, id: u64, x: f64, y: f64) {
+        if self.drawing_long_press(x, y) {
+            self.input.gesture = Gesture::Drawing { id };
+        } else {
+            self.start_touch_crosshair(id, x, y);
         }
     }
 
@@ -449,6 +501,7 @@ mod tests {
             x,
             y,
             time_ms: t,
+            mods: Modifiers::default(),
         }
     }
 

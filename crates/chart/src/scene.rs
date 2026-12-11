@@ -99,12 +99,14 @@ pub struct Layer {
 pub const LAYER_BASE: usize = 0;
 /// Index of the indicator layer (plots, fills, shapes).
 pub const LAYER_INDICATORS: usize = 1;
+/// Index of the drawings layer (user drawings, handles, measure tool).
+pub const LAYER_DRAWINGS: usize = 2;
 /// Index of the label layer (axes, separators, tick labels, status lines).
-pub const LAYER_LABELS: usize = 2;
+pub const LAYER_LABELS: usize = 3;
 /// Index of the last price layer (also indicator value labels on the axes).
-pub const LAYER_LAST_PRICE: usize = 3;
+pub const LAYER_LAST_PRICE: usize = 4;
 /// Index of the crosshair layer.
-pub const LAYER_CROSSHAIR: usize = 4;
+pub const LAYER_CROSSHAIR: usize = 5;
 
 /// Everything needed to draw one frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -237,6 +239,7 @@ impl Chart {
         let pane = p.clip(&l.pane);
         let mut base = Layer::default();
         let mut indicators = Layer::default();
+        let mut drawings = Layer::default();
         let mut labels = Layer::default();
         let mut last = Layer::default();
         let mut cross = Layer::default();
@@ -311,6 +314,9 @@ impl Chart {
 
         // Indicator plots, fills and shapes.
         self.draw_indicators(&p, &mut indicators);
+
+        // User drawings, the creation preview and the measure tool.
+        self.draw_drawings(&p, &mut drawings);
 
         // Axis and pane separators.
         p.vline(
@@ -498,7 +504,7 @@ impl Chart {
             width: full.w.max(0.0) as u32,
             height: full.h.max(0.0) as u32,
             background: theme.bg_chart,
-            layers: vec![base, indicators, labels, last, cross],
+            layers: vec![base, indicators, drawings, labels, last, cross],
         }
     }
 
@@ -651,7 +657,7 @@ pub(crate) mod tests {
         let scene = c.scene();
         assert_eq!((scene.width, scene.height), (800, 600));
         assert_eq!(scene.background, c.theme().bg_chart);
-        assert_eq!(scene.layers.len(), 5);
+        assert_eq!(scene.layers.len(), 6);
         let base = &scene.layers[LAYER_BASE];
         let (from, to) = c.time_scale().visible_range().unwrap();
         let n = to - from + 1;

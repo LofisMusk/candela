@@ -10,12 +10,12 @@ use web_sys::HtmlCanvasElement;
 /// Number of `f64` values per bar in [`CandelaChart::set_bars`].
 const BAR_STRIDE: usize = 6;
 
-fn js_err(e: impl std::fmt::Display) -> JsError {
+pub(crate) fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
 
 /// Hands JSON built by [`crate::api`] to JavaScript as a plain object.
-fn to_js(v: &serde_json::Value) -> JsValue {
+pub(crate) fn to_js(v: &serde_json::Value) -> JsValue {
     js_sys::JSON::parse(&v.to_string()).unwrap_or(JsValue::NULL)
 }
 
@@ -102,7 +102,7 @@ pub async fn create_chart(canvas: HtmlCanvasElement) -> Result<CandelaChart, JsE
 /// returns immediately when nothing changed.
 #[wasm_bindgen]
 pub struct CandelaChart {
-    chart: Chart,
+    pub(crate) chart: Chart,
     surface: ChartSurface,
     canvas: HtmlCanvasElement,
 }
@@ -132,6 +132,8 @@ fn map_key(code: &str) -> Option<Key> {
         "ArrowUp" => Key::ArrowUp,
         "ArrowDown" => Key::ArrowDown,
         "Escape" => Key::Escape,
+        "Delete" => Key::Delete,
+        "Backspace" => Key::Backspace,
         _ => {
             let c = code.strip_prefix("Key")?;
             let mut chars = c.chars();
@@ -323,7 +325,9 @@ impl CandelaChart {
     }
 
     /// `pointerdown`: `pointer_type` is `PointerEvent.pointerType`, `button` is
-    /// `PointerEvent.button`.
+    /// `PointerEvent.button`. The optional trailing flags are `shiftKey`, `ctrlKey`,
+    /// `altKey`, `metaKey` (drawings: `Shift` constrains, `Mod` toggles the magnet).
+    #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = pointerDown)]
     pub fn pointer_down(
         &mut self,
@@ -333,19 +337,38 @@ impl CandelaChart {
         x: f64,
         y: f64,
         time_ms: f64,
+        shift: Option<bool>,
+        ctrl: Option<bool>,
+        alt: Option<bool>,
+        meta: Option<bool>,
     ) {
+        let mods = modifiers(shift, ctrl, alt, meta);
         self.chart
-            .pointer_down(event(id, pointer_type, button, x, y, time_ms));
+            .pointer_down(event(id, pointer_type, button, x, y, time_ms, mods));
     }
 
-    /// `pointermove`.
+    /// `pointermove` (optional modifier flags as in `pointerDown`).
+    #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = pointerMove)]
-    pub fn pointer_move(&mut self, id: i32, pointer_type: &str, x: f64, y: f64, time_ms: f64) {
+    pub fn pointer_move(
+        &mut self,
+        id: i32,
+        pointer_type: &str,
+        x: f64,
+        y: f64,
+        time_ms: f64,
+        shift: Option<bool>,
+        ctrl: Option<bool>,
+        alt: Option<bool>,
+        meta: Option<bool>,
+    ) {
+        let mods = modifiers(shift, ctrl, alt, meta);
         self.chart
-            .pointer_move(event(id, pointer_type, 0, x, y, time_ms));
+            .pointer_move(event(id, pointer_type, 0, x, y, time_ms, mods));
     }
 
-    /// `pointerup`.
+    /// `pointerup` (optional modifier flags as in `pointerDown`).
+    #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(js_name = pointerUp)]
     pub fn pointer_up(
         &mut self,
@@ -355,9 +378,14 @@ impl CandelaChart {
         x: f64,
         y: f64,
         time_ms: f64,
+        shift: Option<bool>,
+        ctrl: Option<bool>,
+        alt: Option<bool>,
+        meta: Option<bool>,
     ) {
+        let mods = modifiers(shift, ctrl, alt, meta);
         self.chart
-            .pointer_up(event(id, pointer_type, button, x, y, time_ms));
+            .pointer_up(event(id, pointer_type, button, x, y, time_ms, mods));
     }
 
     /// `pointercancel`.
@@ -444,7 +472,29 @@ impl CandelaChart {
     }
 }
 
-fn event(id: i32, pointer_type: &str, button: i16, x: f64, y: f64, time_ms: f64) -> PointerEvent {
+fn modifiers(
+    shift: Option<bool>,
+    ctrl: Option<bool>,
+    alt: Option<bool>,
+    meta: Option<bool>,
+) -> Modifiers {
+    Modifiers {
+        shift: shift.unwrap_or(false),
+        ctrl: ctrl.unwrap_or(false),
+        alt: alt.unwrap_or(false),
+        meta: meta.unwrap_or(false),
+    }
+}
+
+fn event(
+    id: i32,
+    pointer_type: &str,
+    button: i16,
+    x: f64,
+    y: f64,
+    time_ms: f64,
+    mods: Modifiers,
+) -> PointerEvent {
     PointerEvent {
         id: u64::from(id.unsigned_abs()),
         kind: pointer_kind(pointer_type),
@@ -452,5 +502,6 @@ fn event(id: i32, pointer_type: &str, button: i16, x: f64, y: f64, time_ms: f64)
         x,
         y,
         time_ms,
+        mods,
     }
 }

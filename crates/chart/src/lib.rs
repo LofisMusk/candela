@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 mod chart;
+pub mod drawings;
 mod font;
 pub mod indicator;
 pub mod input;
@@ -36,6 +37,10 @@ pub use candela_pine::{Lit, SymInfo};
 pub use chart::{
     Chart, Crosshair, HISTORY_MARGIN_BARS, LastPrice, PRICE_TICK_SPACING, TIME_TICK_SPACING,
     ValueFormat, format_compact,
+};
+pub use drawings::{
+    Drawing, DrawingChanges, DrawingFormatError, DrawingKind, DrawingPoint, DrawingStyle,
+    MagnetMode, Measurement, ToolKind,
 };
 pub use indicator::{Indicator, IndicatorError, IndicatorId, OutputSpec, PlotStyle};
 pub use input::{Cursor, PointerButton, PointerEvent, PointerKind};

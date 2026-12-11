@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use candela_model::{Bar, TimestampMs};
 use candela_pine::{HostContext, Lit, SymInfo};
 
+use crate::drawings::DrawingState;
 use crate::indicator::{
     BarsChange, Indicator, IndicatorClock, IndicatorError, IndicatorId, compile_indicator,
 };
@@ -123,6 +124,7 @@ pub struct Chart {
     pub(crate) indicators: Vec<Indicator>,
     pub(crate) sub_panes: Vec<SubPane>,
     pub(crate) main_weight: f64,
+    pub(crate) drawings: DrawingState,
     next_indicator: u32,
     script_host: HostContext,
     indicator_clock: Option<IndicatorClock>,
@@ -156,6 +158,7 @@ impl Chart {
             indicators: Vec::new(),
             sub_panes: Vec::new(),
             main_weight: MAIN_PANE_WEIGHT,
+            drawings: DrawingState::default(),
             next_indicator: 1,
             script_host: HostContext::default(),
             indicator_clock: None,
@@ -834,7 +837,16 @@ impl Chart {
             Action::ToggleInvert => self.set_inverted(!self.price.inverted()),
             Action::ToggleLog => self.toggle_mode(PriceScaleMode::Logarithmic),
             Action::TogglePercent => self.toggle_mode(PriceScaleMode::Percentage),
-            Action::Cancel => self.hide_crosshair(),
+            Action::Cancel => {
+                if !self.cancel_drawing_interaction() {
+                    self.hide_crosshair();
+                }
+            }
+            Action::DeleteDrawing => {
+                self.delete_selected_drawing();
+            }
+            Action::SelectTool(tool) => self.select_tool_by_key(tool),
+            Action::ToggleDrawingsHidden => self.toggle_drawings_hidden_by_key(),
         }
     }
 
@@ -1077,6 +1089,7 @@ pub(crate) mod tests {
                 x: 5.0,
                 y: 5.0,
                 time_ms: 0.0,
+                mods: Default::default(),
             });
             c.wheel(5.0, 5.0, 0.0, -120.0, Default::default());
             let _ = c.scene();
