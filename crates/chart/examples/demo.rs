@@ -14,6 +14,13 @@
 //! mode", `K` locks/unlocks all drawings, `H` hides/shows them; the shared shortcuts
 //! (`Alt+T/H/J/V/F`, `Alt+Shift+R`, `Delete`, `Esc`) work too. Changes are printed as JSON,
 //! the way a host would store them.
+//!
+//! Paper trading: a fake long position with a buy limit order below it. Drag the order to
+//! move it, drag the position up/down to add a take profit or stop loss, click a "×" to
+//! cancel an order or close the position; the demo plays the host and confirms every
+//! action (printed), and re-sets the lines on every live tick with the new P&L. Strategy
+//! markers (fake fills every 40 bars) sit on the recent bars; `C` toggles their
+//! connecting lines.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -21,8 +28,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use candela_chart::{
-    Bar, Chart, ChartSurface, DrawingKind, Key, MagnetMode, Modifiers, PointerButton, PointerEvent,
-    PointerKind, ThemeKind, ToolKind,
+    Bar, BracketKind, Chart, ChartSurface, DrawingKind, Key, MagnetMode, MarkerKind, Modifiers,
+    PointerButton, PointerEvent, PointerKind, ThemeKind, ToolKind, TradeMarker, TradeSide,
+    TradingLine, TradingLineEvent, TradingLineKind,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -101,6 +109,130 @@ fn older_bars(rng: &mut Rng, first: &Bar, n: usize) -> Vec<Bar> {
     bars
 }
 
+/// A fake paper account playing the host: one long position, a buy limit order and
+/// optional bracket legs. It confirms every action the chart reports.
+#[derive(Default)]
+struct Broker {
+    position: Option<(f64, f64)>,
+    order: Option<f64>,
+    take_profit: Option<f64>,
+    stop_loss: Option<f64>,
+}
+
+impl Broker {
+    fn new(last: f64) -> Self {
+        Self {
+            position: Some((last * 0.99, 2.0)),
+            order: Some(last * 0.97),
+            ..Self::default()
+        }
+    }
+
+    fn lines(&self, last: f64) -> Vec<TradingLine> {
+        let line = |id: &str, kind, side, price, qty| TradingLine {
+            id: id.into(),
+            kind,
+            side,
+            price,
+            qty,
+            label: None,
+            pnl: None,
+            draggable: true,
+            cancellable: true,
+        };
+        let mut out = Vec::new();
+        if let Some((avg, qty)) = self.position {
+            let mut p = line("pos", TradingLineKind::Position, TradeSide::Buy, avg, qty);
+            p.pnl = Some((last - avg) * qty);
+            out.push(p);
+            if let Some(tp) = self.take_profit {
+                out.push(line(
+                    "tp",
+                    TradingLineKind::TakeProfit,
+                    TradeSide::Sell,
+                    tp,
+                    qty,
+                ));
+            }
+            if let Some(sl) = self.stop_loss {
+                out.push(line(
+                    "sl",
+                    TradingLineKind::StopLoss,
+                    TradeSide::Sell,
+                    sl,
+                    qty,
+                ));
+            }
+        }
+        if let Some(price) = self.order {
+            let mut o = line("ord", TradingLineKind::Order, TradeSide::Buy, price, 1.0);
+            o.label = Some("BUY LMT".into());
+            out.push(o);
+        }
+        out
+    }
+
+    /// Applies the chart's events; returns whether anything changed.
+    fn apply(&mut self, events: Vec<TradingLineEvent>) -> bool {
+        let changed = !events.is_empty();
+        for e in events {
+            println!("trading: {e:?}");
+            match e {
+                TradingLineEvent::Move { id, price } => match id.as_str() {
+                    "ord" => self.order = Some(price),
+                    "tp" => self.take_profit = Some(price),
+                    "sl" => self.stop_loss = Some(price),
+                    _ => {}
+                },
+                TradingLineEvent::Cancel { id } => match id.as_str() {
+                    "ord" => self.order = None,
+                    "tp" => self.take_profit = None,
+                    "sl" => self.stop_loss = None,
+                    _ => {
+                        *self = Self {
+                            order: self.order,
+                            ..Self::default()
+                        }
+                    }
+                },
+                TradingLineEvent::CreateBracket { kind, price, .. } => match kind {
+                    BracketKind::TakeProfit => self.take_profit = Some(price),
+                    BracketKind::StopLoss => self.stop_loss = Some(price),
+                },
+            }
+        }
+        changed
+    }
+}
+
+/// Fake strategy fills: a long entry and exit every 40 bars over the last 400 bars.
+fn demo_markers(bars: &[Bar]) -> Vec<TradeMarker> {
+    let start = bars.len().saturating_sub(400);
+    (start..bars.len())
+        .step_by(20)
+        .enumerate()
+        .map(|(k, i)| {
+            let entry = k % 2 == 0;
+            TradeMarker {
+                time: bars[i].time,
+                price: bars[i].close,
+                side: if entry {
+                    TradeSide::Buy
+                } else {
+                    TradeSide::Sell
+                },
+                kind: if entry {
+                    MarkerKind::Entry
+                } else {
+                    MarkerKind::Exit
+                },
+                label: if entry { "Long" } else { "Close" }.into(),
+                qty: 1.0,
+            }
+        })
+        .collect()
+}
+
 struct State {
     window: Arc<Window>,
     surface: ChartSurface,
@@ -108,6 +240,14 @@ struct State {
     cursor: (f64, f64),
     mods: Modifiers,
     live_ticks: u32,
+    broker: Broker,
+}
+
+impl State {
+    fn sync_trading(&mut self) {
+        let last = self.chart.bars().last().map_or(0.0, |b| b.close);
+        self.chart.set_trading_lines(self.broker.lines(last));
+    }
 }
 
 struct App {
@@ -146,6 +286,8 @@ impl App {
         bar.low = bar.low.min(bar.close);
         bar.volume += self.rng.next() * 200.0;
         state.chart.update_last_bar(bar);
+        // A host re-sets the lines whenever the account changes (here: the P&L).
+        state.sync_trading();
     }
 }
 
@@ -310,15 +452,21 @@ impl ApplicationHandler for App {
                 eprintln!("{id}: {errors:?}");
             }
         }
+        chart.set_tick_size(Some(0.01));
+        chart.set_trade_markers(demo_markers(chart.bars()));
+        let broker = Broker::new(chart.bars().last().map_or(100.0, |b| b.close));
         window.request_redraw();
-        self.state = Some(State {
+        let mut state = State {
             window,
             surface,
             chart,
             cursor: (0.0, 0.0),
             mods: Modifiers::default(),
             live_ticks: 0,
-        });
+            broker,
+        };
+        state.sync_trading();
+        self.state = Some(state);
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -421,6 +569,8 @@ impl ApplicationHandler for App {
                         for (id, visible) in ids {
                             chart.set_indicator_visible(id, visible);
                         }
+                    } else if code == KeyCode::KeyC && state.mods == Modifiers::default() {
+                        chart.set_trade_marker_connectors(!chart.trade_marker_connectors());
                     } else if state.mods == Modifiers::default() && demo_drawing_key(chart, code) {
                         // handled
                     } else if let Some(key) = map_key(code) {
@@ -439,7 +589,11 @@ impl ApplicationHandler for App {
                     chart.prepend_bars(page);
                 }
                 print_drawing_changes(chart);
-                if let Err(e) = state.surface.render(chart) {
+                let events = chart.take_trading_line_events();
+                if state.broker.apply(events) {
+                    state.sync_trading();
+                }
+                if let Err(e) = state.surface.render(&mut state.chart) {
                     eprintln!("render error: {e}");
                 }
             }

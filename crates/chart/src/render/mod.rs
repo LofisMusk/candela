@@ -636,6 +636,7 @@ fn text_attrs() -> Attrs<'static> {
 mod tests {
     use super::*;
     use crate::chart::tests::chart;
+    use crate::input::PointerEvent;
 
     /// Renders offscreen and checks a few pixels. Needs a GPU, so it is ignored by default
     /// (CI has none): `cargo test -p candela-chart -- --ignored`.
@@ -685,6 +686,49 @@ mod tests {
                 c.add_drawing(d).unwrap();
             }
             c.select_drawing(Some("t"));
+            // Trading lines (one dragged) and strategy markers with a connecting line.
+            use crate::trading::{
+                MarkerKind, TradeMarker, TradeSide as S, TradingLine, TradingLineKind as L,
+            };
+            let tl = |id: &str, kind, side, price| TradingLine {
+                id: id.into(),
+                kind,
+                side,
+                price,
+                qty: 2.0,
+                label: None,
+                pnl: (kind == L::Position).then_some(-31.5),
+                draggable: true,
+                cancellable: true,
+            };
+            c.set_trading_lines(vec![
+                tl("pos", L::Position, S::Buy, 100.0),
+                tl("ord", L::Order, S::Sell, 106.0),
+                tl("sl", L::StopLoss, S::Sell, 94.0),
+            ]);
+            let mk = |i: usize, side, kind, label: &str| TradeMarker {
+                time: c.bars()[i].time,
+                price: c.bars()[i].close,
+                side,
+                kind,
+                label: label.into(),
+                qty: 1.0,
+            };
+            c.set_trade_markers(vec![
+                mk(284, S::Buy, MarkerKind::Entry, "Long"),
+                mk(294, S::Sell, MarkerKind::Exit, "Exit"),
+            ]);
+            let oy = c.price_to_y(106.0);
+            c.pointer_down(PointerEvent {
+                x: 500.0,
+                y: oy,
+                ..PointerEvent::default()
+            });
+            c.pointer_move(PointerEvent {
+                x: 500.0,
+                y: oy - 20.0,
+                ..PointerEvent::default()
+            });
             c.set_crosshair(300.0, 150.0);
             let scene = c.scene();
             let (w, h) = (scene.width, scene.height);

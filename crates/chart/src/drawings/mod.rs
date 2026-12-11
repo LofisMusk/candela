@@ -500,6 +500,14 @@ impl Chart {
     }
 
     /// A keyboard shortcut picked a tool (reported, unlike API calls).
+    /// Whether drawings take a press before trading lines: a tool is active, a drawing is
+    /// being created or dragged, or `Shift` (measure) is held.
+    pub(crate) fn drawing_engaged(&self, shift: bool) -> bool {
+        shift
+            || self.drawings.tool.is_some()
+            || matches!(self.drawings.op, Op::Create { .. } | Op::Drag { .. })
+    }
+
     pub(crate) fn select_tool_by_key(&mut self, tool: ToolKind) {
         self.set_drawing_tool(Some(tool));
         self.drawings.changes.tool = true;

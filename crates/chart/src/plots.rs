@@ -87,7 +87,7 @@ impl<'a> Mesh<'a> {
     }
 
     /// Filled convex polygon (fan from the first point).
-    fn polygon(&mut self, color: Color, pts: &[(f64, f64)]) {
+    pub(crate) fn polygon(&mut self, color: Color, pts: &[(f64, f64)]) {
         let p = |(x, y): (f64, f64)| P { x, y, d: 0.0 };
         for i in 1..pts.len().saturating_sub(1) {
             self.tri(color, 0.0, p(pts[0]), p(pts[i]), p(pts[i + 1]));
