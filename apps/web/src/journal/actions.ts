@@ -3,7 +3,7 @@
 import { createSignal } from "solid-js";
 import type { JournalEntry, JournalEntryInput, PaperFill } from "../api/types";
 import { splitSymbol } from "../market/format";
-import { fillTitle } from "../paper/reducer";
+import { fillTitle, fillTrade } from "../paper/reducer";
 
 export type JournalEditRequest =
   | { kind: "new"; prefill?: Partial<JournalEntryInput> }
@@ -30,6 +30,8 @@ export function journalFromFill(accountId: string, f: PaperFill): void {
       account_id: accountId,
       fill_ids: [f.fill.id],
       symbol: f.fill.symbol,
+      // The trade's direction, not the fill's: selling out of a long is "long".
+      side: fillTrade(f.fill).long ? "long" : "short",
       title: fillTitle(f.fill, splitSymbol(f.fill.symbol).ticker),
     },
   });

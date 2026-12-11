@@ -121,10 +121,14 @@ export function estimateOrder(
 }
 
 /** Plain-text summary of a fill for a journal entry title. */
-export function fillTitle(f: PaperFill["fill"], ticker: string): string {
+export function fillTrade(f: PaperFill["fill"]): { opening: boolean; long: boolean } {
   const pos = Number(f.position_after);
   // A buy that leaves a long position opened or added to it; otherwise it closed a short.
   const opening = f.side === "buy" ? pos > 0 : pos < 0;
-  const long = (f.side === "buy") === opening;
+  return { opening, long: (f.side === "buy") === opening };
+}
+
+export function fillTitle(f: PaperFill["fill"], ticker: string): string {
+  const { opening, long } = fillTrade(f);
   return `${opening ? "Open" : "Close"} ${long ? "long" : "short"} ${ticker}`;
 }

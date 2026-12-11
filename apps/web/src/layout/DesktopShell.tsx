@@ -18,6 +18,7 @@ import DrawingToolbar from "../drawings/DrawingToolbar";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
 import { drawingKey, textEditId } from "../drawings/store";
+import { journalEdit } from "../journal/actions";
 import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
@@ -56,6 +57,8 @@ import "./DesktopShell.css";
 // CodeMirror and the Pine language mode load only when the editor is shown.
 const PineEditor = lazy(() => import("../pine/PineEditor"));
 const TradingPanel = lazy(() => import("../paper/TradingPanel"));
+const JournalView = lazy(() => import("../journal/JournalView"));
+const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 
 const SOON = "Not available yet";
 
@@ -99,7 +102,7 @@ const BOTTOM_EMPTY: Record<BottomTab, string> = {
   "Pine Editor": "",
   "Strategy Tester": "The strategy tester needs Pine strategy support (M2).",
   "Paper Trading": "",
-  Journal: "The trading journal arrives with the paper API (M2).",
+  Journal: "",
 };
 
 const PANEL_KEY = "candela.desktop-panel.v1";
@@ -215,7 +218,8 @@ export default function DesktopShell() {
         else showEditor();
         return;
       }
-      if (search() || indicators() || settingsFor() || textEditId()) return;
+      if (search() || indicators() || settingsFor() || textEditId() || journalEdit())
+        return;
       // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
       // chart canvas does not have focus; on the canvas the engine got them already.
       if (
@@ -498,7 +502,18 @@ export default function DesktopShell() {
         />
         <ToolButton icon="bell" label="Alerts" disabled />
         <ToolButton icon="layers" label="Object tree" disabled />
-        <ToolButton icon="book" label="Journal" disabled />
+        <ToolButton
+          icon="book"
+          label="Journal"
+          active={bottomOpen() && bottomTab() === "Journal"}
+          onClick={() => {
+            if (bottomOpen() && bottomTab() === "Journal") setBottomOpen(false);
+            else {
+              setBottomTab("Journal");
+              setBottomOpen(true);
+            }
+          }}
+        />
         <ToolButton icon="cal" label="Calendar" disabled />
         <span class="ds-spacer" />
         <ToolButton icon="inbox" label="Notifications" disabled />
@@ -565,13 +580,14 @@ export default function DesktopShell() {
             </Suspense>
           </div>
         </Show>
-        <Show
-          when={
-            bottomOpen() &&
-            bottomTab() !== "Pine Editor" &&
-            bottomTab() !== "Paper Trading"
-          }
-        >
+        <Show when={bottomOpen() && bottomTab() === "Journal"}>
+          <div class="ds-bottom-body flush" role="tabpanel" aria-label="Journal">
+            <Suspense fallback={<p class="muted pad">Loading…</p>}>
+              <JournalView />
+            </Suspense>
+          </div>
+        </Show>
+        <Show when={bottomOpen() && BOTTOM_EMPTY[bottomTab()]}>
           <div class="ds-bottom-body" role="tabpanel">
             <p class="muted">{BOTTOM_EMPTY[bottomTab()]}</p>
           </div>
@@ -606,6 +622,13 @@ export default function DesktopShell() {
       </Show>
 
       <Show when={textEditId()}>{(id) => <TextEditor id={id()} />}</Show>
+      <Show when={journalEdit()} keyed>
+        {(req) => (
+          <Suspense>
+            <JournalEditor request={req} />
+          </Suspense>
+        )}
+      </Show>
 
       <Show when={search()}>
         {(s) => (

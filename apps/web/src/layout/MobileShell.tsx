@@ -1,4 +1,13 @@
-import { For, Match, Show, Switch, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Match,
+  Show,
+  Suspense,
+  Switch,
+  createSignal,
+  lazy,
+  onCleanup,
+} from "solid-js";
 import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
@@ -13,6 +22,7 @@ import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog from "../pine/IndicatorsDialog";
 import ScriptsScreen from "../pine/ScriptsScreen";
 import TradeScreen from "../paper/TradeScreen";
+import { journalEdit } from "../journal/actions";
 import { userScripts } from "../pine/store";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import {
@@ -29,6 +39,9 @@ import Icon, { type IconName } from "../ui/Icon";
 import SymbolSearch from "../ui/SymbolSearch";
 import { WatchlistList } from "./Watchlist";
 import "./MobileShell.css";
+
+const JournalScreen = lazy(() => import("../journal/JournalScreen"));
+const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "watchlist", label: "Watchlist", icon: "list" },
@@ -59,6 +72,7 @@ export default function MobileShell() {
   const [indicatorMenu, setIndicatorMenu] = createSignal<string>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
   const [scripts, setScripts] = createSignal(false);
+  const [journal, setJournal] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
@@ -176,7 +190,7 @@ export default function MobileShell() {
             <h1>More</h1>
           </header>
           <main class="ms-scroll">
-            <More onScripts={() => setScripts(true)} />
+            <More onScripts={() => setScripts(true)} onJournal={() => setJournal(true)} />
           </main>
         </Match>
       </Switch>
@@ -264,6 +278,18 @@ export default function MobileShell() {
         <DrawingSheet onClose={() => setDrawSheet(false)} />
       </Show>
       <Show when={textEditId()}>{(id) => <TextEditor sheet id={id()} />}</Show>
+      <Show when={journal()}>
+        <Suspense>
+          <JournalScreen onClose={() => setJournal(false)} />
+        </Suspense>
+      </Show>
+      <Show when={journalEdit()} keyed>
+        {(req) => (
+          <Suspense>
+            <JournalEditor request={req} sheet />
+          </Suspense>
+        )}
+      </Show>
       <Show when={scripts()}>
         <ScriptsScreen
           onClose={() => setScripts(false)}
@@ -297,7 +323,7 @@ const THEMES: { id: ThemePref; label: string }[] = [
   { id: "light", label: "Light" },
 ];
 
-function More(props: { onScripts: () => void }) {
+function More(props: { onScripts: () => void; onJournal: () => void }) {
   return (
     <div class="ms-more">
       <section>
@@ -312,6 +338,13 @@ function More(props: { onScripts: () => void }) {
         <button type="button" class="ms-row" onClick={() => props.onScripts()}>
           <span>Pine scripts</span>
           <span class="muted">{userScripts().length || ""}</span>
+        </button>
+      </section>
+      <section>
+        <h2>Trading</h2>
+        <button type="button" class="ms-row" onClick={() => props.onJournal()}>
+          <span>Journal</span>
+          <Icon name="chev" />
         </button>
       </section>
       <section>

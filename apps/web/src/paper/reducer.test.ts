@@ -4,6 +4,7 @@ import {
   estimateCommission,
   estimateOrder,
   fillTitle,
+  fillTrade,
   fillsFromEvents,
   mergeFills,
   modifiable,
@@ -70,6 +71,8 @@ describe("fills", () => {
   it("titles a fill from what it did to the position", () => {
     expect(fillTitle(fillData(1, "buy", "1"), "BTCUSDT")).toBe("Open long BTCUSDT");
     expect(fillTitle(fillData(1, "sell", "0"), "BTCUSDT")).toBe("Close long BTCUSDT");
+    expect(fillTrade(fillData(1, "sell", "0"))).toEqual({ opening: false, long: true });
+    expect(fillTrade(fillData(1, "sell", "-1"))).toEqual({ opening: true, long: false });
     expect(fillTitle(fillData(1, "sell", "-2"), "BTCUSDT")).toBe("Open short BTCUSDT");
     expect(fillTitle(fillData(1, "buy", "-1"), "BTCUSDT")).toBe("Close short BTCUSDT");
   });
