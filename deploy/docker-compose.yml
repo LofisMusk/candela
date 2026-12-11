@@ -8,6 +8,9 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://candela:${POSTGRES_PASSWORD}@db:5432/candela
+      # Journal attachments go to $CANDELA_DATA_DIR/attachments, on the `data` volume.
+      # Back this volume up together with the database.
+      CANDELA_DATA_DIR: /var/lib/candela/data
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

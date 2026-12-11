@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(size_bytes), 0)::bigint AS \"used!\",\n                  count(*) FILTER (WHERE entry_id = $2) AS \"on_entry!\"\n           FROM journal_attachments WHERE user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "on_entry!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "b1b8593c0553466886865842a42bb84fc87bffa2b6a53f2e62886d17c46a72fb"
+}

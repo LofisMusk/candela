@@ -4,13 +4,52 @@
 //! [`Config::from_lookup`] collects *all* problems before failing, so an operator
 //! fixes a broken `.env` in one go instead of one restart per mistake.
 
-use std::{fmt, net::SocketAddr, str::FromStr};
+use std::{fmt, net::SocketAddr, path::PathBuf, str::FromStr};
 
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use url::Url;
 
 /// Minimum length of `CANDELA_JWT_SECRET` in bytes (HS256 wants at least 256 bits).
 pub const MIN_JWT_SECRET_LEN: usize = 32;
+
+/// Default `CANDELA_DATA_DIR`.
+pub const DEFAULT_DATA_DIR: &str = "./data";
+/// Default `CANDELA_ATTACHMENT_MAX_SIZE`: 10 MiB.
+pub const DEFAULT_ATTACHMENT_MAX_BYTES: u64 = 10 * 1024 * 1024;
+/// Default `CANDELA_ATTACHMENT_QUOTA`: 1 GiB per user.
+pub const DEFAULT_ATTACHMENT_QUOTA_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// A byte count from the environment: plain bytes (`10485760`) or a number with a
+/// unit, binary (`KiB`, `MiB`, `GiB`) or decimal (`KB`, `MB`, `GB`), case-insensitive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByteSize(pub u64);
+
+impl FromStr for ByteSize {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let s = s.trim();
+        let split = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+        let (digits, unit) = s.split_at(split);
+        let bad = || format!("expected a size like `10MiB` or `1048576`, got `{s}`");
+        let n: u64 = digits.parse().map_err(|_| bad())?;
+        let factor: u64 = match unit.trim().to_ascii_lowercase().as_str() {
+            "" | "b" => 1,
+            "kb" => 1_000,
+            "mb" => 1_000_000,
+            "gb" => 1_000_000_000,
+            "kib" => 1 << 10,
+            "mib" => 1 << 20,
+            "gib" => 1 << 30,
+            _ => return Err(bad()),
+        };
+        match n.checked_mul(factor) {
+            Some(0) => Err("must be greater than zero".into()),
+            Some(v) => Ok(Self(v)),
+            None => Err(bad()),
+        }
+    }
+}
 
 /// Who may create an account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +142,12 @@ pub struct Config {
     pub trust_proxy: bool,
     /// SMTP settings, `None` when `SMTP_HOST` is unset.
     pub smtp: Option<SmtpConfig>,
+    /// `CANDELA_DATA_DIR`, default `./data`: journal attachments live in `attachments/` below it.
+    pub data_dir: PathBuf,
+    /// `CANDELA_ATTACHMENT_MAX_SIZE`: largest journal attachment, default 10 MiB.
+    pub attachment_max_bytes: u64,
+    /// `CANDELA_ATTACHMENT_QUOTA`: journal attachment bytes per user, default 1 GiB.
+    pub attachment_quota_bytes: u64,
 }
 
 impl fmt::Debug for Config {
@@ -116,6 +161,9 @@ impl fmt::Debug for Config {
             .field("registration", &self.registration)
             .field("trust_proxy", &self.trust_proxy)
             .field("smtp", &self.smtp)
+            .field("data_dir", &self.data_dir)
+            .field("attachment_max_bytes", &self.attachment_max_bytes)
+            .field("attachment_quota_bytes", &self.attachment_quota_bytes)
             .finish()
     }
 }
@@ -149,6 +197,23 @@ impl Config {
             &mut errors,
         );
         let trust_proxy = parse_bool(&get, "CANDELA_TRUST_PROXY", &mut errors);
+        let data_dir = PathBuf::from(
+            get("CANDELA_DATA_DIR")
+                .map(|d| d.trim().to_owned())
+                .unwrap_or_else(|| DEFAULT_DATA_DIR.into()),
+        );
+        let attachment_max = parse_or(
+            &get,
+            "CANDELA_ATTACHMENT_MAX_SIZE",
+            Some(ByteSize(DEFAULT_ATTACHMENT_MAX_BYTES)),
+            &mut errors,
+        );
+        let attachment_quota = parse_or(
+            &get,
+            "CANDELA_ATTACHMENT_QUOTA",
+            Some(ByteSize(DEFAULT_ATTACHMENT_QUOTA_BYTES)),
+            &mut errors,
+        );
 
         let public_url = match get("CANDELA_PUBLIC_URL") {
             None => {
@@ -255,6 +320,8 @@ impl Config {
             database_url,
             jwt_secret,
             secret_key,
+            attachment_max,
+            attachment_quota,
         ) {
             (
                 Some(bind),
@@ -264,6 +331,8 @@ impl Config {
                 Some(database_url),
                 Some(jwt_secret),
                 Some(secret_key),
+                Some(ByteSize(attachment_max_bytes)),
+                Some(ByteSize(attachment_quota_bytes)),
             ) if errors.is_empty() => Ok(Self {
                 bind,
                 public_url,
@@ -273,6 +342,9 @@ impl Config {
                 registration,
                 trust_proxy,
                 smtp,
+                data_dir,
+                attachment_max_bytes,
+                attachment_quota_bytes,
             }),
             _ => Err(ConfigError(errors)),
         }
@@ -353,6 +425,9 @@ mod tests {
         assert!(!cfg.trust_proxy);
         assert!(cfg.smtp.is_none());
         assert_eq!(cfg.secret_key[31], 31);
+        assert_eq!(cfg.data_dir, PathBuf::from("./data"));
+        assert_eq!(cfg.attachment_max_bytes, 10 * 1024 * 1024);
+        assert_eq!(cfg.attachment_quota_bytes, 1024 * 1024 * 1024);
         assert_eq!(
             cfg.link("/verify-email"),
             "https://candela.example.com/verify-email"
@@ -379,9 +454,44 @@ mod tests {
             ("CANDELA_SECRET_KEY", "bm90LTMyLWJ5dGVz"),
             ("CANDELA_TRUST_PROXY", "maybe"),
             ("CANDELA_BIND", "nope"),
+            ("CANDELA_ATTACHMENT_MAX_SIZE", "10 parsecs"),
+            ("CANDELA_ATTACHMENT_QUOTA", "0"),
         ]);
         let err = load(&vars).unwrap_err();
-        assert_eq!(err.0.len(), 5, "{err}");
+        assert_eq!(err.0.len(), 7, "{err}");
+    }
+
+    #[test]
+    fn parses_byte_sizes() {
+        let parse = |s: &str| s.parse::<ByteSize>().map(|b| b.0);
+        assert_eq!(parse("1048576"), Ok(1_048_576));
+        assert_eq!(parse("10MiB"), Ok(10 * 1024 * 1024));
+        assert_eq!(parse(" 10 mib "), Ok(10 * 1024 * 1024));
+        assert_eq!(parse("2GiB"), Ok(2 << 30));
+        assert_eq!(parse("512KiB"), Ok(512 * 1024));
+        assert_eq!(parse("10MB"), Ok(10_000_000));
+        assert_eq!(parse("1kb"), Ok(1_000));
+        assert_eq!(parse("7b"), Ok(7));
+        assert!(parse("0").is_err());
+        assert!(parse("MiB").is_err());
+        assert!(parse("-1").is_err());
+        assert!(parse("1.5GiB").is_err());
+        assert!(parse("10TiB").is_err());
+        assert!(parse("99999999999999GiB").is_err());
+    }
+
+    #[test]
+    fn reads_storage_settings() {
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_DATA_DIR", "/var/lib/candela/data"),
+            ("CANDELA_ATTACHMENT_MAX_SIZE", "5MiB"),
+            ("CANDELA_ATTACHMENT_QUOTA", "200MB"),
+        ]);
+        let cfg = load(&vars).unwrap();
+        assert_eq!(cfg.data_dir, PathBuf::from("/var/lib/candela/data"));
+        assert_eq!(cfg.attachment_max_bytes, 5 << 20);
+        assert_eq!(cfg.attachment_quota_bytes, 200_000_000);
     }
 
     #[test]

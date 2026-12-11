@@ -235,7 +235,12 @@ fn config() -> Config {
             "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         ),
     ];
+    // No uploads here; one shared directory keeps `./data` out of the source tree.
+    let data_dir = std::env::temp_dir().join("candela-server-tests");
     Config::from_lookup(|key| {
+        if key == "CANDELA_DATA_DIR" {
+            return Some(data_dir.to_string_lossy().into_owned());
+        }
         vars.iter()
             .find(|(k, _)| *k == key)
             .map(|(_, v)| (*v).to_owned())

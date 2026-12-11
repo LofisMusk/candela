@@ -5,14 +5,17 @@
 //! stays valid across resets. Deleting the account keeps the entry but clears
 //! both references.
 //!
-//! TODO(open decision #4): attachments/screenshots. Their storage (local
-//! volume vs. S3-compatible) is not decided; nothing in the schema yet.
+//! Entries carry image attachments ([`attachments`]), stored on the local data
+//! volume ([`storage`]).
+
+pub mod attachments;
+pub mod storage;
 
 use std::collections::HashSet;
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::StatusCode,
     routing::get,
 };
@@ -40,13 +43,28 @@ pub const DEFAULT_LIMIT: i64 = 50;
 pub const MAX_LIMIT: i64 = 200;
 pub const MAX_OFFSET: i64 = 100_000;
 
-pub fn router() -> Router<AppState> {
+/// Journal routes. `max_attachment_bytes` bounds upload request bodies.
+pub fn router(max_attachment_bytes: u64) -> Router<AppState> {
+    let upload_limit =
+        usize::try_from(max_attachment_bytes.saturating_add(attachments::MULTIPART_OVERHEAD))
+            .unwrap_or(usize::MAX);
     Router::new()
         .route("/journal/entries", get(list).post(create))
         .route(
             "/journal/entries/{id}",
             get(get_one).put(update).delete(delete),
         )
+        .route(
+            "/journal/entries/{id}/attachments",
+            get(attachments::list)
+                .post(attachments::upload)
+                .layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route(
+            "/journal/entries/{id}/attachments/{attachment_id}",
+            get(attachments::download).delete(attachments::delete),
+        )
+        .route("/journal/attachments/usage", get(attachments::usage_view))
 }
 
 /// Direction of the journalled trade.
@@ -105,6 +123,8 @@ pub struct Entry {
     pub created_at: i64,
     /// UTC ms.
     pub updated_at: i64,
+    /// Image attachments, oldest first. Managed under `…/entries/{id}/attachments`.
+    pub attachments: Vec<attachments::Attachment>,
 }
 
 /// A new entry, or the full replacement of one (`PUT`).
@@ -187,8 +207,40 @@ impl From<EntryRow> for Entry {
             mistakes: r.mistakes,
             created_at: ms(r.created_at),
             updated_at: ms(r.updated_at),
+            attachments: Vec::new(),
         }
     }
+}
+
+/// Entries with their attachments filled in.
+async fn with_attachments(
+    state: &AppState,
+    user: Uuid,
+    rows: Vec<EntryRow>,
+) -> ApiResult<Vec<Entry>> {
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let mut found = attachments::for_entries(&state.db, user, &ids).await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let mut e = Entry::from(r);
+            e.attachments = found.remove(&e.id).unwrap_or_default();
+            e
+        })
+        .collect())
+}
+
+async fn one_with_attachments(
+    state: &AppState,
+    user: Uuid,
+    row: Option<EntryRow>,
+) -> ApiResult<Json<Entry>> {
+    let row = row.ok_or(ApiError::NotFound)?;
+    with_attachments(state, user, vec![row])
+        .await?
+        .pop()
+        .map(Json)
+        .ok_or(ApiError::NotFound)
 }
 
 fn labels(
@@ -486,7 +538,7 @@ pub async fn list(
     .fetch_all(&state.db)
     .await?;
     Ok(Json(Page {
-        entries: rows.into_iter().map(Entry::from).collect(),
+        entries: with_attachments(&state, user.user_id, rows).await?,
         total,
     }))
 }
@@ -545,7 +597,7 @@ pub async fn get_one(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Entry>> {
-    sqlx::query_as!(
+    let row = sqlx::query_as!(
         EntryRow,
         r#"SELECT id, account_id, fill_ids, symbol, side, title, notes, tags, rating, setup,
                   mistakes, created_at, updated_at
@@ -554,9 +606,8 @@ pub async fn get_one(
         user.user_id
     )
     .fetch_optional(&state.db)
-    .await?
-    .map(|r| Json(r.into()))
-    .ok_or(ApiError::NotFound)
+    .await?;
+    one_with_attachments(&state, user.user_id, row).await
 }
 
 /// Replace a journal entry (every field; omitted optional fields are cleared).
@@ -578,7 +629,7 @@ pub async fn update(
     ApiJson(input): ApiJson<EntryInput>,
 ) -> ApiResult<Json<Entry>> {
     let c = validate(&state, user.user_id, input).await?;
-    sqlx::query_as!(
+    let row = sqlx::query_as!(
         EntryRow,
         r#"UPDATE journal_entries SET
              account_id = $3, fill_ids = $4, symbol = $5, side = $6, title = $7, notes = $8,
@@ -600,12 +651,11 @@ pub async fn update(
         &c.mistakes,
     )
     .fetch_optional(&state.db)
-    .await?
-    .map(|r| Json(r.into()))
-    .ok_or(ApiError::NotFound)
+    .await?;
+    one_with_attachments(&state, user.user_id, row).await
 }
 
-/// Delete a journal entry.
+/// Delete a journal entry and its attachments.
 #[utoipa::path(delete, path = "/api/v1/journal/entries/{id}", tag = "journal",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Entry id")),
@@ -619,15 +669,31 @@ pub async fn delete(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let done = sqlx::query!(
-        "DELETE FROM journal_entries WHERE id = $1 AND user_id = $2",
+    let mut tx = state.db.begin().await?;
+    // The row lock makes a concurrent upload to this entry finish first, so
+    // its attachment is among those deleted (and its file removed) here.
+    let locked = sqlx::query_scalar!(
+        "SELECT id FROM journal_entries WHERE id = $1 AND user_id = $2 FOR UPDATE",
         id,
         user.user_id
     )
-    .execute(&state.db)
+    .fetch_optional(&mut *tx)
     .await?;
-    if done.rows_affected() == 0 {
+    if locked.is_none() {
         return Err(ApiError::NotFound);
+    }
+    let files = sqlx::query_scalar!(
+        "DELETE FROM journal_attachments WHERE entry_id = $1 RETURNING id",
+        id
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query!("DELETE FROM journal_entries WHERE id = $1", id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    for file in files {
+        state.attachments.remove(file).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }

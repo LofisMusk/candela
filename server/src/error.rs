@@ -84,6 +84,12 @@ pub enum ApiError {
     InsufficientFunds,
     #[error("Order rejected")]
     OrderRejected(String),
+    #[error("The file is too large")]
+    TooLarge(String),
+    #[error("Unsupported file type")]
+    UnsupportedType(String),
+    #[error("Storage quota exceeded")]
+    QuotaExceeded(String),
     #[error("Internal server error")]
     Internal(#[source] anyhow::Error),
 }
@@ -101,6 +107,9 @@ impl ApiError {
             Self::LimitReached(_) | Self::InsufficientFunds | Self::OrderRejected(_) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
+            Self::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::UnsupportedType(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Self::QuotaExceeded(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound | Self::UnknownSymbol => StatusCode::NOT_FOUND,
             Self::Unsupported(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -133,6 +142,9 @@ impl ApiError {
             Self::LimitReached(_) => "limit_reached",
             Self::InsufficientFunds => "insufficient_funds",
             Self::OrderRejected(_) => "order_rejected",
+            Self::TooLarge(_) => "too_large",
+            Self::UnsupportedType(_) => "unsupported_type",
+            Self::QuotaExceeded(_) => "quota_exceeded",
             Self::Internal(_) => "internal",
         }
     }
@@ -147,7 +159,10 @@ impl ApiError {
             Self::Unsupported(msg)
             | Self::Provider(msg)
             | Self::LimitReached(msg)
-            | Self::OrderRejected(msg) => Some(msg.clone()),
+            | Self::OrderRejected(msg)
+            | Self::TooLarge(msg)
+            | Self::UnsupportedType(msg)
+            | Self::QuotaExceeded(msg) => Some(msg.clone()),
             _ => None,
         }
     }

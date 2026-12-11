@@ -52,6 +52,8 @@ pub struct AppStateInner {
     pub quotas: AuthQuotas,
     pub market: Arc<Gateway>,
     pub paper: paper::Paper,
+    /// Journal attachment files (`$CANDELA_DATA_DIR/attachments`).
+    pub attachments: journal::storage::Store,
 }
 
 impl Deref for AppState {
@@ -82,8 +84,11 @@ impl AppState {
 
     /// State with custom market-data providers (tests use mocks).
     ///
-    /// Inside a Tokio runtime this also starts the paper trading service:
-    /// it loads every paper account and starts their price feeds.
+    /// Creates the attachments directory below `CANDELA_DATA_DIR` (failing if
+    /// it is not writable). Inside a Tokio runtime this also starts the paper
+    /// trading service: it loads every paper account and starts their price
+    /// feeds. The attachment sweep is started by the binary
+    /// ([`journal::storage::Store::start_sweeper`]); tests call `sweep` directly.
     pub fn with_providers(
         config: Config,
         db: PgPool,
@@ -96,6 +101,7 @@ impl AppState {
         let market = Arc::new(Gateway::new(providers, &config.secret_key, hub));
         let paper = paper::Paper::new(db.clone(), market.clone());
         paper.start();
+        let attachments = journal::storage::Store::open(&config.data_dir)?;
         Ok(Self(Arc::new(AppStateInner {
             config,
             db,
@@ -105,6 +111,7 @@ impl AppState {
             quotas,
             market,
             paper,
+            attachments,
         })))
     }
 }
@@ -127,11 +134,12 @@ pub async fn healthz() -> Json<Health> {
 
 /// The complete HTTP API.
 pub fn router(state: AppState) -> Router {
+    let max_attachment = state.config.attachment_max_bytes;
     let api = Router::new()
         .nest("/auth", auth::router())
         .merge(market::router())
         .merge(paper::router())
-        .merge(journal::router())
+        .merge(journal::router(max_attachment))
         .route("/ws", get(ws::handler))
         .route("/openapi.json", get(openapi::serve));
     Router::new()

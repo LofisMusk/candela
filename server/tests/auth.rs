@@ -41,10 +41,15 @@ fn config(extra: &[(&str, &str)]) -> Config {
             "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         ),
     ];
+    // No uploads here; one shared directory keeps `./data` out of the source tree.
+    let data_dir = std::env::temp_dir().join("candela-server-tests");
+    let data_dir = data_dir.to_string_lossy().into_owned();
+    let storage = [("CANDELA_DATA_DIR", data_dir.as_str())];
     Config::from_lookup(|key| {
         extra
             .iter()
             .chain(base.iter())
+            .chain(storage.iter())
             .find(|(k, _)| *k == key)
             .map(|(_, v)| (*v).to_owned())
     })
