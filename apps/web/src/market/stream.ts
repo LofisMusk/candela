@@ -3,7 +3,7 @@
 // chart, the watchlist and the details panel can all watch the same symbol.
 import { createSignal } from "solid-js";
 import { api } from "../api";
-import type { Bar, Realtime } from "../api/types";
+import type { Bar, PaperAccount, PaperEventRecord, Realtime } from "../api/types";
 
 export type ServerMessage =
   | { type: "ready"; user_id: string; expires_at: number }
@@ -28,8 +28,28 @@ export type ServerMessage =
     }
   | { type: "bar"; symbol: string; timeframe: string; bar: Bar; closed: boolean }
   | { type: "status"; symbol: string; state: "live" | "reconnecting" | "closed" }
-  | { type: "error"; id?: number; code: string; message: string; symbol?: string }
+  | {
+      type: "error";
+      id?: number;
+      code: string;
+      message: string;
+      symbol?: string;
+      account?: string;
+    }
   | { type: "pong"; id?: number };
+
+/** Paper account updates (docs/api-paper.md "Real-time updates"). */
+export type AccountMessage =
+  | { type: "account_subscribed"; id?: number; account: string }
+  | { type: "account_unsubscribed"; id?: number; account: string }
+  | { type: "account"; account: PaperAccount }
+  | { type: "account_events"; account: string; events: PaperEventRecord[] }
+  | { type: "account_deleted"; account: string }
+  | { type: "error"; id?: number; code: string; message: string; account: string };
+
+/** What an account subscriber gets; `lagged`: reload anything derived from events. */
+export type AccountEvent = AccountMessage | { type: "lagged" };
+export type AccountListener = (event: AccountEvent) => void;
 
 /** What a subscriber gets: messages for its symbol, plus `lagged` broadcasts. */
 export type StreamEvent = ServerMessage | { type: "lagged" };
@@ -54,6 +74,9 @@ export class MarketStream {
   /** Server-side subscriptions and how many local subscribers need each. */
   private readonly counts = new Map<string, number>();
   private readonly listeners = new Map<string, Set<StreamListener>>();
+  /** Paper account subscriptions (counted like symbols) and their listeners. */
+  private readonly accountCounts = new Map<string, number>();
+  private readonly accountListeners = new Map<string, Set<AccountListener>>();
   private readonly stateSignal = createSignal<ConnectionState>("idle");
   readonly state = this.stateSignal[0];
   private readonly setState = this.stateSignal[1];
@@ -91,10 +114,51 @@ export class MarketStream {
     };
   }
 
+  /**
+   * Live updates of paper account `account`: its state on subscribe and after
+   * every change, the new events, and `account_deleted`. Returns the function
+   * that undoes exactly this subscription.
+   */
+  subscribeAccount(account: string, listener: AccountListener) {
+    let set = this.accountListeners.get(account);
+    if (!set) this.accountListeners.set(account, (set = new Set()));
+    set.add(listener);
+    const n = this.accountCounts.get(account) ?? 0;
+    this.accountCounts.set(account, n + 1);
+    if (n === 0 && this.authed)
+      this.send({ op: "account_subscribe", id: this.nextId++, account });
+    this.ensureConnected();
+
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      set.delete(listener);
+      if (set.size === 0 && this.accountListeners.get(account) === set)
+        this.accountListeners.delete(account);
+      const count = this.accountCounts.get(account);
+      if (count === undefined) return; // deleted on the server
+      const left = count - 1;
+      if (left > 0) {
+        this.accountCounts.set(account, left);
+        return;
+      }
+      this.accountCounts.delete(account);
+      if (this.authed)
+        this.send({ op: "account_unsubscribe", id: this.nextId++, account });
+    };
+  }
+
+  private hasSubscriptions() {
+    return this.counts.size > 0 || this.accountCounts.size > 0;
+  }
+
   /** Closes the socket and forgets every subscription (sign-out). */
   reset(): void {
     this.counts.clear();
     this.listeners.clear();
+    this.accountCounts.clear();
+    this.accountListeners.clear();
     this.close();
     this.setState("idle");
   }
@@ -129,7 +193,7 @@ export class MarketStream {
   }
 
   private ensureConnected() {
-    if (this.ws || this.reconnectTimer !== undefined || this.counts.size === 0) return;
+    if (this.ws || this.reconnectTimer !== undefined || !this.hasSubscriptions()) return;
     this.connect();
   }
 
@@ -145,7 +209,7 @@ export class MarketStream {
       this.ws = null;
       this.authed = false;
       clearTimeout(this.reauthTimer);
-      if (this.counts.size === 0) {
+      if (!this.hasSubscriptions()) {
         this.setState("idle");
         return;
       }
@@ -189,13 +253,27 @@ export class MarketStream {
 
   private onMessage(data: unknown) {
     if (typeof data !== "string") return;
-    let msg: ServerMessage;
+    let msg: ServerMessage | AccountMessage;
     try {
-      msg = JSON.parse(data) as ServerMessage;
+      msg = JSON.parse(data) as ServerMessage | AccountMessage;
     } catch {
       return;
     }
     switch (msg.type) {
+      case "account":
+        this.dispatchAccount(msg.account.id, msg);
+        return;
+      case "account_subscribed":
+      case "account_unsubscribed":
+      case "account_events":
+      case "account_deleted":
+        this.dispatchAccount(msg.account, msg);
+        if (msg.type === "account_deleted") {
+          // The server dropped the subscription; forget it so it is not renewed.
+          this.accountCounts.delete(msg.account);
+          this.accountListeners.delete(msg.account);
+        }
+        return;
       case "ready": {
         const first = !this.authed;
         this.authed = true;
@@ -207,6 +285,8 @@ export class MarketStream {
             const [symbol, tf] = key.split("\u0000") as [string, string];
             this.sendSubscribe(symbol, tf || undefined);
           }
+          for (const account of this.accountCounts.keys())
+            this.send({ op: "account_subscribe", id: this.nextId++, account });
         }
         return;
       }
@@ -214,9 +294,15 @@ export class MarketStream {
         if (msg.code === "lagged") {
           for (const set of this.listeners.values())
             for (const l of set) l({ type: "lagged" });
+          for (const set of this.accountListeners.values())
+            for (const l of [...set]) l({ type: "lagged" });
           return;
         }
-        if (msg.symbol) this.dispatch(msg.symbol, msg);
+        if ("account" in msg && msg.account) {
+          this.dispatchAccount(msg.account, msg as AccountMessage);
+          return;
+        }
+        if ("symbol" in msg && msg.symbol) this.dispatch(msg.symbol, msg);
         return;
       case "status":
         if (msg.state === "closed") {
@@ -233,6 +319,11 @@ export class MarketStream {
       default:
         this.dispatch(msg.symbol, msg);
     }
+  }
+
+  private dispatchAccount(account: string, msg: AccountEvent) {
+    const set = this.accountListeners.get(account);
+    if (set) for (const l of [...set]) l(msg);
   }
 
   private dispatch(symbol: string, msg: StreamEvent) {

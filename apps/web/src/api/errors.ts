@@ -8,6 +8,8 @@ export class ApiError extends Error {
   readonly fieldErrors: FieldError[];
   /** Seconds to wait, from `Retry-After` on `429 rate_limited`. */
   readonly retryAfter: number | undefined;
+  /** The problem document's `detail` (e.g. why an order was rejected). */
+  readonly detail: string | undefined;
 
   constructor(
     status: number,
@@ -15,8 +17,10 @@ export class ApiError extends Error {
     title: string,
     fieldErrors: FieldError[] = [],
     retryAfter?: number,
+    detail?: string,
   ) {
     super(title);
+    this.detail = detail;
     this.name = "ApiError";
     this.status = status;
     this.code = code;
@@ -49,6 +53,7 @@ export class ApiError extends Error {
         : res.statusText || "Request failed",
       Array.isArray(problem.errors) ? problem.errors : [],
       Number.isFinite(retry) && retry > 0 ? retry : undefined,
+      typeof problem.detail === "string" && problem.detail ? problem.detail : undefined,
     );
   }
 }
@@ -62,4 +67,18 @@ function fallbackCode(status: number): ErrorCode {
 
 export function isApiError(err: unknown, code?: ErrorCode): err is ApiError {
   return err instanceof ApiError && (code === undefined || err.code === code);
+}
+
+/**
+ * One line for the user: the problem's detail, else its field errors, else the
+ * title (or the message of any other error).
+ */
+export function errorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.detail) return err.detail;
+    if (err.fieldErrors.length)
+      return err.fieldErrors.map((f) => `${f.field}: ${f.message}`).join("; ");
+    return err.message;
+  }
+  return err instanceof Error ? err.message : String(err);
 }

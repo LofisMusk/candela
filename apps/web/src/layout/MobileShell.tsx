@@ -12,6 +12,7 @@ import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog from "../pine/IndicatorsDialog";
 import ScriptsScreen from "../pine/ScriptsScreen";
+import TradeScreen from "../paper/TradeScreen";
 import { userScripts } from "../pine/store";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import {
@@ -158,12 +159,7 @@ export default function MobileShell() {
         </Match>
 
         <Match when={tab() === "trade"}>
-          <header class="ms-top">
-            <h1>Trade</h1>
-          </header>
-          <main class="ms-scroll ms-empty">
-            <p>Paper trading arrives with the server's paper API (M2).</p>
-          </main>
+          <TradeScreen onChart={openChart} />
         </Match>
 
         <Match when={tab() === "alerts"}>

@@ -1,0 +1,384 @@
+// The order ticket: side, type, quantity, prices, TP/SL bracket, time in force,
+// reduce-only and an estimate of notional, margin and commission. Desktop shows
+// it in the right panel; phones in a bottom sheet.
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+} from "solid-js";
+import { errorText } from "../api";
+import type {
+  PaperOrderKind,
+  PaperOrderRequest,
+  PaperSide,
+  PaperTimeInForce,
+} from "../api/types";
+import { formatPrice, splitSymbol } from "../market/format";
+import { quotes, watchQuote } from "../market/quotes";
+import { formatDecimal, formatMoney, fromNumber, parsePositive } from "./decimal";
+import { estimateOrder } from "./reducer";
+import { placeOrder, selectedAccount } from "./store";
+import "./paper.css";
+
+type Kind = PaperOrderKind["type"];
+
+const KINDS: { id: Kind; label: string }[] = [
+  { id: "market", label: "Market" },
+  { id: "limit", label: "Limit" },
+  { id: "stop", label: "Stop" },
+  { id: "stop_limit", label: "Stop limit" },
+];
+
+export interface OrderTicketProps {
+  symbol: string;
+  side?: PaperSide;
+  /** Bumped by the parent to switch the side from outside (Shift+B / Shift+S). */
+  sideRequest?: { side: PaperSide; n: number };
+  /** Phone sheet: 44 px targets. */
+  touch?: boolean;
+  onPlaced?: () => void;
+  onNoAccount?: () => void;
+}
+
+export default function OrderTicket(props: OrderTicketProps) {
+  const [side, setSide] = createSignal<PaperSide>(props.side ?? "buy");
+  const [kind, setKind] = createSignal<Kind>("market");
+  const [qty, setQty] = createSignal("1");
+  const [limit, setLimit] = createSignal("");
+  const [stop, setStop] = createSignal("");
+  const [tpOn, setTpOn] = createSignal(false);
+  const [slOn, setSlOn] = createSignal(false);
+  const [tp, setTp] = createSignal("");
+  const [sl, setSl] = createSignal("");
+  const [tif, setTif] = createSignal<PaperTimeInForce>("gtc");
+  const [reduceOnly, setReduceOnly] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<string>();
+  const [done, setDone] = createSignal<string>();
+
+  createEffect(
+    on(
+      () => props.sideRequest,
+      (r) => r && setSide(r.side),
+      { defer: true },
+    ),
+  );
+
+  createEffect(() => {
+    const stopWatch = watchQuote(props.symbol);
+    onCleanup(stopWatch);
+  });
+  const quote = () => quotes[props.symbol];
+  const decimals = () => quote()?.decimals ?? 2;
+  const last = () => quote()?.last;
+  const fmt = (n: number) => formatPrice(n, decimals()).replaceAll(" ", "");
+
+  // Fill empty price fields from the last price when they appear.
+  const prefill = (get: () => string, set: (v: string) => void, offset = 0) => {
+    const l = last();
+    if (!get() && l !== undefined) set(fmt(l * (1 + offset)));
+  };
+  createEffect(
+    on([kind, () => props.symbol], () => {
+      if (kind() === "limit" || kind() === "stop_limit") prefill(limit, setLimit);
+      if (kind() === "stop" || kind() === "stop_limit") prefill(stop, setStop);
+    }),
+  );
+  createEffect(
+    on(
+      () => props.symbol,
+      () => {
+        setLimit("");
+        setStop("");
+        setTp("");
+        setSl("");
+        setError(undefined);
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(tpOn, (on) => on && prefill(tp, setTp, side() === "buy" ? 0.02 : -0.02)),
+  );
+  createEffect(
+    on(slOn, (on) => on && prefill(sl, setSl, side() === "buy" ? -0.01 : 0.01)),
+  );
+
+  const needsLimit = () => kind() === "limit" || kind() === "stop_limit";
+  const needsStop = () => kind() === "stop" || kind() === "stop_limit";
+
+  /** The price the estimate uses: limit, stop or the last trade. */
+  const refPrice = () => {
+    const p = needsLimit()
+      ? parsePositive(limit())
+      : needsStop()
+        ? parsePositive(stop())
+        : undefined;
+    return p !== undefined ? Number(p) : last();
+  };
+  const estimate = createMemo(() =>
+    estimateOrder(selectedAccount(), Number(parsePositive(qty()) ?? 0), refPrice()),
+  );
+  const currency = () => selectedAccount()?.config.currency ?? "";
+
+  const request = (): PaperOrderRequest | string => {
+    const q = parsePositive(qty());
+    if (!q) return "Enter a quantity above 0.";
+    const lp = parsePositive(limit());
+    const sp = parsePositive(stop());
+    let k: PaperOrderKind;
+    switch (kind()) {
+      case "market":
+        k = { type: "market" };
+        break;
+      case "limit":
+        if (!lp) return "Enter a limit price.";
+        k = { type: "limit", limit_price: lp };
+        break;
+      case "stop":
+        if (!sp) return "Enter a stop price.";
+        k = { type: "stop", stop_price: sp };
+        break;
+      case "stop_limit":
+        if (!lp || !sp) return "Enter a stop and a limit price.";
+        k = { type: "stop_limit", stop_price: sp, limit_price: lp };
+        break;
+    }
+    const tpv = tpOn() ? parsePositive(tp()) : undefined;
+    const slv = slOn() ? parsePositive(sl()) : undefined;
+    if (tpOn() && !tpv) return "Enter a take-profit price.";
+    if (slOn() && !slv) return "Enter a stop-loss price.";
+    return {
+      symbol: props.symbol,
+      side: side(),
+      quantity: q,
+      kind: k,
+      time_in_force: tif(),
+      reduce_only: reduceOnly(),
+      bracket: tpv || slv ? { take_profit: tpv ?? null, stop_loss: slv ?? null } : null,
+    };
+  };
+
+  let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(doneTimer));
+
+  const submit = async (e?: Event) => {
+    e?.preventDefault();
+    setError(undefined);
+    const acc = selectedAccount();
+    if (!acc) {
+      props.onNoAccount?.();
+      return;
+    }
+    const r = request();
+    if (typeof r === "string") {
+      setError(r);
+      return;
+    }
+    setBusy(true);
+    try {
+      const o = await placeOrder(acc.id, r);
+      setDone(
+        `Order #${o.id} accepted${o.kind.type === "market" ? ", fills at the next trade" : ""}.`,
+      );
+      clearTimeout(doneTimer);
+      doneTimer = setTimeout(() => setDone(undefined), 4000);
+      props.onPlaced?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const priceField = (
+    id: string,
+    label: string,
+    value: () => string,
+    set: (v: string) => void,
+  ) => (
+    <div class="fm-row">
+      <label for={`ot-${id}`}>{label}</label>
+      <input
+        id={`ot-${id}`}
+        type="text"
+        inputmode="decimal"
+        autocomplete="off"
+        value={value()}
+        onInput={(e) => set(e.currentTarget.value)}
+      />
+    </div>
+  );
+
+  const kindShort = () =>
+    ({ market: "MKT", limit: "LMT", stop: "STP", stop_limit: "STP LMT" })[kind()];
+
+  return (
+    <form
+      class="fm ot"
+      classList={{ touch: props.touch }}
+      onSubmit={(e) => void submit(e)}
+      aria-label="Order ticket"
+    >
+      <div class="ot-sides" role="radiogroup" aria-label="Side">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={side() === "buy"}
+          class="ot-side buy"
+          classList={{ on: side() === "buy" }}
+          onClick={() => setSide("buy")}
+        >
+          <span>Buy</span>
+          <small>{quote()?.last !== undefined ? fmt(quote()!.last!) : "—"}</small>
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={side() === "sell"}
+          class="ot-side sell"
+          classList={{ on: side() === "sell" }}
+          onClick={() => setSide("sell")}
+        >
+          <span>Sell</span>
+          <small>{quote()?.last !== undefined ? fmt(quote()!.last!) : "—"}</small>
+        </button>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Order type">
+        <For each={KINDS}>
+          {(k) => (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={kind() === k.id}
+              classList={{ on: kind() === k.id }}
+              onClick={() => setKind(k.id)}
+            >
+              {k.label}
+            </button>
+          )}
+        </For>
+      </div>
+      <div class="fm-row">
+        <label for="ot-qty">Quantity</label>
+        <input
+          id="ot-qty"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          value={qty()}
+          onInput={(e) => setQty(e.currentTarget.value)}
+        />
+      </div>
+      <Show when={needsStop()}>{priceField("stop", "Stop price", stop, setStop)}</Show>
+      <Show when={needsLimit()}>
+        {priceField("limit", "Limit price", limit, setLimit)}
+      </Show>
+      <div class="ot-bracket">
+        <label class="fm-check">
+          <input
+            type="checkbox"
+            checked={tpOn()}
+            onChange={(e) => setTpOn(e.currentTarget.checked)}
+          />
+          Take profit
+        </label>
+        <input
+          type="text"
+          inputmode="decimal"
+          aria-label="Take-profit price"
+          disabled={!tpOn()}
+          value={tp()}
+          onInput={(e) => setTp(e.currentTarget.value)}
+        />
+        <label class="fm-check">
+          <input
+            type="checkbox"
+            checked={slOn()}
+            onChange={(e) => setSlOn(e.currentTarget.checked)}
+          />
+          Stop loss
+        </label>
+        <input
+          type="text"
+          inputmode="decimal"
+          aria-label="Stop-loss price"
+          disabled={!slOn()}
+          value={sl()}
+          onInput={(e) => setSl(e.currentTarget.value)}
+        />
+      </div>
+      <div class="fm-row">
+        <label for="ot-tif">Time in force</label>
+        <select
+          id="ot-tif"
+          value={tif()}
+          onChange={(e) => setTif(e.currentTarget.value as PaperTimeInForce)}
+        >
+          <option value="gtc">Good till cancelled</option>
+          <option value="day">Day</option>
+        </select>
+      </div>
+      <label class="fm-check">
+        <input
+          type="checkbox"
+          checked={reduceOnly()}
+          onChange={(e) => setReduceOnly(e.currentTarget.checked)}
+        />
+        Reduce only
+      </label>
+      <dl class="ot-est" aria-label="Estimate">
+        <dt>Notional</dt>
+        <dd>
+          {estimate()
+            ? `≈ ${formatMoney(fromNumber(estimate()!.notional))} ${currency()}`
+            : "—"}
+        </dd>
+        <dt>Margin</dt>
+        <dd>
+          {estimate()
+            ? `≈ ${formatMoney(fromNumber(estimate()!.margin))} ${currency()}`
+            : "—"}
+        </dd>
+        <dt>Commission</dt>
+        <dd>
+          {estimate()
+            ? `≈ ${formatMoney(fromNumber(estimate()!.commission))} ${currency()}`
+            : "—"}
+        </dd>
+        <dt>Free margin</dt>
+        <dd>
+          {selectedAccount()
+            ? `${formatMoney(selectedAccount()!.summary.free_margin)} ${currency()}`
+            : "—"}
+        </dd>
+      </dl>
+      <Show when={error()}>
+        <p class="md-error" role="alert">
+          {error()}
+        </p>
+      </Show>
+      <Show when={done()}>
+        <p class="ot-done" role="status">
+          {done()}
+        </p>
+      </Show>
+      <button
+        type="submit"
+        class="ot-submit"
+        classList={{ buy: side() === "buy", sell: side() === "sell" }}
+        disabled={busy()}
+      >
+        {side() === "buy" ? "Buy" : "Sell"} {formatDecimal(parsePositive(qty()) ?? "0")}{" "}
+        {splitSymbol(props.symbol).ticker} {kindShort()}
+      </button>
+      <Show when={!selectedAccount()}>
+        <p class="fm-hint">Create a paper account to place orders.</p>
+      </Show>
+    </form>
+  );
+}

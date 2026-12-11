@@ -1,0 +1,519 @@
+/* Paper trading: account bar, tables, order ticket, dialogs. Dense rows on
+   desktop, 44 px targets on phones. Numbers use tabular digits (global.css). */
+.pt {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.pt-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: 38px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--c-border);
+  flex: none;
+}
+
+.pt-kpis {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.pt-kpis dt {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+}
+
+.pt-kpis dd {
+  margin: 0 var(--space-3) 0 0;
+  font-weight: 600;
+}
+
+.pt-buy,
+.pt-sell,
+.ot-submit {
+  height: 28px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-control);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pt-buy,
+.ot-submit.buy {
+  background: var(--c-accent);
+}
+
+.pt-sell,
+.ot-submit.sell {
+  background: var(--c-down);
+}
+
+.pt-buy:hover,
+.pt-sell:hover,
+.ot-submit:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.pt-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--c-border);
+  flex: none;
+}
+
+.pt-tabs [role="tab"] {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pt-tabs [role="tab"]:hover {
+  background: var(--c-bg-hover);
+}
+
+.pt-tabs [role="tab"].current {
+  color: var(--c-text-primary);
+  background: var(--c-bg-hover);
+}
+
+.pt-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--c-down);
+  font-size: 12px;
+}
+
+.pt-error button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pt-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pt-empty {
+  margin: 0;
+  padding: var(--space-3);
+}
+
+.pt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pt-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 28px;
+  padding: 0 var(--space-2);
+  background: var(--c-bg-panel);
+  border-bottom: 1px solid var(--c-border);
+  color: var(--c-text-secondary);
+  font-weight: 400;
+  text-align: left;
+}
+
+.pt-table td {
+  height: 30px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--c-grid);
+}
+
+.pt-table tbody tr:hover {
+  background: var(--c-bg-hover);
+}
+
+.pt-table .n {
+  text-align: right;
+}
+
+.pt-actions {
+  text-align: right;
+  width: 1%;
+}
+
+.pt-act {
+  height: 22px;
+  padding: 0 var(--space-2);
+  margin-left: 4px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pt-act:hover:not(:disabled) {
+  border-color: var(--c-text-secondary);
+}
+
+.pt-act:disabled {
+  opacity: 0.5;
+}
+
+.pt-sym {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pt-sym:hover {
+  color: var(--c-accent);
+}
+
+.pt-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pt-more {
+  padding: var(--space-2) var(--space-3);
+}
+
+.pt-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-4);
+  padding: var(--space-3);
+}
+
+.pt-summary h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+
+.pt-summary dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 4px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.pt-summary dt {
+  color: var(--c-text-secondary);
+}
+
+.pt-summary dd {
+  margin: 0;
+  text-align: right;
+}
+
+/* ---------- account controls ---------- */
+.pa-controls {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.pa-select {
+  height: 28px;
+  max-width: 220px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-panel);
+  color: var(--c-text-primary);
+  font: inherit;
+  font-weight: 600;
+}
+
+.pa-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-secondary);
+  cursor: pointer;
+}
+
+.pa-icon:hover {
+  background: var(--c-bg-hover);
+  color: var(--c-text-primary);
+}
+
+.pa-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--c-accent);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pa-menu-wrap {
+  position: relative;
+}
+
+.pa-menu {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 4px);
+  left: 0;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.pa-controls.touch .pa-menu {
+  bottom: auto;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+}
+
+.pa-menu button {
+  display: block;
+  width: 100%;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pa-menu button:hover:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+.pa-menu button:disabled {
+  opacity: 0.4;
+}
+
+.pa-menu button.danger {
+  color: var(--c-down);
+}
+
+.pa-controls.touch .pa-select {
+  height: 44px;
+  font-size: 16px;
+  max-width: 60vw;
+}
+
+.pa-controls.touch .pa-icon,
+.pa-controls.touch .pa-new {
+  width: 44px;
+  height: 44px;
+}
+
+.pa-controls.touch .pa-new {
+  width: auto;
+  font-size: 15px;
+}
+
+.pa-controls.touch .pa-menu button {
+  height: 44px;
+  font-size: 15px;
+}
+
+.pa-err {
+  color: var(--c-down);
+}
+
+.pa-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pa-slip {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.pa-sub {
+  margin: 0;
+}
+
+/* ---------- order ticket ---------- */
+.ot {
+  padding: var(--space-3);
+}
+
+.ot .fm-row {
+  grid-template-columns: 110px minmax(0, 1fr);
+}
+
+.ot-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.ot-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ot-side span {
+  font-weight: 600;
+}
+
+.ot-side small {
+  color: var(--c-text-secondary);
+}
+
+.ot-side.buy.on {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  color: var(--c-accent);
+}
+
+.ot-side.sell.on {
+  border-color: var(--c-down);
+  background: color-mix(in srgb, var(--c-down) 14%, transparent);
+  color: var(--c-down);
+}
+
+.ot-bracket {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ot-est {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 3px;
+  margin: var(--space-1) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--c-border);
+  font-size: 12px;
+}
+
+.ot-est dt {
+  color: var(--c-text-secondary);
+}
+
+.ot-est dd {
+  margin: 0;
+  text-align: right;
+}
+
+.ot-submit {
+  height: 36px;
+  margin-top: var(--space-1);
+}
+
+.ot-submit:disabled {
+  opacity: 0.6;
+}
+
+.ot-done {
+  margin: 0;
+  color: var(--c-up);
+}
+
+.ot.touch {
+  padding: 0;
+}
+
+.ot.touch .fm-row,
+.ot.touch .ot-bracket {
+  grid-template-columns: 120px minmax(0, 1fr);
+}
+
+.ot.touch input,
+.ot.touch select {
+  height: 44px;
+  font-size: 16px;
+}
+
+.ot.touch .seg button {
+  height: 40px;
+  font-size: 14px;
+}
+
+.ot.touch .fm-check {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.ot.touch .fm-check input {
+  width: 22px;
+  height: 22px;
+}
+
+.ot.touch .ot-submit {
+  height: 48px;
+  font-size: 16px;
+}
+
+.ot.touch .ot-est {
+  font-size: 14px;
+}
