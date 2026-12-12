@@ -116,8 +116,8 @@ export default function ChartView(props: ChartViewProps) {
       pager.dispose();
       sync()?.clear();
       setIndicatorViews({});
-      chartSeries.clear();
-      seriesChanged();
+      // chartSeries keeps the last bars: on phones the chart unmounts on other
+      // tabs and the strategy tester (More → Strategy Tester) still reads them.
       mounted()?.dispose();
     });
   });

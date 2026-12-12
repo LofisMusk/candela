@@ -40,7 +40,7 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 - [x] `chart`: order/position lines (drag to move with tick snapping, cancel "×", TP/SL dragged out of a position, events with take semantics) and strategy trade markers with entry–exit lines; `candela-wasm` trading API
 - [x] `apps/web`: paper trading (accounts, order ticket, positions/orders/history/summary with live updates; phone Trade tab)
 - [x] `apps/web`: journal (list with filters, Markdown editor with preview, linked fills, "Add to journal" from a fill; phones under More)
-- [ ] `apps/web`: strategy tester, on-chart order/position lines and trade markers, journal attachments UI
+- [x] `apps/web`: strategy tester, on-chart order/position lines and trade markers, journal attachments UI (tested in Chrome desktop and mobile emulation against a local server; the defaults listed in [apps/web/AGENTS.md](../apps/web/AGENTS.md#status) are provisional)
 
 ### M3: Alerts and push
 - [ ] Price alerts, Pine `alertcondition()` / `alert()` on the server

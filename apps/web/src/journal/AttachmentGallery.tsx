@@ -332,8 +332,10 @@ export default function AttachmentGallery(props: {
                   type="button"
                   class="pt-act jr-viewer-act"
                   onClick={() => {
+                    // Read before closing: the accessor is stale once the viewer is gone.
+                    const target = a();
                     setViewing(undefined);
-                    setConfirm(a());
+                    setConfirm(target);
                   }}
                 >
                   Delete

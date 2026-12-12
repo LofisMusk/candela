@@ -28,12 +28,6 @@ export default function EquityChart(props: {
     const pts = props.points;
     if (pts.length < 2) return;
 
-    const axisW = 96;
-    const plotW = Math.max(10, w - axisW);
-    const ddH = Math.round(h * 0.25);
-    const eqH = h - ddH - 8;
-    const x = (i: number) => (i / (pts.length - 1)) * plotW;
-
     let lo = Infinity;
     let hi = -Infinity;
     let maxDd = 0;
@@ -43,6 +37,17 @@ export default function EquityChart(props: {
       maxDd = Math.max(maxDd, p.drawdown);
     }
     if (hi === lo) hi = lo + 1;
+    const last = pts.at(-1)!.equity;
+
+    // the axis is as wide as its longest label
+    ctx.font = `11px ${css.fontFamily}`;
+    const texts = [hi, lo, last, -maxDd].map((v) => money(v, props.currency));
+    const axisW = Math.ceil(Math.max(...texts.map((t) => ctx.measureText(t).width))) + 12;
+    const plotW = Math.max(10, w - axisW);
+    const ddH = Math.round(h * 0.25);
+    const eqH = h - ddH - 8;
+    const x = (i: number) => (i / (pts.length - 1)) * plotW;
+
     const pad = (hi - lo) * 0.08;
     lo -= pad;
     hi += pad;
@@ -90,16 +95,16 @@ export default function EquityChart(props: {
       ctx.globalAlpha = 1;
     }
 
-    // right axis: high, low, last equity
-    ctx.font = `11px ${css.fontFamily}`;
+    // right axis: high, low, last equity (high/low give way to the last value)
     ctx.textBaseline = "middle";
     ctx.fillStyle = color("--c-text-secondary");
-    const label = (v: number, at: number) =>
-      ctx.fillText(money(v, props.currency), plotW + 8, Math.min(Math.max(at, 8), h - 8));
-    label(hi - pad, y(hi - pad));
-    label(lo + pad, y(lo + pad));
+    const at = (v: number) => Math.min(Math.max(y(v), 8), h - 8);
+    const label = (v: number, pos: number) =>
+      ctx.fillText(money(v, props.currency), plotW + 8, pos);
+    for (const v of [hi - pad, lo + pad])
+      if (Math.abs(at(v) - at(last)) >= 14) label(v, at(v));
     ctx.fillStyle = color("--c-accent");
-    label(pts.at(-1)!.equity, y(pts.at(-1)!.equity));
+    label(last, at(last));
     if (maxDd > 0) {
       ctx.fillStyle = color("--c-down");
       label(-maxDd, h - 8);
