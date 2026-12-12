@@ -195,6 +195,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/journal/attachments/usage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Your attachment usage and the server's limits. */
+    get: operations["usage_view"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/journal/entries": {
     parameters: {
       query?: never;
@@ -225,8 +242,52 @@ export interface paths {
     /** Replace a journal entry (every field; omitted optional fields are cleared). */
     put: operations["update"];
     post?: never;
-    /** Delete a journal entry. */
+    /** Delete a journal entry and its attachments. */
     delete: operations["delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/journal/entries/{id}/attachments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Attachments of a journal entry, oldest first. */
+    get: operations["get_api_v1_journal_entries_id_attachments"];
+    put?: never;
+    /**
+     * Attach an image to a journal entry.
+     * @description `multipart/form-data` with one part named `file`; other parts are ignored.
+     */
+    post: operations["upload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/journal/entries/{id}/attachments/{attachment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download an attachment's bytes.
+     * @description `Content-Type` is the detected type; responses carry `X-Content-Type-Options:
+     *     nosniff`, an `ETag` (the SHA-256) and long-lived private caching. Answers
+     *     `If-None-Match` with `304`.
+     */
+    get: operations["download"];
+    put?: never;
+    post?: never;
+    /** Delete an attachment and its file. */
+    delete: operations["delete_api_v1_journal_entries_id_attachments_attachment_id"];
     options?: never;
     head?: never;
     patch?: never;
@@ -707,6 +768,68 @@ export interface components {
        */
       timezone: string;
     };
+    /** @description Metadata of a stored attachment. */
+    JournalAttachment: {
+      /**
+       * @description Detected from the file's content: `image/png`, `image/jpeg`, `image/webp` or `image/gif`.
+       * @example image/png
+       */
+      content_type: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      /** Format: uuid */
+      entry_id: string;
+      /**
+       * @description The uploader's file name without any directory part. Display only.
+       * @example btc-breakout.png
+       */
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      /** @description SHA-256 of the content, lower-case hex. Also the download's `ETag`. */
+      sha256: string;
+      /**
+       * Format: int64
+       * @description Bytes.
+       */
+      size: number;
+    };
+    /** @description Attachment limits and your usage. */
+    JournalAttachmentUsage: {
+      /**
+       * @description Accepted types.
+       * @example [
+       *       "image/png",
+       *       "image/jpeg",
+       *       "image/webp",
+       *       "image/gif"
+       *     ]
+       */
+      content_types: string[];
+      /**
+       * Format: int64
+       * @description Largest file accepted (`CANDELA_ATTACHMENT_MAX_SIZE`).
+       */
+      max_file_bytes: number;
+      /**
+       * Format: int64
+       * @description Attachments per entry.
+       */
+      max_per_entry: number;
+      /**
+       * Format: int64
+       * @description Bytes you may use in total (`CANDELA_ATTACHMENT_QUOTA`).
+       */
+      quota_bytes: number;
+      /**
+       * Format: int64
+       * @description Bytes your attachments use.
+       */
+      used_bytes: number;
+    };
     /** @description A journal entry as stored. */
     JournalEntry: {
       /**
@@ -714,6 +837,8 @@ export interface components {
        * @description Paper account the entry refers to, if any.
        */
       account_id?: string | null;
+      /** @description Image attachments, oldest first. Managed under `…/entries/{id}/attachments`. */
+      attachments: components["schemas"]["JournalAttachment"][];
       /**
        * Format: int64
        * @description UTC ms.
@@ -1932,6 +2057,35 @@ export interface operations {
       };
     };
   };
+  usage_view: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Usage and limits */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalAttachmentUsage"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   list: {
     parameters: {
       query?: {
@@ -2156,6 +2310,237 @@ export interface operations {
       path: {
         /** @description Entry id */
         id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_api_v1_journal_entries_id_attachments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Attachments */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalAttachment"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  upload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** @description The image (PNG, JPEG, WebP or GIF). Its type is detected from its content. */
+          file: number[];
+        };
+      };
+    };
+    responses: {
+      /** @description Stored */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalAttachment"];
+        };
+      };
+      /** @description `bad_request` (not multipart, or a broken body) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: over `CANDELA_ATTACHMENT_MAX_SIZE` */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unsupported_type`: not a PNG, JPEG, WebP or GIF image */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (no `file` part, or an empty file), `limit_reached` (20 per entry) or `quota_exceeded` (`CANDELA_ATTACHMENT_QUOTA`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  download: {
+    parameters: {
+      query?: {
+        /** @description `true`: `Content-Disposition: attachment` (save as); default `inline`. */
+        download?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+        /** @description Attachment id */
+        attachment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The image */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/png": unknown;
+          "image/jpeg": unknown;
+          "image/webp": unknown;
+          "image/gif": unknown;
+        };
+      };
+      /** @description Not modified (`If-None-Match`) */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_api_v1_journal_entries_id_attachments_attachment_id: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+        /** @description Attachment id */
+        attachment_id: string;
       };
       cookie?: never;
     };

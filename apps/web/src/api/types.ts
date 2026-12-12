@@ -62,6 +62,9 @@ export type ErrorCode =
   | "limit_reached"
   | "insufficient_funds"
   | "order_rejected"
+  | "too_large"
+  | "unsupported_type"
+  | "quota_exceeded"
   | "network";
 
 // Market data (docs/api-market.md).
@@ -96,3 +99,5 @@ export type JournalEntry = Schemas["JournalEntry"];
 export type JournalEntryInput = Schemas["JournalEntryInput"];
 export type JournalPage = Schemas["JournalPage"];
 export type JournalSide = Schemas["JournalSide"];
+export type JournalAttachment = Schemas["JournalAttachment"];
+export type JournalAttachmentUsage = Schemas["JournalAttachmentUsage"];

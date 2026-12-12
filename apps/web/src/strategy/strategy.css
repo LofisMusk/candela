@@ -1,0 +1,232 @@
+/* Strategy Tester: reuses the paper panel's bar, tabs and tables (paper.css). */
+.st-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.st-select {
+  height: 26px;
+  max-width: 240px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-panel);
+  color: var(--c-text-primary);
+  font: inherit;
+  font-weight: 600;
+}
+
+.st-series {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.st-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.st-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: var(--space-3);
+  flex: none;
+}
+
+.st-metrics dt {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+}
+
+.st-metrics dd {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.st-sub {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+  font-weight: 400;
+  margin-left: 6px;
+}
+
+.st-metrics .st-sub {
+  margin-left: 0;
+}
+
+.st-chart {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  margin: 0 var(--space-3) var(--space-2);
+  display: flex;
+  flex-direction: column;
+}
+
+.st-equity {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: block;
+}
+
+.st-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.st-key {
+  display: inline-block;
+  width: 12px;
+  height: 2px;
+  margin-left: var(--space-2);
+}
+
+.st-key:first-child {
+  margin-left: 0;
+}
+
+.st-key.eq {
+  background: var(--c-accent);
+}
+
+.st-key.bh {
+  background: var(--c-text-secondary);
+}
+
+.st-key.dd {
+  height: 8px;
+  background: var(--c-down);
+  opacity: 0.5;
+}
+
+.st-perf {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.st-perf .st-table {
+  width: auto;
+  min-width: 520px;
+  flex: 1;
+}
+
+.st-perf .st-metrics {
+  flex-direction: column;
+  min-width: 200px;
+}
+
+.st-table td .st-sub {
+  display: inline;
+}
+
+.st-trades tbody.st-trade td {
+  height: 24px;
+}
+
+.st-trades tbody.st-trade tr:first-child td {
+  border-bottom: 0;
+}
+
+.st-trades tbody.st-trade:hover {
+  background: var(--c-bg-hover);
+}
+
+.st-trades tbody tr:hover {
+  background: none;
+}
+
+.st-open {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  color: var(--c-text-secondary);
+  font-size: 10px;
+}
+
+.st-props {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px var(--space-4);
+  margin: 0;
+  padding: var(--space-3);
+  font-size: 12px;
+}
+
+.st-props dt {
+  color: var(--c-text-secondary);
+}
+
+.st-props dd {
+  margin: 0;
+}
+
+.st-note {
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.st-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.st-empty p,
+.st-error p {
+  margin: 0;
+}
+
+.st-error ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Phones */
+.st.touch .pt-tabs {
+  height: 44px;
+  overflow-x: auto;
+}
+
+.st.touch .pt-tabs [role="tab"] {
+  height: 36px;
+  white-space: nowrap;
+}
+
+.st.touch .st-select {
+  height: 36px;
+  font-size: 16px;
+}
+
+.st.touch .st-chart {
+  min-height: 200px;
+}
+
+.st.touch .st-series {
+  display: none;
+}
+
+.st-screen .st {
+  flex: 1;
+  min-height: 0;
+}
+
+.st-screen .st-bar {
+  height: 48px;
+}

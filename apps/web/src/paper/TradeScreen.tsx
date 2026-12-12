@@ -7,6 +7,7 @@ import { formatPercent, splitSymbol } from "../market/format";
 import { symbol } from "../state/workspace";
 import Modal from "../ui/Modal";
 import AccountControls from "./AccountControls";
+import { setShowTradingLines, showTradingLines } from "./linesSync";
 import { formatMoney, formatQty, toneOf } from "./decimal";
 import { ModifyOrderDialog } from "./dialogs";
 import { formatSymbolPrice, formatTime, pnlPercent } from "./format";
@@ -114,6 +115,14 @@ export default function TradeScreen(props: { onChart: (symbol: string) => void }
                     <dt>Free margin</dt>
                     <dd>{formatMoney(a().summary.free_margin)}</dd>
                   </dl>
+                  <label class="tr-toggle">
+                    <span>Orders and positions on the chart</span>
+                    <input
+                      type="checkbox"
+                      checked={showTradingLines()}
+                      onChange={(e) => setShowTradingLines(e.currentTarget.checked)}
+                    />
+                  </label>
                 </section>
                 <div class="seg tr-tabs" role="tablist">
                   <button

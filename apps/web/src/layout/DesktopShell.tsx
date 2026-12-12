@@ -22,7 +22,8 @@ import { journalEdit } from "../journal/actions";
 import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
-import IndicatorsDialog from "../pine/IndicatorsDialog";
+import IndicatorsDialog, { STRATEGIES } from "../pine/IndicatorsDialog";
+import { testerRequest } from "../strategy/store";
 import {
   TIMEFRAMES,
   formatChange,
@@ -59,6 +60,7 @@ const PineEditor = lazy(() => import("../pine/PineEditor"));
 const TradingPanel = lazy(() => import("../paper/TradingPanel"));
 const JournalView = lazy(() => import("../journal/JournalView"));
 const JournalEditor = lazy(() => import("../journal/JournalEditor"));
+const StrategyTester = lazy(() => import("../strategy/StrategyTester"));
 
 const SOON = "Not available yet";
 
@@ -100,7 +102,7 @@ const BOTTOM_TABS = [
 type BottomTab = (typeof BOTTOM_TABS)[number];
 const BOTTOM_EMPTY: Record<BottomTab, string> = {
   "Pine Editor": "",
-  "Strategy Tester": "The strategy tester needs Pine strategy support (M2).",
+  "Strategy Tester": "",
   "Paper Trading": "",
   Journal: "",
 };
@@ -152,7 +154,8 @@ export default function DesktopShell() {
   const [bottomOpen, setBottomOpen] = createSignal(panel.open);
   const [bottomHeight, setBottomHeight] = createSignal(panel.height);
   const [userMenu, setUserMenu] = createSignal(false);
-  const [indicators, setIndicators] = createSignal(false);
+  /** The indicators dialog, optionally opened at a category ("Strategies"). */
+  const [indicators, setIndicators] = createSignal<false | true | string>(false);
   const [indicatorMenu, setIndicatorMenu] = createSignal<{
     uid: string;
     x: number;
@@ -181,6 +184,17 @@ export default function DesktopShell() {
   };
   // "Edit source" and similar requests bring the editor up.
   createEffect(on(editorRequest, (req) => req && showEditor(), { defer: true }));
+  // Adding a strategy brings the tester up.
+  createEffect(
+    on(
+      testerRequest,
+      () => {
+        setBottomTab("Strategy Tester");
+        setBottomOpen(true);
+      },
+      { defer: true },
+    ),
+  );
 
   const startResize = (e: PointerEvent) => {
     if (!bottomOpen()) return;
@@ -368,7 +382,7 @@ export default function DesktopShell() {
           icon="fx"
           label="Indicators (/)"
           text="Indicators"
-          active={indicators()}
+          active={!!indicators()}
           onClick={() => setIndicators(true)}
         />
         <ToolButton icon="grid" label="Indicator templates" disabled />
@@ -573,6 +587,16 @@ export default function DesktopShell() {
             </Suspense>
           </div>
         </Show>
+        <Show when={bottomOpen() && bottomTab() === "Strategy Tester"}>
+          <div class="ds-bottom-body flush" role="tabpanel" aria-label="Strategy Tester">
+            <Suspense fallback={<p class="muted pad">Loading…</p>}>
+              <StrategyTester
+                onSettings={setSettingsFor}
+                onAddStrategy={() => setIndicators(STRATEGIES)}
+              />
+            </Suspense>
+          </div>
+        </Show>
         <Show when={bottomOpen() && bottomTab() === "Paper Trading"}>
           <div class="ds-bottom-body flush" role="tabpanel" aria-label="Paper Trading">
             <Suspense fallback={<p class="muted pad">Loading…</p>}>
@@ -596,6 +620,9 @@ export default function DesktopShell() {
 
       <Show when={indicators()}>
         <IndicatorsDialog
+          category={
+            typeof indicators() === "string" ? (indicators() as string) : undefined
+          }
           onClose={() => setIndicators(false)}
           onNewScript={() => {
             setIndicators(false);
