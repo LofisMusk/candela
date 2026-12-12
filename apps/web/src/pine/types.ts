@@ -57,7 +57,12 @@ export interface PineOutput {
   title: string;
 }
 
+/** What the script declares itself to be (its `indicator()` / `strategy()` / `library()` call). */
+export type PineScriptKind = "indicator" | "strategy" | "library";
+
 export interface PineScriptInfo {
+  /** Compiled scripts are never libraries (not supported yet). */
+  kind: "indicator" | "strategy";
   title: string;
   shortTitle: string;
   overlay: boolean;
@@ -69,7 +74,12 @@ export interface PineScriptInfo {
 
 export type PineCompileResult =
   | ({ ok: true; diagnostics: [] } & PineScriptInfo)
-  | { ok: false; diagnostics: PineDiagnostic[] };
+  | {
+      ok: false;
+      /** Still read from the declaration statement; `null` if none parsed. */
+      kind: PineScriptKind | null;
+      diagnostics: PineDiagnostic[];
+    };
 
 export interface IndicatorState extends PineScriptInfo {
   id: number;

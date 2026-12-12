@@ -2,21 +2,30 @@
 // turning a StrategyReport into the rows the panel shows (Overview metrics,
 // Performance summary, List of trades, Properties). Kept free of Solid so the
 // formatting is unit-tested.
-import type { PineDiagnostic } from "../pine/types";
+import type { PineCompileResult, PineDiagnostic, PineScriptKind } from "../pine/types";
 import type { StrategyPerf, StrategyProps, StrategyReport, StrategyTrade } from "./types";
 
 /**
- * Whether Pine source declares `strategy(...)`. compilePine does not report the
- * declaration kind, so this reads the first top-level declaration call
- * (`indicator`, `strategy` or `library`) after removing comments and strings.
+ * `compilePine(source).kind`, memoised per source text so the lists that
+ * filter strategies out (Indicators dialog, tester) compile each script once.
+ * `compile` returns `undefined` while the engine is not loaded; that answer
+ * (`null`) is not cached.
  */
-export function isStrategySource(source: string | undefined): boolean {
-  if (!source) return false;
-  const text = source
-    .replace(/\/\/[^\n]*/g, "")
-    .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
-  const m = /^(indicator|strategy|library)\s*\(/m.exec(text);
-  return m?.[1] === "strategy";
+export function scriptKindCache(
+  compile: (source: string) => PineCompileResult | undefined,
+  max = 256,
+): (source: string | undefined) => PineScriptKind | null {
+  const cache = new Map<string, PineScriptKind | null>();
+  return (source) => {
+    if (!source) return null;
+    const hit = cache.get(source);
+    if (hit !== undefined) return hit;
+    const result = compile(source);
+    if (!result) return null;
+    if (cache.size >= max) cache.delete(cache.keys().next().value!);
+    cache.set(source, result.kind);
+    return result.kind;
+  };
 }
 
 /** Shown for undefined values (`null`, NaN). */

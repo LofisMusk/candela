@@ -63,7 +63,9 @@ interface PineInput {
   min?: number | null; max?: number | null; step?: number | null;   // unset: null
   group?: string; tooltip?: string; inline?: string; confirm?: boolean; // unset: ""
 }
+type PineScriptKind = "indicator" | "strategy" | "library";   // the declaration statement
 interface PineScriptInfo {
+  kind: "indicator" | "strategy";        // compiled scripts are never libraries (not supported yet)
   title: string; shortTitle: string; overlay: boolean;
   precision: number | null; format: string;            // "inherit" | "price" | "volume" | "percent" | ...
   inputs: PineInput[];
@@ -72,7 +74,8 @@ interface PineScriptInfo {
 }
 type PineCompileResult =
   | ({ ok: true; diagnostics: [] } & PineScriptInfo)
-  | { ok: false; diagnostics: PineDiagnostic[] };
+  | { ok: false; kind: PineScriptKind | null; diagnostics: PineDiagnostic[] };
+                                        // kind still read from the declaration; null if none parsed
 interface IndicatorState extends PineScriptInfo {
   id: number;
   pane: number | null;                    // 0 = price pane
@@ -104,6 +107,8 @@ wantsHistoryBefore(): number | undefined;           // take semantics: once per 
 historyRequestFailed(): void;
 showSince(fromMs: number): void;                    // range buttons: bars from fromMs to the latest; fits all if before the first bar
 ```
+
+`kind` comes from the first top-level `indicator()` / `strategy()` / `library()` call (comments, `//@` annotations and `strategy.*` calls are ignored), so hosts tell strategies from indicators with `compilePine(source).kind === "strategy"` instead of reading the source; it is set on failed compiles too (a strategy with a typo is still a strategy). Rust: `candela_pine::script_kind(src)` and `ScriptInfo::kind()`.
 
 Indicators recompute on `setBars`, `updateLastBar` (the last bar runs unconfirmed, so ticks never commit state; a newer bar confirms it), `prependBars` and `setScriptContext`. The chart draws status lines, panes and axis labels itself; the host only needs the dialog, the editor and the settings form.
 
