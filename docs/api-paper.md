@@ -128,7 +128,7 @@ Errors carry the account: `{ "type": "error", "id": 1, "code": "not_found", "mes
 ```
 
 - Only `title` (1–200 characters) is required. `notes` is Markdown (up to 50 000 characters); render it on the client.
-- `fill_ids` need an `account_id` of yours and must exist in it (`validation_failed` lists the unknown ones). Without `symbol`/`side`, they default to the first referenced fill's symbol and direction (`buy` → `long`).
+- `fill_ids` need an `account_id` of yours and must exist in it (`validation_failed` lists the unknown ones). Without `symbol`/`side`, they default to the first referenced fill's symbol and to the direction of the position that fill trades, not the fill's own buy/sell: a fill that leaves a position takes that position's side (open, add, reduce, or the new side after a flip), and a fill that closes the position completely takes the side it closed. So a sell that closes a long is `long`, a buy that covers a short is `short`.
 - `tags`: up to 20, 1–40 characters, stored lower-case, duplicates dropped. `mistakes`: up to 20 labels, kept as typed. `setup`: up to 100 characters. `rating`: 1–5.
 - Filters: `account_id`, `symbol`, `tag` (case-insensitive), `from`/`to` on `created_at` (`[from, to)`). `limit` default 50, max 200; `offset` max 100 000; `total` counts all matches.
 - Deleting a paper account keeps its entries but clears `account_id` and `fill_ids`.

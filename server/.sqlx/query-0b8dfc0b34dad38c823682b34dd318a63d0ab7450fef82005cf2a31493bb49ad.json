@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (event -> 'fill' ->> 'id')::bigint AS \"id!\",\n                          event -> 'fill' ->> 'symbol' AS \"symbol!\",\n                          event -> 'fill' ->> 'side' AS \"side!\",\n                          event -> 'fill' ->> 'position_after' AS \"position_after!\"\n                   FROM paper_events\n                   WHERE account_id = $1 AND event ->> 'type' = 'filled'\n                     AND (event -> 'fill' ->> 'id')::bigint = ANY($2)\n                   ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "symbol!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "side!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "position_after!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0b8dfc0b34dad38c823682b34dd318a63d0ab7450fef82005cf2a31493bb49ad"
+}
