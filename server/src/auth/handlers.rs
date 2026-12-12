@@ -39,7 +39,7 @@ const USER_AGENT_MAX: usize = 256;
 ///
 /// Answers `202` whether or not the email address already has an account; an
 /// existing account owner gets a notice email instead.
-#[utoipa::path(post, path = "/api/v1/auth/register", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/register", tag = "auth", operation_id = "register",
     request_body = RegisterRequest,
     responses(
         (status = 202, description = "Verification email sent (if possible)", body = Accepted),
@@ -146,7 +146,7 @@ pub async fn register(
 }
 
 /// Confirm an email address with the token from the verification link.
-#[utoipa::path(post, path = "/api/v1/auth/verify-email", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/verify-email", tag = "auth", operation_id = "verify_email",
     request_body = TokenRequest,
     responses(
         (status = 204, description = "Email verified"),
@@ -176,7 +176,7 @@ pub async fn verify_email(
 }
 
 /// Send a new verification link to an unverified account. Always answers `202`.
-#[utoipa::path(post, path = "/api/v1/auth/resend-verification", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/resend-verification", tag = "auth", operation_id = "resend_verification",
     request_body = EmailRequest,
     responses(
         (status = 202, description = "Verification email sent (if possible)", body = Accepted),
@@ -215,7 +215,7 @@ pub async fn resend_verification(
 /// Unknown account and wrong password give the same `401 invalid_credentials`
 /// in the same time. `403 email_not_verified` is only returned after the
 /// password was checked.
-#[utoipa::path(post, path = "/api/v1/auth/login", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/login", tag = "auth", operation_id = "login",
     request_body = LoginRequest,
     responses(
         (status = 200, description = "Signed in", body = TokenResponse),
@@ -296,7 +296,7 @@ pub async fn login(
 /// Refresh tokens are single-use. Presenting an already-rotated token is
 /// treated as theft: the whole session is revoked. Clients must therefore
 /// serialise refreshes (e.g. one in flight per session across browser tabs).
-#[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth", operation_id = "refresh_tokens",
     request_body = RefreshRequest,
     responses(
         (status = 200, description = "New token pair", body = TokenResponse),
@@ -376,7 +376,7 @@ pub async fn refresh(
 }
 
 /// Revoke the session that owns this refresh token. Always answers `204`.
-#[utoipa::path(post, path = "/api/v1/auth/logout", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/logout", tag = "auth", operation_id = "logout",
     request_body = RefreshRequest,
     responses(
         (status = 204, description = "Signed out"),
@@ -412,7 +412,7 @@ pub async fn logout(
 }
 
 /// Email a password-reset link. Always answers `202`.
-#[utoipa::path(post, path = "/api/v1/auth/forgot-password", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/forgot-password", tag = "auth", operation_id = "forgot_password",
     request_body = EmailRequest,
     responses(
         (status = 202, description = "Reset email sent (if possible)", body = Accepted),
@@ -456,7 +456,7 @@ pub async fn forgot_password(
 ///
 /// Signs out every session of the account and marks the email as verified
 /// (the link proved ownership of the address).
-#[utoipa::path(post, path = "/api/v1/auth/reset-password", tag = "auth",
+#[utoipa::path(post, path = "/api/v1/auth/reset-password", tag = "auth", operation_id = "reset_password",
     request_body = ResetPasswordRequest,
     responses(
         (status = 204, description = "Password changed; all sessions revoked"),
@@ -511,7 +511,7 @@ pub async fn reset_password(
 }
 
 /// The signed-in user.
-#[utoipa::path(get, path = "/api/v1/auth/me", tag = "auth",
+#[utoipa::path(get, path = "/api/v1/auth/me", tag = "auth", operation_id = "get_current_user",
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Current user", body = UserResponse),

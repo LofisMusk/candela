@@ -121,7 +121,7 @@
       "get": {
         "tags": ["auth"],
         "summary": "The signed-in user.",
-        "operationId": "me",
+        "operationId": "get_current_user",
         "responses": {
           "200": {
             "description": "Current user",
@@ -148,7 +148,7 @@
         "tags": ["auth"],
         "summary": "Exchange a refresh token for a new access token and a new refresh token.",
         "description": "Refresh tokens are single-use. Presenting an already-rotated token is\ntreated as theft: the whole session is revoked. Clients must therefore\nserialise refreshes (e.g. one in flight per session across browser tabs).",
-        "operationId": "refresh",
+        "operationId": "refresh_tokens",
         "requestBody": {
           "content": {
             "application/json": {
@@ -366,7 +366,7 @@
         "tags": ["market"],
         "summary": "Historical bars, served from the shared cache where possible.",
         "description": "Without `from`, returns the last `limit` bars before `to` (page backwards\nby passing the oldest bar's `time` as the next `to`). With `from`, returns\nthe bars opening in `[from, to)`, at most `limit` (the most recent ones).",
-        "operationId": "bars",
+        "operationId": "get_bars",
         "parameters": [
           {
             "name": "symbol",
@@ -479,7 +479,7 @@
       "get": {
         "tags": ["journal"],
         "summary": "Your attachment usage and the server's limits.",
-        "operationId": "usage_view",
+        "operationId": "get_journal_attachment_usage",
         "responses": {
           "200": {
             "description": "Usage and limits",
@@ -505,7 +505,7 @@
       "get": {
         "tags": ["journal"],
         "summary": "Your journal entries, newest first, with optional filters.",
-        "operationId": "list",
+        "operationId": "list_journal_entries",
         "parameters": [
           {
             "name": "account_id",
@@ -596,7 +596,7 @@
       "post": {
         "tags": ["journal"],
         "summary": "Write a journal entry.",
-        "operationId": "create",
+        "operationId": "create_journal_entry",
         "requestBody": {
           "content": {
             "application/json": {
@@ -646,7 +646,7 @@
       "get": {
         "tags": ["journal"],
         "summary": "One journal entry.",
-        "operationId": "get_one",
+        "operationId": "get_journal_entry",
         "parameters": [
           {
             "name": "id",
@@ -687,7 +687,7 @@
       "put": {
         "tags": ["journal"],
         "summary": "Replace a journal entry (every field; omitted optional fields are cleared).",
-        "operationId": "update",
+        "operationId": "update_journal_entry",
         "parameters": [
           {
             "name": "id",
@@ -752,7 +752,7 @@
       "delete": {
         "tags": ["journal"],
         "summary": "Delete a journal entry and its attachments.",
-        "operationId": "delete",
+        "operationId": "delete_journal_entry",
         "parameters": [
           {
             "name": "id",
@@ -788,7 +788,7 @@
       "get": {
         "tags": ["journal"],
         "summary": "Attachments of a journal entry, oldest first.",
-        "operationId": "list",
+        "operationId": "list_journal_attachments",
         "parameters": [
           {
             "name": "id",
@@ -833,7 +833,7 @@
         "tags": ["journal"],
         "summary": "Attach an image to a journal entry.",
         "description": "`multipart/form-data` with one part named `file`; other parts are ignored.",
-        "operationId": "upload",
+        "operationId": "upload_journal_attachment",
         "parameters": [
           {
             "name": "id",
@@ -929,7 +929,7 @@
         "tags": ["journal"],
         "summary": "Download an attachment's bytes.",
         "description": "`Content-Type` is the detected type; responses carry `X-Content-Type-Options:\nnosniff`, an `ETag` (the SHA-256) and long-lived private caching. Answers\n`If-None-Match` with `304`.",
-        "operationId": "download",
+        "operationId": "download_journal_attachment",
         "parameters": [
           {
             "name": "id",
@@ -994,7 +994,7 @@
       "delete": {
         "tags": ["journal"],
         "summary": "Delete an attachment and its file.",
-        "operationId": "delete",
+        "operationId": "delete_journal_attachment",
         "parameters": [
           {
             "name": "id",
@@ -1037,7 +1037,7 @@
       "get": {
         "tags": ["meta"],
         "summary": "The OpenAPI document.",
-        "operationId": "serve",
+        "operationId": "get_openapi",
         "responses": { "200": { "description": "OpenAPI 3 document" } }
       }
     },
@@ -1045,7 +1045,7 @@
       "get": {
         "tags": ["paper"],
         "summary": "Your paper accounts with their current state, oldest first.",
-        "operationId": "list_accounts",
+        "operationId": "list_paper_accounts",
         "responses": {
           "200": {
             "description": "Accounts",
@@ -1072,7 +1072,7 @@
       "post": {
         "tags": ["paper"],
         "summary": "Open a paper account.",
-        "operationId": "create_account",
+        "operationId": "create_paper_account",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1130,7 +1130,7 @@
       "get": {
         "tags": ["paper"],
         "summary": "One paper account with its state (balance, equity, margin, P&L,\npositions and open orders).",
-        "operationId": "get_account",
+        "operationId": "get_paper_account",
         "parameters": [
           {
             "name": "id",
@@ -1171,7 +1171,7 @@
       "delete": {
         "tags": ["paper"],
         "summary": "Delete an account and its history. Journal entries that reference it\nare kept without the account and fill references.",
-        "operationId": "delete_account",
+        "operationId": "delete_paper_account",
         "parameters": [
           {
             "name": "id",
@@ -1205,7 +1205,7 @@
       "patch": {
         "tags": ["paper"],
         "summary": "Rename an account and/or change its configuration.",
-        "operationId": "update_account",
+        "operationId": "update_paper_account",
         "parameters": [
           {
             "name": "id",
@@ -1280,7 +1280,7 @@
       "post": {
         "tags": ["paper"],
         "summary": "Add money to an account.",
-        "operationId": "deposit",
+        "operationId": "deposit_paper_account",
         "parameters": [
           {
             "name": "id",
@@ -1347,7 +1347,7 @@
       "get": {
         "tags": ["paper"],
         "summary": "The account's event log, newest first: order history (accepted,\nmodified, cancelled with a reason), fills, deposits, resets, config\nchanges and liquidations.",
-        "operationId": "list_events",
+        "operationId": "list_paper_events",
         "parameters": [
           {
             "name": "id",
@@ -1420,7 +1420,7 @@
       "get": {
         "tags": ["paper"],
         "summary": "Fills of an account, newest first (also those before a reset).",
-        "operationId": "list_fills",
+        "operationId": "list_paper_fills",
         "parameters": [
           {
             "name": "id",
@@ -1493,7 +1493,7 @@
       "post": {
         "tags": ["paper"],
         "summary": "Place an OCO pair: a fill of one order reduces the other by the filled\nquantity (cancelling it when nothing is left).",
-        "operationId": "place_oco",
+        "operationId": "place_paper_oco",
         "parameters": [
           {
             "name": "id",
@@ -1571,7 +1571,7 @@
       "get": {
         "tags": ["paper"],
         "summary": "Open orders of an account, oldest first.",
-        "operationId": "list_orders",
+        "operationId": "list_paper_orders",
         "parameters": [
           {
             "name": "id",
@@ -1615,7 +1615,7 @@
       "post": {
         "tags": ["paper"],
         "summary": "Place an order. Market orders fill at the next trade the server sees;\nother orders rest until the price reaches them. With a `bracket`, the\ntake-profit and stop-loss legs are created when the entry fills.",
-        "operationId": "place_order",
+        "operationId": "place_paper_order",
         "parameters": [
           {
             "name": "id",
@@ -1690,7 +1690,7 @@
       "delete": {
         "tags": ["paper"],
         "summary": "Cancel an open order. Bracket legs that already exist stay.",
-        "operationId": "cancel_order",
+        "operationId": "cancel_paper_order",
         "parameters": [
           {
             "name": "id",
@@ -1731,7 +1731,7 @@
       "patch": {
         "tags": ["paper"],
         "summary": "Change quantity and/or prices of an open order.",
-        "operationId": "modify_order",
+        "operationId": "modify_paper_order",
         "parameters": [
           {
             "name": "id",
@@ -1805,7 +1805,7 @@
       "get": {
         "tags": ["paper"],
         "summary": "Open positions valued at the last prices.",
-        "operationId": "list_positions",
+        "operationId": "list_paper_positions",
         "parameters": [
           {
             "name": "id",
@@ -1851,7 +1851,7 @@
       "post": {
         "tags": ["paper"],
         "summary": "Close a position with a reduce-only market order (fills at the next trade).",
-        "operationId": "close_position",
+        "operationId": "close_paper_position",
         "parameters": [
           {
             "name": "id",
@@ -1910,7 +1910,7 @@
       "post": {
         "tags": ["paper"],
         "summary": "Reset an account: close nothing, just drop every position and open order\nand set the balance. Fill and order ids keep counting up.",
-        "operationId": "reset_account",
+        "operationId": "reset_paper_account",
         "parameters": [
           {
             "name": "id",
@@ -1978,7 +1978,7 @@
       "post": {
         "tags": ["paper"],
         "summary": "Take money out of an account: at most the balance and the free margin.",
-        "operationId": "withdraw",
+        "operationId": "withdraw_paper_account",
         "parameters": [
           {
             "name": "id",
@@ -2074,7 +2074,7 @@
       "get": {
         "tags": ["market"],
         "summary": "The caller's stored keys for one provider (masked).",
-        "operationId": "get",
+        "operationId": "get_provider_credentials",
         "parameters": [
           {
             "name": "provider",
@@ -2124,7 +2124,7 @@
         "tags": ["market"],
         "summary": "Store (or replace) the caller's keys for one provider.",
         "description": "Streams that used the previous keys are closed (subscribers get a\n`closed` status and resubscribe).",
-        "operationId": "save",
+        "operationId": "save_provider_credentials",
         "parameters": [
           {
             "name": "provider",
@@ -2189,7 +2189,7 @@
       "delete": {
         "tags": ["market"],
         "summary": "Delete the caller's keys for one provider. Idempotent.",
-        "operationId": "delete",
+        "operationId": "delete_provider_credentials",
         "parameters": [
           {
             "name": "provider",
@@ -2234,7 +2234,7 @@
         "tags": ["market"],
         "summary": "Find symbols across the providers available to the caller.",
         "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys.\nExact ticker matches come first, then each provider's own ranking.\nProviders that fail or time out are skipped.",
-        "operationId": "search",
+        "operationId": "search_symbols",
         "parameters": [
           {
             "name": "q",
@@ -2296,7 +2296,7 @@
       "get": {
         "tags": ["market"],
         "summary": "Metadata of one symbol (name, tick size, timezone, session, data source).",
-        "operationId": "resolve",
+        "operationId": "resolve_symbol",
         "parameters": [
           {
             "name": "symbol",
@@ -2356,7 +2356,7 @@
       "get": {
         "tags": ["market"],
         "summary": "Upgrade to the market WebSocket.",
-        "operationId": "handler",
+        "operationId": "open_websocket",
         "responses": {
           "101": {
             "description": "Switching protocols; see docs/api-market.md for the message schema"

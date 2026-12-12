@@ -11,7 +11,7 @@
 pub mod attachments;
 pub mod storage;
 
-use std::collections::HashSet;
+use std::{cmp::Ordering, collections::HashSet};
 
 use axum::{
     Json, Router,
@@ -20,6 +20,7 @@ use axum::{
     routing::get,
 };
 use candela_model::Symbol;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -81,6 +82,13 @@ impl TradeSide {
         match self {
             Self::Long => "long",
             Self::Short => "short",
+        }
+    }
+
+    fn opposite(self) -> Self {
+        match self {
+            Self::Long => Self::Short,
+            Self::Short => Self::Long,
         }
     }
 
@@ -359,7 +367,8 @@ async fn validate(state: &AppState, user: Uuid, input: EntryInput) -> ApiResult<
             let found = sqlx::query!(
                 r#"SELECT (event -> 'fill' ->> 'id')::bigint AS "id!",
                           event -> 'fill' ->> 'symbol' AS "symbol!",
-                          event -> 'fill' ->> 'side' AS "side!"
+                          event -> 'fill' ->> 'side' AS "side!",
+                          event -> 'fill' ->> 'position_after' AS "position_after!"
                    FROM paper_events
                    WHERE account_id = $1 AND event ->> 'type' = 'filled'
                      AND (event -> 'fill' ->> 'id')::bigint = ANY($2)
@@ -383,11 +392,7 @@ async fn validate(state: &AppState, user: Uuid, input: EntryInput) -> ApiResult<
             }
             if let Some(first) = found.first() {
                 symbol.get_or_insert_with(|| first.symbol.clone());
-                side = side.or(match first.side.as_str() {
-                    "buy" => Some(TradeSide::Long),
-                    "sell" => Some(TradeSide::Short),
-                    _ => None,
-                });
+                side = side.or_else(|| trade_side(&first.side, &first.position_after));
             }
         }
     }
@@ -403,6 +408,27 @@ async fn validate(state: &AppState, user: Uuid, input: EntryInput) -> ApiResult<
         rating,
         setup,
         mistakes,
+    })
+}
+
+/// The direction of the trade a fill belongs to, for an entry's default `side`.
+///
+/// It is the position's direction, not the fill's: a sell that closes (or
+/// reduces) a long belongs to a long trade. A fill that leaves a position is
+/// on that position's side (open, add, reduce, or the new side after a flip);
+/// a fill that closes the position completely is on the side it closed, the
+/// opposite of the fill's own side.
+fn trade_side(fill_side: &str, position_after: &str) -> Option<TradeSide> {
+    let fill = match fill_side {
+        "buy" => TradeSide::Long,
+        "sell" => TradeSide::Short,
+        _ => return None,
+    };
+    let after: Decimal = position_after.parse().ok()?;
+    Some(match after.cmp(&Decimal::ZERO) {
+        Ordering::Greater => TradeSide::Long,
+        Ordering::Less => TradeSide::Short,
+        Ordering::Equal => fill.opposite(),
     })
 }
 
@@ -447,7 +473,7 @@ fn timestamp(field: &'static str, ms: Option<i64>) -> ApiResult<Option<OffsetDat
 }
 
 /// Your journal entries, newest first, with optional filters.
-#[utoipa::path(get, path = "/api/v1/journal/entries", tag = "journal",
+#[utoipa::path(get, path = "/api/v1/journal/entries", tag = "journal", operation_id = "list_journal_entries",
     security(("bearer" = [])),
     params(ListQuery),
     responses(
@@ -544,7 +570,7 @@ pub async fn list(
 }
 
 /// Write a journal entry.
-#[utoipa::path(post, path = "/api/v1/journal/entries", tag = "journal",
+#[utoipa::path(post, path = "/api/v1/journal/entries", tag = "journal", operation_id = "create_journal_entry",
     security(("bearer" = [])),
     request_body = EntryInput,
     responses(
@@ -584,7 +610,7 @@ pub async fn create(
 }
 
 /// One journal entry.
-#[utoipa::path(get, path = "/api/v1/journal/entries/{id}", tag = "journal",
+#[utoipa::path(get, path = "/api/v1/journal/entries/{id}", tag = "journal", operation_id = "get_journal_entry",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Entry id")),
     responses(
@@ -611,7 +637,7 @@ pub async fn get_one(
 }
 
 /// Replace a journal entry (every field; omitted optional fields are cleared).
-#[utoipa::path(put, path = "/api/v1/journal/entries/{id}", tag = "journal",
+#[utoipa::path(put, path = "/api/v1/journal/entries/{id}", tag = "journal", operation_id = "update_journal_entry",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Entry id")),
     request_body = EntryInput,
@@ -656,7 +682,7 @@ pub async fn update(
 }
 
 /// Delete a journal entry and its attachments.
-#[utoipa::path(delete, path = "/api/v1/journal/entries/{id}", tag = "journal",
+#[utoipa::path(delete, path = "/api/v1/journal/entries/{id}", tag = "journal", operation_id = "delete_journal_entry",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Entry id")),
     responses(
@@ -696,4 +722,38 @@ pub async fn delete(
         state.attachments.remove(file).await;
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trade_side_follows_the_position() {
+        // Buy 2 from flat: opens a long.
+        assert_eq!(trade_side("buy", "2"), Some(TradeSide::Long));
+        // Buy 1 more: adds to the long.
+        assert_eq!(trade_side("buy", "3"), Some(TradeSide::Long));
+        // Sell 1 of a 3 long: reduces the long.
+        assert_eq!(trade_side("sell", "2"), Some(TradeSide::Long));
+        // Sell 2 of a 2 long: closes the long; the trade was long, not short.
+        assert_eq!(trade_side("sell", "0"), Some(TradeSide::Long));
+        // Sell 0.5 from flat: opens a short.
+        assert_eq!(trade_side("sell", "-0.5"), Some(TradeSide::Short));
+        // Buy 0.5 of a 0.5 short: covers the short.
+        assert_eq!(trade_side("buy", "0"), Some(TradeSide::Short));
+        // Sell 5 of a 2 long: flips to a 3 short; the trade it opens is short.
+        assert_eq!(trade_side("sell", "-3"), Some(TradeSide::Short));
+        // Buy 5 of a 3 short: flips to a 2 long.
+        assert_eq!(trade_side("buy", "2.00"), Some(TradeSide::Long));
+        // Decimal zero with a scale still counts as flat.
+        assert_eq!(trade_side("sell", "0.000"), Some(TradeSide::Long));
+        assert_eq!(trade_side("buy", "-0"), Some(TradeSide::Short));
+    }
+
+    #[test]
+    fn trade_side_rejects_unknown_input() {
+        assert_eq!(trade_side("hold", "1"), None);
+        assert_eq!(trade_side("buy", "lots"), None);
+    }
 }

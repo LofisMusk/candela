@@ -66,7 +66,7 @@ export interface paths {
       cookie?: never;
     };
     /** The signed-in user. */
-    get: operations["me"];
+    get: operations["get_current_user"];
     put?: never;
     post?: never;
     delete?: never;
@@ -90,7 +90,7 @@ export interface paths {
      *     treated as theft: the whole session is revoked. Clients must therefore
      *     serialise refreshes (e.g. one in flight per session across browser tabs).
      */
-    post: operations["refresh"];
+    post: operations["refresh_tokens"];
     delete?: never;
     options?: never;
     head?: never;
@@ -186,7 +186,7 @@ export interface paths {
      *     by passing the oldest bar's `time` as the next `to`). With `from`, returns
      *     the bars opening in `[from, to)`, at most `limit` (the most recent ones).
      */
-    get: operations["bars"];
+    get: operations["get_bars"];
     put?: never;
     post?: never;
     delete?: never;
@@ -203,7 +203,7 @@ export interface paths {
       cookie?: never;
     };
     /** Your attachment usage and the server's limits. */
-    get: operations["usage_view"];
+    get: operations["get_journal_attachment_usage"];
     put?: never;
     post?: never;
     delete?: never;
@@ -220,10 +220,10 @@ export interface paths {
       cookie?: never;
     };
     /** Your journal entries, newest first, with optional filters. */
-    get: operations["list"];
+    get: operations["list_journal_entries"];
     put?: never;
     /** Write a journal entry. */
-    post: operations["create"];
+    post: operations["create_journal_entry"];
     delete?: never;
     options?: never;
     head?: never;
@@ -238,12 +238,12 @@ export interface paths {
       cookie?: never;
     };
     /** One journal entry. */
-    get: operations["get_one"];
+    get: operations["get_journal_entry"];
     /** Replace a journal entry (every field; omitted optional fields are cleared). */
-    put: operations["update"];
+    put: operations["update_journal_entry"];
     post?: never;
     /** Delete a journal entry and its attachments. */
-    delete: operations["delete"];
+    delete: operations["delete_journal_entry"];
     options?: never;
     head?: never;
     patch?: never;
@@ -257,13 +257,13 @@ export interface paths {
       cookie?: never;
     };
     /** Attachments of a journal entry, oldest first. */
-    get: operations["get_api_v1_journal_entries_id_attachments"];
+    get: operations["list_journal_attachments"];
     put?: never;
     /**
      * Attach an image to a journal entry.
      * @description `multipart/form-data` with one part named `file`; other parts are ignored.
      */
-    post: operations["upload"];
+    post: operations["upload_journal_attachment"];
     delete?: never;
     options?: never;
     head?: never;
@@ -283,11 +283,11 @@ export interface paths {
      *     nosniff`, an `ETag` (the SHA-256) and long-lived private caching. Answers
      *     `If-None-Match` with `304`.
      */
-    get: operations["download"];
+    get: operations["download_journal_attachment"];
     put?: never;
     post?: never;
     /** Delete an attachment and its file. */
-    delete: operations["delete_api_v1_journal_entries_id_attachments_attachment_id"];
+    delete: operations["delete_journal_attachment"];
     options?: never;
     head?: never;
     patch?: never;
@@ -301,7 +301,7 @@ export interface paths {
       cookie?: never;
     };
     /** The OpenAPI document. */
-    get: operations["serve"];
+    get: operations["get_openapi"];
     put?: never;
     post?: never;
     delete?: never;
@@ -318,10 +318,10 @@ export interface paths {
       cookie?: never;
     };
     /** Your paper accounts with their current state, oldest first. */
-    get: operations["list_accounts"];
+    get: operations["list_paper_accounts"];
     put?: never;
     /** Open a paper account. */
-    post: operations["create_account"];
+    post: operations["create_paper_account"];
     delete?: never;
     options?: never;
     head?: never;
@@ -339,18 +339,18 @@ export interface paths {
      * One paper account with its state (balance, equity, margin, P&L,
      *     positions and open orders).
      */
-    get: operations["get_account"];
+    get: operations["get_paper_account"];
     put?: never;
     post?: never;
     /**
      * Delete an account and its history. Journal entries that reference it
      *     are kept without the account and fill references.
      */
-    delete: operations["delete_account"];
+    delete: operations["delete_paper_account"];
     options?: never;
     head?: never;
     /** Rename an account and/or change its configuration. */
-    patch: operations["update_account"];
+    patch: operations["update_paper_account"];
     trace?: never;
   };
   "/api/v1/paper/accounts/{id}/deposit": {
@@ -363,7 +363,7 @@ export interface paths {
     get?: never;
     put?: never;
     /** Add money to an account. */
-    post: operations["deposit"];
+    post: operations["deposit_paper_account"];
     delete?: never;
     options?: never;
     head?: never;
@@ -382,7 +382,7 @@ export interface paths {
      *     modified, cancelled with a reason), fills, deposits, resets, config
      *     changes and liquidations.
      */
-    get: operations["list_events"];
+    get: operations["list_paper_events"];
     put?: never;
     post?: never;
     delete?: never;
@@ -399,7 +399,7 @@ export interface paths {
       cookie?: never;
     };
     /** Fills of an account, newest first (also those before a reset). */
-    get: operations["list_fills"];
+    get: operations["list_paper_fills"];
     put?: never;
     post?: never;
     delete?: never;
@@ -421,7 +421,7 @@ export interface paths {
      * Place an OCO pair: a fill of one order reduces the other by the filled
      *     quantity (cancelling it when nothing is left).
      */
-    post: operations["place_oco"];
+    post: operations["place_paper_oco"];
     delete?: never;
     options?: never;
     head?: never;
@@ -436,14 +436,14 @@ export interface paths {
       cookie?: never;
     };
     /** Open orders of an account, oldest first. */
-    get: operations["list_orders"];
+    get: operations["list_paper_orders"];
     put?: never;
     /**
      * Place an order. Market orders fill at the next trade the server sees;
      *     other orders rest until the price reaches them. With a `bracket`, the
      *     take-profit and stop-loss legs are created when the entry fills.
      */
-    post: operations["place_order"];
+    post: operations["place_paper_order"];
     delete?: never;
     options?: never;
     head?: never;
@@ -461,11 +461,11 @@ export interface paths {
     put?: never;
     post?: never;
     /** Cancel an open order. Bracket legs that already exist stay. */
-    delete: operations["cancel_order"];
+    delete: operations["cancel_paper_order"];
     options?: never;
     head?: never;
     /** Change quantity and/or prices of an open order. */
-    patch: operations["modify_order"];
+    patch: operations["modify_paper_order"];
     trace?: never;
   };
   "/api/v1/paper/accounts/{id}/positions": {
@@ -476,7 +476,7 @@ export interface paths {
       cookie?: never;
     };
     /** Open positions valued at the last prices. */
-    get: operations["list_positions"];
+    get: operations["list_paper_positions"];
     put?: never;
     post?: never;
     delete?: never;
@@ -495,7 +495,7 @@ export interface paths {
     get?: never;
     put?: never;
     /** Close a position with a reduce-only market order (fills at the next trade). */
-    post: operations["close_position"];
+    post: operations["close_paper_position"];
     delete?: never;
     options?: never;
     head?: never;
@@ -515,7 +515,7 @@ export interface paths {
      * Reset an account: close nothing, just drop every position and open order
      *     and set the balance. Fill and order ids keep counting up.
      */
-    post: operations["reset_account"];
+    post: operations["reset_paper_account"];
     delete?: never;
     options?: never;
     head?: never;
@@ -532,7 +532,7 @@ export interface paths {
     get?: never;
     put?: never;
     /** Take money out of an account: at most the balance and the free margin. */
-    post: operations["withdraw"];
+    post: operations["withdraw_paper_account"];
     delete?: never;
     options?: never;
     head?: never;
@@ -564,16 +564,16 @@ export interface paths {
       cookie?: never;
     };
     /** The caller's stored keys for one provider (masked). */
-    get: operations["get"];
+    get: operations["get_provider_credentials"];
     /**
      * Store (or replace) the caller's keys for one provider.
      * @description Streams that used the previous keys are closed (subscribers get a
      *     `closed` status and resubscribe).
      */
-    put: operations["save"];
+    put: operations["save_provider_credentials"];
     post?: never;
     /** Delete the caller's keys for one provider. Idempotent. */
-    delete: operations["delete_api_v1_providers_provider_credentials"];
+    delete: operations["delete_provider_credentials"];
     options?: never;
     head?: never;
     patch?: never;
@@ -592,7 +592,7 @@ export interface paths {
      *     Exact ticker matches come first, then each provider's own ranking.
      *     Providers that fail or time out are skipped.
      */
-    get: operations["search"];
+    get: operations["search_symbols"];
     put?: never;
     post?: never;
     delete?: never;
@@ -609,7 +609,7 @@ export interface paths {
       cookie?: never;
     };
     /** Metadata of one symbol (name, tick size, timezone, session, data source). */
-    get: operations["resolve"];
+    get: operations["resolve_symbol"];
     put?: never;
     post?: never;
     delete?: never;
@@ -626,7 +626,7 @@ export interface paths {
       cookie?: never;
     };
     /** Upgrade to the market WebSocket. */
-    get: operations["handler"];
+    get: operations["open_websocket"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1692,7 +1692,7 @@ export interface operations {
       };
     };
   };
-  me: {
+  get_current_user: {
     parameters: {
       query?: never;
       header?: never;
@@ -1721,7 +1721,7 @@ export interface operations {
       };
     };
   };
-  refresh: {
+  refresh_tokens: {
     parameters: {
       query?: never;
       header?: never;
@@ -1954,7 +1954,7 @@ export interface operations {
       };
     };
   };
-  bars: {
+  get_bars: {
     parameters: {
       query: {
         /**
@@ -2057,7 +2057,7 @@ export interface operations {
       };
     };
   };
-  usage_view: {
+  get_journal_attachment_usage: {
     parameters: {
       query?: never;
       header?: never;
@@ -2086,7 +2086,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  list_journal_entries: {
     parameters: {
       query?: {
         /** @description Only entries of this paper account. */
@@ -2148,7 +2148,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  create_journal_entry: {
     parameters: {
       query?: never;
       header?: never;
@@ -2199,7 +2199,7 @@ export interface operations {
       };
     };
   };
-  get_one: {
+  get_journal_entry: {
     parameters: {
       query?: never;
       header?: never;
@@ -2240,7 +2240,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  update_journal_entry: {
     parameters: {
       query?: never;
       header?: never;
@@ -2303,7 +2303,7 @@ export interface operations {
       };
     };
   };
-  delete: {
+  delete_journal_entry: {
     parameters: {
       query?: never;
       header?: never;
@@ -2342,7 +2342,7 @@ export interface operations {
       };
     };
   };
-  get_api_v1_journal_entries_id_attachments: {
+  list_journal_attachments: {
     parameters: {
       query?: never;
       header?: never;
@@ -2383,7 +2383,7 @@ export interface operations {
       };
     };
   };
-  upload: {
+  upload_journal_attachment: {
     parameters: {
       query?: never;
       header?: never;
@@ -2467,7 +2467,7 @@ export interface operations {
       };
     };
   };
-  download: {
+  download_journal_attachment: {
     parameters: {
       query?: {
         /** @description `true`: `Content-Disposition: attachment` (save as); default `inline`. */
@@ -2532,7 +2532,7 @@ export interface operations {
       };
     };
   };
-  delete_api_v1_journal_entries_id_attachments_attachment_id: {
+  delete_journal_attachment: {
     parameters: {
       query?: never;
       header?: never;
@@ -2573,7 +2573,7 @@ export interface operations {
       };
     };
   };
-  serve: {
+  get_openapi: {
     parameters: {
       query?: never;
       header?: never;
@@ -2591,7 +2591,7 @@ export interface operations {
       };
     };
   };
-  list_accounts: {
+  list_paper_accounts: {
     parameters: {
       query?: never;
       header?: never;
@@ -2620,7 +2620,7 @@ export interface operations {
       };
     };
   };
-  create_account: {
+  create_paper_account: {
     parameters: {
       query?: never;
       header?: never;
@@ -2680,7 +2680,7 @@ export interface operations {
       };
     };
   };
-  get_account: {
+  get_paper_account: {
     parameters: {
       query?: never;
       header?: never;
@@ -2721,7 +2721,7 @@ export interface operations {
       };
     };
   };
-  delete_account: {
+  delete_paper_account: {
     parameters: {
       query?: never;
       header?: never;
@@ -2760,7 +2760,7 @@ export interface operations {
       };
     };
   };
-  update_account: {
+  update_paper_account: {
     parameters: {
       query?: never;
       header?: never;
@@ -2832,7 +2832,7 @@ export interface operations {
       };
     };
   };
-  deposit: {
+  deposit_paper_account: {
     parameters: {
       query?: never;
       header?: never;
@@ -2895,7 +2895,7 @@ export interface operations {
       };
     };
   };
-  list_events: {
+  list_paper_events: {
     parameters: {
       query?: {
         /** @description Only entries with `seq` below this (the previous page's `next_before`). */
@@ -2959,7 +2959,7 @@ export interface operations {
       };
     };
   };
-  list_fills: {
+  list_paper_fills: {
     parameters: {
       query?: {
         /** @description Only entries with `seq` below this (the previous page's `next_before`). */
@@ -3023,7 +3023,7 @@ export interface operations {
       };
     };
   };
-  place_oco: {
+  place_paper_oco: {
     parameters: {
       query?: never;
       header?: never;
@@ -3095,7 +3095,7 @@ export interface operations {
       };
     };
   };
-  list_orders: {
+  list_paper_orders: {
     parameters: {
       query?: never;
       header?: never;
@@ -3136,7 +3136,7 @@ export interface operations {
       };
     };
   };
-  place_order: {
+  place_paper_order: {
     parameters: {
       query?: never;
       header?: never;
@@ -3208,7 +3208,7 @@ export interface operations {
       };
     };
   };
-  cancel_order: {
+  cancel_paper_order: {
     parameters: {
       query?: never;
       header?: never;
@@ -3249,7 +3249,7 @@ export interface operations {
       };
     };
   };
-  modify_order: {
+  modify_paper_order: {
     parameters: {
       query?: never;
       header?: never;
@@ -3314,7 +3314,7 @@ export interface operations {
       };
     };
   };
-  list_positions: {
+  list_paper_positions: {
     parameters: {
       query?: never;
       header?: never;
@@ -3355,7 +3355,7 @@ export interface operations {
       };
     };
   };
-  close_position: {
+  close_paper_position: {
     parameters: {
       query?: never;
       header?: never;
@@ -3410,7 +3410,7 @@ export interface operations {
       };
     };
   };
-  reset_account: {
+  reset_paper_account: {
     parameters: {
       query?: never;
       header?: never;
@@ -3474,7 +3474,7 @@ export interface operations {
       };
     };
   };
-  withdraw: {
+  withdraw_paper_account: {
     parameters: {
       query?: never;
       header?: never;
@@ -3566,7 +3566,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  get_provider_credentials: {
     parameters: {
       query?: never;
       header?: never;
@@ -3616,7 +3616,7 @@ export interface operations {
       };
     };
   };
-  save: {
+  save_provider_credentials: {
     parameters: {
       query?: never;
       header?: never;
@@ -3679,7 +3679,7 @@ export interface operations {
       };
     };
   };
-  delete_api_v1_providers_provider_credentials: {
+  delete_provider_credentials: {
     parameters: {
       query?: never;
       header?: never;
@@ -3727,7 +3727,7 @@ export interface operations {
       };
     };
   };
-  search: {
+  search_symbols: {
     parameters: {
       query: {
         /**
@@ -3782,7 +3782,7 @@ export interface operations {
       };
     };
   };
-  resolve: {
+  resolve_symbol: {
     parameters: {
       query: {
         /**
@@ -3844,7 +3844,7 @@ export interface operations {
       };
     };
   };
-  handler: {
+  open_websocket: {
     parameters: {
       query?: never;
       header?: never;

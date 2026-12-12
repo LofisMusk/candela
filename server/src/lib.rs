@@ -123,7 +123,7 @@ pub struct Health {
 }
 
 /// Liveness probe.
-#[utoipa::path(get, path = "/healthz", tag = "meta",
+#[utoipa::path(get, path = "/healthz", tag = "meta", operation_id = "healthz",
     responses((status = 200, description = "Server is up", body = Health)))]
 pub async fn healthz() -> Json<Health> {
     Json(Health {

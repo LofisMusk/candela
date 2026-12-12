@@ -271,7 +271,7 @@ pub struct UploadForm {
 /// Attach an image to a journal entry.
 ///
 /// `multipart/form-data` with one part named `file`; other parts are ignored.
-#[utoipa::path(post, path = "/api/v1/journal/entries/{id}/attachments", tag = "journal",
+#[utoipa::path(post, path = "/api/v1/journal/entries/{id}/attachments", tag = "journal", operation_id = "upload_journal_attachment",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Entry id")),
     request_body(content = inline(UploadForm), content_type = "multipart/form-data"),
@@ -394,7 +394,7 @@ pub async fn upload(
 }
 
 /// Attachments of a journal entry, oldest first.
-#[utoipa::path(get, path = "/api/v1/journal/entries/{id}/attachments", tag = "journal",
+#[utoipa::path(get, path = "/api/v1/journal/entries/{id}/attachments", tag = "journal", operation_id = "list_journal_attachments",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Entry id")),
     responses(
@@ -442,7 +442,7 @@ fn header_value(s: &str) -> ApiResult<HeaderValue> {
 /// `Content-Type` is the detected type; responses carry `X-Content-Type-Options:
 /// nosniff`, an `ETag` (the SHA-256) and long-lived private caching. Answers
 /// `If-None-Match` with `304`.
-#[utoipa::path(get, path = "/api/v1/journal/entries/{id}/attachments/{attachment_id}", tag = "journal",
+#[utoipa::path(get, path = "/api/v1/journal/entries/{id}/attachments/{attachment_id}", tag = "journal", operation_id = "download_journal_attachment",
     security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Entry id"),
@@ -511,7 +511,7 @@ pub async fn download(
 }
 
 /// Delete an attachment and its file.
-#[utoipa::path(delete, path = "/api/v1/journal/entries/{id}/attachments/{attachment_id}", tag = "journal",
+#[utoipa::path(delete, path = "/api/v1/journal/entries/{id}/attachments/{attachment_id}", tag = "journal", operation_id = "delete_journal_attachment",
     security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Entry id"),
@@ -560,7 +560,7 @@ pub struct UsageView {
 }
 
 /// Your attachment usage and the server's limits.
-#[utoipa::path(get, path = "/api/v1/journal/attachments/usage", tag = "journal",
+#[utoipa::path(get, path = "/api/v1/journal/attachments/usage", tag = "journal", operation_id = "get_journal_attachment_usage",
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Usage and limits", body = UsageView),

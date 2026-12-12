@@ -103,7 +103,7 @@ pub struct CreateAccount {
 }
 
 /// Your paper accounts with their current state, oldest first.
-#[utoipa::path(get, path = "/api/v1/paper/accounts", tag = "paper",
+#[utoipa::path(get, path = "/api/v1/paper/accounts", tag = "paper", operation_id = "list_paper_accounts",
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Accounts", body = [AccountView]),
@@ -117,7 +117,7 @@ pub async fn list_accounts(
 }
 
 /// Open a paper account.
-#[utoipa::path(post, path = "/api/v1/paper/accounts", tag = "paper",
+#[utoipa::path(post, path = "/api/v1/paper/accounts", tag = "paper", operation_id = "create_paper_account",
     security(("bearer" = [])),
     request_body = CreateAccount,
     responses(
@@ -190,7 +190,7 @@ pub async fn create_account(
 
 /// One paper account with its state (balance, equity, margin, P&L,
 /// positions and open orders).
-#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}", tag = "paper",
+#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}", tag = "paper", operation_id = "get_paper_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     responses(
@@ -218,7 +218,7 @@ pub struct UpdateAccount {
 }
 
 /// Rename an account and/or change its configuration.
-#[utoipa::path(patch, path = "/api/v1/paper/accounts/{id}", tag = "paper",
+#[utoipa::path(patch, path = "/api/v1/paper/accounts/{id}", tag = "paper", operation_id = "update_paper_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     request_body = UpdateAccount,
@@ -270,7 +270,7 @@ pub async fn update_account(
 
 /// Delete an account and its history. Journal entries that reference it
 /// are kept without the account and fill references.
-#[utoipa::path(delete, path = "/api/v1/paper/accounts/{id}", tag = "paper",
+#[utoipa::path(delete, path = "/api/v1/paper/accounts/{id}", tag = "paper", operation_id = "delete_paper_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     responses(
@@ -314,7 +314,7 @@ pub struct ResetRequest {
 
 /// Reset an account: close nothing, just drop every position and open order
 /// and set the balance. Fill and order ids keep counting up.
-#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/reset", tag = "paper",
+#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/reset", tag = "paper", operation_id = "reset_paper_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     request_body(content = ResetRequest, description = "Optional; an empty body resets to the configured starting balance"),
@@ -356,7 +356,7 @@ pub struct BalanceChange {
 }
 
 /// Add money to an account.
-#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/deposit", tag = "paper",
+#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/deposit", tag = "paper", operation_id = "deposit_paper_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     request_body = BalanceChange,
@@ -377,7 +377,7 @@ pub async fn deposit(
 }
 
 /// Take money out of an account: at most the balance and the free margin.
-#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/withdraw", tag = "paper",
+#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/withdraw", tag = "paper", operation_id = "withdraw_paper_account",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     request_body = BalanceChange,
@@ -421,7 +421,7 @@ async fn adjust(
 // ---- Orders ----
 
 /// Open orders of an account, oldest first.
-#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/orders", tag = "paper",
+#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/orders", tag = "paper", operation_id = "list_paper_orders",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     responses(
@@ -476,7 +476,7 @@ fn check_request(req: &OrderRequest) -> ApiResult<()> {
 /// Place an order. Market orders fill at the next trade the server sees;
 /// other orders rest until the price reaches them. With a `bracket`, the
 /// take-profit and stop-loss legs are created when the entry fills.
-#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/orders", tag = "paper",
+#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/orders", tag = "paper", operation_id = "place_paper_order",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     request_body = schema::OrderRequestSchema,
@@ -524,7 +524,7 @@ pub struct OcoRequest {
 
 /// Place an OCO pair: a fill of one order reduces the other by the filled
 /// quantity (cancelling it when nothing is left).
-#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/oco", tag = "paper",
+#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/oco", tag = "paper", operation_id = "place_paper_oco",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     request_body = OcoRequest,
@@ -572,7 +572,7 @@ pub async fn place_oco(
 }
 
 /// Change quantity and/or prices of an open order.
-#[utoipa::path(patch, path = "/api/v1/paper/accounts/{id}/orders/{order_id}", tag = "paper",
+#[utoipa::path(patch, path = "/api/v1/paper/accounts/{id}/orders/{order_id}", tag = "paper", operation_id = "modify_paper_order",
     security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Account id"),
@@ -607,7 +607,7 @@ pub async fn modify_order(
 }
 
 /// Cancel an open order. Bracket legs that already exist stay.
-#[utoipa::path(delete, path = "/api/v1/paper/accounts/{id}/orders/{order_id}", tag = "paper",
+#[utoipa::path(delete, path = "/api/v1/paper/accounts/{id}/orders/{order_id}", tag = "paper", operation_id = "cancel_paper_order",
     security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Account id"),
@@ -636,7 +636,7 @@ pub async fn cancel_order(
 // ---- Positions ----
 
 /// Open positions valued at the last prices.
-#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/positions", tag = "paper",
+#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/positions", tag = "paper", operation_id = "list_paper_positions",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
     responses(
@@ -654,7 +654,7 @@ pub async fn list_positions(
 }
 
 /// Close a position with a reduce-only market order (fills at the next trade).
-#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/positions/{symbol}/close", tag = "paper",
+#[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/positions/{symbol}/close", tag = "paper", operation_id = "close_paper_position",
     security(("bearer" = [])),
     params(
         ("id" = Uuid, Path, description = "Account id"),
@@ -740,7 +740,7 @@ pub struct FillsPage {
 }
 
 /// Fills of an account, newest first (also those before a reset).
-#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/fills", tag = "paper",
+#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/fills", tag = "paper", operation_id = "list_paper_fills",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id"), PageQuery),
     responses(
@@ -797,7 +797,7 @@ pub struct EventsPage {
 /// The account's event log, newest first: order history (accepted,
 /// modified, cancelled with a reason), fills, deposits, resets, config
 /// changes and liquidations.
-#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/events", tag = "paper",
+#[utoipa::path(get, path = "/api/v1/paper/accounts/{id}/events", tag = "paper", operation_id = "list_paper_events",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id"), PageQuery),
     responses(

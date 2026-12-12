@@ -11,6 +11,12 @@ use sqlx::PgPool;
 
 /// An account with two fills (buy 2 @ 100, sell 2 @ 110) and its id.
 async fn traded_account(app: &TestApp, token: &str) -> String {
+    account_with_fills(app, token, &[("buy", "2", 100.0), ("sell", "2", 110.0)]).await
+}
+
+/// An account with one market fill per `(side, quantity, price)`, in order
+/// (fill ids 1, 2, …), and its id.
+async fn account_with_fills(app: &TestApp, token: &str, fills: &[(&str, &str, f64)]) -> String {
     let (_, acc) = app
         .post(
             "/api/v1/paper/accounts",
@@ -20,11 +26,11 @@ async fn traded_account(app: &TestApp, token: &str) -> String {
         .await;
     let id = acc["id"].as_str().unwrap().to_owned();
     let path = format!("/api/v1/paper/accounts/{id}");
-    for (side, price) in [("buy", 100.0), ("sell", 110.0)] {
+    for &(side, quantity, price) in fills {
         app.post(
             &format!("{path}/orders"),
             token,
-            json!({ "symbol": "BINANCE:BTCUSDT", "side": side, "quantity": "2", "kind": { "type": "market" } }),
+            json!({ "symbol": "BINANCE:BTCUSDT", "side": side, "quantity": quantity, "kind": { "type": "market" } }),
         )
         .await;
         let binance = app.mocks.binance.clone();
@@ -225,6 +231,60 @@ async fn fill_references(pool: PgPool) {
     assert_eq!(kept["fill_ids"], json!([]));
     assert_eq!(kept["symbol"], "BINANCE:BTCUSDT");
     assert_eq!(kept["title"], "Round trip");
+}
+
+/// The default side is the direction of the position the first fill trades,
+/// not the fill's own buy/sell.
+#[sqlx::test]
+async fn default_side_follows_the_position(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, token) = app.user("alice").await;
+    let account = account_with_fills(
+        &app,
+        &token,
+        &[
+            ("buy", "2", 100.0),  // 1: opens a 2 long
+            ("sell", "2", 110.0), // 2: closes the long
+            ("sell", "1", 105.0), // 3: opens a 1 short
+            ("buy", "3", 100.0),  // 4: flips to a 2 long
+        ],
+    )
+    .await;
+
+    let (_, fills) = app
+        .get(&format!("/api/v1/paper/accounts/{account}/fills"), &token)
+        .await;
+    let mut after: Vec<(i64, String)> = fills["fills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let fill = &f["fill"];
+            (
+                fill["id"].as_i64().unwrap(),
+                fill["position_after"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    after.sort();
+    assert_eq!(
+        after,
+        [(1, "2"), (2, "0"), (3, "-1"), (4, "2")]
+            .map(|(id, q)| (id, q.to_owned()))
+            .to_vec()
+    );
+
+    for (fill, side) in [(1, "long"), (2, "long"), (3, "short"), (4, "long")] {
+        let (status, e) = app
+            .post(
+                "/api/v1/journal/entries",
+                &token,
+                json!({ "title": "t", "account_id": account, "fill_ids": [fill] }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{e}");
+        assert_eq!(e["side"], side, "fill {fill}");
+    }
 }
 
 #[sqlx::test]
