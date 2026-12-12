@@ -237,3 +237,36 @@
 .ms-note .icon {
   color: var(--c-accent);
 }
+
+.ms-btn.ms-on {
+  color: var(--c-accent);
+}
+
+/* The active drawing tool, with a way out (no keyboard Esc on phones). */
+.ms-tool-chip {
+  position: absolute;
+  z-index: 6;
+  top: 8px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 0 0 10px;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+  color: var(--c-accent);
+  font-size: 13px;
+}
+
+.ms-tool-chip button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 34px;
+  border: 0;
+  background: none;
+  color: var(--c-text-secondary);
+}

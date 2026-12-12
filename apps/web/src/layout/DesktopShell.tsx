@@ -14,6 +14,11 @@ import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import DrawingToolbar from "../drawings/DrawingToolbar";
+import StyleBar from "../drawings/StyleBar";
+import TextEditor from "../drawings/TextEditor";
+import { drawingKey, textEditId } from "../drawings/store";
+import { journalEdit } from "../journal/actions";
 import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
@@ -44,10 +49,16 @@ import Icon, { type IconName } from "../ui/Icon";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
 import { WatchlistTable } from "./Watchlist";
+import type { PaperSide } from "../api/types";
+import OrderTicket from "../paper/OrderTicket";
+import { loadAccounts } from "../paper/store";
 import "./DesktopShell.css";
 
 // CodeMirror and the Pine language mode load only when the editor is shown.
 const PineEditor = lazy(() => import("../pine/PineEditor"));
+const TradingPanel = lazy(() => import("../paper/TradingPanel"));
+const JournalView = lazy(() => import("../journal/JournalView"));
+const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 
 const SOON = "Not available yet";
 
@@ -90,8 +101,8 @@ type BottomTab = (typeof BOTTOM_TABS)[number];
 const BOTTOM_EMPTY: Record<BottomTab, string> = {
   "Pine Editor": "",
   "Strategy Tester": "The strategy tester needs Pine strategy support (M2).",
-  "Paper Trading": "Paper trading arrives with the server's paper API (M2).",
-  Journal: "The trading journal arrives with the paper API (M2).",
+  "Paper Trading": "",
+  Journal: "",
 };
 
 const PANEL_KEY = "candela.desktop-panel.v1";
@@ -148,6 +159,14 @@ export default function DesktopShell() {
     y: number;
   }>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
+  /** Right panel: the watchlist or the order ticket. */
+  const [rightPanel, setRightPanel] = createSignal<"watchlist" | "order">("watchlist");
+  const [ticketSide, setTicketSide] = createSignal<{ side: PaperSide; n: number }>();
+  const openTicket = (side: PaperSide) => {
+    void loadAccounts();
+    setRightPanel("order");
+    setTicketSide({ side, n: (ticketSide()?.n ?? 0) + 1 });
+  };
   // The editor stays mounted once shown, so switching tabs keeps its undo history.
   const [editorShown, setEditorShown] = createSignal(false);
   createEffect(() => {
@@ -199,7 +218,21 @@ export default function DesktopShell() {
         else showEditor();
         return;
       }
-      if (search() || indicators() || settingsFor()) return;
+      if (search() || indicators() || settingsFor() || textEditId() || journalEdit())
+        return;
+      // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
+      // chart canvas does not have focus; on the canvas the engine got them already.
+      if (
+        !e.defaultPrevented &&
+        !inField &&
+        !t?.isContentEditable &&
+        !(t instanceof HTMLButtonElement && e.key === "Escape") &&
+        (e.altKey || e.key === "Delete" || e.key === "Backspace" || e.key === "Escape") &&
+        drawingKey(e)
+      ) {
+        e.preventDefault();
+        return;
+      }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (t && (t.isContentEditable || inField)) return;
       if (intervalInput() !== null) {
@@ -215,13 +248,17 @@ export default function DesktopShell() {
         e.preventDefault();
         return;
       }
-      if (e.key === "/") {
+      if (e.shiftKey && (e.key === "B" || e.key === "S")) {
+        // Paper trading: buy / sell ticket (docs/keybindings.md, tentative).
+        e.preventDefault();
+        openTicket(e.key === "B" ? "buy" : "sell");
+      } else if (e.key === "/") {
         e.preventDefault();
         setIndicators(true);
       } else if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         setIntervalInput(e.key);
-      } else if (/^[a-zA-Z]$/.test(e.key) && !(e.shiftKey && e.key === "F")) {
+      } else if (/^[a-zA-Z]$/.test(e.key) && !(e.shiftKey && /^[FBS]$/.test(e.key))) {
         e.preventDefault();
         setSearch({ query: e.key.toUpperCase(), add: false });
       } else if (e.shiftKey && e.key === "F") {
@@ -352,23 +389,7 @@ export default function DesktopShell() {
         <ToolButton icon="camera" label="Screenshot" disabled />
       </header>
 
-      <nav class="ds-left" aria-label="Drawing tools">
-        <ToolButton icon="cross" label="Cross" active />
-        <ToolButton icon="trend" label="Trend line" disabled />
-        <ToolButton icon="fib" label="Fib retracement" disabled />
-        <ToolButton icon="pattern" label="Patterns" disabled />
-        <ToolButton icon="rect" label="Shapes" disabled />
-        <ToolButton icon="text" label="Text" disabled />
-        <ToolButton icon="position" label="Long / short position" disabled />
-        <ToolButton icon="ruler" label="Measure" disabled />
-        <ToolButton icon="zoom" label="Zoom in" disabled />
-        <span class="ds-hsep" />
-        <ToolButton icon="magnet" label="Magnet" disabled />
-        <ToolButton icon="lock" label="Lock drawings" disabled />
-        <ToolButton icon="eye" label="Hide drawings" disabled />
-        <span class="ds-hsep" />
-        <ToolButton icon="trash" label="Remove drawings" disabled />
-      </nav>
+      <DrawingToolbar />
 
       <main class="ds-center" ref={center} aria-label="Chart">
         <div class="ds-chart">
@@ -378,6 +399,7 @@ export default function DesktopShell() {
               setIndicatorMenu({ uid, x, y });
             }}
           />
+          <StyleBar />
           <Show when={intervalInput() !== null}>
             <div class="ds-interval" role="status">
               <span class="muted">Interval</span>
@@ -418,27 +440,80 @@ export default function DesktopShell() {
         </div>
       </main>
 
-      <aside class="ds-panel" aria-label="Watchlist">
-        <div class="ds-panel-head">
-          <span>Watchlist</span>
-          <span class="ds-spacer" />
-          <ToolButton
-            icon="plus"
-            label="Add symbol"
-            onClick={() => setSearch({ query: "", add: true })}
-          />
-        </div>
-        <div class="ds-panel-body">
-          <WatchlistTable />
-        </div>
-        <Details />
-      </aside>
+      <Show
+        when={rightPanel() === "order"}
+        fallback={
+          <aside class="ds-panel" aria-label="Watchlist">
+            <div class="ds-panel-head">
+              <span>Watchlist</span>
+              <span class="ds-spacer" />
+              <ToolButton
+                icon="plus"
+                label="Add symbol"
+                onClick={() => setSearch({ query: "", add: true })}
+              />
+            </div>
+            <div class="ds-panel-body">
+              <WatchlistTable />
+            </div>
+            <Details />
+          </aside>
+        }
+      >
+        <aside class="ds-panel" aria-label="Order ticket">
+          <div class="ds-panel-head">
+            <span>{ticker()}</span>
+            <span class="muted ds-panel-sub">Paper order</span>
+            <span class="ds-spacer" />
+            <ToolButton
+              icon="close"
+              label="Close the order ticket"
+              onClick={() => setRightPanel("watchlist")}
+            />
+          </div>
+          <div class="ds-panel-body">
+            <OrderTicket
+              symbol={symbol()}
+              side={ticketSide()?.side}
+              sideRequest={ticketSide()}
+              onNoAccount={() => {
+                setBottomTab("Paper Trading");
+                setBottomOpen(true);
+              }}
+            />
+          </div>
+        </aside>
+      </Show>
 
       <nav class="ds-rail" aria-label="Right panel">
-        <ToolButton icon="list" label="Watchlist" active />
+        <ToolButton
+          icon="list"
+          label="Watchlist"
+          active={rightPanel() === "watchlist"}
+          onClick={() => setRightPanel("watchlist")}
+        />
+        <ToolButton
+          icon="wallet"
+          label="Order ticket (Shift+B / Shift+S)"
+          active={rightPanel() === "order"}
+          onClick={() =>
+            rightPanel() === "order" ? setRightPanel("watchlist") : openTicket("buy")
+          }
+        />
         <ToolButton icon="bell" label="Alerts" disabled />
         <ToolButton icon="layers" label="Object tree" disabled />
-        <ToolButton icon="book" label="Journal" disabled />
+        <ToolButton
+          icon="book"
+          label="Journal"
+          active={bottomOpen() && bottomTab() === "Journal"}
+          onClick={() => {
+            if (bottomOpen() && bottomTab() === "Journal") setBottomOpen(false);
+            else {
+              setBottomTab("Journal");
+              setBottomOpen(true);
+            }
+          }}
+        />
         <ToolButton icon="cal" label="Calendar" disabled />
         <span class="ds-spacer" />
         <ToolButton icon="inbox" label="Notifications" disabled />
@@ -498,7 +573,21 @@ export default function DesktopShell() {
             </Suspense>
           </div>
         </Show>
-        <Show when={bottomOpen() && bottomTab() !== "Pine Editor"}>
+        <Show when={bottomOpen() && bottomTab() === "Paper Trading"}>
+          <div class="ds-bottom-body flush" role="tabpanel" aria-label="Paper Trading">
+            <Suspense fallback={<p class="muted pad">Loading…</p>}>
+              <TradingPanel onTicket={openTicket} onSymbol={setSymbol} />
+            </Suspense>
+          </div>
+        </Show>
+        <Show when={bottomOpen() && bottomTab() === "Journal"}>
+          <div class="ds-bottom-body flush" role="tabpanel" aria-label="Journal">
+            <Suspense fallback={<p class="muted pad">Loading…</p>}>
+              <JournalView />
+            </Suspense>
+          </div>
+        </Show>
+        <Show when={bottomOpen() && BOTTOM_EMPTY[bottomTab()]}>
           <div class="ds-bottom-body" role="tabpanel">
             <p class="muted">{BOTTOM_EMPTY[bottomTab()]}</p>
           </div>
@@ -529,6 +618,15 @@ export default function DesktopShell() {
       <Show when={settingsFor()}>
         {(uid) => (
           <IndicatorSettings uid={uid()} onClose={() => setSettingsFor(undefined)} />
+        )}
+      </Show>
+
+      <Show when={textEditId()}>{(id) => <TextEditor id={id()} />}</Show>
+      <Show when={journalEdit()} keyed>
+        {(req) => (
+          <Suspense>
+            <JournalEditor request={req} />
+          </Suspense>
         )}
       </Show>
 

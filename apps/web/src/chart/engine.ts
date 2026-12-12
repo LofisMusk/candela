@@ -7,6 +7,7 @@
 // bundles the JS glue and emits the .wasm as an asset. The interfaces below
 // mirror the generated candela_wasm.d.ts; Pine results (typed `any` there) are
 // cast to the contract in ../pine/types.ts.
+import type { DrawingApi } from "../drawings/types";
 import type {
   AddIndicatorResult,
   BuiltinIndicator,
@@ -14,7 +15,7 @@ import type {
   PineCompileResult,
 } from "../pine/types";
 
-export interface CandelaChart {
+export interface CandelaChart extends DrawingApi {
   free(): void;
   addIndicator(source: string, inputsJson: string): AddIndicatorResult;
   removeIndicator(id: number): boolean;
@@ -36,11 +37,11 @@ export interface CandelaChart {
   resetView(): void;
   /** Shows bars from `fromMs` (UTC) to the latest one; fits all if before the first bar. */
   showSince(fromMs: number): void;
-  key(code: string, shift: boolean, ctrl: boolean, alt: boolean, meta: boolean): boolean;
   needsRender(): boolean;
   nextDeadline(): number | undefined;
   pinch(cx: number, cy: number, scale: number): void;
   pointerCancel(id: number): void;
+  /** Trailing modifiers: Shift constrains drawings, Mod toggles the magnet. */
   pointerDown(
     id: number,
     type: string,
@@ -48,9 +49,17 @@ export interface CandelaChart {
     x: number,
     y: number,
     t: number,
+    ...mods: Modifiers
   ): void;
   pointerLeave(): void;
-  pointerMove(id: number, type: string, x: number, y: number, t: number): void;
+  pointerMove(
+    id: number,
+    type: string,
+    x: number,
+    y: number,
+    t: number,
+    ...mods: Modifiers
+  ): void;
   pointerUp(
     id: number,
     type: string,
@@ -58,6 +67,7 @@ export interface CandelaChart {
     x: number,
     y: number,
     t: number,
+    ...mods: Modifiers
   ): void;
   render(): boolean;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
@@ -86,6 +96,10 @@ export interface CandelaChart {
     meta: boolean,
   ): void;
 }
+
+/** shiftKey, ctrlKey, altKey, metaKey. */
+type Modifiers = [shift?: boolean, ctrl?: boolean, alt?: boolean, meta?: boolean];
+const mods = (e: MouseEvent): Modifiers => [e.shiftKey, e.ctrlKey, e.altKey, e.metaKey];
 
 interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
@@ -228,12 +242,20 @@ export async function mountChart(
       e.offsetX,
       e.offsetY,
       e.timeStamp,
+      ...mods(e),
     );
   });
   on("pointermove", (e) => {
     // Coalesced events keep fast drags smooth without extra frames.
     for (const p of e.getCoalescedEvents?.() ?? [e]) {
-      chart.pointerMove(p.pointerId, p.pointerType, p.offsetX, p.offsetY, p.timeStamp);
+      chart.pointerMove(
+        p.pointerId,
+        p.pointerType,
+        p.offsetX,
+        p.offsetY,
+        p.timeStamp,
+        ...mods(e),
+      );
     }
     if (e.pointerType === "mouse") setCursor(e.offsetX, e.offsetY);
   });
@@ -245,6 +267,7 @@ export async function mountChart(
       e.offsetX,
       e.offsetY,
       e.timeStamp,
+      ...mods(e),
     );
     const p = presses.get(e.pointerId);
     presses.delete(e.pointerId);

@@ -1,12 +1,28 @@
-import { For, Match, Show, Switch, createSignal, onCleanup } from "solid-js";
+import {
+  For,
+  Match,
+  Show,
+  Suspense,
+  Switch,
+  createSignal,
+  lazy,
+  onCleanup,
+} from "solid-js";
 import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import DrawingSheet from "../drawings/DrawingSheet";
+import StyleBar from "../drawings/StyleBar";
+import TextEditor from "../drawings/TextEditor";
+import { activeTool, pickTool, textEditId } from "../drawings/store";
+import { toolInfo } from "../drawings/tools";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog from "../pine/IndicatorsDialog";
 import ScriptsScreen from "../pine/ScriptsScreen";
+import TradeScreen from "../paper/TradeScreen";
+import { journalEdit } from "../journal/actions";
 import { userScripts } from "../pine/store";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import {
@@ -23,6 +39,9 @@ import Icon, { type IconName } from "../ui/Icon";
 import SymbolSearch from "../ui/SymbolSearch";
 import { WatchlistList } from "./Watchlist";
 import "./MobileShell.css";
+
+const JournalScreen = lazy(() => import("../journal/JournalScreen"));
+const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "watchlist", label: "Watchlist", icon: "list" },
@@ -53,6 +72,8 @@ export default function MobileShell() {
   const [indicatorMenu, setIndicatorMenu] = createSignal<string>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
   const [scripts, setScripts] = createSignal(false);
+  const [journal, setJournal] = createSignal(false);
+  const [drawSheet, setDrawSheet] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
 
@@ -85,6 +106,15 @@ export default function MobileShell() {
               <button
                 type="button"
                 class="ms-btn"
+                classList={{ "ms-on": activeTool() !== null }}
+                aria-label="Drawing tools"
+                onClick={() => setDrawSheet(true)}
+              >
+                <Icon name="pencil" />
+              </button>
+              <button
+                type="button"
+                class="ms-btn"
                 aria-label="Indicators"
                 onClick={() => setIndicators(true)}
               >
@@ -97,6 +127,22 @@ export default function MobileShell() {
           </Show>
           <main class="ms-chart">
             <ChartView onIndicatorTap={(uid) => setIndicatorMenu(uid)} />
+            <Show when={activeTool()}>
+              {(t) => (
+                <div class="ms-tool-chip" role="status">
+                  <Icon name={toolInfo(t())?.icon ?? "pencil"} size={16} />
+                  <span>{toolInfo(t())?.label}</span>
+                  <button
+                    type="button"
+                    aria-label="Stop drawing"
+                    onClick={() => pickTool(null)}
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </div>
+              )}
+            </Show>
+            <StyleBar touch />
           </main>
         </Match>
 
@@ -127,12 +173,7 @@ export default function MobileShell() {
         </Match>
 
         <Match when={tab() === "trade"}>
-          <header class="ms-top">
-            <h1>Trade</h1>
-          </header>
-          <main class="ms-scroll ms-empty">
-            <p>Paper trading arrives with the server's paper API (M2).</p>
-          </main>
+          <TradeScreen onChart={openChart} />
         </Match>
 
         <Match when={tab() === "alerts"}>
@@ -149,7 +190,7 @@ export default function MobileShell() {
             <h1>More</h1>
           </header>
           <main class="ms-scroll">
-            <More onScripts={() => setScripts(true)} />
+            <More onScripts={() => setScripts(true)} onJournal={() => setJournal(true)} />
           </main>
         </Match>
       </Switch>
@@ -233,6 +274,22 @@ export default function MobileShell() {
           />
         )}
       </Show>
+      <Show when={drawSheet()}>
+        <DrawingSheet onClose={() => setDrawSheet(false)} />
+      </Show>
+      <Show when={textEditId()}>{(id) => <TextEditor sheet id={id()} />}</Show>
+      <Show when={journal()}>
+        <Suspense>
+          <JournalScreen onClose={() => setJournal(false)} />
+        </Suspense>
+      </Show>
+      <Show when={journalEdit()} keyed>
+        {(req) => (
+          <Suspense>
+            <JournalEditor request={req} sheet />
+          </Suspense>
+        )}
+      </Show>
       <Show when={scripts()}>
         <ScriptsScreen
           onClose={() => setScripts(false)}
@@ -266,7 +323,7 @@ const THEMES: { id: ThemePref; label: string }[] = [
   { id: "light", label: "Light" },
 ];
 
-function More(props: { onScripts: () => void }) {
+function More(props: { onScripts: () => void; onJournal: () => void }) {
   return (
     <div class="ms-more">
       <section>
@@ -281,6 +338,13 @@ function More(props: { onScripts: () => void }) {
         <button type="button" class="ms-row" onClick={() => props.onScripts()}>
           <span>Pine scripts</span>
           <span class="muted">{userScripts().length || ""}</span>
+        </button>
+      </section>
+      <section>
+        <h2>Trading</h2>
+        <button type="button" class="ms-row" onClick={() => props.onJournal()}>
+          <span>Journal</span>
+          <Icon name="chev" />
         </button>
       </section>
       <section>

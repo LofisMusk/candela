@@ -3,7 +3,7 @@ import { ApiClient } from "./client";
 
 export { ApiClient, memoryStore, localStorageStore } from "./client";
 export type { ApiClientOptions, LockFn, RequestOptions, TokenStore } from "./client";
-export { ApiError, isApiError } from "./errors";
+export { ApiError, errorText, isApiError } from "./errors";
 export type * from "./types";
 
 /** The app-wide client. Same origin by default; VITE_API_URL points elsewhere in dev. */

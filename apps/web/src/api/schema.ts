@@ -195,6 +195,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/journal/entries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Your journal entries, newest first, with optional filters. */
+    get: operations["list"];
+    put?: never;
+    /** Write a journal entry. */
+    post: operations["create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/journal/entries/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One journal entry. */
+    get: operations["get_one"];
+    /** Replace a journal entry (every field; omitted optional fields are cleared). */
+    put: operations["update"];
+    post?: never;
+    /** Delete a journal entry. */
+    delete: operations["delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/openapi.json": {
     parameters: {
       query?: never;
@@ -206,6 +243,235 @@ export interface paths {
     get: operations["serve"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Your paper accounts with their current state, oldest first. */
+    get: operations["list_accounts"];
+    put?: never;
+    /** Open a paper account. */
+    post: operations["create_account"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One paper account with its state (balance, equity, margin, P&L,
+     *     positions and open orders).
+     */
+    get: operations["get_account"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete an account and its history. Journal entries that reference it
+     *     are kept without the account and fill references.
+     */
+    delete: operations["delete_account"];
+    options?: never;
+    head?: never;
+    /** Rename an account and/or change its configuration. */
+    patch: operations["update_account"];
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/deposit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add money to an account. */
+    post: operations["deposit"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The account's event log, newest first: order history (accepted,
+     *     modified, cancelled with a reason), fills, deposits, resets, config
+     *     changes and liquidations.
+     */
+    get: operations["list_events"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/fills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Fills of an account, newest first (also those before a reset). */
+    get: operations["list_fills"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/oco": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Place an OCO pair: a fill of one order reduces the other by the filled
+     *     quantity (cancelling it when nothing is left).
+     */
+    post: operations["place_oco"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/orders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Open orders of an account, oldest first. */
+    get: operations["list_orders"];
+    put?: never;
+    /**
+     * Place an order. Market orders fill at the next trade the server sees;
+     *     other orders rest until the price reaches them. With a `bracket`, the
+     *     take-profit and stop-loss legs are created when the entry fills.
+     */
+    post: operations["place_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/orders/{order_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Cancel an open order. Bracket legs that already exist stay. */
+    delete: operations["cancel_order"];
+    options?: never;
+    head?: never;
+    /** Change quantity and/or prices of an open order. */
+    patch: operations["modify_order"];
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/positions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Open positions valued at the last prices. */
+    get: operations["list_positions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/positions/{symbol}/close": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Close a position with a reduce-only market order (fills at the next trade). */
+    post: operations["close_position"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/reset": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reset an account: close nothing, just drop every position and open order
+     *     and set the balance. Fill and order ids keep counting up.
+     */
+    post: operations["reset_account"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/paper/accounts/{id}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Take money out of an account: at most the balance and the free margin. */
+    post: operations["withdraw"];
     delete?: never;
     options?: never;
     head?: never;
@@ -246,7 +512,7 @@ export interface paths {
     put: operations["save"];
     post?: never;
     /** Delete the caller's keys for one provider. Idempotent. */
-    delete: operations["delete"];
+    delete: operations["delete_api_v1_providers_provider_credentials"];
     options?: never;
     head?: never;
     patch?: never;
@@ -441,6 +707,97 @@ export interface components {
        */
       timezone: string;
     };
+    /** @description A journal entry as stored. */
+    JournalEntry: {
+      /**
+       * Format: uuid
+       * @description Paper account the entry refers to, if any.
+       */
+      account_id?: string | null;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      /** @description Fill ids of `account_id`, ascending. */
+      fill_ids: number[];
+      /** Format: uuid */
+      id: string;
+      /** @description Mistake labels, e.g. `Moved stop`. */
+      mistakes: string[];
+      /** @description Markdown. */
+      notes: string;
+      /**
+       * Format: int32
+       * @description 1–5.
+       */
+      rating?: number | null;
+      /** @description Setup label, e.g. `Bull flag`. */
+      setup?: string | null;
+      side?: components["schemas"]["JournalSide"] | null;
+      /**
+       * @description `PROVIDER:TICKER`.
+       * @example BINANCE:BTCUSDT
+       */
+      symbol?: string | null;
+      /**
+       * @description Lower-case, unique.
+       * @example [
+       *       "breakout",
+       *       "btc"
+       *     ]
+       */
+      tags: string[];
+      /** @example Breakout retest */
+      title: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+    };
+    /** @description A new entry, or the full replacement of one (`PUT`). */
+    JournalEntryInput: {
+      /**
+       * Format: uuid
+       * @description One of your paper accounts. Required when `fill_ids` is not empty.
+       */
+      account_id?: string | null;
+      /** @description Up to 100 fill ids of `account_id`; each must exist. */
+      fill_ids?: number[];
+      /** @description Up to 20 labels of 1–40 characters; duplicates dropped. */
+      mistakes?: string[];
+      /** @description Markdown, up to 50 000 characters. */
+      notes?: string;
+      /**
+       * Format: int64
+       * @description 1–5.
+       */
+      rating?: number | null;
+      /** @description Up to 100 characters. */
+      setup?: string | null;
+      side?: components["schemas"]["JournalSide"] | null;
+      /** @description `PROVIDER:TICKER`. Default: the symbol of the first referenced fill. */
+      symbol?: string | null;
+      /** @description Up to 20 tags of 1–40 characters; stored lower-case, duplicates dropped. */
+      tags?: string[];
+      /** @description 1–200 characters. */
+      title: string;
+    };
+    /** @description A page of entries, newest first. */
+    JournalPage: {
+      entries: components["schemas"]["JournalEntry"][];
+      /**
+       * Format: int64
+       * @description Entries matching the filters (all pages).
+       */
+      total: number;
+    };
+    /**
+     * @description Direction of the journalled trade.
+     * @enum {string}
+     */
+    JournalSide: "long" | "short";
     /**
      * @description Which kind of key a user registered. Alpaca serves asset metadata from the
      *     trading API, whose host differs for paper and live keys.
@@ -455,6 +812,478 @@ export interface components {
       identifier: string;
       password: string;
     };
+    /** @description A paper account with its current state. */
+    PaperAccount: {
+      config: components["schemas"]["PaperAccountConfig"];
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      /** Format: uuid */
+      id: string;
+      /** @example Swing */
+      name: string;
+      /** @description Open orders, oldest first. */
+      orders: components["schemas"]["PaperOrder"][];
+      positions: components["schemas"]["PaperPosition"][];
+      /** @description Valuation at the last prices seen. */
+      summary: components["schemas"]["PaperAccountSummary"];
+    };
+    /** @description Settings of a paper account (`candela_paper::AccountConfig`). */
+    PaperAccountConfig: {
+      /** @description Default `true`. */
+      allow_short?: boolean | null;
+      commission?: components["schemas"]["PaperCommission"] | null;
+      /**
+       * @description Account currency, 1–10 characters `A-Z0-9`. Every symbol is treated as
+       *     quoted in it (no FX conversion).
+       * @example USD
+       */
+      currency: string;
+      /**
+       * @description `1`–`1000`. Default `"1"`. Initial margin = notional / leverage.
+       * @example 1
+       */
+      leverage?: string | null;
+      /**
+       * @description Fraction of the used margin in `[0, 1)`: the account is liquidated
+       *     when equity <= margin used x this. Default `"0.5"`.
+       * @example 0.5
+       */
+      maintenance_margin?: string | null;
+      slippage?: components["schemas"]["PaperSlippage"] | null;
+      /**
+       * @description Balance at opening and after a reset without an explicit balance.
+       * @example 10000
+       */
+      starting_balance: string;
+      /**
+       * @description Optional partial fills: an order fills at most this fraction (`(0, 1]`)
+       *     of each bar's or trade's volume. Omit to fill completely.
+       */
+      volume_limit?: string | null;
+    };
+    /** @description A new paper account. */
+    PaperAccountCreate: {
+      config: components["schemas"]["PaperAccountConfig"];
+      /**
+       * @description 1–64 characters, unique per user (case-insensitive).
+       * @example Swing
+       */
+      name: string;
+    };
+    /** @description Lifetime totals since opening or the last reset. */
+    PaperAccountStats: {
+      commission: string;
+      /** Format: int64 */
+      fills: number;
+      /** Format: int64 */
+      liquidations: number;
+      /** @description Deposits minus withdrawals. */
+      net_deposits: string;
+      realized_pnl: string;
+    };
+    /** @description Account valuation at the last prices seen. */
+    PaperAccountSummary: {
+      /** @description Cash: deposits + realised P&L - commission. */
+      balance: string;
+      currency: string;
+      /** @description Balance + unrealised P&L. */
+      equity: string;
+      /** @description Equity - margin used. */
+      free_margin: string;
+      /** @description Margin used x maintenance fraction; liquidation at or below it. */
+      maintenance_margin: string;
+      /** @description Equity / margin used (`"2"` = 200 %); `null` without positions. */
+      margin_level?: string | null;
+      /** @description Notional of open positions / leverage. */
+      margin_used: string;
+      stats: components["schemas"]["PaperAccountStats"];
+      unrealized_pnl: string;
+    };
+    /** @description Rename and/or reconfigure. */
+    PaperAccountUpdate: {
+      config?: components["schemas"]["PaperAccountConfig"] | null;
+      name?: string | null;
+    };
+    /** @description A deposit or withdrawal. */
+    PaperBalanceChange: {
+      /**
+       * @description Positive amount.
+       * @example 1000
+       */
+      amount: string;
+      /** @description Up to 200 characters. */
+      note?: string | null;
+    };
+    /**
+     * @description Take-profit (limit) and/or stop-loss (stop) legs created when the entry
+     *     fills; reduce-only and OCO-linked.
+     */
+    PaperBracket: {
+      /** @example 95 */
+      stop_loss?: string | null;
+      /** @example 110 */
+      take_profit?: string | null;
+    };
+    /**
+     * @description `take_profit` or `stop_loss`.
+     * @enum {string}
+     */
+    PaperBracketLeg: "take_profit" | "stop_loss";
+    /**
+     * @description Why an order was cancelled.
+     * @enum {string}
+     */
+    PaperCancelReason:
+      | "user"
+      | "oco"
+      | "expired"
+      | "insufficient_margin"
+      | "shorting_disabled"
+      | "position_closed"
+      | "liquidation";
+    /**
+     * @description Commission per order: all parts are added, then clamped to
+     *     `[minimum, maximum]` per order (charged incrementally over partial fills).
+     */
+    PaperCommission: {
+      /** @description Optional cap per order. */
+      maximum?: string | null;
+      /**
+       * @description Minimum per order with at least one fill. Default `"0"`.
+       * @example 0
+       */
+      minimum?: string;
+      /**
+       * @description Fixed amount per order. Default `"0"`.
+       * @example 1
+       */
+      per_order?: string;
+      /**
+       * @description Amount per unit (share, coin, contract) filled. Default `"0"`.
+       * @example 0
+       */
+      per_unit?: string;
+      /**
+       * @description Percent of filled notional; `"0.1"` = 0.1 %. Default `"0"`.
+       * @example 0.1
+       */
+      percent?: string;
+    };
+    /**
+     * @description Something that happened to an account (`candela_paper::Event`), tagged by
+     *     `type`. The ledger is the fold of these events.
+     */
+    PaperEvent:
+      | {
+          config: components["schemas"]["PaperAccountConfig"];
+          /** @enum {string} */
+          type: "account_opened";
+        }
+      | {
+          config: components["schemas"]["PaperAccountConfig"];
+          /** @enum {string} */
+          type: "config_changed";
+        }
+      | {
+          starting_balance: string;
+          /** @enum {string} */
+          type: "account_reset";
+        }
+      | {
+          amount: string;
+          note?: string | null;
+          /** @enum {string} */
+          type: "balance_adjusted";
+        }
+      | {
+          spec: components["schemas"]["PaperSymbolSpec"];
+          symbol: string;
+          /** @enum {string} */
+          type: "symbol_registered";
+        }
+      | {
+          order: components["schemas"]["PaperOrder"];
+          /** @enum {string} */
+          type: "order_accepted";
+        }
+      | {
+          kind: components["schemas"]["PaperOrderKind"];
+          /** Format: int64 */
+          order_id: number;
+          quantity: string;
+          /** @enum {string} */
+          type: "order_modified";
+        }
+      | {
+          /** Format: int64 */
+          order_id: number;
+          /** @enum {string} */
+          type: "order_triggered";
+        }
+      | {
+          /** Format: int64 */
+          order_id: number;
+          reason: components["schemas"]["PaperCancelReason"];
+          /** @enum {string} */
+          type: "order_cancelled";
+        }
+      | {
+          fill: components["schemas"]["PaperFillData"];
+          /** @enum {string} */
+          type: "filled";
+        }
+      | {
+          equity: string;
+          maintenance_margin: string;
+          margin_used: string;
+          price: string;
+          symbol: string;
+          /** @enum {string} */
+          type: "liquidated";
+        };
+    /** @description One entry of an account's event log. */
+    PaperEventRecord: {
+      event: components["schemas"]["PaperEvent"];
+      /**
+       * Format: int64
+       * @description Starts at 1, no gaps.
+       */
+      seq: number;
+      /**
+       * Format: int64
+       * @description UTC ms: the command time, or the price time for fills.
+       */
+      time: number;
+    };
+    /** @description A page of the event log, newest first. */
+    PaperEventsPage: {
+      events: components["schemas"]["PaperEventRecord"][];
+      /**
+       * Format: int64
+       * @description Pass as `before` for the next (older) page; absent on the last page.
+       */
+      next_before?: number | null;
+    };
+    /** @description A fill with its position in the log. */
+    PaperFill: {
+      fill: components["schemas"]["PaperFillData"];
+      /**
+       * Format: int64
+       * @description Sequence number of the `filled` event.
+       */
+      seq: number;
+      /**
+       * Format: int64
+       * @description UTC ms (the trade time).
+       */
+      time: number;
+    };
+    /** @description An execution (`candela_paper::Fill`). */
+    PaperFillData: {
+      commission: string;
+      /**
+       * Format: int64
+       * @description Per account, never reused (also not after a reset); journal entries
+       *     reference fills by `(account, id)`.
+       */
+      id: number;
+      liquidation: boolean;
+      /**
+       * Format: int64
+       * @description `null`/omitted for liquidation fills.
+       */
+      order_id?: number | null;
+      /** @description Signed position quantity after the fill. */
+      position_after: string;
+      /** @description After slippage. */
+      price: string;
+      quantity: string;
+      /** @description P&L realised by this fill, before commission. */
+      realized_pnl: string;
+      side: components["schemas"]["PaperSide"];
+      symbol: string;
+    };
+    /** @description A page of fills, newest first. */
+    PaperFillsPage: {
+      fills: components["schemas"]["PaperFill"][];
+      /**
+       * Format: int64
+       * @description Pass as `before` for the next (older) page; absent on the last page.
+       */
+      next_before?: number | null;
+    };
+    /** @description Two orders, one cancels (reduces) the other. */
+    PaperOcoRequest: {
+      /** @description Exactly two orders. */
+      orders: components["schemas"]["PaperOrderRequest"][];
+    };
+    /** @description An open order (`candela_paper::Order`). */
+    PaperOrder: {
+      bracket?: components["schemas"]["PaperBracket"] | null;
+      /** @description Commission charged so far. */
+      commission: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      /** @description Sum of `quantity x price` of the fills so far. */
+      filled_notional: string;
+      filled_quantity: string;
+      /**
+       * Format: int64
+       * @description Per account, never reused.
+       * @example 1
+       */
+      id: number;
+      kind: components["schemas"]["PaperOrderKind"];
+      leg?: components["schemas"]["PaperBracketLeg"] | null;
+      /**
+       * Format: int64
+       * @description OCO group (the id of its first order): a fill reduces the others.
+       */
+      oco_group?: number | null;
+      /**
+       * Format: int64
+       * @description Entry order of a bracket leg.
+       */
+      parent?: number | null;
+      /** @description Total quantity. */
+      quantity: string;
+      reduce_only: boolean;
+      side: components["schemas"]["PaperSide"];
+      symbol: string;
+      tag?: string | null;
+      time_in_force: components["schemas"]["PaperTimeInForce"];
+      /** @description A stop-limit whose stop was hit (now resting as a limit). */
+      triggered: boolean;
+    };
+    /**
+     * @description Order type and prices: `{"type":"market"}`,
+     *     `{"type":"limit","limit_price":"100"}`, `{"type":"stop","stop_price":"90"}`
+     *     or `{"type":"stop_limit","stop_price":"90","limit_price":"89.5"}`. Prices
+     *     are rounded to the instrument's tick size.
+     */
+    PaperOrderKind:
+      | {
+          /** @enum {string} */
+          type: "market";
+        }
+      | {
+          limit_price: string;
+          /** @enum {string} */
+          type: "limit";
+        }
+      | {
+          stop_price: string;
+          /** @enum {string} */
+          type: "stop";
+        }
+      | {
+          limit_price: string;
+          stop_price: string;
+          /** @enum {string} */
+          type: "stop_limit";
+        };
+    /**
+     * @description Change of an open order; omitted fields stay. Quantity is the new total
+     *     (must exceed the filled quantity).
+     */
+    PaperOrderModify: {
+      limit_price?: string | null;
+      quantity?: string | null;
+      stop_price?: string | null;
+    };
+    /** @description A new order (`candela_paper::OrderRequest`). */
+    PaperOrderRequest: {
+      bracket?: components["schemas"]["PaperBracket"] | null;
+      kind: components["schemas"]["PaperOrderKind"];
+      /** @example 0.5 */
+      quantity: string;
+      /** @description Default `false`. */
+      reduce_only?: boolean | null;
+      side: components["schemas"]["PaperSide"];
+      /**
+       * @description `PROVIDER:TICKER`; must resolve to a known instrument.
+       * @example BINANCE:BTCUSDT
+       */
+      symbol: string;
+      /** @description Free text shown with the order. */
+      tag?: string | null;
+      time_in_force?: components["schemas"]["PaperTimeInForce"] | null;
+    };
+    /** @description A position valued at the last price. */
+    PaperPosition: {
+      margin: string;
+      /**
+       * @description Last price seen, or the average price when none is known yet (e.g.
+       *     right after a server restart).
+       */
+      mark_price: string;
+      notional: string;
+      position: components["schemas"]["PaperPositionData"];
+      unrealized_pnl: string;
+    };
+    /** @description A netted position. */
+    PaperPositionData: {
+      average_price: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      opened_at: number;
+      /** @description Signed: positive long, negative short. */
+      quantity: string;
+      symbol: string;
+    };
+    /** @description Reset to a starting balance. */
+    PaperReset: {
+      /**
+       * @description Default: the configured `starting_balance`.
+       * @example 25000
+       */
+      starting_balance?: string | null;
+    };
+    /**
+     * @description `buy` or `sell`.
+     * @enum {string}
+     */
+    PaperSide: "buy" | "sell";
+    /**
+     * @description Slippage against the trader on market and stop fills (never on limits):
+     *     `{"type":"none"}`, `{"type":"ticks","ticks":2}` or
+     *     `{"type":"percent","percent":"0.05"}`.
+     */
+    PaperSlippage:
+      | {
+          /** @enum {string} */
+          type: "none";
+        }
+      | {
+          /** Format: int32 */
+          ticks: number;
+          /** @enum {string} */
+          type: "ticks";
+        }
+      | {
+          percent: string;
+          /** @enum {string} */
+          type: "percent";
+        };
+    /** @description Tick size and contract multiplier of a symbol in an account. */
+    PaperSymbolSpec: {
+      multiplier: string;
+      tick_size?: string | null;
+    };
+    /**
+     * @description `gtc` (default) or `day` (expires at the end of the instrument's session,
+     *     see docs/api-paper.md).
+     * @enum {string}
+     */
+    PaperTimeInForce: "gtc" | "day";
     /**
      * @description Problem document returned for every non-2xx response.
      * @example {
@@ -1103,6 +1932,262 @@ export interface operations {
       };
     };
   };
+  list: {
+    parameters: {
+      query?: {
+        /** @description Only entries of this paper account. */
+        account_id?: string;
+        /** @description Only entries of this symbol (`PROVIDER:TICKER`). */
+        symbol?: string;
+        /** @description Only entries with this tag (case-insensitive). */
+        tag?: string;
+        /** @description Created at or after (UTC ms). */
+        from?: number;
+        /** @description Created before (UTC ms). */
+        to?: number;
+        /** @description Page size, default 50, max 200. */
+        limit?: number;
+        /** @description Entries to skip, default 0. */
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Entries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalPage"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["JournalEntryInput"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalEntry"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (also for an unknown `account_id` or `fill_ids`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_one: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Entry */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalEntry"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["JournalEntryInput"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalEntry"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Entry id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   serve: {
     parameters: {
       query?: never;
@@ -1118,6 +2203,952 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  list_accounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accounts */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperAccount"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  create_account: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperAccountCreate"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperAccount"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `name_taken` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`, or `limit_reached` (20 accounts per user) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_account: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperAccount"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_account: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  update_account: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperAccountUpdate"];
+      };
+    };
+    responses: {
+      /** @description Updated account */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperAccount"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `name_taken` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  deposit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperBalanceChange"];
+      };
+    };
+    responses: {
+      /** @description Account after the deposit */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperAccount"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_events: {
+    parameters: {
+      query?: {
+        /** @description Only entries with `seq` below this (the previous page's `next_before`). */
+        before?: number;
+        /** @description Page size, default 100, max 500. */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Events */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperEventsPage"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_fills: {
+    parameters: {
+      query?: {
+        /** @description Only entries with `seq` below this (the previous page's `next_before`). */
+        before?: number;
+        /** @description Page size, default 100, max 500. */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fills */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperFillsPage"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  place_oco: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperOcoRequest"];
+      };
+    };
+    responses: {
+      /** @description Both accepted orders */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperOrder"][];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` or `unknown_symbol` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` or `order_rejected` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_error` while looking up a symbol */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_orders: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Open orders (filled and cancelled ones are in `/events`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperOrder"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  place_order: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperOrderRequest"];
+      };
+    };
+    responses: {
+      /** @description The accepted order */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperOrder"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` or `unknown_symbol` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`) or `order_rejected` (e.g. reduce-only without a position) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_error` while looking up the symbol */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  cancel_order: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+        /** @description Order id */
+        order_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cancelled */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such account or open order */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  modify_order: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+        /** @description Order id */
+        order_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperOrderModify"];
+      };
+    };
+    responses: {
+      /** @description The modified order */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperOrder"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such account or open order */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (fields `quantity`, `price`, `order`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_positions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Positions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperPosition"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  close_position: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+        /**
+         * @description `PROVIDER:TICKER`
+         * @example BINANCE:BTCUSDT
+         */
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The closing order */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperOrder"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such account or no position in the symbol */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad symbol */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  reset_account: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description Optional; an empty body resets to the configured starting balance */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperReset"];
+      };
+    };
+    responses: {
+      /** @description Account after the reset */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperAccount"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  withdraw: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Account id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperBalanceChange"];
+      };
+    };
+    responses: {
+      /** @description Account after the withdrawal */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperAccount"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` or `insufficient_funds` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
       };
     };
   };
@@ -1263,7 +3294,7 @@ export interface operations {
       };
     };
   };
-  delete: {
+  delete_api_v1_providers_provider_credentials: {
     parameters: {
       query?: never;
       header?: never;

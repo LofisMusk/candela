@@ -35,7 +35,9 @@ class FakeSocket {
     this.onmessage?.({ data: JSON.stringify(msg) });
   }
   ops() {
-    return this.sent.map((m) => [m.op, m.symbol, m.timeframe].filter(Boolean).join(" "));
+    return this.sent.map((m) =>
+      [m.op, m.symbol, m.timeframe, m.account].filter(Boolean).join(" "),
+    );
   }
 }
 
@@ -120,5 +122,70 @@ describe("MarketStream", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("paper accounts", () => {
+    const account = (id: string) => ({ id, name: "A" });
+
+    it("subscribes once per account and routes its messages", async () => {
+      const { stream, ws } = await connected();
+      const a = vi.fn();
+      const a2 = vi.fn();
+      const b = vi.fn();
+      const offA = stream.subscribeAccount("acc-a", a);
+      const offA2 = stream.subscribeAccount("acc-a", a2);
+      stream.subscribeAccount("acc-b", b);
+      expect(ws.ops().slice(2)).toEqual([
+        "account_subscribe acc-a",
+        "account_subscribe acc-b",
+      ]);
+      ws.receive({ type: "account", account: account("acc-a") });
+      ws.receive({ type: "account_events", account: "acc-a", events: [] });
+      expect(a).toHaveBeenCalledTimes(2);
+      expect(a2).toHaveBeenCalledTimes(2);
+      expect(b).not.toHaveBeenCalled();
+      ws.receive({ type: "error", code: "not_found", message: "x", account: "acc-b" });
+      expect(b).toHaveBeenCalledWith(expect.objectContaining({ code: "not_found" }));
+      offA();
+      expect(ws.ops().at(-1)).toBe("account_subscribe acc-b");
+      offA2();
+      expect(ws.ops().at(-1)).toBe("account_unsubscribe acc-a");
+    });
+
+    it("sends pending account subscriptions after auth and on reconnect", async () => {
+      const stream = new MarketStream(() => "ws://test/api/v1/ws");
+      stream.subscribeAccount("acc-a", vi.fn());
+      const ws = FakeSocket.last!;
+      ws.open();
+      await flush();
+      expect(ws.ops()).toEqual(["auth"]);
+      ws.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+      expect(ws.ops()).toEqual(["auth", "account_subscribe acc-a"]);
+      vi.useFakeTimers();
+      try {
+        ws.onclose?.({ code: 1006 });
+        await vi.advanceTimersByTimeAsync(1_000);
+        const ws2 = FakeSocket.last!;
+        ws2.open();
+        await vi.advanceTimersByTimeAsync(0);
+        ws2.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+        expect(ws2.ops()).toEqual(["auth", "account_subscribe acc-a"]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("forgets a deleted account and passes lagged on", async () => {
+      const { stream, ws } = await connected();
+      const a = vi.fn();
+      const off = stream.subscribeAccount("acc-a", a);
+      ws.receive({ type: "error", code: "lagged", message: "slow" });
+      expect(a).toHaveBeenCalledWith({ type: "lagged" });
+      ws.receive({ type: "account_deleted", account: "acc-a" });
+      expect(a).toHaveBeenCalledWith({ type: "account_deleted", account: "acc-a" });
+      const n = ws.sent.length;
+      off(); // already gone on the server: nothing to send
+      expect(ws.sent.length).toBe(n);
+    });
   });
 });

@@ -395,3 +395,9 @@
 .flip {
   rotate: 180deg;
 }
+
+.ds-panel-sub {
+  margin-left: 8px;
+  font-weight: 400;
+  font-size: 12px;
+}

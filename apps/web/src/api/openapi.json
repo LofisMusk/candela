@@ -475,12 +475,1295 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/journal/entries": {
+      "get": {
+        "tags": ["journal"],
+        "summary": "Your journal entries, newest first, with optional filters.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "description": "Only entries of this paper account.",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "symbol",
+            "in": "query",
+            "description": "Only entries of this symbol (`PROVIDER:TICKER`).",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only entries with this tag (case-insensitive).",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Created at or after (UTC ms).",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Created before (UTC ms).",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 50, max 200.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Entries to skip, default 0.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entries",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/JournalPage" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["journal"],
+        "summary": "Write a journal entry.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/JournalEntryInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/JournalEntry" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (also for an unknown `account_id` or `fill_ids`)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/journal/entries/{id}": {
+      "get": {
+        "tags": ["journal"],
+        "summary": "One journal entry.",
+        "operationId": "get_one",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Entry",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/JournalEntry" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["journal"],
+        "summary": "Replace a journal entry (every field; omitted optional fields are cleared).",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/JournalEntryInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/JournalEntry" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["journal"],
+        "summary": "Delete a journal entry.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "tags": ["meta"],
         "summary": "The OpenAPI document.",
         "operationId": "serve",
         "responses": { "200": { "description": "OpenAPI 3 document" } }
+      }
+    },
+    "/api/v1/paper/accounts": {
+      "get": {
+        "tags": ["paper"],
+        "summary": "Your paper accounts with their current state, oldest first.",
+        "operationId": "list_accounts",
+        "responses": {
+          "200": {
+            "description": "Accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PaperAccount" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["paper"],
+        "summary": "Open a paper account.",
+        "operationId": "create_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperAccountCreate" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperAccount" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_taken`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`, or `limit_reached` (20 accounts per user)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}": {
+      "get": {
+        "tags": ["paper"],
+        "summary": "One paper account with its state (balance, equity, margin, P&L,\npositions and open orders).",
+        "operationId": "get_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperAccount" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["paper"],
+        "summary": "Delete an account and its history. Journal entries that reference it\nare kept without the account and fill references.",
+        "operationId": "delete_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["paper"],
+        "summary": "Rename an account and/or change its configuration.",
+        "operationId": "update_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperAccountUpdate" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated account",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperAccount" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_taken`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/deposit": {
+      "post": {
+        "tags": ["paper"],
+        "summary": "Add money to an account.",
+        "operationId": "deposit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperBalanceChange" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Account after the deposit",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperAccount" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/events": {
+      "get": {
+        "tags": ["paper"],
+        "summary": "The account's event log, newest first: order history (accepted,\nmodified, cancelled with a reason), fills, deposits, resets, config\nchanges and liquidations.",
+        "operationId": "list_events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only entries with `seq` below this (the previous page's `next_before`).",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 100, max 500.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperEventsPage" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/fills": {
+      "get": {
+        "tags": ["paper"],
+        "summary": "Fills of an account, newest first (also those before a reset).",
+        "operationId": "list_fills",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only entries with `seq` below this (the previous page's `next_before`).",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 100, max 500.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fills",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperFillsPage" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/oco": {
+      "post": {
+        "tags": ["paper"],
+        "summary": "Place an OCO pair: a fill of one order reduces the other by the filled\nquantity (cancelling it when nothing is left).",
+        "operationId": "place_oco",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperOcoRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Both accepted orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PaperOrder" }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` or `unknown_symbol`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` or `order_rejected`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error` while looking up a symbol",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/orders": {
+      "get": {
+        "tags": ["paper"],
+        "summary": "Open orders of an account, oldest first.",
+        "operationId": "list_orders",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open orders (filled and cancelled ones are in `/events`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PaperOrder" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["paper"],
+        "summary": "Place an order. Market orders fill at the next trade the server sees;\nother orders rest until the price reaches them. With a `bracket`, the\ntake-profit and stop-loss legs are created when the entry fills.",
+        "operationId": "place_order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperOrderRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The accepted order",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperOrder" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` or `unknown_symbol`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`) or `order_rejected` (e.g. reduce-only without a position)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error` while looking up the symbol",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/orders/{order_id}": {
+      "delete": {
+        "tags": ["paper"],
+        "summary": "Cancel an open order. Bracket legs that already exist stay.",
+        "operationId": "cancel_order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "order_id",
+            "in": "path",
+            "description": "Order id",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Cancelled" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such account or open order",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["paper"],
+        "summary": "Change quantity and/or prices of an open order.",
+        "operationId": "modify_order",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "order_id",
+            "in": "path",
+            "description": "Order id",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64", "minimum": 0 }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperOrderModify" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The modified order",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperOrder" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such account or open order",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (fields `quantity`, `price`, `order`)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/positions": {
+      "get": {
+        "tags": ["paper"],
+        "summary": "Open positions valued at the last prices.",
+        "operationId": "list_positions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Positions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PaperPosition" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/positions/{symbol}/close": {
+      "post": {
+        "tags": ["paper"],
+        "summary": "Close a position with a reduce-only market order (fills at the next trade).",
+        "operationId": "close_position",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "symbol",
+            "in": "path",
+            "description": "`PROVIDER:TICKER`",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "BINANCE:BTCUSDT"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The closing order",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperOrder" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such account or no position in the symbol",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad symbol",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/reset": {
+      "post": {
+        "tags": ["paper"],
+        "summary": "Reset an account: close nothing, just drop every position and open order\nand set the balance. Fill and order ids keep counting up.",
+        "operationId": "reset_account",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional; an empty body resets to the configured starting balance",
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperReset" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Account after the reset",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperAccount" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/paper/accounts/{id}/withdraw": {
+      "post": {
+        "tags": ["paper"],
+        "summary": "Take money out of an account: at most the balance and the free margin.",
+        "operationId": "withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Account id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperBalanceChange" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Account after the withdrawal",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperAccount" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` or `insufficient_funds`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
       }
     },
     "/api/v1/providers": {
@@ -951,6 +2234,142 @@
           }
         }
       },
+      "JournalEntry": {
+        "type": "object",
+        "description": "A journal entry as stored.",
+        "required": [
+          "id",
+          "fill_ids",
+          "title",
+          "notes",
+          "tags",
+          "mistakes",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "account_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Paper account the entry refers to, if any."
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "fill_ids": {
+            "type": "array",
+            "items": { "type": "integer", "format": "int64", "minimum": 0 },
+            "description": "Fill ids of `account_id`, ascending."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "mistakes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Mistake labels, e.g. `Moved stop`."
+          },
+          "notes": { "type": "string", "description": "Markdown." },
+          "rating": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "1–5.",
+            "minimum": 0
+          },
+          "setup": {
+            "type": ["string", "null"],
+            "description": "Setup label, e.g. `Bull flag`."
+          },
+          "side": {
+            "oneOf": [{ "$ref": "#/components/schemas/JournalSide" }, { "type": "null" }]
+          },
+          "symbol": {
+            "type": ["string", "null"],
+            "description": "`PROVIDER:TICKER`.",
+            "example": "BINANCE:BTCUSDT"
+          },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Lower-case, unique.",
+            "example": ["breakout", "btc"]
+          },
+          "title": { "type": "string", "example": "Breakout retest" },
+          "updated_at": { "type": "integer", "format": "int64", "description": "UTC ms." }
+        }
+      },
+      "JournalEntryInput": {
+        "type": "object",
+        "description": "A new entry, or the full replacement of one (`PUT`).",
+        "required": ["title"],
+        "properties": {
+          "account_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "One of your paper accounts. Required when `fill_ids` is not empty."
+          },
+          "fill_ids": {
+            "type": "array",
+            "items": { "type": "integer", "format": "int64", "minimum": 0 },
+            "description": "Up to 100 fill ids of `account_id`; each must exist."
+          },
+          "mistakes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Up to 20 labels of 1–40 characters; duplicates dropped."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Markdown, up to 50 000 characters."
+          },
+          "rating": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "1–5."
+          },
+          "setup": { "type": ["string", "null"], "description": "Up to 100 characters." },
+          "side": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JournalSide",
+                "description": "Default: from the first referenced fill (`buy` → `long`, `sell` → `short`)."
+              },
+              { "type": "null" }
+            ]
+          },
+          "symbol": {
+            "type": ["string", "null"],
+            "description": "`PROVIDER:TICKER`. Default: the symbol of the first referenced fill."
+          },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Up to 20 tags of 1–40 characters; stored lower-case, duplicates dropped."
+          },
+          "title": { "type": "string", "description": "1–200 characters." }
+        }
+      },
+      "JournalPage": {
+        "type": "object",
+        "description": "A page of entries, newest first.",
+        "required": ["entries", "total"],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/JournalEntry" }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Entries matching the filters (all pages)."
+          }
+        }
+      },
+      "JournalSide": {
+        "type": "string",
+        "description": "Direction of the journalled trade.",
+        "enum": ["long", "short"]
+      },
       "KeyEnvironment": {
         "type": "string",
         "description": "Which kind of key a user registered. Alpaca serves asset metadata from the\ntrading API, whose host differs for paper and live keys.",
@@ -967,6 +2386,730 @@
           },
           "password": { "type": "string" }
         }
+      },
+      "PaperAccount": {
+        "type": "object",
+        "description": "A paper account with its current state.",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "config",
+          "summary",
+          "positions",
+          "orders"
+        ],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/PaperAccountConfig" },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "example": "Swing" },
+          "orders": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PaperOrder" },
+            "description": "Open orders, oldest first."
+          },
+          "positions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PaperPosition" }
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PaperAccountSummary",
+            "description": "Valuation at the last prices seen."
+          }
+        }
+      },
+      "PaperAccountConfig": {
+        "type": "object",
+        "description": "Settings of a paper account (`candela_paper::AccountConfig`).",
+        "required": ["currency", "starting_balance"],
+        "properties": {
+          "allow_short": {
+            "type": ["boolean", "null"],
+            "description": "Default `true`."
+          },
+          "commission": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperCommission",
+                "description": "Default: no commission."
+              },
+              { "type": "null" }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "description": "Account currency, 1–10 characters `A-Z0-9`. Every symbol is treated as\nquoted in it (no FX conversion).",
+            "example": "USD"
+          },
+          "leverage": {
+            "type": ["string", "null"],
+            "description": "`1`–`1000`. Default `\"1\"`. Initial margin = notional / leverage.",
+            "example": "1"
+          },
+          "maintenance_margin": {
+            "type": ["string", "null"],
+            "description": "Fraction of the used margin in `[0, 1)`: the account is liquidated\nwhen equity <= margin used x this. Default `\"0.5\"`.",
+            "example": "0.5"
+          },
+          "slippage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperSlippage",
+                "description": "Default `{\"type\":\"none\"}`."
+              },
+              { "type": "null" }
+            ]
+          },
+          "starting_balance": {
+            "type": "string",
+            "description": "Balance at opening and after a reset without an explicit balance.",
+            "example": "10000"
+          },
+          "volume_limit": {
+            "type": ["string", "null"],
+            "description": "Optional partial fills: an order fills at most this fraction (`(0, 1]`)\nof each bar's or trade's volume. Omit to fill completely."
+          }
+        }
+      },
+      "PaperAccountCreate": {
+        "type": "object",
+        "description": "A new paper account.",
+        "required": ["name", "config"],
+        "properties": {
+          "config": { "$ref": "#/components/schemas/PaperAccountConfig" },
+          "name": {
+            "type": "string",
+            "description": "1–64 characters, unique per user (case-insensitive).",
+            "example": "Swing"
+          }
+        }
+      },
+      "PaperAccountStats": {
+        "type": "object",
+        "description": "Lifetime totals since opening or the last reset.",
+        "required": [
+          "realized_pnl",
+          "commission",
+          "net_deposits",
+          "fills",
+          "liquidations"
+        ],
+        "properties": {
+          "commission": { "type": "string" },
+          "fills": { "type": "integer", "format": "int64", "minimum": 0 },
+          "liquidations": { "type": "integer", "format": "int64", "minimum": 0 },
+          "net_deposits": {
+            "type": "string",
+            "description": "Deposits minus withdrawals."
+          },
+          "realized_pnl": { "type": "string" }
+        }
+      },
+      "PaperAccountSummary": {
+        "type": "object",
+        "description": "Account valuation at the last prices seen.",
+        "required": [
+          "currency",
+          "balance",
+          "unrealized_pnl",
+          "equity",
+          "margin_used",
+          "maintenance_margin",
+          "free_margin",
+          "stats"
+        ],
+        "properties": {
+          "balance": {
+            "type": "string",
+            "description": "Cash: deposits + realised P&L - commission."
+          },
+          "currency": { "type": "string" },
+          "equity": { "type": "string", "description": "Balance + unrealised P&L." },
+          "free_margin": { "type": "string", "description": "Equity - margin used." },
+          "maintenance_margin": {
+            "type": "string",
+            "description": "Margin used x maintenance fraction; liquidation at or below it."
+          },
+          "margin_level": {
+            "type": ["string", "null"],
+            "description": "Equity / margin used (`\"2\"` = 200 %); `null` without positions."
+          },
+          "margin_used": {
+            "type": "string",
+            "description": "Notional of open positions / leverage."
+          },
+          "stats": { "$ref": "#/components/schemas/PaperAccountStats" },
+          "unrealized_pnl": { "type": "string" }
+        }
+      },
+      "PaperAccountUpdate": {
+        "type": "object",
+        "description": "Rename and/or reconfigure.",
+        "properties": {
+          "config": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperAccountConfig",
+                "description": "Replaces the whole configuration. Takes effect for the next fills and\nprices; `starting_balance` only matters for the next reset."
+              },
+              { "type": "null" }
+            ]
+          },
+          "name": { "type": ["string", "null"] }
+        }
+      },
+      "PaperBalanceChange": {
+        "type": "object",
+        "description": "A deposit or withdrawal.",
+        "required": ["amount"],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Positive amount.",
+            "example": "1000"
+          },
+          "note": { "type": ["string", "null"], "description": "Up to 200 characters." }
+        }
+      },
+      "PaperBracket": {
+        "type": "object",
+        "description": "Take-profit (limit) and/or stop-loss (stop) legs created when the entry\nfills; reduce-only and OCO-linked.",
+        "properties": {
+          "stop_loss": { "type": ["string", "null"], "example": "95" },
+          "take_profit": { "type": ["string", "null"], "example": "110" }
+        }
+      },
+      "PaperBracketLeg": {
+        "type": "string",
+        "description": "`take_profit` or `stop_loss`.",
+        "enum": ["take_profit", "stop_loss"]
+      },
+      "PaperCancelReason": {
+        "type": "string",
+        "description": "Why an order was cancelled.",
+        "enum": [
+          "user",
+          "oco",
+          "expired",
+          "insufficient_margin",
+          "shorting_disabled",
+          "position_closed",
+          "liquidation"
+        ]
+      },
+      "PaperCommission": {
+        "type": "object",
+        "description": "Commission per order: all parts are added, then clamped to\n`[minimum, maximum]` per order (charged incrementally over partial fills).",
+        "properties": {
+          "maximum": {
+            "type": ["string", "null"],
+            "description": "Optional cap per order."
+          },
+          "minimum": {
+            "type": "string",
+            "description": "Minimum per order with at least one fill. Default `\"0\"`.",
+            "example": "0"
+          },
+          "per_order": {
+            "type": "string",
+            "description": "Fixed amount per order. Default `\"0\"`.",
+            "example": "1"
+          },
+          "per_unit": {
+            "type": "string",
+            "description": "Amount per unit (share, coin, contract) filled. Default `\"0\"`.",
+            "example": "0"
+          },
+          "percent": {
+            "type": "string",
+            "description": "Percent of filled notional; `\"0.1\"` = 0.1 %. Default `\"0\"`.",
+            "example": "0.1"
+          }
+        }
+      },
+      "PaperEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["config", "type"],
+            "properties": {
+              "config": { "$ref": "#/components/schemas/PaperAccountConfig" },
+              "type": { "type": "string", "enum": ["account_opened"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["config", "type"],
+            "properties": {
+              "config": { "$ref": "#/components/schemas/PaperAccountConfig" },
+              "type": { "type": "string", "enum": ["config_changed"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["starting_balance", "type"],
+            "properties": {
+              "starting_balance": { "type": "string" },
+              "type": { "type": "string", "enum": ["account_reset"] }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Deposit (positive) or withdrawal (negative).",
+            "required": ["amount", "type"],
+            "properties": {
+              "amount": { "type": "string" },
+              "note": { "type": ["string", "null"] },
+              "type": { "type": "string", "enum": ["balance_adjusted"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["symbol", "spec", "type"],
+            "properties": {
+              "spec": { "$ref": "#/components/schemas/PaperSymbolSpec" },
+              "symbol": { "type": "string" },
+              "type": { "type": "string", "enum": ["symbol_registered"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["order", "type"],
+            "properties": {
+              "order": { "$ref": "#/components/schemas/PaperOrder" },
+              "type": { "type": "string", "enum": ["order_accepted"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["order_id", "quantity", "kind", "type"],
+            "properties": {
+              "kind": { "$ref": "#/components/schemas/PaperOrderKind" },
+              "order_id": { "type": "integer", "format": "int64", "minimum": 0 },
+              "quantity": { "type": "string" },
+              "type": { "type": "string", "enum": ["order_modified"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["order_id", "type"],
+            "properties": {
+              "order_id": { "type": "integer", "format": "int64", "minimum": 0 },
+              "type": { "type": "string", "enum": ["order_triggered"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["order_id", "reason", "type"],
+            "properties": {
+              "order_id": { "type": "integer", "format": "int64", "minimum": 0 },
+              "reason": { "$ref": "#/components/schemas/PaperCancelReason" },
+              "type": { "type": "string", "enum": ["order_cancelled"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["fill", "type"],
+            "properties": {
+              "fill": { "$ref": "#/components/schemas/PaperFillData" },
+              "type": { "type": "string", "enum": ["filled"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "symbol",
+              "price",
+              "equity",
+              "margin_used",
+              "maintenance_margin",
+              "type"
+            ],
+            "properties": {
+              "equity": { "type": "string" },
+              "maintenance_margin": { "type": "string" },
+              "margin_used": { "type": "string" },
+              "price": { "type": "string" },
+              "symbol": { "type": "string" },
+              "type": { "type": "string", "enum": ["liquidated"] }
+            }
+          }
+        ],
+        "description": "Something that happened to an account (`candela_paper::Event`), tagged by\n`type`. The ledger is the fold of these events."
+      },
+      "PaperEventRecord": {
+        "type": "object",
+        "description": "One entry of an account's event log.",
+        "required": ["seq", "time", "event"],
+        "properties": {
+          "event": { "$ref": "#/components/schemas/PaperEvent" },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Starts at 1, no gaps.",
+            "minimum": 0
+          },
+          "time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms: the command time, or the price time for fills."
+          }
+        }
+      },
+      "PaperEventsPage": {
+        "type": "object",
+        "description": "A page of the event log, newest first.",
+        "required": ["events"],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PaperEventRecord" }
+          },
+          "next_before": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Pass as `before` for the next (older) page; absent on the last page.",
+            "minimum": 0
+          }
+        }
+      },
+      "PaperFill": {
+        "type": "object",
+        "description": "A fill with its position in the log.",
+        "required": ["seq", "time", "fill"],
+        "properties": {
+          "fill": { "$ref": "#/components/schemas/PaperFillData" },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sequence number of the `filled` event.",
+            "minimum": 0
+          },
+          "time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms (the trade time)."
+          }
+        }
+      },
+      "PaperFillData": {
+        "type": "object",
+        "description": "An execution (`candela_paper::Fill`).",
+        "required": [
+          "id",
+          "symbol",
+          "side",
+          "quantity",
+          "price",
+          "commission",
+          "realized_pnl",
+          "position_after",
+          "liquidation"
+        ],
+        "properties": {
+          "commission": { "type": "string" },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Per account, never reused (also not after a reset); journal entries\nreference fills by `(account, id)`.",
+            "minimum": 0
+          },
+          "liquidation": { "type": "boolean" },
+          "order_id": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "`null`/omitted for liquidation fills.",
+            "minimum": 0
+          },
+          "position_after": {
+            "type": "string",
+            "description": "Signed position quantity after the fill."
+          },
+          "price": { "type": "string", "description": "After slippage." },
+          "quantity": { "type": "string" },
+          "realized_pnl": {
+            "type": "string",
+            "description": "P&L realised by this fill, before commission."
+          },
+          "side": { "$ref": "#/components/schemas/PaperSide" },
+          "symbol": { "type": "string" }
+        }
+      },
+      "PaperFillsPage": {
+        "type": "object",
+        "description": "A page of fills, newest first.",
+        "required": ["fills"],
+        "properties": {
+          "fills": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PaperFill" }
+          },
+          "next_before": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Pass as `before` for the next (older) page; absent on the last page.",
+            "minimum": 0
+          }
+        }
+      },
+      "PaperOcoRequest": {
+        "type": "object",
+        "description": "Two orders, one cancels (reduces) the other.",
+        "required": ["orders"],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PaperOrderRequest" },
+            "description": "Exactly two orders.",
+            "maxItems": 2,
+            "minItems": 2
+          }
+        }
+      },
+      "PaperOrder": {
+        "type": "object",
+        "description": "An open order (`candela_paper::Order`).",
+        "required": [
+          "id",
+          "symbol",
+          "side",
+          "quantity",
+          "filled_quantity",
+          "filled_notional",
+          "commission",
+          "kind",
+          "triggered",
+          "time_in_force",
+          "reduce_only",
+          "created_at"
+        ],
+        "properties": {
+          "bracket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperBracket",
+                "description": "Bracket to create when this entry fills."
+              },
+              { "type": "null" }
+            ]
+          },
+          "commission": { "type": "string", "description": "Commission charged so far." },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "filled_notional": {
+            "type": "string",
+            "description": "Sum of `quantity x price` of the fills so far."
+          },
+          "filled_quantity": { "type": "string" },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Per account, never reused.",
+            "example": 1,
+            "minimum": 0
+          },
+          "kind": { "$ref": "#/components/schemas/PaperOrderKind" },
+          "leg": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/PaperBracketLeg" },
+              { "type": "null" }
+            ]
+          },
+          "oco_group": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "OCO group (the id of its first order): a fill reduces the others.",
+            "minimum": 0
+          },
+          "parent": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Entry order of a bracket leg.",
+            "minimum": 0
+          },
+          "quantity": { "type": "string", "description": "Total quantity." },
+          "reduce_only": { "type": "boolean" },
+          "side": { "$ref": "#/components/schemas/PaperSide" },
+          "symbol": { "type": "string" },
+          "tag": { "type": ["string", "null"] },
+          "time_in_force": { "$ref": "#/components/schemas/PaperTimeInForce" },
+          "triggered": {
+            "type": "boolean",
+            "description": "A stop-limit whose stop was hit (now resting as a limit)."
+          }
+        }
+      },
+      "PaperOrderKind": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": { "type": { "type": "string", "enum": ["market"] } }
+          },
+          {
+            "type": "object",
+            "required": ["limit_price", "type"],
+            "properties": {
+              "limit_price": { "type": "string" },
+              "type": { "type": "string", "enum": ["limit"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["stop_price", "type"],
+            "properties": {
+              "stop_price": { "type": "string" },
+              "type": { "type": "string", "enum": ["stop"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["stop_price", "limit_price", "type"],
+            "properties": {
+              "limit_price": { "type": "string" },
+              "stop_price": { "type": "string" },
+              "type": { "type": "string", "enum": ["stop_limit"] }
+            }
+          }
+        ],
+        "description": "Order type and prices: `{\"type\":\"market\"}`,\n`{\"type\":\"limit\",\"limit_price\":\"100\"}`, `{\"type\":\"stop\",\"stop_price\":\"90\"}`\nor `{\"type\":\"stop_limit\",\"stop_price\":\"90\",\"limit_price\":\"89.5\"}`. Prices\nare rounded to the instrument's tick size."
+      },
+      "PaperOrderModify": {
+        "type": "object",
+        "description": "Change of an open order; omitted fields stay. Quantity is the new total\n(must exceed the filled quantity).",
+        "properties": {
+          "limit_price": { "type": ["string", "null"] },
+          "quantity": { "type": ["string", "null"] },
+          "stop_price": { "type": ["string", "null"] }
+        }
+      },
+      "PaperOrderRequest": {
+        "type": "object",
+        "description": "A new order (`candela_paper::OrderRequest`).",
+        "required": ["symbol", "side", "quantity", "kind"],
+        "properties": {
+          "bracket": {
+            "oneOf": [{ "$ref": "#/components/schemas/PaperBracket" }, { "type": "null" }]
+          },
+          "kind": { "$ref": "#/components/schemas/PaperOrderKind" },
+          "quantity": { "type": "string", "example": "0.5" },
+          "reduce_only": {
+            "type": ["boolean", "null"],
+            "description": "Default `false`."
+          },
+          "side": { "$ref": "#/components/schemas/PaperSide" },
+          "symbol": {
+            "type": "string",
+            "description": "`PROVIDER:TICKER`; must resolve to a known instrument.",
+            "example": "BINANCE:BTCUSDT"
+          },
+          "tag": {
+            "type": ["string", "null"],
+            "description": "Free text shown with the order."
+          },
+          "time_in_force": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperTimeInForce",
+                "description": "Default `gtc`."
+              },
+              { "type": "null" }
+            ]
+          }
+        }
+      },
+      "PaperPosition": {
+        "type": "object",
+        "description": "A position valued at the last price.",
+        "required": ["position", "mark_price", "unrealized_pnl", "notional", "margin"],
+        "properties": {
+          "margin": { "type": "string" },
+          "mark_price": {
+            "type": "string",
+            "description": "Last price seen, or the average price when none is known yet (e.g.\nright after a server restart)."
+          },
+          "notional": { "type": "string" },
+          "position": { "$ref": "#/components/schemas/PaperPositionData" },
+          "unrealized_pnl": { "type": "string" }
+        }
+      },
+      "PaperPositionData": {
+        "type": "object",
+        "description": "A netted position.",
+        "required": ["symbol", "quantity", "average_price", "opened_at"],
+        "properties": {
+          "average_price": { "type": "string" },
+          "opened_at": { "type": "integer", "format": "int64", "description": "UTC ms." },
+          "quantity": {
+            "type": "string",
+            "description": "Signed: positive long, negative short."
+          },
+          "symbol": { "type": "string" }
+        }
+      },
+      "PaperReset": {
+        "type": "object",
+        "description": "Reset to a starting balance.",
+        "properties": {
+          "starting_balance": {
+            "type": ["string", "null"],
+            "description": "Default: the configured `starting_balance`.",
+            "example": "25000"
+          }
+        }
+      },
+      "PaperSide": {
+        "type": "string",
+        "description": "`buy` or `sell`.",
+        "enum": ["buy", "sell"]
+      },
+      "PaperSlippage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": { "type": { "type": "string", "enum": ["none"] } }
+          },
+          {
+            "type": "object",
+            "required": ["ticks", "type"],
+            "properties": {
+              "ticks": { "type": "integer", "format": "int32", "minimum": 0 },
+              "type": { "type": "string", "enum": ["ticks"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["percent", "type"],
+            "properties": {
+              "percent": { "type": "string" },
+              "type": { "type": "string", "enum": ["percent"] }
+            }
+          }
+        ],
+        "description": "Slippage against the trader on market and stop fills (never on limits):\n`{\"type\":\"none\"}`, `{\"type\":\"ticks\",\"ticks\":2}` or\n`{\"type\":\"percent\",\"percent\":\"0.05\"}`."
+      },
+      "PaperSymbolSpec": {
+        "type": "object",
+        "description": "Tick size and contract multiplier of a symbol in an account.",
+        "required": ["multiplier"],
+        "properties": {
+          "multiplier": { "type": "string" },
+          "tick_size": { "type": ["string", "null"] }
+        }
+      },
+      "PaperTimeInForce": {
+        "type": "string",
+        "description": "`gtc` (default) or `day` (expires at the end of the instrument's session,\nsee docs/api-paper.md).",
+        "enum": ["gtc", "day"]
       },
       "Problem": {
         "type": "object",
@@ -1217,6 +3360,11 @@
       "name": "market",
       "description": "Market data: provider keys, history, symbols and the real-time WebSocket"
     },
+    {
+      "name": "paper",
+      "description": "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"
+    },
+    { "name": "journal", "description": "Trading journal entries" },
     { "name": "meta", "description": "Server status" }
   ]
 }

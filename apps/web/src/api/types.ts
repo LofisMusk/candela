@@ -58,6 +58,10 @@ export type ErrorCode =
   | "provider_unauthorized"
   | "provider_error"
   | "provider_rate_limited"
+  | "name_taken"
+  | "limit_reached"
+  | "insufficient_funds"
+  | "order_rejected"
   | "network";
 
 // Market data (docs/api-market.md).
@@ -66,3 +70,29 @@ export type BarsResponse = Schemas["BarsResponse"];
 export type Instrument = Schemas["Instrument"];
 export type SymbolInfo = Schemas["SymbolInfo"];
 export type Realtime = Schemas["Realtime"];
+
+// Paper trading and journal (docs/api-paper.md).
+export type PaperAccount = Schemas["PaperAccount"];
+export type PaperAccountConfig = Schemas["PaperAccountConfig"];
+export type PaperAccountCreate = Schemas["PaperAccountCreate"];
+export type PaperAccountUpdate = Schemas["PaperAccountUpdate"];
+export type PaperAccountSummary = Schemas["PaperAccountSummary"];
+export type PaperCommission = Schemas["PaperCommission"];
+export type PaperOrder = Schemas["PaperOrder"];
+export type PaperOrderKind = Schemas["PaperOrderKind"];
+export type PaperOrderRequest = Schemas["PaperOrderRequest"];
+export type PaperOrderModify = Schemas["PaperOrderModify"];
+export type PaperPosition = Schemas["PaperPosition"];
+export type PaperFill = Schemas["PaperFill"];
+export type PaperFillData = Schemas["PaperFillData"];
+export type PaperFillsPage = Schemas["PaperFillsPage"];
+export type PaperEvent = Schemas["PaperEvent"];
+export type PaperEventRecord = Schemas["PaperEventRecord"];
+export type PaperEventsPage = Schemas["PaperEventsPage"];
+export type PaperSide = Schemas["PaperSide"];
+export type PaperTimeInForce = Schemas["PaperTimeInForce"];
+export type PaperCancelReason = Schemas["PaperCancelReason"];
+export type JournalEntry = Schemas["JournalEntry"];
+export type JournalEntryInput = Schemas["JournalEntryInput"];
+export type JournalPage = Schemas["JournalPage"];
+export type JournalSide = Schemas["JournalSide"];

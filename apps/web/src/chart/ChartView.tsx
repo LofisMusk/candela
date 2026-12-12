@@ -26,6 +26,7 @@ import {
   theme,
   timeframe,
 } from "../state/workspace";
+import { bindDrawings, loadSymbolDrawings, pollDrawings } from "../drawings/store";
 import { EngineMissingError, loadPine, mountChart, type MountedChart } from "./engine";
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
@@ -72,9 +73,13 @@ export default function ChartView(props: ChartViewProps) {
 
   onMount(() => {
     let disposed = false;
+    let unbindDrawings: (() => void) | undefined;
     Promise.all([
       mountChart(canvas, {
-        afterRender: () => pager.poll(),
+        afterRender: () => {
+          pager.poll();
+          pollDrawings();
+        },
         onTap: (x, y, e) => {
           const m = mounted();
           const id = m?.chart.indicatorAt(x, y);
@@ -89,6 +94,7 @@ export default function ChartView(props: ChartViewProps) {
         const sourceOf = (ref: IndicatorRef) =>
           ref.kind === "builtin" ? pine.builtinIndicatorSource(ref.id) : ref.source;
         setSync(new IndicatorSync(m.chart, sourceOf));
+        unbindDrawings = bindDrawings(m.chart, m.invalidate);
         setMounted(m);
       })
       .catch((err: unknown) => {
@@ -100,12 +106,20 @@ export default function ChartView(props: ChartViewProps) {
       });
     onCleanup(() => {
       disposed = true;
+      unbindDrawings?.();
       pager.dispose();
       sync()?.clear();
       setIndicatorViews({});
       mounted()?.dispose();
     });
   });
+
+  // Drawings belong to the symbol (timeframe changes keep them).
+  createEffect(
+    on([mounted, symbol], ([m, sym]) => {
+      if (m) loadSymbolDrawings(sym);
+    }),
+  );
 
   // Theme follows the app.
   createEffect(() => {
