@@ -9,7 +9,7 @@ use utoipa::{
     },
 };
 
-use crate::{auth, error, journal, market, paper, ws};
+use crate::{auth, drawings, error, journal, market, paper, ws};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -64,6 +64,10 @@ use crate::{auth, error, journal, market, paper, ws};
         journal::attachments::download,
         journal::attachments::delete,
         journal::attachments::usage_view,
+        drawings::list_symbols,
+        drawings::get_symbol,
+        drawings::put_symbol,
+        drawings::delete_symbol,
     ),
     components(schemas(
         error::Problem,
@@ -78,6 +82,7 @@ use crate::{auth, error, journal, market, paper, ws};
         (name = "market", description = "Market data: provider keys, history, symbols and the real-time WebSocket"),
         (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
         (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),
+        (name = "drawings", description = "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"),
         (name = "meta", description = "Server status"),
     ),
 )]
