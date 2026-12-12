@@ -21,7 +21,7 @@ import type { ChartIndicator, IndicatorRef } from "../pine/storage";
 import { chartIndicators, pineEngine } from "../pine/store";
 import type { PineDiagnostic } from "../pine/types";
 import { symbol, timeframe } from "../state/workspace";
-import { isStrategySource } from "./format";
+import { scriptKindCache } from "./format";
 import type { StrategyReport, TradeMarkerJson } from "./types";
 
 /** Re-run this long after the last change (typing in the inputs form, history pages). */
@@ -33,9 +33,11 @@ export function refSource(ref: IndicatorRef): string | undefined {
     : ref.source;
 }
 
-/** Whether an indicator reference is a strategy (built-ins by category, scripts by source). */
+const kindOf = scriptKindCache((source) => pineEngine()?.compilePine(source));
+
+/** Whether an indicator reference is a strategy (its script declares `strategy()`). */
 export function isStrategyRef(ref: IndicatorRef): boolean {
-  return isStrategySource(refSource(ref));
+  return kindOf(refSource(ref)) === "strategy";
 }
 
 export interface TesterResult {

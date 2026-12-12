@@ -3,34 +3,79 @@ import {
   NONE,
   dateTime,
   diagnosticText,
-  isStrategySource,
   money,
   overviewMetrics,
   percent,
   performanceRows,
   propertyRows,
   ratio,
+  scriptKindCache,
   tradeRows,
 } from "./format";
+import type { PineCompileResult, PineScriptKind } from "../pine/types";
 import type { StrategyPerf, StrategyReport, StrategyTrade } from "./types";
 
-describe("isStrategySource", () => {
-  it("reads the declaration call", () => {
-    expect(isStrategySource('//@version=6\nstrategy("MA cross", overlay = true)\n')).toBe(
-      true,
-    );
-    expect(isStrategySource('//@version=6\nindicator("RSI")\nplot(close)')).toBe(false);
-    expect(isStrategySource("")).toBe(false);
-    expect(isStrategySource(undefined)).toBe(false);
+describe("scriptKindCache", () => {
+  // Stands in for compilePine: the kind comes from the engine, not the source text.
+  const fakeCompile = (kinds: Record<string, PineScriptKind | null>) => {
+    const calls: string[] = [];
+    const compile = (source: string): PineCompileResult => {
+      calls.push(source);
+      const kind = kinds[source] ?? null;
+      return kind === "indicator" || kind === "strategy"
+        ? { ok: true, diagnostics: [], kind, ...info }
+        : { ok: false, kind, diagnostics: [] };
+    };
+    return { calls, compile };
+  };
+  const info = {
+    title: "t",
+    shortTitle: "t",
+    overlay: false,
+    precision: null,
+    format: "inherit",
+    inputs: [],
+    outputs: [],
+  };
+
+  it("returns compilePine's kind, also for failed compiles", () => {
+    const { compile } = fakeCompile({ s: "strategy", i: "indicator", l: "library" });
+    const kindOf = scriptKindCache(compile);
+    expect(kindOf("s")).toBe("strategy");
+    expect(kindOf("i")).toBe("indicator");
+    expect(kindOf("l")).toBe("library");
+    expect(kindOf("none")).toBeNull();
+    expect(kindOf("")).toBeNull();
+    expect(kindOf(undefined)).toBeNull();
   });
 
-  it("ignores comments, strings and strategy.* calls", () => {
-    expect(isStrategySource('// strategy("x")\nindicator("y")')).toBe(false);
-    expect(isStrategySource('indicator("strategy(\\"x\\")")')).toBe(false);
-    expect(isStrategySource('indicator("y")\nstrategy.entry("L", strategy.long)')).toBe(
-      false,
-    );
-    expect(isStrategySource('//@version=6\n  \nstrategy ( "spaced" )')).toBe(true);
+  it("compiles each source once", () => {
+    const { calls, compile } = fakeCompile({ s: "strategy" });
+    const kindOf = scriptKindCache(compile);
+    kindOf("s");
+    kindOf("s");
+    kindOf("none");
+    kindOf("none");
+    expect(calls).toEqual(["s", "none"]);
+  });
+
+  it("does not cache while the engine is missing", () => {
+    let engine: ((s: string) => PineCompileResult) | undefined;
+    const kindOf = scriptKindCache((s) => engine?.(s));
+    expect(kindOf("s")).toBeNull();
+    engine = fakeCompile({ s: "strategy" }).compile;
+    expect(kindOf("s")).toBe("strategy");
+  });
+
+  it("evicts the oldest source past the limit", () => {
+    const { calls, compile } = fakeCompile({});
+    const kindOf = scriptKindCache(compile, 2);
+    kindOf("a");
+    kindOf("b");
+    kindOf("c"); // evicts "a"
+    kindOf("b");
+    kindOf("a");
+    expect(calls).toEqual(["a", "b", "c", "a"]);
   });
 });
 

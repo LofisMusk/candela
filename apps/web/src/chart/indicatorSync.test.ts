@@ -41,6 +41,7 @@ class FakeChart implements IndicatorTarget {
   indicators(): IndicatorState[] {
     return [...this.live].map(([id, l]) => ({
       id,
+      kind: "indicator",
       title: l.source,
       shortTitle: l.source,
       overlay: false,
