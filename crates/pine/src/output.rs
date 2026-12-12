@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::Span;
+use crate::ast::ScriptKind;
 use crate::strategy::StrategyProps;
 use crate::types::Lit;
 
@@ -152,6 +153,19 @@ pub struct ScriptInfo {
     pub inputs: Vec<InputInfo>,
     /// Outputs in source order; ids index [`ScriptOutput::plots`].
     pub plots: Vec<PlotInfo>,
+}
+
+impl ScriptInfo {
+    /// Whether the script is an indicator or a strategy. Compiled scripts are
+    /// never [`ScriptKind::Library`] (libraries do not compile yet); use
+    /// [`crate::script_kind`] for scripts that fail to compile.
+    pub fn kind(&self) -> ScriptKind {
+        if self.strategy.is_some() {
+            ScriptKind::Strategy
+        } else {
+            ScriptKind::Indicator
+        }
+    }
 }
 
 /// Values of one output on one bar. See [`OutputKind`] for the meaning of

@@ -60,6 +60,17 @@ pub enum ScriptKind {
     Library,
 }
 
+impl ScriptKind {
+    /// The declaration function's name: `"indicator"`, `"strategy"` or `"library"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScriptKind::Indicator => "indicator",
+            ScriptKind::Strategy => "strategy",
+            ScriptKind::Library => "library",
+        }
+    }
+}
+
 /// A compiler annotation comment such as `//@version=6` or `//@param len Length`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Annotation {

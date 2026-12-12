@@ -30,6 +30,7 @@ mod stdlib;
 pub mod strategy;
 mod types;
 
+pub use ast::ScriptKind;
 pub use check::Program;
 pub use dump::dump;
 pub use lexer::{LexOutput, Token, TokenKind, lex};
@@ -94,6 +95,21 @@ pub fn parse(src: &str) -> Parsed {
         script,
         diagnostics,
     }
+}
+
+/// What the script declares itself to be, from its first top-level
+/// `indicator()`, `strategy()` or `library()` call. Works on scripts that do
+/// not compile (editors, script lists); `None` if no declaration statement
+/// parsed. Comments and `//@` annotations before the declaration are ignored,
+/// and so are `strategy.*` calls.
+///
+/// ```
+/// use candela_pine::{ScriptKind, script_kind};
+/// let src = "//@version=6\n// a comment\nstrategy(\"s\")\nplot(nope)\n";
+/// assert_eq!(script_kind(src), Some(ScriptKind::Strategy));
+/// ```
+pub fn script_kind(src: &str) -> Option<ScriptKind> {
+    parse(src).script.kind()
 }
 
 /// Parses and type checks a script, returning every diagnostic (syntax
