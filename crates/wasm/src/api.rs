@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use candela_chart::{Chart, IndicatorError, Lit, SymInfo};
-use candela_pine::{Diagnostic, InputInfo, InputKind, OutputKind, ScriptInfo};
+use candela_pine::{Diagnostic, InputInfo, InputKind, OutputKind, ScriptInfo, ScriptKind};
 use serde_json::{Map, Value, json};
 
 /// A position in `src` for editors.
@@ -205,6 +205,7 @@ pub fn input_json(i: &InputInfo) -> Value {
 /// Script metadata (title, overlay, inputs, outputs) as JSON.
 pub fn script_json(info: &ScriptInfo) -> Map<String, Value> {
     let mut m = Map::new();
+    m.insert("kind".into(), json!(info.kind().as_str()));
     m.insert("title".into(), json!(info.title));
     m.insert("shortTitle".into(), json!(info.shorttitle));
     m.insert("overlay".into(), json!(info.overlay));
@@ -226,7 +227,8 @@ pub fn script_json(info: &ScriptInfo) -> Map<String, Value> {
     m
 }
 
-/// `compilePine(source)`: `{ ok, diagnostics, title?, ... }`.
+/// `compilePine(source)`: `{ ok, kind, diagnostics, title?, ... }`. On errors
+/// `kind` still comes from the declaration statement (`null` if none parsed).
 pub fn compile_pine(src: &str) -> Value {
     match candela_pine::compile(src) {
         Ok(program) => {
@@ -237,6 +239,7 @@ pub fn compile_pine(src: &str) -> Value {
         }
         Err(diags) => json!({
             "ok": false,
+            "kind": candela_pine::script_kind(src).map(ScriptKind::as_str),
             "diagnostics": diags.iter().map(|d| diagnostic(src, d)).collect::<Vec<_>>(),
         }),
     }
@@ -422,6 +425,45 @@ mod tests {
             d["byteStart"].as_u64().unwrap()
         );
         assert!(d["to"].as_u64() > d["from"].as_u64());
+    }
+
+    #[test]
+    fn compile_reports_the_declaration_kind() {
+        let cases = [
+            (
+                "//@version=6\nindicator(\"i\")\nplot(close)\n",
+                true,
+                json!("indicator"),
+            ),
+            (
+                "// header comment\n//@version=6\n// strategy(\"not this\")\n\nstrategy(\"s\", overlay = true)\nif close > open\n    strategy.entry(\"L\", strategy.long)\n",
+                true,
+                json!("strategy"),
+            ),
+            // Errors keep the kind: libraries do not compile yet, typos still parse.
+            (
+                "//@version=6\nlibrary(\"L\")\nexport f() => 1\n",
+                false,
+                json!("library"),
+            ),
+            (
+                "//@version=6\nstrategy(\"s\")\nplot(nope)\n",
+                false,
+                json!("strategy"),
+            ),
+            (
+                "//@version=6\nindicator(\"y\")\nstrategy.entry(\"L\", strategy.long)\n",
+                false,
+                json!("indicator"),
+            ),
+            ("//@version=6\nplot(close)\n", false, Value::Null),
+            ("", false, Value::Null),
+        ];
+        for (src, ok, kind) in cases {
+            let v = compile_pine(src);
+            assert_eq!(v["ok"], ok, "{src}");
+            assert_eq!(v["kind"], kind, "{src}");
+        }
     }
 
     #[test]
