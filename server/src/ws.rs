@@ -13,6 +13,8 @@
 //!   Trades and quotes of a symbol are sent once regardless of timeframes.
 //! - **Paper accounts** (`account_subscribe`) push the account's new events
 //!   and state; see `docs/api-paper.md`.
+//! - **Drawings** (`drawings_subscribe`) push `drawings_changed` after every
+//!   write to the user's drawings; see `docs/api-drawings.md`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -40,6 +42,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    drawings::DrawingsChanged,
     error::ApiError,
     market::{
         Resolved,
@@ -103,6 +106,16 @@ pub enum ClientMessage {
         #[serde(default)]
         id: Option<u64>,
         account: Uuid,
+    },
+    /// Start `drawings_changed` messages for every symbol of the user.
+    DrawingsSubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// Stop `drawings_changed` messages.
+    DrawingsUnsubscribe {
+        #[serde(default)]
+        id: Option<u64>,
     },
 }
 
@@ -186,6 +199,23 @@ pub enum ServerMessage {
     },
     /// The account was deleted; its subscription is gone.
     AccountDeleted { account: Uuid },
+    DrawingsSubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    DrawingsUnsubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    /// A symbol's drawings were written (by any client of the user, this one
+    /// included): `version` is the new version, `count` the number of drawings.
+    DrawingsChanged {
+        #[serde(flatten)]
+        change: DrawingsChanged,
+    },
+    /// `dropped` notifications were lost (slow connection): compare every
+    /// symbol's version with `GET /drawings`.
+    DrawingsLagged { dropped: u64 },
 }
 
 impl ServerMessage {
@@ -288,6 +318,8 @@ struct Connection {
     /// Paper account updates of this user (after the first `account_subscribe`).
     pushes: Option<broadcast::Receiver<Push>>,
     accounts: HashSet<Uuid>,
+    /// Drawing changes of this user (after `drawings_subscribe`).
+    drawing_changes: Option<broadcast::Receiver<DrawingsChanged>>,
 }
 
 /// Monotonic instant of a UTC expiry in seconds.
@@ -319,6 +351,7 @@ impl Connection {
             events_rx,
             pushes: None,
             accounts: HashSet::new(),
+            drawing_changes: None,
         }
     }
 
@@ -371,6 +404,7 @@ impl Connection {
                 },
                 Some((symbol, id, fwd)) = self.events_rx.recv() => self.on_forward(symbol, id, fwd).await,
                 push = next_push(&mut self.pushes) => self.on_push(push).await,
+                change = next_change(&mut self.drawing_changes) => self.on_drawings(change).await,
                 () = tokio::time::sleep_until(self.deadline) => {
                     let (code, message) = if self.user.is_some() {
                         ("token_expired", "access token expired; reconnect")
@@ -467,7 +501,39 @@ impl Connection {
                 };
                 self.send(&reply).await
             }
+            ClientMessage::DrawingsSubscribe { id } => {
+                if self.drawing_changes.is_none() {
+                    self.drawing_changes = Some(self.state.drawings.subscribe(user));
+                }
+                self.send(&ServerMessage::DrawingsSubscribed { id }).await
+            }
+            ClientMessage::DrawingsUnsubscribe { id } => {
+                let reply = if self.drawing_changes.take().is_some() {
+                    ServerMessage::DrawingsUnsubscribed { id }
+                } else {
+                    ServerMessage::error(id, "not_subscribed", "not subscribed to drawings")
+                };
+                self.send(&reply).await
+            }
         }
+    }
+
+    async fn on_drawings(
+        &mut self,
+        change: Result<DrawingsChanged, broadcast::error::RecvError>,
+    ) -> Flow {
+        let msg = match change {
+            Ok(change) => ServerMessage::DrawingsChanged { change },
+            Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                ServerMessage::DrawingsLagged { dropped }
+            }
+            Err(broadcast::error::RecvError::Closed) => {
+                // The notifier forgot the channel; listen on a new one.
+                self.drawing_changes = self.user.map(|u| self.state.drawings.subscribe(u));
+                ServerMessage::DrawingsLagged { dropped: 0 }
+            }
+        };
+        self.send(&msg).await
     }
 
     async fn account_subscribe(&mut self, user: Uuid, id: Option<u64>, account: Uuid) -> Flow {
@@ -783,6 +849,16 @@ async fn next_push(
     }
 }
 
+/// The next drawings notification, or never without a receiver.
+async fn next_change(
+    rx: &mut Option<broadcast::Receiver<DrawingsChanged>>,
+) -> Result<DrawingsChanged, broadcast::error::RecvError> {
+    match rx {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Copies one channel's events into the connection's queue.
 async fn forward(
     symbol: Symbol,
@@ -895,6 +971,11 @@ mod tests {
             serde_json::from_str::<ClientMessage>(r#"{"op":"account_unsubscribe","account":"x"}"#)
                 .is_err()
         );
+        let m: ClientMessage =
+            serde_json::from_str(r#"{"op":"drawings_subscribe","id":4}"#).unwrap();
+        assert_eq!(m, ClientMessage::DrawingsSubscribe { id: Some(4) });
+        let m: ClientMessage = serde_json::from_str(r#"{"op":"drawings_unsubscribe"}"#).unwrap();
+        assert_eq!(m, ClientMessage::DrawingsUnsubscribe { id: None });
         assert!(serde_json::from_str::<ClientMessage>(r#"{"op":"nope"}"#).is_err());
         assert!(serde_json::from_str::<ClientMessage>(r#"{"op":"subscribe"}"#).is_err());
     }
@@ -982,6 +1063,24 @@ mod tests {
         assert_eq!(
             json(ServerMessage::AccountSubscribed { id: None, account }),
             json!({"type": "account_subscribed", "account": account})
+        );
+        assert_eq!(
+            json(ServerMessage::DrawingsChanged {
+                change: DrawingsChanged {
+                    symbol: "BINANCE:BTCUSDT".into(),
+                    version: 4,
+                    count: 2
+                }
+            }),
+            json!({"type": "drawings_changed", "symbol": "BINANCE:BTCUSDT", "version": 4, "count": 2})
+        );
+        assert_eq!(
+            json(ServerMessage::DrawingsSubscribed { id: Some(1) }),
+            json!({"type": "drawings_subscribed", "id": 1})
+        );
+        assert_eq!(
+            json(ServerMessage::DrawingsLagged { dropped: 3 }),
+            json!({"type": "drawings_lagged", "dropped": 3})
         );
         assert_eq!(
             json(ServerMessage::Quote {

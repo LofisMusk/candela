@@ -90,6 +90,13 @@ pub enum ApiError {
     UnsupportedType(String),
     #[error("Storage quota exceeded")]
     QuotaExceeded(String),
+    /// Optimistic concurrency: `If-Match` names an older version. `current`
+    /// is sent back as the `ETag` header.
+    #[error("The resource was changed by someone else")]
+    VersionConflict { current: i64 },
+    /// A conditional write was sent without `If-Match`.
+    #[error("This request needs an If-Match header")]
+    PreconditionRequired,
     #[error("Internal server error")]
     Internal(#[source] anyhow::Error),
 }
@@ -110,6 +117,8 @@ impl ApiError {
             Self::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedType(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::QuotaExceeded(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::VersionConflict { .. } => StatusCode::PRECONDITION_FAILED,
+            Self::PreconditionRequired => StatusCode::PRECONDITION_REQUIRED,
             Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound | Self::UnknownSymbol => StatusCode::NOT_FOUND,
             Self::Unsupported(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -145,6 +154,8 @@ impl ApiError {
             Self::TooLarge(_) => "too_large",
             Self::UnsupportedType(_) => "unsupported_type",
             Self::QuotaExceeded(_) => "quota_exceeded",
+            Self::VersionConflict { .. } => "version_conflict",
+            Self::PreconditionRequired => "precondition_required",
             Self::Internal(_) => "internal",
         }
     }
@@ -163,6 +174,9 @@ impl ApiError {
             | Self::TooLarge(msg)
             | Self::UnsupportedType(msg)
             | Self::QuotaExceeded(msg) => Some(msg.clone()),
+            Self::VersionConflict { current } => Some(format!(
+                "the current version is {current}; fetch it, merge your changes and retry"
+            )),
             _ => None,
         }
     }
@@ -207,6 +221,11 @@ impl IntoResponse for ApiError {
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/problem+json"),
         );
+        if let Self::VersionConflict { current } = &self
+            && let Ok(v) = HeaderValue::from_str(&format!("\"{current}\""))
+        {
+            res.headers_mut().insert(header::ETAG, v);
+        }
         if let Some(secs) = self.retry_after()
             && let Ok(v) = HeaderValue::from_str(&secs.to_string())
         {

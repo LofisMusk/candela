@@ -9,6 +9,7 @@
 pub mod auth;
 pub mod config;
 pub mod db;
+pub mod drawings;
 pub mod email;
 pub mod error;
 pub mod extract;
@@ -54,6 +55,8 @@ pub struct AppStateInner {
     pub paper: paper::Paper,
     /// Journal attachment files (`$CANDELA_DATA_DIR/attachments`).
     pub attachments: journal::storage::Store,
+    /// `drawings_changed` fan-out to WebSocket connections.
+    pub drawings: drawings::Notifier,
 }
 
 impl Deref for AppState {
@@ -112,6 +115,7 @@ impl AppState {
             market,
             paper,
             attachments,
+            drawings: drawings::Notifier::default(),
         })))
     }
 }
@@ -140,6 +144,7 @@ pub fn router(state: AppState) -> Router {
         .merge(market::router())
         .merge(paper::router())
         .merge(journal::router(max_attachment))
+        .merge(drawings::router())
         .route("/ws", get(ws::handler))
         .route("/openapi.json", get(openapi::serve));
     Router::new()
