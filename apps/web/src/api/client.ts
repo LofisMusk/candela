@@ -44,6 +44,16 @@ export interface RequestOptions {
   /** Send the access token (default true). Auth endpoints pass false. */
   auth?: boolean;
   signal?: AbortSignal;
+  /** Extra request headers (e.g. `If-Match`). */
+  headers?: Record<string, string>;
+}
+
+/** A response of `exchange`: the status, the parsed JSON body and the `ETag`. */
+export interface Exchange<T> {
+  status: number;
+  /** Absent for 204 and 304. */
+  body: T | undefined;
+  etag: string | null;
 }
 
 export type SessionListener = (user: User | null) => void;
@@ -175,6 +185,24 @@ export class ApiClient {
   }
 
   /**
+   * Like `request`, but also returns the status and `ETag`, and treats `304 Not
+   * Modified` (an answer to `If-None-Match`) as a success without a body.
+   */
+  async exchange<T>(
+    method: HttpMethod,
+    path: string,
+    body?: unknown,
+    options: RequestOptions = {},
+  ): Promise<Exchange<T>> {
+    const res = await this.fetch(method, path, body, options, "application/json", true);
+    const etag = res.headers.get("ETag");
+    if (res.status === 204 || res.status === 304)
+      return { status: res.status, body: undefined, etag };
+    const text = await res.text();
+    return { status: res.status, body: text ? (JSON.parse(text) as T) : undefined, etag };
+  }
+
+  /**
    * A binary download (e.g. a journal attachment) with the access token, which
    * `<img src>` cannot send. Errors are `ApiError`s like `request`.
    */
@@ -190,6 +218,7 @@ export class ApiClient {
     body: unknown,
     options: RequestOptions,
     accept = "application/json",
+    notModifiedOk = false,
   ): Promise<Response> {
     const auth = options.auth ?? true;
     let token: string | null = null;
@@ -201,7 +230,15 @@ export class ApiClient {
       }
     }
 
-    let res = await this.send(method, path, body, token, options.signal, accept);
+    let res = await this.send(
+      method,
+      path,
+      body,
+      token,
+      options.signal,
+      accept,
+      options.headers,
+    );
 
     if (auth && res.status === 401) {
       // Token rejected (expired early, server restarted with new keys, ...).
@@ -217,10 +254,12 @@ export class ApiClient {
         this.access?.token ?? null,
         options.signal,
         accept,
+        options.headers,
       );
     }
 
-    if (!res.ok) throw await ApiError.fromResponse(res);
+    if (!res.ok && !(notModifiedOk && res.status === 304))
+      throw await ApiError.fromResponse(res);
     return res;
   }
 
@@ -269,8 +308,9 @@ export class ApiClient {
     token: string | null = null,
     signal?: AbortSignal,
     accept = "application/json",
+    extra?: Record<string, string>,
   ): Promise<Response> {
-    const headers: Record<string, string> = { Accept: accept };
+    const headers: Record<string, string> = { ...extra, Accept: accept };
     const multipart = typeof FormData !== "undefined" && body instanceof FormData;
     // The browser sets the multipart Content-Type with its boundary.
     if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";

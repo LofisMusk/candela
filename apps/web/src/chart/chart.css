@@ -75,3 +75,10 @@
   bottom: 54px;
   color: var(--c-down);
 }
+
+/* Above the trading-line error so both can show at once. */
+.chart-sync-error {
+  bottom: 78px;
+  max-width: calc(100% - 16px);
+  color: var(--c-down);
+}

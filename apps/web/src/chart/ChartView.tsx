@@ -26,7 +26,12 @@ import {
   theme,
   timeframe,
 } from "../state/workspace";
-import { bindDrawings, loadSymbolDrawings, pollDrawings } from "../drawings/store";
+import {
+  bindDrawings,
+  drawingsSyncProblem,
+  loadSymbolDrawings,
+  pollDrawings,
+} from "../drawings/store";
 import { EngineMissingError, loadPine, mountChart, type MountedChart } from "./engine";
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
@@ -319,6 +324,13 @@ export default function ChartView(props: ChartViewProps) {
         <div class="chart-older chart-line-error" role="alert">
           {lineError()}
         </div>
+      </Show>
+      <Show when={drawingsSyncProblem()}>
+        {(p) => (
+          <div class="chart-older chart-sync-error" role="status">
+            Drawings not synced: {p().message}
+          </div>
+        )}
       </Show>
       <Show when={olderLoading()}>
         <div class="chart-older" role="status">

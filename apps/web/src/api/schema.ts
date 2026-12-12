@@ -195,6 +195,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/drawings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the symbols with stored drawings. */
+    get: operations["list_drawing_symbols"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/drawings/{symbol}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a symbol's drawings. */
+    get: operations["get_symbol_drawings"];
+    /** Replace a symbol's drawings. */
+    put: operations["put_symbol_drawings"];
+    post?: never;
+    /** Remove all of a symbol's drawings. */
+    delete: operations["delete_symbol_drawings"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/journal/attachments/usage": {
     parameters: {
       query?: never;
@@ -715,6 +751,11 @@ export interface components {
        * @description Unix epoch milliseconds (UTC).
        */
       updated_at: number;
+    };
+    /** @description The new drawings of a symbol (`PUT`). */
+    DrawingsInput: {
+      /** @description Up to 1000 drawing objects with unique ids, at most 512 KiB as compact JSON. */
+      drawings: Record<string, never>[];
     };
     EmailRequest: {
       /** @example trader@example.com */
@@ -1502,6 +1543,49 @@ export interface components {
       /** @description API secret (Alpaca: `APCA-API-SECRET-KEY`). */
       secret: string;
     };
+    /** @description The drawings of one symbol. */
+    SymbolDrawings: {
+      /**
+       * @description candela-wasm drawing objects (`crates/AGENTS.md`, "TypeScript contract:
+       *     drawings") as stored; compare them deeply (key order is not kept).
+       * @example [
+       *       {
+       *         "id": "a1b2c3d4-1",
+       *         "kind": "trend_line",
+       *         "locked": false,
+       *         "points": [
+       *           {
+       *             "price": 101.5,
+       *             "time": 1765152000000
+       *           },
+       *           {
+       *             "price": 104,
+       *             "time": 1765173600000
+       *           }
+       *         ],
+       *         "style": {},
+       *         "version": 1,
+       *         "visible": true
+       *       }
+       *     ]
+       */
+      drawings: Record<string, never>[];
+      /**
+       * @description Canonical `PROVIDER:TICKER`.
+       * @example BINANCE:BTCUSDT
+       */
+      symbol: string;
+      /**
+       * Format: int64
+       * @description Last write (UTC ms); `null` at version 0.
+       */
+      updated_at?: number | null;
+      /**
+       * Format: int64
+       * @description Grows by one on every write; 0 = never had drawings. Also the `ETag`.
+       */
+      version: number;
+    };
     /** @description A symbol's metadata and where its data comes from. */
     SymbolInfo: {
       /** @description Metadata from `source` (its `symbol` is the source symbol). */
@@ -1518,6 +1602,28 @@ export interface components {
        * @example ALPACA:AAPL
        */
       symbol: string;
+    };
+    /** @description Every symbol the user has stored drawings for. */
+    SymbolList: {
+      /** @description Sorted by symbol. Cleared symbols stay listed with `count` 0. */
+      symbols: components["schemas"]["SymbolSummary"][];
+    };
+    /** @description A symbol's document without its drawings. */
+    SymbolSummary: {
+      /**
+       * Format: int64
+       * @description Number of drawings; 0 after the symbol was cleared.
+       */
+      count: number;
+      /** @example BINANCE:BTCUSDT */
+      symbol: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /** Format: int64 */
+      version: number;
     };
     /** @description A trade print. */
     Tick: {
@@ -2048,6 +2154,251 @@ export interface operations {
       };
       /** @description `provider_rate_limited` (with `Retry-After`) */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_drawing_symbols: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every stored symbol with its version and drawing count */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SymbolList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_symbol_drawings: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description A version as sent in `ETag`: 304 if it is still current */
+        "If-None-Match"?: string | null;
+      };
+      path: {
+        /**
+         * @description `PROVIDER:TICKER` (URL-encode it)
+         * @example BINANCE:BTCUSDT
+         */
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The drawings (version 0 and `[]` if the symbol has none); `ETag` = the version */
+      200: {
+        headers: {
+          /** @description The quoted version, e.g. `"3"` */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SymbolDrawings"];
+        };
+      };
+      /** @description Not modified (`If-None-Match`) */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: not `PROVIDER:TICKER` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  put_symbol_drawings: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this write is based on, as sent in `ETag` (`"0"` for a symbol without drawings) */
+        "If-Match": string;
+      };
+      path: {
+        /**
+         * @description `PROVIDER:TICKER` (URL-encode it)
+         * @example BINANCE:BTCUSDT
+         */
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DrawingsInput"];
+      };
+    };
+    responses: {
+      /** @description Stored; `version` (and `ETag`) is the new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SymbolDrawings"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: the drawings changed since that version; `ETag` = the current version. Fetch, merge and retry */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: over 512 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (bad symbol, `If-Match` or drawing; `errors` name each drawing by index) or `limit_reached` (1000 drawings per symbol, 2000 symbols) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_symbol_drawings: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this delete is based on, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /**
+         * @description `PROVIDER:TICKER` (URL-encode it)
+         * @example BINANCE:BTCUSDT
+         */
+        symbol: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cleared: the empty document with its new version (the version keeps growing) */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SymbolDrawings"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: the drawings changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad symbol or `If-Match` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
         headers: {
           [name: string]: unknown;
         };

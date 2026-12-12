@@ -475,6 +475,268 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/drawings": {
+      "get": {
+        "tags": ["drawings"],
+        "summary": "List the symbols with stored drawings.",
+        "operationId": "list_drawing_symbols",
+        "responses": {
+          "200": {
+            "description": "Every stored symbol with its version and drawing count",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SymbolList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/drawings/{symbol}": {
+      "get": {
+        "tags": ["drawings"],
+        "summary": "Get a symbol's drawings.",
+        "operationId": "get_symbol_drawings",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "path",
+            "description": "`PROVIDER:TICKER` (URL-encode it)",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "BINANCE:BTCUSDT"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "A version as sent in `ETag`: 304 if it is still current",
+            "required": false,
+            "schema": { "type": ["string", "null"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The drawings (version 0 and `[]` if the symbol has none); `ETag` = the version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The quoted version, e.g. `\"3\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SymbolDrawings" }
+              }
+            }
+          },
+          "304": { "description": "Not modified (`If-None-Match`)" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: not `PROVIDER:TICKER`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["drawings"],
+        "summary": "Replace a symbol's drawings.",
+        "operationId": "put_symbol_drawings",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "path",
+            "description": "`PROVIDER:TICKER` (URL-encode it)",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "BINANCE:BTCUSDT"
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this write is based on, as sent in `ETag` (`\"0\"` for a symbol without drawings)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DrawingsInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; `version` (and `ETag`) is the new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SymbolDrawings" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the drawings changed since that version; `ETag` = the current version. Fetch, merge and retry",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over 512 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (bad symbol, `If-Match` or drawing; `errors` name each drawing by index) or `limit_reached` (1000 drawings per symbol, 2000 symbols)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["drawings"],
+        "summary": "Remove all of a symbol's drawings.",
+        "operationId": "delete_symbol_drawings",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "path",
+            "description": "`PROVIDER:TICKER` (URL-encode it)",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "BINANCE:BTCUSDT"
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this delete is based on, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cleared: the empty document with its new version (the version keeps growing)",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SymbolDrawings" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the drawings changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad symbol or `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/journal/attachments/usage": {
       "get": {
         "tags": ["journal"],
@@ -2448,6 +2710,18 @@
           }
         }
       },
+      "DrawingsInput": {
+        "type": "object",
+        "description": "The new drawings of a symbol (`PUT`).",
+        "required": ["drawings"],
+        "properties": {
+          "drawings": {
+            "type": "array",
+            "items": { "type": "object" },
+            "description": "Up to 1000 drawing objects with unique ids, at most 512 KiB as compact JSON."
+          }
+        }
+      },
       "EmailRequest": {
         "type": "object",
         "required": ["email"],
@@ -3612,6 +3886,47 @@
           }
         }
       },
+      "SymbolDrawings": {
+        "type": "object",
+        "description": "The drawings of one symbol.",
+        "required": ["symbol", "version", "drawings"],
+        "properties": {
+          "drawings": {
+            "type": "array",
+            "items": { "type": "object" },
+            "description": "candela-wasm drawing objects (`crates/AGENTS.md`, \"TypeScript contract:\ndrawings\") as stored; compare them deeply (key order is not kept).",
+            "example": [
+              {
+                "id": "a1b2c3d4-1",
+                "kind": "trend_line",
+                "locked": false,
+                "points": [
+                  { "price": 101.5, "time": 1765152000000 },
+                  { "price": 104, "time": 1765173600000 }
+                ],
+                "style": {},
+                "version": 1,
+                "visible": true
+              }
+            ]
+          },
+          "symbol": {
+            "type": "string",
+            "description": "Canonical `PROVIDER:TICKER`.",
+            "example": "BINANCE:BTCUSDT"
+          },
+          "updated_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Last write (UTC ms); `null` at version 0."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grows by one on every write; 0 = never had drawings. Also the `ETag`."
+          }
+        }
+      },
       "SymbolInfo": {
         "type": "object",
         "description": "A symbol's metadata and where its data comes from.",
@@ -3635,6 +3950,37 @@
             "description": "The symbol as requested.",
             "example": "ALPACA:AAPL"
           }
+        }
+      },
+      "SymbolList": {
+        "type": "object",
+        "description": "Every symbol the user has stored drawings for.",
+        "required": ["symbols"],
+        "properties": {
+          "symbols": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SymbolSummary" },
+            "description": "Sorted by symbol. Cleared symbols stay listed with `count` 0."
+          }
+        }
+      },
+      "SymbolSummary": {
+        "type": "object",
+        "description": "A symbol's document without its drawings.",
+        "required": ["symbol", "version", "count", "updated_at"],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of drawings; 0 after the symbol was cleared."
+          },
+          "symbol": { "type": "string", "example": "BINANCE:BTCUSDT" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": { "type": "integer", "format": "int64" }
         }
       },
       "Tick": {
@@ -3726,6 +4072,10 @@
     {
       "name": "journal",
       "description": "Trading journal entries and their image attachments (docs/api-paper.md)"
+    },
+    {
+      "name": "drawings",
+      "description": "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"
     },
     { "name": "meta", "description": "Server status" }
   ]

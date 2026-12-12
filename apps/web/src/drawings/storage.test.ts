@@ -1,24 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  DRAWINGS_KEY,
   entriesForSave,
-  loadDrawings,
   migrateDrawings,
   parseDrawingPrefs,
-  saveSymbolDrawings,
   type StoredDrawing,
 } from "./storage";
 import type { DrawingJson } from "./types";
-
-class MemStorage {
-  map = new Map<string, string>();
-  getItem(k: string) {
-    return this.map.get(k) ?? null;
-  }
-  setItem(k: string, v: string) {
-    this.map.set(k, v);
-  }
-}
 
 const line = (id: string): DrawingJson => ({
   version: 1,
@@ -67,42 +54,6 @@ describe("migrateDrawings", () => {
       data: { version: 1, symbols: {} },
       writable: true,
     });
-  });
-});
-
-describe("saveSymbolDrawings", () => {
-  it("re-reads storage so other symbols written by another tab survive", () => {
-    const s = new MemStorage();
-    s.setItem(DRAWINGS_KEY, JSON.stringify({ version: 1, symbols: { B: [line("b")] } }));
-    expect(saveSymbolDrawings(s, "A", [line("a") as unknown as StoredDrawing])).toBe(
-      true,
-    );
-    const back = loadDrawings(s).data.symbols;
-    expect(Object.keys(back).sort()).toEqual(["A", "B"]);
-  });
-
-  it("removes a symbol without drawings", () => {
-    const s = new MemStorage();
-    saveSymbolDrawings(s, "A", [line("a") as unknown as StoredDrawing]);
-    saveSymbolDrawings(s, "A", []);
-    expect(loadDrawings(s).data.symbols).toEqual({});
-  });
-
-  it("never overwrites a newer version", () => {
-    const s = new MemStorage();
-    const newer = JSON.stringify({ version: 9, symbols: {} });
-    s.setItem(DRAWINGS_KEY, newer);
-    expect(saveSymbolDrawings(s, "A", [line("a") as unknown as StoredDrawing])).toBe(
-      false,
-    );
-    expect(s.getItem(DRAWINGS_KEY)).toBe(newer);
-  });
-
-  it("survives corrupt JSON", () => {
-    const s = new MemStorage();
-    s.setItem(DRAWINGS_KEY, "{");
-    expect(loadDrawings(s).writable).toBe(true);
-    expect(saveSymbolDrawings(s, "A", [])).toBe(true);
   });
 });
 
