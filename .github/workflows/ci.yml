@@ -9,6 +9,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# CI only reads the repository. Keep the token read-only so code from a pull
+# request (including forks) can never write to the repo or packages.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   # sqlx macros use the committed server/.sqlx data instead of a live database.
