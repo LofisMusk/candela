@@ -475,6 +475,32 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/journal/attachments/usage": {
+      "get": {
+        "tags": ["journal"],
+        "summary": "Your attachment usage and the server's limits.",
+        "operationId": "usage_view",
+        "responses": {
+          "200": {
+            "description": "Usage and limits",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/JournalAttachmentUsage" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/journal/entries": {
       "get": {
         "tags": ["journal"],
@@ -725,13 +751,262 @@
       },
       "delete": {
         "tags": ["journal"],
-        "summary": "Delete a journal entry.",
+        "summary": "Delete a journal entry and its attachments.",
         "operationId": "delete",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/journal/entries/{id}/attachments": {
+      "get": {
+        "tags": ["journal"],
+        "summary": "Attachments of a journal entry, oldest first.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attachments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/JournalAttachment" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["journal"],
+        "summary": "Attach an image to a journal entry.",
+        "description": "`multipart/form-data` with one part named `file`; other parts are ignored.",
+        "operationId": "upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "description": "Request body of an upload.",
+                "required": ["file"],
+                "properties": {
+                  "file": {
+                    "type": "array",
+                    "items": { "type": "integer", "format": "int32", "minimum": 0 },
+                    "description": "The image (PNG, JPEG, WebP or GIF). Its type is detected from its content.",
+                    "contentMediaType": "application/octet-stream"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/JournalAttachment" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request` (not multipart, or a broken body)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over `CANDELA_ATTACHMENT_MAX_SIZE`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_type`: not a PNG, JPEG, WebP or GIF image",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (no `file` part, or an empty file), `limit_reached` (20 per entry) or `quota_exceeded` (`CANDELA_ATTACHMENT_QUOTA`)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/journal/entries/{id}/attachments/{attachment_id}": {
+      "get": {
+        "tags": ["journal"],
+        "summary": "Download an attachment's bytes.",
+        "description": "`Content-Type` is the detected type; responses carry `X-Content-Type-Options:\nnosniff`, an `ETag` (the SHA-256) and long-lived private caching. Answers\n`If-None-Match` with `304`.",
+        "operationId": "download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "Attachment id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "description": "`true`: `Content-Disposition: attachment` (save as); default `inline`.",
+            "required": false,
+            "schema": { "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/png": {},
+              "image/jpeg": {},
+              "image/webp": {},
+              "image/gif": {}
+            }
+          },
+          "304": { "description": "Not modified (`If-None-Match`)" },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["journal"],
+        "summary": "Delete an attachment and its file.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "Attachment id",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
           }
@@ -2234,6 +2509,84 @@
           }
         }
       },
+      "JournalAttachment": {
+        "type": "object",
+        "description": "Metadata of a stored attachment.",
+        "required": [
+          "id",
+          "entry_id",
+          "file_name",
+          "content_type",
+          "size",
+          "sha256",
+          "created_at"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "description": "Detected from the file's content: `image/png`, `image/jpeg`, `image/webp` or `image/gif`.",
+            "example": "image/png"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "entry_id": { "type": "string", "format": "uuid" },
+          "file_name": {
+            "type": "string",
+            "description": "The uploader's file name without any directory part. Display only.",
+            "example": "btc-breakout.png"
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the content, lower-case hex. Also the download's `ETag`."
+          },
+          "size": { "type": "integer", "format": "int64", "description": "Bytes." }
+        }
+      },
+      "JournalAttachmentUsage": {
+        "type": "object",
+        "description": "Attachment limits and your usage.",
+        "required": [
+          "used_bytes",
+          "quota_bytes",
+          "max_file_bytes",
+          "max_per_entry",
+          "content_types"
+        ],
+        "properties": {
+          "content_types": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Accepted types.",
+            "example": ["image/png", "image/jpeg", "image/webp", "image/gif"]
+          },
+          "max_file_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Largest file accepted (`CANDELA_ATTACHMENT_MAX_SIZE`).",
+            "minimum": 0
+          },
+          "max_per_entry": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Attachments per entry."
+          },
+          "quota_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes you may use in total (`CANDELA_ATTACHMENT_QUOTA`).",
+            "minimum": 0
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes your attachments use."
+          }
+        }
+      },
       "JournalEntry": {
         "type": "object",
         "description": "A journal entry as stored.",
@@ -2245,13 +2598,19 @@
           "tags",
           "mistakes",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "attachments"
         ],
         "properties": {
           "account_id": {
             "type": ["string", "null"],
             "format": "uuid",
             "description": "Paper account the entry refers to, if any."
+          },
+          "attachments": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/JournalAttachment" },
+            "description": "Image attachments, oldest first. Managed under `…/entries/{id}/attachments`."
           },
           "created_at": {
             "type": "integer",
@@ -3364,7 +3723,10 @@
       "name": "paper",
       "description": "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"
     },
-    { "name": "journal", "description": "Trading journal entries" },
+    {
+      "name": "journal",
+      "description": "Trading journal entries and their image attachments (docs/api-paper.md)"
+    },
     { "name": "meta", "description": "Server status" }
   ]
 }

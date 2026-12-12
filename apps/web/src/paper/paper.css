@@ -517,3 +517,24 @@
 .ot.touch .ot-est {
   font-size: 14px;
 }
+
+.pt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  color: var(--c-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pt-check input {
+  margin: 0;
+  accent-color: var(--c-accent);
+}
+
+.pt-check + .pt-error {
+  margin-left: var(--space-2);
+}

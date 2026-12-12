@@ -161,13 +161,36 @@ export class ApiClient {
     return null;
   }
 
-  /** Untyped core; prefer `get`/`post`/... below. */
+  /** Untyped core; prefer `get`/`post`/... below. A `FormData` body is sent as multipart. */
   async request<T>(
     method: HttpMethod,
     path: string,
     body?: unknown,
     options: RequestOptions = {},
   ): Promise<T> {
+    const res = await this.fetch(method, path, body, options);
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  /**
+   * A binary download (e.g. a journal attachment) with the access token, which
+   * `<img src>` cannot send. Errors are `ApiError`s like `request`.
+   */
+  async blob(path: string, options: RequestOptions = {}): Promise<Blob> {
+    const res = await this.fetch("get", path, undefined, options, "*/*");
+    return res.blob();
+  }
+
+  /** Sends with the access token, refreshing once on 401; throws `ApiError` unless 2xx. */
+  private async fetch(
+    method: HttpMethod,
+    path: string,
+    body: unknown,
+    options: RequestOptions,
+    accept = "application/json",
+  ): Promise<Response> {
     const auth = options.auth ?? true;
     let token: string | null = null;
     if (auth) {
@@ -178,7 +201,7 @@ export class ApiClient {
       }
     }
 
-    let res = await this.send(method, path, body, token, options.signal);
+    let res = await this.send(method, path, body, token, options.signal, accept);
 
     if (auth && res.status === 401) {
       // Token rejected (expired early, server restarted with new keys, ...).
@@ -193,13 +216,12 @@ export class ApiClient {
         body,
         this.access?.token ?? null,
         options.signal,
+        accept,
       );
     }
 
     if (!res.ok) throw await ApiError.fromResponse(res);
-    if (res.status === 204) return undefined as T;
-    const text = await res.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+    return res;
   }
 
   get<P extends PathsWith<"get">>(
@@ -246,15 +268,18 @@ export class ApiClient {
     body: unknown,
     token: string | null = null,
     signal?: AbortSignal,
+    accept = "application/json",
   ): Promise<Response> {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const headers: Record<string, string> = { Accept: accept };
+    const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+    // The browser sets the multipart Content-Type with its boundary.
+    if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
     if (token !== null) headers["Authorization"] = `Bearer ${token}`;
     try {
       return await this.fetchImpl(this.baseUrl + path, {
         method: method.toUpperCase(),
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
         signal,
         credentials: "same-origin",
       });

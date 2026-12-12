@@ -9,6 +9,7 @@ import { accountById, fillHistory, loadFills, paper } from "../paper/store";
 import { Confirm } from "../ui/Modal";
 import { journalChanged, openJournalEditor } from "./actions";
 import { deleteEntry } from "./api";
+import AttachmentGallery from "./AttachmentGallery";
 import { Stars } from "./JournalEditor";
 import type { JournalList } from "./list";
 import { renderMarkdown } from "./markdown";
@@ -238,6 +239,9 @@ export function EntryDetail(props: {
             )}
           </For>
         </ul>
+      </Show>
+      <Show when={e().id} keyed>
+        <AttachmentGallery entry={e()} touch={props.touch} />
       </Show>
       <Show when={e().notes.trim()} fallback={<p class="muted jr-no-notes">No notes.</p>}>
         <div class="jr-md" innerHTML={renderMarkdown(e().notes)} />

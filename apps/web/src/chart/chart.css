@@ -70,3 +70,8 @@
   font-size: 11px;
   pointer-events: none;
 }
+
+.chart-line-error {
+  bottom: 54px;
+  color: var(--c-down);
+}

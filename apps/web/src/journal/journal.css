@@ -488,3 +488,167 @@
 .full .je-side {
   max-width: none;
 }
+
+/* Attachments: a grid of thumbnails, drop target, full-size viewer. */
+.jr-att {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-1) calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border: 1px dashed transparent;
+  border-radius: var(--radius-control);
+}
+
+.jr-att.drop {
+  border-color: var(--c-accent);
+  background: var(--c-bg-hover);
+}
+
+.jr-att-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.jr-att-head .fm-section {
+  margin: 0;
+}
+
+.jr-att-head .pt-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.jr-att-empty {
+  margin: 0;
+}
+
+.jr-att-errors {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--c-down);
+}
+
+.jr-att-errors ul {
+  flex: 1;
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.jr-att-errors button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.jr-att-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jr-att-grid li {
+  position: relative;
+}
+
+.jr-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-chart);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.jr-thumb.pending {
+  cursor: default;
+}
+
+.jr-thumb:hover {
+  border-color: var(--c-text-secondary);
+}
+
+.jr-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.jr-thumb-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-panel);
+  color: var(--c-text-primary);
+  cursor: pointer;
+}
+
+/* Desktop: the delete button appears on hover or focus; phones always show it. */
+@media (hover: hover) {
+  .jr-att:not(.touch) .jr-thumb-del {
+    opacity: 0;
+  }
+  .jr-att:not(.touch) li:hover .jr-thumb-del,
+  .jr-att:not(.touch) .jr-thumb-del:focus-visible {
+    opacity: 1;
+  }
+}
+
+.jr-att.touch .jr-thumb-del {
+  width: 36px;
+  height: 36px;
+}
+
+.jr-att.touch .jr-att-head .pt-act {
+  height: 36px;
+}
+
+.jr-viewer .md-body {
+  padding: 0;
+}
+
+.jr-viewer-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.jr-viewer-body img {
+  max-width: 100%;
+  max-height: calc(100dvh - 200px);
+  object-fit: contain;
+}
+
+.jr-viewer-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.jr-viewer-act {
+  display: inline-flex;
+  align-items: center;
+  margin-right: var(--space-1);
+  text-decoration: none;
+}

@@ -8,6 +8,8 @@
 // mirror the generated candela_wasm.d.ts; Pine results (typed `any` there) are
 // cast to the contract in ../pine/types.ts.
 import type { DrawingApi } from "../drawings/types";
+import type { TradingLineEvent } from "../paper/lines";
+import type { RunStrategyResult, TradeMarkerJson } from "../strategy/types";
 import type {
   AddIndicatorResult,
   BuiltinIndicator,
@@ -27,6 +29,15 @@ export interface CandelaChart extends DrawingApi {
   /** CSS cursor for the pointer at (x, y). */
   cursorAt(x: number, y: number): string;
   setScriptContext(json: string): void;
+  // Trading overlays (crates/AGENTS.md, "TypeScript contract: trading overlays").
+  /** `TradingLineJson[]`; throws for invalid entries (nothing changes then). */
+  setTradingLines(json: string): void;
+  /** Take semantics, oldest first; poll once per frame. */
+  takeTradingLineEvents(): TradingLineEvent[];
+  setTickSize(tick?: number | null): void;
+  /** `TradeMarkerJson[]`; throws for invalid entries. */
+  setTradeMarkers(json: string): void;
+  clearTradeMarkers(): void;
   /** Older bars, oldest first; returns how many were added (0 = start of history). */
   prependBars(data: Float64Array): number;
   /** Time of the first bar when older bars are needed (once per request). */
@@ -107,6 +118,14 @@ interface WasmModule {
   compilePine: (source: string) => PineCompileResult;
   listBuiltinIndicators: () => BuiltinIndicator[];
   builtinIndicatorSource: (id: string) => string | undefined;
+  runStrategy: (
+    source: string,
+    inputsJson: string,
+    flatBars: Float64Array,
+    contextJson: string,
+    propsJson?: string | null,
+  ) => RunStrategyResult;
+  tradeMarkersFromFills: (json: string) => TradeMarkerJson[];
 }
 
 /** Pine functions that need no chart (editor diagnostics, the built-in library). */
@@ -114,6 +133,15 @@ export interface PineEngine {
   compilePine(source: string): PineCompileResult;
   listBuiltinIndicators(): BuiltinIndicator[];
   builtinIndicatorSource(id: string): string | undefined;
+  /** Backtest; throws only for malformed JSON or a bar array not a multiple of 6. */
+  runStrategy(
+    source: string,
+    inputsJson: string,
+    flatBars: Float64Array,
+    contextJson: string,
+  ): RunStrategyResult;
+  /** The report's fills as chart markers. */
+  tradeMarkersFromFills(fillsJson: string): TradeMarkerJson[];
 }
 
 const packages = import.meta.glob<WasmModule>("../wasm-pkg/candela_wasm.js");
@@ -147,6 +175,9 @@ export async function loadPine(): Promise<PineEngine> {
     compilePine: (source) => mod.compilePine(source),
     listBuiltinIndicators: () => mod.listBuiltinIndicators(),
     builtinIndicatorSource: (id) => mod.builtinIndicatorSource(id),
+    runStrategy: (source, inputs, bars, ctx) =>
+      mod.runStrategy(source, inputs, bars, ctx),
+    tradeMarkersFromFills: (json) => mod.tradeMarkersFromFills(json),
   };
 }
 

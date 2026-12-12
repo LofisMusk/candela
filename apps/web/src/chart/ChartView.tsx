@@ -31,6 +31,9 @@ import { EngineMissingError, loadPine, mountChart, type MountedChart } from "./e
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
 import { scriptContext } from "./scriptContext";
+import { chartSeries, seriesChanged } from "./series";
+import { lineError, useTradingLines } from "../paper/linesSync";
+import { strategyMarkers } from "../strategy/store";
 import "./chart.css";
 
 const HISTORY_BARS = 2000;
@@ -71,6 +74,8 @@ export default function ChartView(props: ChartViewProps) {
     if (s) setIndicatorViews(s.views());
   };
 
+  const pollTradingLines = useTradingLines(mounted);
+
   onMount(() => {
     let disposed = false;
     let unbindDrawings: (() => void) | undefined;
@@ -79,6 +84,7 @@ export default function ChartView(props: ChartViewProps) {
         afterRender: () => {
           pager.poll();
           pollDrawings();
+          pollTradingLines();
         },
         onTap: (x, y, e) => {
           const m = mounted();
@@ -110,6 +116,8 @@ export default function ChartView(props: ChartViewProps) {
       pager.dispose();
       sync()?.clear();
       setIndicatorViews({});
+      chartSeries.clear();
+      seriesChanged();
       mounted()?.dispose();
     });
   });
@@ -120,6 +128,20 @@ export default function ChartView(props: ChartViewProps) {
       if (m) loadSymbolDrawings(sym);
     }),
   );
+
+  // The strategy tester's trades.
+  createEffect(() => {
+    const m = mounted();
+    if (!m) return;
+    const markers = strategyMarkers();
+    try {
+      if (markers.length) m.chart.setTradeMarkers(JSON.stringify(markers));
+      else m.chart.clearTradeMarkers();
+    } catch (err) {
+      console.error("setTradeMarkers failed", err);
+    }
+    m.invalidate();
+  });
 
   // Theme follows the app.
   createEffect(() => {
@@ -213,17 +235,34 @@ export default function ChartView(props: ChartViewProps) {
         getBars({ symbol: sym, timeframe: tf, limit: HISTORY_BARS, signal: abort.signal })
           .then((res) => {
             series = { symbol: sym, timeframe: tf };
-            m.chart.setBars(flattenBars(res.bars));
-            pager.reset(m.chart);
+            const flat = flattenBars(res.bars);
+            m.chart.setBars(flat);
+            chartSeries.set(sym, tf, flat);
+            // Older pages go to the chart and to the series copy (strategy tester).
+            pager.reset({
+              wantsHistoryBefore: () => m.chart.wantsHistoryBefore(),
+              historyRequestFailed: () => m.chart.historyRequestFailed(),
+              prependBars: (older) => {
+                const n = m.chart.prependBars(older);
+                if (chartSeries.prepend(older)) seriesChanged();
+                return n;
+              },
+            });
             if (!applyRange(m)) m.chart.resetView();
             loaded = true;
-            for (const args of pending.splice(0)) m.chart.updateLastBar(...args);
+            for (const args of pending.splice(0)) {
+              m.chart.updateLastBar(...args);
+              chartSeries.update(...args);
+            }
+            seriesChanged();
             refreshViews();
             m.invalidate();
           })
           .catch((err: unknown) => {
             if (abort.signal.aborted) return;
             m.chart.setBars(new Float64Array());
+            chartSeries.set(sym, tf, new Float64Array());
+            seriesChanged();
             m.invalidate();
             setDataError(isApiError(err) ? err.message : "Could not load bars.");
           })
@@ -246,6 +285,8 @@ export default function ChartView(props: ChartViewProps) {
           if (!loaded) pending.push(args);
           else {
             m.chart.updateLastBar(...args);
+            // A new bar re-runs the strategy tester; ticks inside a bar do not.
+            if (chartSeries.update(...args) === "append") seriesChanged();
             m.invalidate();
           }
         } else if (e.type === "lagged") {
@@ -273,6 +314,11 @@ export default function ChartView(props: ChartViewProps) {
       </Show>
       <Show when={!failure() && !dataError() && (loading() || !mounted())}>
         <div class="chart-loading" role="progressbar" aria-label="Loading" />
+      </Show>
+      <Show when={lineError()}>
+        <div class="chart-older chart-line-error" role="alert">
+          {lineError()}
+        </div>
       </Show>
       <Show when={olderLoading()}>
         <div class="chart-older" role="status">

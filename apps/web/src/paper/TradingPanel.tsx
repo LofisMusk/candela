@@ -20,6 +20,7 @@ import {
   paper,
   selectedAccount,
 } from "./store";
+import { setShowTradingLines, showTradingLines } from "./linesSync";
 import "./paper.css";
 
 type Tab = "positions" | "orders" | "history" | "summary";
@@ -125,6 +126,17 @@ export default function TradingPanel(props: TradingPanelProps) {
             </button>
           )}
         </For>
+        <label
+          class="pt-check"
+          title="Draw this account's orders and positions on the chart; drag them to modify"
+        >
+          <input
+            type="checkbox"
+            checked={showTradingLines()}
+            onChange={(e) => setShowTradingLines(e.currentTarget.checked)}
+          />
+          Show on chart
+        </label>
         <Show when={actionError()}>
           <span class="pt-error" role="alert">
             {actionError()}

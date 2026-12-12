@@ -1,6 +1,7 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../ui/Icon";
+import { isStrategyRef, showTester } from "../strategy/store";
 import type { IndicatorRef } from "./storage";
 import {
   addChartIndicator,
@@ -24,6 +25,8 @@ export interface IndicatorsDialogProps {
    * small touch targets); tapping one calls this.
    */
   onChartItem?: (uid: string) => void;
+  /** Category to open at (e.g. `STRATEGIES`). */
+  category?: string;
 }
 
 interface Item {
@@ -36,6 +39,11 @@ interface Item {
 const ALL = "All";
 const MINE = "My scripts";
 const ON_CHART = "On chart";
+/**
+ * Scripts that declare `strategy()`: built-in ones (category "Strategies") and
+ * the user's, listed here instead of with the indicators.
+ */
+export const STRATEGIES = "Strategies";
 
 /** Indicators dialog (docs/design.md): search, categories, "My scripts"; click adds. */
 export default function IndicatorsDialog(props: IndicatorsDialogProps) {
@@ -43,7 +51,7 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
   let list!: HTMLUListElement;
   const [query, setQuery] = createSignal("");
   const [category, setCategory] = createSignal(
-    props.onChartItem && chartIndicators().length ? ON_CHART : ALL,
+    props.category ?? (props.onChartItem && chartIndicators().length ? ON_CHART : ALL),
   );
   const [active, setActive] = createSignal(0);
 
@@ -64,11 +72,11 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
   const categories = createMemo(() => {
     const seen: string[] = [];
     for (const b of builtinIndicators())
-      if (!seen.includes(b.category)) seen.push(b.category);
+      if (b.category !== STRATEGIES && !seen.includes(b.category)) seen.push(b.category);
     return seen;
   });
 
-  const builtinItems = createMemo<Item[]>(() =>
+  const allBuiltins = createMemo<Item[]>(() =>
     builtinIndicators().map((b) => ({
       key: `b:${b.id}`,
       title: b.title,
@@ -76,7 +84,7 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
       ref: { kind: "builtin", id: b.id },
     })),
   );
-  const scriptItems = createMemo<Item[]>(() =>
+  const allScripts = createMemo<Item[]>(() =>
     userScripts()
       .slice()
       .sort((a, b) => b.updated - a.updated)
@@ -87,11 +95,22 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
         ref: { kind: "script", scriptId: s.id, source: s.source },
       })),
   );
+  const isStrategy = (i: Item) =>
+    i.ref.kind === "builtin" ? i.detail === STRATEGIES : isStrategyRef(i.ref);
+  const builtinItems = createMemo(() => allBuiltins().filter((i) => !isStrategy(i)));
+  const scriptItems = createMemo(() => allScripts().filter((i) => !isStrategy(i)));
+  /** Built-in strategies, then the user's (marked "My scripts"). */
+  const strategyItems = createMemo(() => [
+    ...allBuiltins().filter(isStrategy),
+    ...allScripts()
+      .filter(isStrategy)
+      .map((i) => ({ ...i, detail: `${STRATEGIES} · ${MINE}` })),
+  ]);
 
   const items = createMemo(() => {
     const q = query().trim().toLowerCase();
     if (q) {
-      return [...scriptItems(), ...builtinItems()].filter((i) => {
+      return [...scriptItems(), ...builtinItems(), ...strategyItems()].filter((i) => {
         const b =
           i.ref.kind === "builtin"
             ? builtinIndicators().find((x) => x.id === (i.ref as { id: string }).id)
@@ -103,6 +122,7 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
       });
     }
     if (category() === MINE) return scriptItems();
+    if (category() === STRATEGIES) return strategyItems();
     if (category() === ALL) return builtinItems();
     return builtinItems().filter((i) => i.detail === category());
   });
@@ -120,6 +140,7 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
     if (!i) return;
     // A script is added with its current source; later edits go through "Update on chart".
     addChartIndicator(i.ref.kind === "script" ? { ...i.ref } : i.ref);
+    if (isStrategy(i)) showTester();
   };
 
   const pickCategory = (c: string) => {
@@ -234,7 +255,18 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
                 onClick={() => pickCategory(MINE)}
               >
                 {MINE}
-                <span class="pd-count">{userScripts().length || ""}</span>
+                <span class="pd-count">{scriptItems().length || ""}</span>
+              </button>
+              <Show when={!props.sheet}>
+                <span class="pd-cats-head">Backtesting</span>
+              </Show>
+              <button
+                type="button"
+                classList={{ current: !query() && category() === STRATEGIES }}
+                onClick={() => pickCategory(STRATEGIES)}
+              >
+                {STRATEGIES}
+                <span class="pd-count">{strategyItems().length || ""}</span>
               </button>
             </nav>
             <Show when={showOnChart()}>
@@ -281,8 +313,13 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
                     }}
                   >
                     <span class="pd-item-title">{item.title}</span>
-                    <Show when={query()}>
-                      <span class="pd-item-detail">{item.detail}</span>
+                    <Show
+                      when={
+                        query() ||
+                        (category() === STRATEGIES && item.ref.kind === "script")
+                      }
+                    >
+                      <span class="pd-item-detail">{query() ? item.detail : MINE}</span>
                     </Show>
                     <Show when={onChart(item.ref)}>
                       {(n) => (

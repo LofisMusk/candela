@@ -19,6 +19,7 @@ import { activeTool, pickTool, textEditId } from "../drawings/store";
 import { toolInfo } from "../drawings/tools";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
+import { chartStrategies } from "../strategy/store";
 import IndicatorsDialog from "../pine/IndicatorsDialog";
 import ScriptsScreen from "../pine/ScriptsScreen";
 import TradeScreen from "../paper/TradeScreen";
@@ -37,11 +38,13 @@ import {
 } from "../state/workspace";
 import Icon, { type IconName } from "../ui/Icon";
 import SymbolSearch from "../ui/SymbolSearch";
+import { Portal } from "solid-js/web";
 import { WatchlistList } from "./Watchlist";
 import "./MobileShell.css";
 
 const JournalScreen = lazy(() => import("../journal/JournalScreen"));
 const JournalEditor = lazy(() => import("../journal/JournalEditor"));
+const StrategyTester = lazy(() => import("../strategy/StrategyTester"));
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "watchlist", label: "Watchlist", icon: "list" },
@@ -73,6 +76,7 @@ export default function MobileShell() {
   const [settingsFor, setSettingsFor] = createSignal<string>();
   const [scripts, setScripts] = createSignal(false);
   const [journal, setJournal] = createSignal(false);
+  const [tester, setTester] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
@@ -190,7 +194,11 @@ export default function MobileShell() {
             <h1>More</h1>
           </header>
           <main class="ms-scroll">
-            <More onScripts={() => setScripts(true)} onJournal={() => setJournal(true)} />
+            <More
+              onScripts={() => setScripts(true)}
+              onJournal={() => setJournal(true)}
+              onTester={() => setTester(true)}
+            />
           </main>
         </Match>
       </Switch>
@@ -278,6 +286,41 @@ export default function MobileShell() {
         <DrawingSheet onClose={() => setDrawSheet(false)} />
       </Show>
       <Show when={textEditId()}>{(id) => <TextEditor sheet id={id()} />}</Show>
+      <Show when={tester()}>
+        <Portal>
+          <div class="pd-scrim full">
+            <div
+              class="pd-dialog full st-screen"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Strategy Tester"
+            >
+              <div class="pd-head">
+                <button
+                  type="button"
+                  class="pd-icon md-back"
+                  aria-label="Back"
+                  onClick={() => setTester(false)}
+                >
+                  <Icon name="back" size={22} />
+                </button>
+                <h2>Strategy Tester</h2>
+              </div>
+              <Suspense>
+                <StrategyTester
+                  touch
+                  onSettings={setSettingsFor}
+                  onAddStrategy={() => {
+                    setTester(false);
+                    setTab("chart");
+                    setIndicators(true);
+                  }}
+                />
+              </Suspense>
+            </div>
+          </div>
+        </Portal>
+      </Show>
       <Show when={journal()}>
         <Suspense>
           <JournalScreen onClose={() => setJournal(false)} />
@@ -323,7 +366,11 @@ const THEMES: { id: ThemePref; label: string }[] = [
   { id: "light", label: "Light" },
 ];
 
-function More(props: { onScripts: () => void; onJournal: () => void }) {
+function More(props: {
+  onScripts: () => void;
+  onJournal: () => void;
+  onTester: () => void;
+}) {
   return (
     <div class="ms-more">
       <section>
@@ -345,6 +392,10 @@ function More(props: { onScripts: () => void; onJournal: () => void }) {
         <button type="button" class="ms-row" onClick={() => props.onJournal()}>
           <span>Journal</span>
           <Icon name="chev" />
+        </button>
+        <button type="button" class="ms-row" onClick={() => props.onTester()}>
+          <span>Strategy Tester</span>
+          <span class="muted">{chartStrategies().length || ""}</span>
         </button>
       </section>
       <section>

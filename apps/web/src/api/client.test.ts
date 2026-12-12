@@ -37,7 +37,12 @@ class FakeServer {
   refreshDelayMs = 0;
   /** Overrides the next refresh response. */
   nextRefresh: (() => Response | Promise<Response>) | null = null;
-  requests: { path: string; auth: string | null; body: unknown }[] = [];
+  requests: {
+    path: string;
+    auth: string | null;
+    body: unknown;
+    contentType?: string | null;
+  }[] = [];
 
   issue(): TokenResponse {
     this.seq += 1;
@@ -65,9 +70,14 @@ class FakeServer {
     const url = typeof input === "string" ? input : input.toString();
     const path = new URL(url, "http://candela.test").pathname;
     const headers = new Headers(init?.headers);
-    const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const body: unknown =
+      init?.body instanceof FormData
+        ? init.body
+        : init?.body
+          ? JSON.parse(String(init.body))
+          : undefined;
     const auth = headers.get("Authorization");
-    this.requests.push({ path, auth, body });
+    this.requests.push({ path, auth, body, contentType: headers.get("Content-Type") });
 
     switch (path) {
       case "/api/v1/auth/login": {
@@ -101,6 +111,19 @@ class FakeServer {
         const token = auth?.replace(/^Bearer /, "") ?? "";
         if (!this.validAccess.has(token)) return problem(401, "unauthorized");
         return json(200, USER);
+      }
+      case "/api/v1/files":
+      case "/api/v1/files/1": {
+        const token = auth?.replace(/^Bearer /, "") ?? "";
+        if (!this.validAccess.has(token)) return problem(401, "unauthorized");
+        if (path === "/api/v1/files/1")
+          return new Response(new Uint8Array([137, 80, 78, 71]), {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+          });
+        const file = (body as FormData).get("file") as File;
+        if (file.size > 3) return problem(413, "too_large", { detail: "Max 3 bytes" });
+        return json(201, { name: file.name, size: file.size });
       }
       default:
         return problem(404, "not_found");
@@ -347,5 +370,39 @@ describe("ApiClient requests", () => {
     });
     await expect(authApi(failing).logout()).resolves.toBeUndefined();
     expect(failing.hasStoredSession()).toBe(false);
+  });
+});
+
+describe("ApiClient binary transfers", () => {
+  it("sends FormData as multipart and downloads blobs with the token", async () => {
+    const { server, client, auth } = setup();
+    await auth.login("trader_1", "correct horse");
+    server.expireAccess(); // the download refreshes once on 401 too
+
+    const blob = await client.blob("/api/v1/files/1");
+    expect(blob.type).toBe("image/png");
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(
+      new Uint8Array([137, 80, 78, 71]),
+    );
+    expect(server.refreshCalls).toBe(1);
+
+    const form = new FormData();
+    form.append("file", new File([new Uint8Array([1, 2])], "a.png"));
+    await expect(client.request("post", "/api/v1/files", form)).resolves.toEqual({
+      name: "a.png",
+      size: 2,
+    });
+    const sent = server.requests.at(-1);
+    expect(sent?.auth).toMatch(/^Bearer access-/);
+    // No JSON Content-Type: fetch sets multipart/form-data with the boundary.
+    expect(sent?.contentType).toBeNull();
+
+    const big = new FormData();
+    big.append("file", new File([new Uint8Array(4)], "b.png"));
+    await expect(client.request("post", "/api/v1/files", big)).rejects.toMatchObject({
+      status: 413,
+      code: "too_large",
+      detail: "Max 3 bytes",
+    });
   });
 });
