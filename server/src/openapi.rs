@@ -101,8 +101,49 @@ impl Modify for BearerAuth {
 }
 
 /// The OpenAPI document.
-#[utoipa::path(get, path = "/api/v1/openapi.json", tag = "meta",
+#[utoipa::path(get, path = "/api/v1/openapi.json", tag = "meta", operation_id = "get_openapi",
     responses((status = 200, description = "OpenAPI 3 document")))]
 pub async fn serve() -> Json<openapi::OpenApi> {
     Json(ApiDoc::openapi())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    /// Every operation has an explicit, unique `operationId`. Client generators
+    /// (openapi-typescript, Swift/Kotlin generators) refuse duplicates, and the
+    /// default (the handler's function name) collides easily (`delete`, `list`).
+    #[test]
+    fn operation_ids_are_unique() {
+        let doc = serde_json::to_value(ApiDoc::openapi()).expect("serialize");
+        let paths = doc["paths"].as_object().expect("paths");
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        let mut count = 0;
+        for (path, item) in paths {
+            for (method, op) in item.as_object().expect("path item") {
+                let Some(id) = op.get("operationId").and_then(|v| v.as_str()) else {
+                    panic!("{method} {path} has no operationId");
+                };
+                let at = format!("{method} {path}");
+                if let Some(other) = seen.insert(id.to_owned(), at.clone()) {
+                    panic!("operationId {id:?} is used by both {other} and {at}");
+                }
+                count += 1;
+            }
+        }
+        assert_eq!(count, seen.len());
+        assert!(count >= 46, "only {count} operations documented");
+        // The two that used to collide as `delete`.
+        assert_eq!(
+            doc["paths"]["/api/v1/journal/entries/{id}"]["delete"]["operationId"],
+            "delete_journal_entry"
+        );
+        assert_eq!(
+            doc["paths"]["/api/v1/providers/{provider}/credentials"]["delete"]["operationId"],
+            "delete_provider_credentials"
+        );
+    }
 }

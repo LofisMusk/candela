@@ -227,7 +227,7 @@ impl ServerMessage {
 }
 
 /// Upgrade to the market WebSocket.
-#[utoipa::path(get, path = "/api/v1/ws", tag = "market",
+#[utoipa::path(get, path = "/api/v1/ws", tag = "market", operation_id = "open_websocket",
     responses(
         (status = 101, description = "Switching protocols; see docs/api-market.md for the message schema"),
     ))]

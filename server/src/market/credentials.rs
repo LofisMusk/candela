@@ -118,7 +118,7 @@ pub async fn load(
 }
 
 /// List providers and the caller's stored keys (masked).
-#[utoipa::path(get, path = "/api/v1/providers", tag = "market",
+#[utoipa::path(get, path = "/api/v1/providers", tag = "market", operation_id = "list_providers",
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Every provider, in display order", body = [ProviderEntry]),
@@ -158,7 +158,7 @@ pub async fn list_providers(
 }
 
 /// The caller's stored keys for one provider (masked).
-#[utoipa::path(get, path = "/api/v1/providers/{provider}/credentials", tag = "market",
+#[utoipa::path(get, path = "/api/v1/providers/{provider}/credentials", tag = "market", operation_id = "get_provider_credentials",
     security(("bearer" = [])),
     params(("provider" = String, Path, description = "Provider id, e.g. `ALPACA`")),
     responses(
@@ -194,7 +194,7 @@ pub async fn get(
 ///
 /// Streams that used the previous keys are closed (subscribers get a
 /// `closed` status and resubscribe).
-#[utoipa::path(put, path = "/api/v1/providers/{provider}/credentials", tag = "market",
+#[utoipa::path(put, path = "/api/v1/providers/{provider}/credentials", tag = "market", operation_id = "save_provider_credentials",
     security(("bearer" = [])),
     params(("provider" = String, Path, description = "Provider id, e.g. `ALPACA`")),
     request_body = SaveCredentialsRequest,
@@ -259,7 +259,7 @@ pub async fn save(
 }
 
 /// Delete the caller's keys for one provider. Idempotent.
-#[utoipa::path(delete, path = "/api/v1/providers/{provider}/credentials", tag = "market",
+#[utoipa::path(delete, path = "/api/v1/providers/{provider}/credentials", tag = "market", operation_id = "delete_provider_credentials",
     security(("bearer" = [])),
     params(("provider" = String, Path, description = "Provider id, e.g. `ALPACA`")),
     responses(

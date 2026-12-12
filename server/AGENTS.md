@@ -29,7 +29,7 @@ server/migrations/ NNNN_description.sql (forward-only)
 
 ## Rules
 
-- **API is a contract.** Version under `/api/v1`. Every endpoint is in the OpenAPI spec. Breaking changes need a new version or coordination with all clients.
+- **API is a contract.** Version under `/api/v1`. Every endpoint is in the OpenAPI spec. Every `#[utoipa::path]` sets an explicit, unique `operation_id` (`verb_noun`, e.g. `delete_journal_entry`): client generators refuse duplicates and the default, the handler's function name, collides (`openapi::tests::operation_ids_are_unique`). Renaming one changes generated client names, so regenerate the clients (`pnpm gen:api` in `apps/web`). Breaking changes need a new version or coordination with all clients.
 - Auth endpoints: rate-limited, constant-time comparisons, enumeration-safe responses ("if the email exists, we sent a link").
 - Passkeys: the WebAuthn RP ID = the host of `CANDELA_PUBLIC_URL`. Native apps run the ceremony through a system web-auth session against `/auth/passkey` pages served by the server, which then redirect to `candela://auth?code=…` (exchanged for tokens with PKCE).
 - Migrations are forward-only, and each is reviewed for locking on large tables (`bars_cache`).

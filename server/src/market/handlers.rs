@@ -111,7 +111,7 @@ fn parse_timeframe(raw: &str, errors: &mut Vec<FieldError>) -> Option<Timeframe>
 /// Without `from`, returns the last `limit` bars before `to` (page backwards
 /// by passing the oldest bar's `time` as the next `to`). With `from`, returns
 /// the bars opening in `[from, to)`, at most `limit` (the most recent ones).
-#[utoipa::path(get, path = "/api/v1/bars", tag = "market",
+#[utoipa::path(get, path = "/api/v1/bars", tag = "market", operation_id = "get_bars",
     security(("bearer" = [])),
     params(BarsQuery),
     responses(
@@ -205,7 +205,7 @@ pub struct SearchQuery {
 /// Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys.
 /// Exact ticker matches come first, then each provider's own ranking.
 /// Providers that fail or time out are skipped.
-#[utoipa::path(get, path = "/api/v1/symbols", tag = "market",
+#[utoipa::path(get, path = "/api/v1/symbols", tag = "market", operation_id = "search_symbols",
     security(("bearer" = [])),
     params(SearchQuery),
     responses(
@@ -306,7 +306,7 @@ pub struct SymbolInfo {
 }
 
 /// Metadata of one symbol (name, tick size, timezone, session, data source).
-#[utoipa::path(get, path = "/api/v1/symbols/resolve", tag = "market",
+#[utoipa::path(get, path = "/api/v1/symbols/resolve", tag = "market", operation_id = "resolve_symbol",
     security(("bearer" = [])),
     params(ResolveQuery),
     responses(
