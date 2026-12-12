@@ -1,11 +1,12 @@
-// Drawings per symbol in localStorage until the server stores them (one JSON
-// object per drawing, kept as-is: the engine validates them in setDrawings).
+// The legacy drawings store and toolbar preferences. Drawings are synced with
+// the server now (sync.ts, cached per user in cache.ts); `candela.drawings.v1`
+// is only read once, to import it into the first account that signs in.
 //
-// Layout of `candela.drawings.v1`:
+// Layout of `candela.drawings.v1` (one JSON object per drawing, kept as-is):
 //   { version: 1, symbols: { [symbol]: DrawingJson[] } }
-// A value written by a newer app version is used read-only, never overwritten
-// (same rule as the Pine store). Entries the engine skipped (e.g. a drawing
-// format from a newer app) are kept in the saved list so they are not lost.
+// A value written by a newer app version is read-only and never imported.
+// Entries the engine skipped (e.g. a drawing format from a newer app) are kept
+// in the saved list so they are not lost.
 import type { DrawingJson, DrawingTool, MagnetMode } from "./types";
 
 export const DRAWINGS_KEY = "candela.drawings.v1";
@@ -55,46 +56,6 @@ export function migrateDrawings(raw: unknown): LoadedDrawings {
     }
   }
   return { data, writable: version <= DRAWINGS_VERSION };
-}
-
-export function loadDrawings(
-  storage: Pick<Storage, "getItem"> | undefined,
-): LoadedDrawings {
-  let text: string | null = null;
-  try {
-    text = storage?.getItem(DRAWINGS_KEY) ?? null;
-  } catch {
-    // blocked storage
-  }
-  if (text === null) return { data: empty(), writable: true };
-  try {
-    return migrateDrawings(JSON.parse(text));
-  } catch {
-    return { data: empty(), writable: true };
-  }
-}
-
-/**
- * Stores `entries` for `symbol`, re-reading the stored value first so another
- * tab's changes to other symbols survive. Returns false when the stored value
- * is read-only (newer version) or storage failed.
- */
-export function saveSymbolDrawings(
-  storage: Pick<Storage, "getItem" | "setItem"> | undefined,
-  symbol: string,
-  entries: StoredDrawing[],
-): boolean {
-  if (!storage) return false;
-  const { data, writable } = loadDrawings(storage);
-  if (!writable) return false;
-  if (entries.length) data.symbols[symbol] = entries;
-  else delete data.symbols[symbol];
-  try {
-    storage.setItem(DRAWINGS_KEY, JSON.stringify(data));
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

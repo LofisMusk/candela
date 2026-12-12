@@ -406,3 +406,55 @@ describe("ApiClient binary transfers", () => {
     });
   });
 });
+
+describe("exchange (conditional requests)", () => {
+  function client(respond: (headers: Headers) => Response) {
+    const seen: Headers[] = [];
+    const c = new ApiClient({
+      store: memoryStore(),
+      lock: (_name, fn) => fn(),
+      fetch: async (_input, init) => {
+        const h = new Headers(init?.headers);
+        seen.push(h);
+        return respond(h);
+      },
+    });
+    c.setSession({
+      access_token: "a",
+      token_type: "Bearer",
+      expires_in: 900,
+      refresh_token: "r",
+      refresh_expires_in: 2592000,
+      user: USER,
+    });
+    return { c, seen };
+  }
+
+  it("sends extra headers and passes 304 through without a body", async () => {
+    const { c, seen } = client((h) =>
+      h.get("If-None-Match") === '"3"'
+        ? new Response(null, { status: 304, headers: { ETag: '"3"' } })
+        : json(200, { version: 4 }, { ETag: '"4"' }),
+    );
+    const res = await c.exchange("get", "/api/v1/drawings/X%3AY", undefined, {
+      headers: { "If-None-Match": '"3"' },
+    });
+    expect(res).toEqual({ status: 304, body: undefined, etag: '"3"' });
+    expect(seen[0]!.get("Authorization")).toBe("Bearer a");
+    expect(seen[0]!.get("Accept")).toBe("application/json");
+    const fresh = await c.exchange("get", "/api/v1/drawings/X%3AY");
+    expect(fresh).toEqual({ status: 200, body: { version: 4 }, etag: '"4"' });
+  });
+
+  it("throws other non-2xx answers as ApiError, and request() still rejects 304", async () => {
+    const { c } = client((h) =>
+      h.get("If-Match")
+        ? problem(412, "version_conflict")
+        : new Response(null, { status: 304 }),
+    );
+    await expect(
+      c.exchange("put", "/x", { drawings: [] }, { headers: { "If-Match": '"1"' } }),
+    ).rejects.toMatchObject({ status: 412, code: "version_conflict" });
+    await expect(c.request("get", "/x")).rejects.toBeInstanceOf(ApiError);
+  });
+});

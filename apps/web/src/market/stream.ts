@@ -47,6 +47,14 @@ export type AccountMessage =
   | { type: "account_deleted"; account: string }
   | { type: "error"; id?: number; code: string; message: string; account: string };
 
+/** Drawings notifications (docs/api-drawings.md "Real-time"). */
+export type DrawingsMessage =
+  | { type: "drawings_subscribed"; id?: number }
+  | { type: "drawings_unsubscribed"; id?: number }
+  | { type: "drawings_changed"; symbol: string; version: number; count: number }
+  | { type: "drawings_lagged"; dropped: number };
+export type DrawingsListener = (event: DrawingsMessage) => void;
+
 /** What an account subscriber gets; `lagged`: reload anything derived from events. */
 export type AccountEvent = AccountMessage | { type: "lagged" };
 export type AccountListener = (event: AccountEvent) => void;
@@ -77,6 +85,8 @@ export class MarketStream {
   /** Paper account subscriptions (counted like symbols) and their listeners. */
   private readonly accountCounts = new Map<string, number>();
   private readonly accountListeners = new Map<string, Set<AccountListener>>();
+  /** Listeners of the user's drawings notifications (one server subscription). */
+  private readonly drawingsListeners = new Set<DrawingsListener>();
   private readonly stateSignal = createSignal<ConnectionState>("idle");
   readonly state = this.stateSignal[0];
   private readonly setState = this.stateSignal[1];
@@ -149,8 +159,32 @@ export class MarketStream {
     };
   }
 
+  /**
+   * Drawings notifications of the signed-in user. `drawings_subscribed` arrives
+   * after every (re)connect: compare versions then, as messages may have been
+   * missed. Returns the function that undoes exactly this subscription.
+   */
+  subscribeDrawings(listener: DrawingsListener) {
+    const first = this.drawingsListeners.size === 0;
+    this.drawingsListeners.add(listener);
+    if (first && this.authed) this.send({ op: "drawings_subscribe", id: this.nextId++ });
+    this.ensureConnected();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.drawingsListeners.delete(listener);
+      if (this.drawingsListeners.size === 0 && this.authed)
+        this.send({ op: "drawings_unsubscribe", id: this.nextId++ });
+    };
+  }
+
   private hasSubscriptions() {
-    return this.counts.size > 0 || this.accountCounts.size > 0;
+    return (
+      this.counts.size > 0 ||
+      this.accountCounts.size > 0 ||
+      this.drawingsListeners.size > 0
+    );
   }
 
   /** Closes the socket and forgets every subscription (sign-out). */
@@ -159,6 +193,7 @@ export class MarketStream {
     this.listeners.clear();
     this.accountCounts.clear();
     this.accountListeners.clear();
+    this.drawingsListeners.clear();
     this.close();
     this.setState("idle");
   }
@@ -253,13 +288,19 @@ export class MarketStream {
 
   private onMessage(data: unknown) {
     if (typeof data !== "string") return;
-    let msg: ServerMessage | AccountMessage;
+    let msg: ServerMessage | AccountMessage | DrawingsMessage;
     try {
-      msg = JSON.parse(data) as ServerMessage | AccountMessage;
+      msg = JSON.parse(data) as ServerMessage | AccountMessage | DrawingsMessage;
     } catch {
       return;
     }
     switch (msg.type) {
+      case "drawings_subscribed":
+      case "drawings_unsubscribed":
+      case "drawings_changed":
+      case "drawings_lagged":
+        for (const l of [...this.drawingsListeners]) l(msg);
+        return;
       case "account":
         this.dispatchAccount(msg.account.id, msg);
         return;
@@ -287,6 +328,8 @@ export class MarketStream {
           }
           for (const account of this.accountCounts.keys())
             this.send({ op: "account_subscribe", id: this.nextId++, account });
+          if (this.drawingsListeners.size)
+            this.send({ op: "drawings_subscribe", id: this.nextId++ });
         }
         return;
       }

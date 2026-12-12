@@ -1,18 +1,25 @@
 // Drawing state of the app: the active tool, toolbar toggles, the selected
 // drawing, and persistence. The chart holds the drawings themselves; ChartView
 // binds the mounted chart here (`bindDrawings`) and calls `pollDrawings` after
-// every frame, which reads `takeDrawingChanges()` and saves what the user did.
-import { batch, createRoot, createSignal } from "solid-js";
+// every frame, which reads `takeDrawingChanges()` and hands what the user did
+// to the server sync (`sync.ts`, one per signed-in user, cached per user in
+// localStorage). Changes from other devices arrive through `drawings_changed`
+// on the market WebSocket and are shown via `apply`.
+import { batch, createEffect, createRoot, createSignal, on } from "solid-js";
+import { api } from "../api";
+import { webLock } from "../api/client";
+import { currentUser } from "../auth/session";
+import { marketStream } from "../market/stream";
+import { DrawingsCache, importLegacyDrawings } from "./cache";
+import { drawingsEqual } from "./merge";
 import {
-  DRAWINGS_KEY,
   DRAWING_PREFS_KEY,
   entriesForSave,
-  loadDrawings,
   parseDrawingPrefs,
-  saveSymbolDrawings,
   type DrawingPrefs,
   type StoredDrawing,
 } from "./storage";
+import { DrawingsSync, drawingsHttp, type SyncProblem } from "./sync";
 import { groupOf } from "./tools";
 import type { DrawingApi, DrawingJson, DrawingTool, MagnetMode } from "./types";
 
@@ -28,13 +35,28 @@ interface Bound {
   chart: DrawingApi;
   invalidate: () => void;
   symbol: string | undefined;
-  /** What was stored for the symbol when it was loaded. */
+  /** What was last shown or saved for the symbol (with skipped entries). */
   stored: StoredDrawing[];
   /** Ids of stored entries the engine refused (kept on save). */
   skipped: Set<string>;
 }
 
 let bound: Bound | undefined;
+
+/** Prefix of the ids this tab creates (the engine's and migrated drawings'). */
+const idPrefix =
+  globalThis.crypto?.randomUUID?.().slice(0, 8) ??
+  Math.random().toString(36).slice(2, 10);
+let migratedIds = 0;
+const newId = () => `${idPrefix}-m${++migratedIds}`;
+
+/** The sync of the signed-in user (undefined while signed out or importing). */
+let sync: DrawingsSync | undefined;
+let syncUser: string | undefined;
+let syncGen = 0;
+let stopStream: (() => void) | undefined;
+/** Edits made before the sync was ready (sign-in still importing). */
+const pendingEdits = new Map<string, StoredDrawing[]>();
 
 const state = createRoot(() => {
   const [tool, setTool] = createSignal<DrawingTool | null>(null);
@@ -44,7 +66,7 @@ const state = createRoot(() => {
   const [selected, setSelected] = createSignal<DrawingJson>();
   const [count, setCount] = createSignal(0);
   const [textEdit, setTextEdit] = createSignal<string>();
-  const [readOnly, setReadOnly] = createSignal(false);
+  const [problem, setProblem] = createSignal<SyncProblem>();
   return {
     tool,
     setTool,
@@ -56,8 +78,8 @@ const state = createRoot(() => {
     setCount,
     textEdit,
     setTextEdit,
-    readOnly,
-    setReadOnly,
+    problem,
+    setProblem,
   };
 });
 
@@ -70,8 +92,8 @@ export const selectedDrawing = state.selected;
 export const drawingCount = state.count;
 /** Id of a text drawing whose text is being edited. */
 export const textEditId = state.textEdit;
-/** True when a newer app version owns the stored drawings (nothing is saved). */
-export const drawingsReadOnly = state.readOnly;
+/** Why the shown symbol's drawings are not synced (only set on errors). */
+export const drawingsSyncProblem = state.problem;
 
 function updatePrefs(fn: (p: DrawingPrefs) => DrawingPrefs) {
   const next = fn(state.prefs());
@@ -107,10 +129,118 @@ function save() {
   const current = b.chart.drawings();
   state.setCount(current.length);
   const entries = entriesForSave(current, b.stored, b.skipped);
-  if (!saveSymbolDrawings(storage, b.symbol, entries)) {
-    state.setReadOnly(!loadDrawings(storage).writable);
-  }
+  b.stored = entries;
+  if (sync) sync.edited(b.symbol, entries);
+  else pendingEdits.set(b.symbol, entries);
 }
+
+/**
+ * Shows `list` on the bound chart. `keep`: the same symbol changed (merge or
+ * another device), so the selection and an open text editor survive when
+ * their drawing still exists.
+ */
+function show(b: Bound, list: StoredDrawing[], keep: boolean) {
+  const selected = keep ? b.chart.selectedDrawing() : undefined;
+  const res = b.chart.setDrawings(JSON.stringify(list));
+  b.stored = list;
+  b.skipped = new Set(
+    res.skipped.map((s) => list[s.index]?.id).filter((id): id is string => !!id),
+  );
+  if (res.skipped.length)
+    console.warn("drawings: kept entries this version cannot show", res.skipped);
+  const ids = new Set(b.chart.drawings().map((d) => d.id));
+  if (selected && ids.has(selected)) b.chart.selectDrawing(selected);
+  batch(() => {
+    state.setCount(ids.size);
+    if (keep) refreshSelection();
+    else state.setSelected(undefined);
+    const text = state.textEdit();
+    if (!keep || (text && !ids.has(text))) state.setTextEdit(undefined);
+  });
+  b.invalidate();
+}
+
+/** Opens `symbol` in the sync and shows its cached drawings. */
+function openSymbol(b: Bound, symbol: string) {
+  if (!sync) {
+    show(b, pendingEdits.get(symbol) ?? [], false);
+    return;
+  }
+  show(b, sync.open(symbol), false);
+}
+
+function startSync(userId: string) {
+  stopSync();
+  syncUser = userId;
+  const gen = ++syncGen;
+  const cache = new DrawingsCache(storage, userId);
+  // Locked so two tabs signing in at once do not both import the legacy store.
+  void webLock("candela.drawings.import", async () =>
+    importLegacyDrawings(storage, cache, newId),
+  )
+    .catch((err: unknown) => console.warn("drawings: legacy import failed", err))
+    .then(() => {
+      if (gen !== syncGen) return;
+      const s = new DrawingsSync({
+        http: drawingsHttp(api),
+        cache,
+        newId,
+        host: {
+          apply: (symbol, list) => {
+            const b = bound;
+            if (b?.symbol !== symbol || drawingsEqual(list, b.stored)) return;
+            show(b, list, true);
+          },
+          problem: (symbol, p) => {
+            if (bound?.symbol === symbol) state.setProblem(p);
+          },
+        },
+      });
+      sync = s;
+      for (const [symbol, entries] of pendingEdits) s.edited(symbol, entries);
+      pendingEdits.clear();
+      stopStream = marketStream.subscribeDrawings((m) => {
+        if (m.type === "drawings_changed") s.changed(m.symbol, m.version);
+        else if (m.type === "drawings_subscribed" || m.type === "drawings_lagged")
+          void s.resync();
+      });
+      void s.start();
+      const b = bound;
+      if (b?.symbol) openSymbol(b, b.symbol);
+    });
+}
+
+function stopSync() {
+  syncGen++;
+  sync?.dispose();
+  sync = undefined;
+  syncUser = undefined;
+  stopStream?.();
+  stopStream = undefined;
+  pendingEdits.clear();
+  state.setProblem(undefined);
+}
+
+createRoot(() =>
+  createEffect(
+    on(currentUser, (user) => {
+      if (user?.id === syncUser) return;
+      if (user) startSync(user.id);
+      else {
+        stopSync();
+        // Never show one user's drawings to another.
+        const b = bound;
+        if (b?.symbol) show(b, [], false);
+      }
+    }),
+  ),
+);
+
+// Back online or in the foreground: compare versions and save what is unsaved.
+globalThis.addEventListener?.("online", () => void sync?.resync());
+globalThis.document?.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void sync?.resync();
+});
 
 /**
  * Attaches a mounted chart. Call `loadSymbolDrawings` when the symbol is known.
@@ -125,10 +255,7 @@ export function bindDrawings(chart: DrawingApi, invalidate: () => void): () => v
     skipped: new Set(),
   };
   bound = b;
-  const prefix =
-    globalThis.crypto?.randomUUID?.().slice(0, 8) ??
-    Math.random().toString(36).slice(2, 10);
-  chart.setDrawingIdPrefix(`${prefix}-`);
+  chart.setDrawingIdPrefix(`${idPrefix}-`);
   applyPrefs();
   const t = state.tool();
   if (t) chart.setDrawingTool(t);
@@ -146,23 +273,9 @@ export function bindDrawings(chart: DrawingApi, invalidate: () => void): () => v
 export function loadSymbolDrawings(symbol: string): void {
   const b = bound;
   if (!b) return;
-  const loaded = loadDrawings(storage);
-  state.setReadOnly(!loaded.writable);
-  const stored = loaded.data.symbols[symbol] ?? [];
-  const res = b.chart.setDrawings(JSON.stringify(stored));
   b.symbol = symbol;
-  b.stored = stored;
-  b.skipped = new Set(
-    res.skipped.map((s) => stored[s.index]?.id).filter((id): id is string => !!id),
-  );
-  if (res.skipped.length)
-    console.warn("drawings: kept entries this version cannot show", res.skipped);
-  batch(() => {
-    state.setCount(b.chart.drawings().length);
-    state.setSelected(undefined);
-    state.setTextEdit(undefined);
-  });
-  b.invalidate();
+  state.setProblem(undefined);
+  openSymbol(b, symbol);
 }
 
 /** Reads what the user changed on the chart; call after every frame. */
@@ -300,9 +413,3 @@ export function drawingKey(e: KeyboardEvent): boolean {
   if (handled) b.invalidate();
   return handled;
 }
-
-// Another tab changed the drawings of the shown symbol: follow it.
-globalThis.addEventListener?.("storage", (e: StorageEvent) => {
-  if (e.key !== DRAWINGS_KEY || !bound?.symbol) return;
-  loadSymbolDrawings(bound.symbol);
-});

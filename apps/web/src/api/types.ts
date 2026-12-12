@@ -65,6 +65,8 @@ export type ErrorCode =
   | "too_large"
   | "unsupported_type"
   | "quota_exceeded"
+  | "version_conflict"
+  | "precondition_required"
   | "network";
 
 // Market data (docs/api-market.md).
@@ -101,3 +103,8 @@ export type JournalPage = Schemas["JournalPage"];
 export type JournalSide = Schemas["JournalSide"];
 export type JournalAttachment = Schemas["JournalAttachment"];
 export type JournalAttachmentUsage = Schemas["JournalAttachmentUsage"];
+
+// Drawings sync (docs/api-drawings.md).
+export type SymbolDrawings = Schemas["SymbolDrawings"];
+export type DrawingSymbolList = Schemas["SymbolList"];
+export type DrawingSymbolSummary = Schemas["SymbolSummary"];

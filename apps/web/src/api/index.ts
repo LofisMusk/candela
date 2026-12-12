@@ -2,7 +2,13 @@ import { authApi } from "./auth";
 import { ApiClient } from "./client";
 
 export { ApiClient, memoryStore, localStorageStore } from "./client";
-export type { ApiClientOptions, LockFn, RequestOptions, TokenStore } from "./client";
+export type {
+  ApiClientOptions,
+  Exchange,
+  LockFn,
+  RequestOptions,
+  TokenStore,
+} from "./client";
 export { ApiError, errorText, isApiError } from "./errors";
 export type * from "./types";
 

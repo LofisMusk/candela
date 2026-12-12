@@ -124,6 +124,52 @@ describe("MarketStream", () => {
     }
   });
 
+  describe("drawings", () => {
+    it("subscribes once, routes its messages and re-subscribes on a new socket", async () => {
+      const { stream, ws } = await connected();
+      const a = vi.fn();
+      const b = vi.fn();
+      const offA = stream.subscribeDrawings(a);
+      const offB = stream.subscribeDrawings(b);
+      expect(ws.ops().slice(2)).toEqual(["drawings_subscribe"]);
+      const changed = {
+        type: "drawings_changed",
+        symbol: "BINANCE:BTCUSDT",
+        version: 3,
+        count: 1,
+      };
+      ws.receive(changed);
+      ws.receive({ type: "drawings_lagged", dropped: 2 });
+      expect(a).toHaveBeenCalledWith(changed);
+      expect(b).toHaveBeenCalledWith({ type: "drawings_lagged", dropped: 2 });
+
+      // A re-auth `ready` on the same socket keeps the subscription.
+      ws.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+      expect(ws.ops().filter((o) => o === "drawings_subscribe")).toHaveLength(1);
+
+      vi.useFakeTimers();
+      try {
+        ws.onclose?.({ code: 1006 });
+        await vi.advanceTimersByTimeAsync(1_000);
+        const ws2 = FakeSocket.last!;
+        ws2.open();
+        await vi.advanceTimersByTimeAsync(0);
+        ws2.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+        expect(ws2.ops()).toEqual([
+          "auth",
+          "subscribe BINANCE:BTCUSDT 1D",
+          "drawings_subscribe",
+        ]);
+        offA();
+        expect(ws2.ops().at(-1)).toBe("drawings_subscribe");
+        offB();
+        expect(ws2.ops().at(-1)).toBe("drawings_unsubscribe");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe("paper accounts", () => {
     const account = (id: string) => ({ id, name: "A" });
 
