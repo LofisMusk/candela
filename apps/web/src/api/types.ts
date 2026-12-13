@@ -122,3 +122,15 @@ export type PushSubscriptionView = Schemas["SubscriptionView"];
 export type SubscriptionInput = Schemas["SubscriptionInput"];
 export type ChannelReport = Schemas["ChannelReport"];
 export type NotificationChannel = Schemas["Channel"];
+
+// Alerts (docs/api-alerts.md).
+export type Alert = Schemas["AlertView"];
+export type AlertCondition = Schemas["AlertCondition"];
+export type AlertState = Schemas["AlertState"];
+export type AlertFrequency = Schemas["Frequency"];
+export type AlertTrigger = Schemas["TriggerView"];
+export type AlertTriggerPage = Schemas["TriggerPage"];
+export type CreateAlert = Schemas["CreateAlert"];
+export type UpdateAlert = Schemas["UpdateAlert"];
+export type PineTrigger = Schemas["PineTrigger"];
+export type DeliveryReport = Schemas["Report"];

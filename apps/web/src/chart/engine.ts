@@ -35,6 +35,12 @@ export interface CandelaChart extends DrawingApi {
   /** Take semantics, oldest first; poll once per frame. */
   takeTradingLineEvents(): TradingLineEvent[];
   setTickSize(tick?: number | null): void;
+  /**
+   * Price at a y position (CSS px) in the price pane. Not exported by
+   * candela-wasm yet (the chart crate has `y_to_price`); callers fall back to
+   * the last price while it is missing.
+   */
+  priceAt?(y: number): number | undefined;
   /** `TradeMarkerJson[]`; throws for invalid entries. */
   setTradeMarkers(json: string): void;
   clearTradeMarkers(): void;
@@ -126,6 +132,7 @@ interface WasmModule {
     propsJson?: string | null,
   ) => RunStrategyResult;
   tradeMarkersFromFills: (json: string) => TradeMarkerJson[];
+  formatAlertMessage: (template: string, placeholdersJson: string) => string;
 }
 
 /** Pine functions that need no chart (editor diagnostics, the built-in library). */
@@ -142,6 +149,8 @@ export interface PineEngine {
   ): RunStrategyResult;
   /** The report's fills as chart markers. */
   tradeMarkersFromFills(fillsJson: string): TradeMarkerJson[];
+  /** Expands `{{...}}` placeholders of an alert message (docs/pine.md#message-placeholders). */
+  formatAlertMessage(template: string, placeholdersJson: string): string;
 }
 
 const packages = import.meta.glob<WasmModule>("../wasm-pkg/candela_wasm.js");
@@ -178,6 +187,7 @@ export async function loadPine(): Promise<PineEngine> {
     runStrategy: (source, inputs, bars, ctx) =>
       mod.runStrategy(source, inputs, bars, ctx),
     tradeMarkersFromFills: (json) => mod.tradeMarkersFromFills(json),
+    formatAlertMessage: (template, json) => mod.formatAlertMessage(template, json),
   };
 }
 
@@ -186,6 +196,8 @@ export interface MountOptions {
   afterRender?: (chart: CandelaChart) => void;
   /** A click or tap that did not move (status line hits). CSS px. */
   onTap?: (x: number, y: number, e: PointerEvent) => void;
+  /** Right click with a mouse (chart context menu). CSS px. */
+  onContextMenu?: (x: number, y: number, e: MouseEvent) => void;
 }
 
 /** A press shorter and smaller than this is a tap, not a pan. */
@@ -340,6 +352,15 @@ export async function mountChart(
       );
     },
     { passive: false },
+  );
+  canvas.addEventListener(
+    "contextmenu",
+    (e) => {
+      if (!options.onContextMenu) return;
+      e.preventDefault();
+      options.onContextMenu(e.offsetX, e.offsetY, e);
+    },
+    { signal: ac.signal },
   );
   on("keydown", (e) => {
     if (chart.key(e.code, e.shiftKey, e.ctrlKey, e.altKey, e.metaKey)) e.preventDefault();

@@ -46,6 +46,11 @@ const HISTORY_BARS = 2000;
 export interface ChartViewProps {
   /** A click or tap on an indicator's status line (client coordinates). */
   onIndicatorTap?: (uid: string, clientX: number, clientY: number) => void;
+  /**
+   * Right click on the chart (desktop): client coordinates and the price at the
+   * pointer when the engine can tell (else undefined).
+   */
+  onContextMenu?: (clientX: number, clientY: number, price: number | undefined) => void;
 }
 
 /**
@@ -97,6 +102,16 @@ export default function ChartView(props: ChartViewProps) {
           const uid = id === undefined ? undefined : sync()?.uidOf(id);
           if (uid) props.onIndicatorTap?.(uid, e.clientX, e.clientY);
         },
+        onContextMenu: props.onContextMenu
+          ? (_x, y, e) => {
+              const p = mounted()?.chart.priceAt?.(y);
+              props.onContextMenu?.(
+                e.clientX,
+                e.clientY,
+                p !== undefined && Number.isFinite(p) ? p : undefined,
+              );
+            }
+          : undefined,
       }),
       loadPine(),
     ])

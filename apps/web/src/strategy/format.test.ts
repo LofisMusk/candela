@@ -36,6 +36,7 @@ describe("scriptKindCache", () => {
     format: "inherit",
     inputs: [],
     outputs: [],
+    alertConditions: [],
   };
 
   it("returns compilePine's kind, also for failed compiles", () => {

@@ -49,6 +49,7 @@ class FakeChart implements IndicatorTarget {
       format: "inherit",
       inputs: [lenInput],
       outputs: [],
+      alertConditions: [],
       pane: 1,
       visible: l.visible,
       inputValues: {},

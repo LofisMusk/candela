@@ -4,9 +4,11 @@ import {
   Show,
   Suspense,
   Switch,
+  createEffect,
   createSignal,
   lazy,
   onCleanup,
+  untrack,
 } from "solid-js";
 import { A } from "@solidjs/router";
 import { currentUser } from "../auth/session";
@@ -40,6 +42,8 @@ import {
 import Icon, { type IconName } from "../ui/Icon";
 import SymbolSearch from "../ui/SymbolSearch";
 import { Portal } from "solid-js/web";
+import AlertsPanel from "../alerts/AlertsPanel";
+import { claimAlertsPanelRequest, openCreateAlert } from "../alerts/store";
 import { WatchlistList } from "./Watchlist";
 import "./MobileShell.css";
 
@@ -86,6 +90,15 @@ export default function MobileShell() {
     setSymbol(sym);
     setTab("chart");
   };
+  const [alertHighlight, setAlertHighlight] = createSignal<string>();
+  createEffect(() => {
+    const req = claimAlertsPanelRequest();
+    if (!req) return;
+    untrack(() => {
+      setTab("alerts");
+      setAlertHighlight(req.alertId);
+    });
+  });
 
   return (
     <div class="ms" classList={{ "full-chart": fullChart() }}>
@@ -125,7 +138,12 @@ export default function MobileShell() {
               >
                 <Icon name="fx" />
               </button>
-              <button type="button" class="ms-btn" aria-label="Create alert" disabled>
+              <button
+                type="button"
+                class="ms-btn"
+                aria-label="Create alert"
+                onClick={() => openCreateAlert()}
+              >
                 <Icon name="bell" />
               </button>
             </header>
@@ -182,11 +200,15 @@ export default function MobileShell() {
         </Match>
 
         <Match when={tab() === "alerts"}>
-          <header class="ms-top">
-            <h1>Alerts</h1>
-          </header>
-          <main class="ms-scroll ms-empty">
-            <p>Price and Pine alerts arrive with M3.</p>
+          <main class="ms-alerts">
+            <AlertsPanel
+              touch
+              highlight={alertHighlight()}
+              onOpen={(a) => {
+                setTimeframe(a.timeframe);
+                openChart(a.symbol);
+              }}
+            />
           </main>
         </Match>
 
@@ -271,6 +293,7 @@ export default function MobileShell() {
             y={0}
             onClose={() => setIndicatorMenu(undefined)}
             onSettings={setSettingsFor}
+            onAlert={(uid) => openCreateAlert({ indicatorUid: uid })}
           />
         )}
       </Show>
