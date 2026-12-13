@@ -1,0 +1,12 @@
+//@version=6
+indicator("Alert errors")
+if close > open
+    alertcondition(true, "local")
+t = close > open ? "a" : "b"
+alertcondition(close > open, t)
+alertcondition(close)
+alert("x", "sometimes")
+alert(close)
+f() =>
+    alertcondition(true)
+f()

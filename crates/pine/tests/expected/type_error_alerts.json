@@ -1,0 +1,10 @@
+{
+  "diagnostics": [
+    {"line": 4, "col": 5, "message": "Cannot use 'alertcondition' in local scope"},
+    {"line": 6, "col": 30, "message": "Cannot call 'alertcondition' with argument 'title'='t'. An argument of 'series string' type was used but a 'const string' is expected"},
+    {"line": 7, "col": 16, "message": "Cannot call 'alertcondition' with argument 'condition'='close'. An argument of 'series float' type was used but a 'series bool' is expected"},
+    {"line": 8, "col": 1, "message": "Invalid 'freq' value \"sometimes\" for 'alert()'; use alert.freq_all, alert.freq_once_per_bar or alert.freq_once_per_bar_close"},
+    {"line": 9, "col": 7, "message": "Cannot call 'alert' with argument 'message'='close'. An argument of 'series float' type was used but a 'series string' is expected"},
+    {"line": 11, "col": 5, "message": "Cannot use 'alertcondition' in local scope"}
+  ]
+}

@@ -169,6 +169,17 @@ pub(crate) enum Expr {
         field: TradeField,
         index: Box<Expr>,
     },
+    /// `alert(message, freq)`.
+    Alert {
+        message: Box<Expr>,
+        freq: Box<Expr>,
+        span: Span,
+    },
+    /// `alertcondition(condition, ...)`: records the condition of `id`.
+    AlertCondition {
+        id: u32,
+        cond: Box<Expr>,
+    },
     Output {
         id: u32,
         kind: OutputKind,

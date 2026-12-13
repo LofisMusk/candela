@@ -1,0 +1,138 @@
+Annotation version "6" @1:1..1:13
+Call @3:1..3:36
+  callee: Ident indicator @3:1..3:10
+  arg: Str "Alerts" @3:11..3:19
+  arg overlay: Bool true @3:31..3:35
+VarDecl len @4:1..4:41
+  init: Call @4:7..4:41
+    callee: Field int @4:7..4:16
+      base: Ident input @4:7..4:12
+    arg: Int 4 @4:17..4:18
+    arg: Str "Length" @4:20..4:28
+    arg minval: Int 1 @4:39..4:40
+VarDecl fast @5:1..5:26
+  init: Call @5:8..5:26
+    callee: Field sma @5:8..5:14
+      base: Ident ta @5:8..5:10
+    arg: Ident close @5:15..5:20
+    arg: Ident len @5:22..5:25
+VarDecl slow @6:1..6:30
+  init: Call @6:8..6:30
+    callee: Field sma @6:8..6:14
+      base: Ident ta @6:8..6:10
+    arg: Ident close @6:15..6:20
+    arg: Binary * @6:22..6:29
+      lhs: Ident len @6:22..6:25
+      rhs: Int 2 @6:28..6:29
+Call @7:1..7:19
+  callee: Ident plot @7:1..7:5
+  arg: Ident fast @7:6..7:10
+  arg: Str "Fast" @7:12..7:18
+Call @8:1..8:19
+  callee: Ident plot @8:1..8:5
+  arg: Ident slow @8:6..8:10
+  arg: Str "Slow" @8:12..8:18
+Call @9:1..9:20
+  callee: Ident hline @9:1..9:6
+  arg: Int 100 @9:7..9:10
+  arg: Str "Level" @9:12..9:19
+VarDecl crossUp @10:1..10:35
+  init: Call @10:11..10:35
+    callee: Field crossover @10:11..10:23
+      base: Ident ta @10:11..10:13
+    arg: Ident fast @10:24..10:28
+    arg: Ident slow @10:30..10:34
+VarDecl crossDown @11:1..11:38
+  init: Call @11:13..11:38
+    callee: Field crossunder @11:13..11:26
+      base: Ident ta @11:13..11:15
+    arg: Ident fast @11:27..11:31
+    arg: Ident slow @11:33..11:37
+Call @12:1..12:104
+  callee: Ident alertcondition @12:1..12:15
+  arg: Ident crossUp @12:16..12:23
+  arg: Str "Cross up" @12:25..12:35
+  arg: Str "{{ticker}} fast {{plot(\"Fast\")}} crossed above slow {{plot_1}}" @12:37..12:103
+Call @13:1..13:111
+  callee: Ident alertcondition @13:1..13:15
+  arg: Ident crossDown @13:16..13:25
+  arg title: Str "Cross down" @13:35..13:47
+  arg message: Str "{{exchange}}:{{ticker}} crossed down at {{close}}" @13:59..13:110
+Call @14:1..14:29
+  callee: Ident alertcondition @14:1..14:15
+  arg: Binary > @14:16..14:28
+    lhs: Ident close @14:16..14:21
+    rhs: Ident open @14:24..14:28
+If @15:1..16:79
+  cond: Ident crossUp @15:4..15:11
+  then: Block @16:5..16:79
+    Call @16:5..16:79
+      callee: Ident alert @16:5..16:10
+      arg: Binary + @16:11..16:47
+        lhs: Str "Cross up at " @16:11..16:25
+        rhs: Call @16:28..16:47
+          callee: Field tostring @16:28..16:40
+            base: Ident str @16:28..16:31
+          arg: Ident close @16:41..16:46
+      arg: Field freq_once_per_bar_close @16:49..16:78
+        base: Ident alert @16:49..16:54
+If @17:1..18:50
+  cond: Ident crossDown @17:4..17:13
+  then: Block @18:5..18:50
+    Call @18:5..18:50
+      callee: Ident alert @18:5..18:10
+      arg: Binary + @18:11..18:49
+        lhs: Str "Cross down at " @18:11..18:27
+        rhs: Call @18:30..18:49
+          callee: Field tostring @18:30..18:42
+            base: Ident str @18:30..18:33
+          arg: Ident close @18:43..18:48
+If @19:1..21:57
+  cond: Binary == @19:4..19:23
+    lhs: Binary % @19:4..19:18
+      lhs: Ident bar_index @19:4..19:13
+      rhs: Int 20 @19:16..19:18
+    rhs: Int 0 @19:22..19:23
+  then: Block @20:5..21:57
+    For i @20:5..21:57
+      from: Int 1 @20:13..20:14
+      to: Int 2 @20:18..20:19
+      body: Block @21:9..21:57
+        Call @21:9..21:57
+          callee: Ident alert @21:9..21:14
+          arg: Binary + @21:15..21:40
+            lhs: Str "loop " @21:15..21:22
+            rhs: Call @21:25..21:40
+              callee: Field tostring @21:25..21:37
+                base: Ident str @21:25..21:28
+              arg: Ident i @21:38..21:39
+          arg: Field freq_all @21:42..21:56
+            base: Ident alert @21:42..21:47
+FnDef warn @22:1..24:55
+  param: Param cond @22:6..22:10
+  param: Param what @22:12..22:16
+  body: Block @23:5..24:55
+    If @23:5..24:55
+      cond: Ident cond @23:8..23:12
+      then: Block @24:9..24:55
+        Call @24:9..24:55
+          callee: Ident alert @24:9..24:14
+          arg: Binary + @24:15..24:29
+            lhs: Str "wide " @24:15..24:22
+            rhs: Ident what @24:25..24:29
+          arg: Field freq_once_per_bar @24:31..24:54
+            base: Ident alert @24:31..24:36
+Call @25:1..25:32
+  callee: Ident warn @25:1..25:5
+  arg: Binary > @25:6..25:22
+    lhs: Binary - @25:6..25:16
+      lhs: Ident high @25:6..25:10
+      rhs: Ident low @25:13..25:16
+    rhs: Float 2.9 @25:19..25:22
+  arg: Str "range" @25:24..25:31
+Call @26:1..26:30
+  callee: Ident warn @26:1..26:5
+  arg: Binary > @26:6..26:19
+    lhs: Ident volume @26:6..26:12
+    rhs: Int 9500 @26:15..26:19
+  arg: Str "volume" @26:21..26:29

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::Span;
+use crate::alert::{AlertConditionInfo, AlertEvent};
 use crate::ast::ScriptKind;
 use crate::strategy::StrategyProps;
 use crate::types::Lit;
@@ -153,6 +154,9 @@ pub struct ScriptInfo {
     pub inputs: Vec<InputInfo>,
     /// Outputs in source order; ids index [`ScriptOutput::plots`].
     pub plots: Vec<PlotInfo>,
+    /// `alertcondition()` calls in source order; ids index
+    /// [`ScriptOutput::alert_conditions`].
+    pub alert_conditions: Vec<AlertConditionInfo>,
 }
 
 impl ScriptInfo {
@@ -190,6 +194,15 @@ pub struct ScriptOutput {
     pub confirmed: bool,
     /// One point per [`PlotInfo`], indexed by id.
     pub plots: Vec<PlotPoint>,
+    /// Value of every `alertcondition()` on this update, indexed by
+    /// [`AlertConditionInfo::id`] (`na` is `false`). Raw per update: the
+    /// host applies the frequency the user picked for the alert.
+    pub alert_conditions: Vec<bool>,
+    /// `alert()` calls that triggered on this update, in call order, after
+    /// their `freq` was applied (see [`crate::AlertFreq`]). Events of an
+    /// unconfirmed update are final: they are not reported again when the
+    /// same bar updates or closes, except for `alert.freq_all`.
+    pub alerts: Vec<AlertEvent>,
 }
 
 /// Symbol information provided by the host (`syminfo.*`).
