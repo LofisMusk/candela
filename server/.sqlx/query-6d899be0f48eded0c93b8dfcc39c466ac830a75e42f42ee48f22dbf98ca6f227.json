@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.ntfy_topic, s.ntfy_enabled, s.web_push_enabled, s.unified_push_enabled,\n                  s.email_enabled, u.email AS \"email?\",\n                  u.email_verified_at IS NOT NULL AS \"email_verified!\",\n                  (SELECT count(*) FROM push_subscriptions p\n                    WHERE p.user_id = s.user_id AND p.kind = 'web_push') AS \"web_push_count!\",\n                  (SELECT count(*) FROM push_subscriptions p\n                    WHERE p.user_id = s.user_id AND p.kind = 'unified_push') AS \"unified_push_count!\"\n           FROM notification_settings s JOIN users u ON u.id = s.user_id\n           WHERE s.user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ntfy_topic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_settings",
+            "name": "ntfy_topic"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ntfy_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_settings",
+            "name": "ntfy_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "web_push_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_settings",
+            "name": "web_push_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "unified_push_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_settings",
+            "name": "unified_push_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "email_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notification_settings",
+            "name": "email_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "email?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "email_verified!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "web_push_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "unified_push_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6d899be0f48eded0c93b8dfcc39c466ac830a75e42f42ee48f22dbf98ca6f227"
+}

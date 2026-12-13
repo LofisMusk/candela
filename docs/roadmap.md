@@ -46,7 +46,9 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 
 ### M3: Alerts and push
 - [ ] Price alerts, Pine `alertcondition()` / `alert()` on the server
-- [ ] ntfy publisher, UnifiedPush sender, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), email fallback
+- [ ] Push: ntfy, UnifiedPush, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), opt-in email
+  - [x] `server`: channels, subscriptions, VAPID keys, `Notifier` (retries, expired-subscription cleanup, per-user rate limit), test notification; client contract in [api-notifications.md](api-notifications.md)
+  - [ ] `apps/web`: notification settings, Web Push subscribe, service worker `push`/`notificationclick`
 - [ ] Passkeys: server, web, then native flows
   - [x] `server`: register/list/rename/delete passkeys, sign-in (usernameless and by username/email), passwordless sign-up; client contract in [api-auth.md](api-auth.md#passkeys)
   - [ ] `apps/web`: passkey sign-in (incl. conditional UI), passwordless sign-up, passkey management in settings
@@ -87,6 +89,10 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | M1 scope | Web app for desktop **and** phones (installable PWA) before native apps |
 | Web UI framework | SolidJS + TypeScript + Vite (was open decision #1) |
 | PWA push | Web Push to the installed PWA (works on iOS 16.4+ without an Apple Developer account); ntfy stays available everywhere |
+| Alert trigger frequency | Chosen per alert: only once, once per bar, once per bar close, or at most once per minute (owner, Dec 2026) |
+| Alert limits | No per-user limit on the number of alerts (owner, Dec 2026); deliveries are rate-limited per user (30 burst, then 1 per 6 s) to stop floods |
+| Email notifications | An opt-in channel per user, off by default; never an automatic fallback for other channels (owner, Dec 2026) |
+| Push transport | ntfy (per-user secret topic, rotatable), Web Push and UnifiedPush (RFC 8291 + VAPID, one implementation on RustCrypto); VAPID keys from env or generated once and stored encrypted; endpoints must be public https (SSRF guard), the configured ntfy host exempt. Provisional, confirm with owner |
 | Registration | Open by default (`CANDELA_REGISTRATION=open`) with email verification; `closed` disables sign-up. No invite mode and no admin role for now (owner, Dec 2026) (was open decision #3) |
 | Passwordless accounts | Passkeys may be the only credential: sign-up with email + username + a passkey and no password is allowed; recovery via email (the reset-password link sets a password). The last sign-in method of an account cannot be deleted (owner, Dec 2026) |
 | Server: passkeys | Ceremony state in server memory (5.5 min, single-use; lost on restart); passkeys ask for a discoverable credential (`residentKey: preferred`) and require user verification; sign-in by username/email answers unknown accounts with stable decoy credential IDs; passkeys are disabled (`503 passkeys_unavailable`) when `CANDELA_PUBLIC_URL`'s host cannot be an RP ID (IP address). Provisional, confirm with owner |
