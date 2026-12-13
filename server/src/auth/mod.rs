@@ -5,6 +5,7 @@
 
 pub mod challenges;
 mod handlers;
+pub mod native;
 pub mod passkeys;
 pub mod password;
 pub mod tokens;
@@ -50,6 +51,9 @@ pub fn router() -> Router<AppState> {
         .route("/passkeys/login", post(passkeys::finish_login))
         .route("/passkeys/signup/options", post(passkeys::start_signup))
         .route("/passkeys/signup", post(passkeys::finish_signup))
+        .route("/native/passkey", get(native::page))
+        .route("/native/passkey/login", post(native::finish_login))
+        .route("/native/token", post(native::exchange_token))
 }
 
 // ---- Request and response bodies (part of the API contract) ----

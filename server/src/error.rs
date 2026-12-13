@@ -111,6 +111,10 @@ pub enum ApiError {
     /// `CANDELA_PUBLIC_URL` cannot be a WebAuthn relying party (e.g. an IP address).
     #[error("Passkeys are not available on this server")]
     PasskeysUnavailable,
+    /// A native sign-in code is unknown, used or expired, or the PKCE
+    /// `code_verifier` does not match its challenge.
+    #[error("The sign-in code is invalid or expired")]
+    InvalidGrant,
     #[error("Internal server error")]
     Internal(#[source] anyhow::Error),
 }
@@ -127,7 +131,9 @@ impl ApiError {
             Self::UsernameTaken | Self::NameTaken | Self::PasskeyExists | Self::LastCredential => {
                 StatusCode::CONFLICT
             }
-            Self::ChallengeExpired | Self::PasskeyRejected => StatusCode::BAD_REQUEST,
+            Self::ChallengeExpired | Self::PasskeyRejected | Self::InvalidGrant => {
+                StatusCode::BAD_REQUEST
+            }
             Self::PasskeysUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::LimitReached(_) | Self::InsufficientFunds | Self::OrderRejected(_) => {
                 StatusCode::UNPROCESSABLE_ENTITY
@@ -179,6 +185,7 @@ impl ApiError {
             Self::PasskeyExists => "passkey_exists",
             Self::LastCredential => "last_credential",
             Self::PasskeysUnavailable => "passkeys_unavailable",
+            Self::InvalidGrant => "invalid_grant",
             Self::Internal(_) => "internal",
         }
     }
