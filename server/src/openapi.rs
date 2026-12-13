@@ -29,6 +29,15 @@ use crate::{auth, drawings, error, journal, market, paper, ws};
         auth::forgot_password,
         auth::reset_password,
         auth::me,
+        auth::passkeys::start_registration,
+        auth::passkeys::finish_registration,
+        auth::passkeys::list,
+        auth::passkeys::rename,
+        auth::passkeys::delete,
+        auth::passkeys::start_login,
+        auth::passkeys::finish_login,
+        auth::passkeys::start_signup,
+        auth::passkeys::finish_signup,
         market::credentials::list_providers,
         market::credentials::get,
         market::credentials::save,
@@ -140,7 +149,7 @@ mod tests {
             }
         }
         assert_eq!(count, seen.len());
-        assert!(count >= 46, "only {count} operations documented");
+        assert!(count >= 55, "only {count} operations documented");
         // The two that used to collide as `delete`.
         assert_eq!(
             doc["paths"]["/api/v1/journal/entries/{id}"]["delete"]["operationId"],

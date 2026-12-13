@@ -97,6 +97,20 @@ pub enum ApiError {
     /// A conditional write was sent without `If-Match`.
     #[error("This request needs an If-Match header")]
     PreconditionRequired,
+    /// A passkey ceremony's `challenge_id` is unknown, used or expired.
+    #[error("The passkey request expired, start again")]
+    ChallengeExpired,
+    /// The authenticator's registration response failed verification.
+    #[error("The passkey could not be verified")]
+    PasskeyRejected,
+    #[error("This passkey is already registered")]
+    PasskeyExists,
+    /// Deleting the account's only way to sign in.
+    #[error("This is the account's last sign-in method")]
+    LastCredential,
+    /// `CANDELA_PUBLIC_URL` cannot be a WebAuthn relying party (e.g. an IP address).
+    #[error("Passkeys are not available on this server")]
+    PasskeysUnavailable,
     #[error("Internal server error")]
     Internal(#[source] anyhow::Error),
 }
@@ -110,7 +124,11 @@ impl ApiError {
                 StatusCode::UNAUTHORIZED
             }
             Self::EmailNotVerified | Self::RegistrationClosed => StatusCode::FORBIDDEN,
-            Self::UsernameTaken | Self::NameTaken => StatusCode::CONFLICT,
+            Self::UsernameTaken | Self::NameTaken | Self::PasskeyExists | Self::LastCredential => {
+                StatusCode::CONFLICT
+            }
+            Self::ChallengeExpired | Self::PasskeyRejected => StatusCode::BAD_REQUEST,
+            Self::PasskeysUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::LimitReached(_) | Self::InsufficientFunds | Self::OrderRejected(_) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
@@ -156,6 +174,11 @@ impl ApiError {
             Self::QuotaExceeded(_) => "quota_exceeded",
             Self::VersionConflict { .. } => "version_conflict",
             Self::PreconditionRequired => "precondition_required",
+            Self::ChallengeExpired => "challenge_expired",
+            Self::PasskeyRejected => "passkey_rejected",
+            Self::PasskeyExists => "passkey_exists",
+            Self::LastCredential => "last_credential",
+            Self::PasskeysUnavailable => "passkeys_unavailable",
             Self::Internal(_) => "internal",
         }
     }
@@ -174,6 +197,9 @@ impl ApiError {
             | Self::TooLarge(msg)
             | Self::UnsupportedType(msg)
             | Self::QuotaExceeded(msg) => Some(msg.clone()),
+            Self::LastCredential => {
+                Some("add another passkey or set a password (reset-password email) first".into())
+            }
             Self::VersionConflict { current } => Some(format!(
                 "the current version is {current}; fetch it, merge your changes and retry"
             )),

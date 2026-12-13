@@ -31,7 +31,7 @@ use crate::{
     extract::{ApiJson, ClientIp},
 };
 
-const PURPOSE_VERIFY: &str = "verify_email";
+pub(super) const PURPOSE_VERIFY: &str = "verify_email";
 const PURPOSE_RESET: &str = "reset_password";
 const USER_AGENT_MAX: usize = 256;
 
@@ -84,37 +84,9 @@ pub async fn register(
         return Err(ApiError::UsernameTaken);
     }
 
-    let existing = sqlx::query!(
-        "SELECT id, username, email_verified_at FROM users WHERE email = $1",
-        email
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    if let Some(user) = existing {
-        if user.email_verified_at.is_none() {
-            // Probably the owner retrying: send a fresh verification link.
-            let token =
-                issue_email_token(&mut tx, user.id, PURPOSE_VERIFY, VERIFY_EMAIL_TTL).await?;
-            tx.commit().await?;
-            send_verification(&state, &email, &user.username, &token);
-        } else {
-            tx.commit().await?;
-            state.mailer.send_in_background(Email {
-                to: email,
-                subject: "Candela: sign-up attempt".into(),
-                body: format!(
-                    "Someone tried to create a Candela account with this email address, \
-                     but you already have one (username: {}).\n\n\
-                     Sign in: {}\n\
-                     Forgot your password? {}\n\n\
-                     If this wasn't you, you can ignore this email.",
-                    user.username,
-                    state.config.link("/login"),
-                    state.config.link("/forgot-password"),
-                ),
-            });
-        }
+    if let Some(existing) = existing_account(&mut tx, &email).await? {
+        tx.commit().await?;
+        existing.notify(&state, email);
         return Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())));
     }
 
@@ -257,7 +229,7 @@ pub async fn login(
         .await?
     };
 
-    let stored = user.as_ref().map(|u| u.password_hash.clone());
+    let stored = user.as_ref().and_then(|u| u.password_hash.clone());
     if !password::verify(req.password, stored).await? {
         return Err(ApiError::InvalidCredentials);
     }
@@ -268,27 +240,7 @@ pub async fn login(
         return Err(ApiError::EmailNotVerified);
     }
 
-    let user_agent = headers
-        .get(header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .map(|ua| ua.chars().take(USER_AGENT_MAX).collect::<String>());
-    let session_id = Uuid::new_v4();
-    let refresh = OpaqueToken::generate(session_id).map_err(ApiError::internal)?;
-    let now = OffsetDateTime::now_utc();
-    sqlx::query!(
-        "INSERT INTO sessions (id, user_id, token_hash, user_agent, expires_at)
-         VALUES ($1, $2, $3, $4, $5)",
-        session_id,
-        user.id,
-        refresh.hash(),
-        user_agent,
-        now + REFRESH_TOKEN_TTL
-    )
-    .execute(&state.db)
-    .await?;
-    tracing::info!(user_id = %user.id, %session_id, "login");
-
-    Ok(Json(token_response(&state, user, &refresh, now)?))
+    Ok(Json(start_session(&state, user, &headers).await?))
 }
 
 /// Exchange a refresh token for a new access token and a new refresh token.
@@ -532,13 +484,14 @@ pub async fn me(State(state): State<AppState>, auth: AuthUser) -> ApiResult<Json
 
 // ---- helpers ----
 
-struct UserRow {
-    id: Uuid,
-    email: String,
-    username: String,
-    password_hash: String,
-    email_verified_at: Option<OffsetDateTime>,
-    created_at: OffsetDateTime,
+pub(super) struct UserRow {
+    pub id: Uuid,
+    pub email: String,
+    pub username: String,
+    /// `None` for passwordless (passkey-only) accounts.
+    pub password_hash: Option<String>,
+    pub email_verified_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
 }
 
 impl From<UserRow> for UserResponse {
@@ -548,9 +501,38 @@ impl From<UserRow> for UserResponse {
             email: u.email,
             username: u.username,
             email_verified: u.email_verified_at.is_some(),
+            has_password: u.password_hash.is_some(),
             created_at: epoch_millis(u.created_at),
         }
     }
+}
+
+/// Opens a login session (one per device) and issues its token pair.
+pub(super) async fn start_session(
+    state: &AppState,
+    user: UserRow,
+    headers: &HeaderMap,
+) -> ApiResult<TokenResponse> {
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|ua| ua.chars().take(USER_AGENT_MAX).collect::<String>());
+    let session_id = Uuid::new_v4();
+    let refresh = OpaqueToken::generate(session_id).map_err(ApiError::internal)?;
+    let now = OffsetDateTime::now_utc();
+    sqlx::query!(
+        "INSERT INTO sessions (id, user_id, token_hash, user_agent, expires_at)
+         VALUES ($1, $2, $3, $4, $5)",
+        session_id,
+        user.id,
+        refresh.hash(),
+        user_agent,
+        now + REFRESH_TOKEN_TTL
+    )
+    .execute(&state.db)
+    .await?;
+    tracing::info!(user_id = %user.id, %session_id, "login");
+    token_response(state, user, &refresh, now)
 }
 
 fn token_response(
@@ -573,8 +555,71 @@ fn token_response(
     })
 }
 
+/// An account that already uses the email address a sign-up asked for.
+pub(super) enum ExistingAccount {
+    /// Probably the owner retrying: a fresh verification link was issued.
+    Unverified {
+        username: String,
+        token: OpaqueToken,
+    },
+    /// The owner gets a notice instead of a second account.
+    Verified { username: String },
+}
+
+/// Looks up the account for `email` during a sign-up; for an unverified one
+/// a new verification token is issued in `tx`. Send the email with
+/// [`ExistingAccount::notify`] after committing.
+pub(super) async fn existing_account(
+    tx: &mut Transaction<'_, Postgres>,
+    email: &str,
+) -> ApiResult<Option<ExistingAccount>> {
+    let existing = sqlx::query!(
+        "SELECT id, username, email_verified_at FROM users WHERE email = $1",
+        email
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(user) = existing else {
+        return Ok(None);
+    };
+    Ok(Some(if user.email_verified_at.is_none() {
+        let token = issue_email_token(tx, user.id, PURPOSE_VERIFY, VERIFY_EMAIL_TTL).await?;
+        ExistingAccount::Unverified {
+            username: user.username,
+            token,
+        }
+    } else {
+        ExistingAccount::Verified {
+            username: user.username,
+        }
+    }))
+}
+
+impl ExistingAccount {
+    pub(super) fn notify(self, state: &AppState, email: String) {
+        match self {
+            Self::Unverified { username, token } => {
+                send_verification(state, &email, &username, &token);
+            }
+            Self::Verified { username } => state.mailer.send_in_background(Email {
+                to: email,
+                subject: "Candela: sign-up attempt".into(),
+                body: format!(
+                    "Someone tried to create a Candela account with this email address, \
+                     but you already have one (username: {username}).\n\n\
+                     Sign in: {}\n\
+                     Forgot your password? {}\n\n\
+                     If this wasn't you, you can ignore this email.",
+                    state.config.link("/login"),
+                    state.config.link("/forgot-password"),
+                ),
+            }),
+        }
+    }
+}
+
 /// Replaces any unused token of `purpose` for the user with a new one.
-async fn issue_email_token(
+pub(super) async fn issue_email_token(
     tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
     purpose: &str,
@@ -631,7 +676,12 @@ async fn consume_email_token(
     Ok(row.user_id)
 }
 
-fn send_verification(state: &AppState, email: &str, username: &str, token: &OpaqueToken) {
+pub(super) fn send_verification(
+    state: &AppState,
+    email: &str,
+    username: &str,
+    token: &OpaqueToken,
+) {
     state.mailer.send_in_background(Email {
         to: email.to_owned(),
         subject: "Candela: confirm your email address".into(),
