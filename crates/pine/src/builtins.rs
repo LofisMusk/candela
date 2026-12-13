@@ -42,6 +42,10 @@ pub(crate) enum Impl {
     Strat(StratCmd),
     /// `strategy.opentrades.*` (`true`) / `strategy.closedtrades.*` (`false`).
     Trade(bool, TradeField),
+    /// `alert()`.
+    Alert,
+    /// `alertcondition()`.
+    AlertCondition,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -964,6 +968,19 @@ fn build() -> Registry {
             "input string",
             Impl::Input(Some(InputKind::Timeframe)),
         ),
+        // ---- alerts ----
+        (
+            "alert",
+            "series string message, input string freq = alert.freq_once_per_bar",
+            "void",
+            Impl::Alert,
+        ),
+        (
+            "alertcondition",
+            "series bool condition, const string title = \"\", const string message = \"\"",
+            "void",
+            Impl::AlertCondition,
+        ),
         // ---- outputs ----
         (
             "plot",
@@ -1377,6 +1394,10 @@ fn build() -> Registry {
         ),
         ("scale.", &["right", "left", "none"][..]),
         (
+            "alert.freq_",
+            &["all", "once_per_bar", "once_per_bar_close"][..],
+        ),
+        (
             "strategy.",
             &["long", "short", "fixed", "cash", "percent_of_equity"][..],
         ),
@@ -1434,6 +1455,7 @@ fn build() -> Registry {
             "display",
             "strategy",
             "currency",
+            "alert",
         ],
     }
 }

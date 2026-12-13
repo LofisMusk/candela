@@ -26,7 +26,7 @@ Older versions: `//@version=5` scripts are accepted where semantics match v6. v4
 **Phase 2: drawings and strategies** (M2)
 - `line.*`, `label.*`, `box.*`, `table.*`, `polyline.*`, `linefill.*`, with `max_*_count` limits.
 - **Done:** `strategy()` and `strategy.*` (entries, exits, orders, `strategy.position_*`, `strategy.opentrades.*`, commission and slippage settings) executed through `candela-paper`'s simulator; strategy tester report (performance summary, list of trades, equity curve). See [Strategies](#strategies).
-- `alert()` and `alertcondition()`.
+- **Done:** `alert()` and `alertcondition()` in the runtime (delivery is the server's alerts engine, M3). See [Alerts](#alerts).
 
 **Phase 3: advanced** (M5)
 - `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `timeframe.change`, `session.*`.
@@ -83,6 +83,49 @@ A script declared with `strategy()` runs like an indicator and additionally driv
 ### Built-in strategies
 
 The library ships three example strategies written by us (category `"Strategies"`): `ma_cross` (SMA 9/21 crossover, always in the market), `rsi_reversion` (long when RSI 14 comes back above 30, out above 70, 5 % stop) and `breakout` (stop orders at the 20-bar high/low, reversing).
+
+## Alerts
+
+The runtime only **reports** alerts; delivering them (ntfy, Web Push, UnifiedPush, email) and the frequency the user picks for an alert is the server's job. Code: `crates/pine/src/alert.rs` (types and placeholder formatting) and `src/runtime.rs`.
+
+### `alertcondition(condition, title, message)`
+
+- Allowed in the **global scope only** (a compile error in `if` blocks, loops and functions), like `plot()`. `condition` is a `series bool`; `title` and `message` are `const string` (default `""`).
+- Metadata: `ScriptInfo::alert_conditions` (`AlertConditionInfo { id, title, message, span }`), numbered in source order, so an id is stable as long as the source does not change. In the web build: `compilePine(...).alertConditions`.
+- Values: `ScriptOutput::alert_conditions[id]` on **every** update, confirmed or not (`na` is `false`). They are raw: nothing is remembered between updates, so "only once / once per bar / once per bar close / at most once per minute" is applied by the host.
+- Also accepted in strategies.
+
+### `alert(message, freq)`
+
+- Allowed anywhere (`if` blocks, loops, functions). `message` is a `series string` (`na` gives `""`); it is always evaluated, so stateful calls inside it (`str.tostring(ta.rsi(close, 14))`) advance normally. `freq` is an `input string`: `alert.freq_once_per_bar` (default), `alert.freq_once_per_bar_close` or `alert.freq_all` (string values `"once_per_bar"`, `"once_per_bar_close"`, `"all"`). A literal that is not one of them is a compile error; an invalid input value is a runtime error.
+- Triggered calls are reported in `ScriptOutput::alerts` (`AlertEvent { message, freq, span }`), in call order:
+  - `freq_all`: every call on every update, confirmed or not (a loop can report several events per update).
+  - `freq_once_per_bar`: the first call during a bar, on whichever update it happens (a realtime tick or the close). Later updates of the same bar don't report it again. It is tracked **per call instance**: an `alert()` inside a user function counts separately for each place the function is called from. (Candela's choice: the Pine reference doesn't say how calls share the limit.)
+  - `freq_once_per_bar_close`: only calls made on the confirmed (closing) update of the bar, evaluated with the closing values.
+- **Realtime rollback.** An event from an unconfirmed update is reported for that update and is final (it was sent). Its message is computed from that update's provisional state, and nothing it read is committed: `var`, history and `ta.*` states still roll back. Only the "already fired on this bar" set survives between updates of a bar, like `varip`. An update that fails with a runtime error reports and marks nothing.
+- **Bar confirmation.** `Runtime::update` confirms a pending bar implicitly when a newer bar arrives, but that implicit run's output, alerts included, is discarded. A host that needs `freq_once_per_bar_close` events or the closing values of `alertcondition()` must feed every bar with `confirmed = true` once it closes.
+- `alert()` messages are delivered as they are; placeholders are not expanded in them.
+
+### Message placeholders
+
+`format_alert_message(template, &AlertPlaceholders)` is a pure function the server calls with values from `Runtime::alert_placeholders(bar, output, timenow_ms)` (or its own). The web build exposes it as `formatAlertMessage`.
+
+| Placeholder | Value |
+|---|---|
+| `{{ticker}}`, `{{exchange}}` | `syminfo.ticker`, `syminfo.prefix` |
+| `{{interval}}` | the chart timeframe in Pine notation (`1`, `60`, `D`, `W`, …) |
+| `{{open}}`, `{{high}}`, `{{low}}`, `{{close}}`, `{{volume}}` | the bar's values |
+| `{{time}}` | bar open time, ISO 8601 UTC (`2024-01-01T00:00:00Z`) |
+| `{{timenow}}` | the time the host passes in (when the alert fired), same format |
+| `{{plot_N}}` | value of the N-th plot (from 0): outputs with values in source order (`plot`, `plotshape`, `plotchar`, `plotarrow`; `plotcandle`/`plotbar` give their close). `hline`, `fill`, `bgcolor`, `barcolor` are not counted |
+| `{{plot("title")}}` | the first such plot with that title (single quotes work too) |
+
+Numbers use the shortest form that reads back exactly (`100.7`, `1961`, `0.3333333333333333`), `na` is `NaN`. Placeholder names are case-sensitive, and spaces inside the braces are ignored. Anything else is left in the message unchanged, for example `{{strategy.order.action}}`, `{{strategy.order.contracts}}`, `{{strategy.position_size}}`, `{{syminfo.currency}}`, a `{{plot_N}}` past the last plot or an unknown plot title.
+
+### Not supported yet
+
+- **Strategy order-fill alerts.** `strategy.*` fills produce no alert events. `alert_message` and `disable_alert` are accepted and ignored, and the `{{strategy.order.*}}` / `{{strategy.position_size}}` placeholders stay verbatim. This needs fill events from the broker with per-order messages.
+- `alert()` and `alertcondition()` calls inside `request.security` contexts (no `request.*` yet).
 
 ## Non-goals
 

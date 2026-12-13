@@ -220,13 +220,69 @@ fn run_with_report(
     (rt.info().clone(), outs, rt.strategy_report())
 }
 
-/// `render` plus, for strategies, the whole strategy report.
+/// Appends `"key": value` as the last member of the rendered object.
+fn append_member(s: &mut String, key: &str, value: &str) {
+    s.truncate(s.len() - "}\n".len());
+    s.truncate(s.trim_end().len());
+    writeln!(s, ",\n  \"{key}\": {value}").unwrap();
+    writeln!(s, "}}").unwrap();
+}
+
+/// Alert conditions (metadata, then the bars where each one is true) and
+/// `alert()` events, for scripts that use them.
+fn render_alerts(s: &mut String, info: &ScriptInfo, outs: &[ScriptOutput]) {
+    if !info.alert_conditions.is_empty() {
+        let conds: Vec<String> = info
+            .alert_conditions
+            .iter()
+            .map(|c| {
+                let bars: Vec<String> = outs
+                    .iter()
+                    .filter(|o| o.alert_conditions[c.id as usize])
+                    .map(|o| o.bar_index.to_string())
+                    .collect();
+                format!(
+                    "    {{\"id\": {}, \"title\": {}, \"message\": {}, \"trueOnBars\": [{}]}}",
+                    c.id,
+                    serde_json::to_string(&c.title).unwrap(),
+                    serde_json::to_string(&c.message).unwrap(),
+                    bars.join(", ")
+                )
+            })
+            .collect();
+        append_member(
+            s,
+            "alertConditions",
+            &format!("[\n{}\n  ]", conds.join(",\n")),
+        );
+    }
+    let events: Vec<String> = outs
+        .iter()
+        .flat_map(|o| {
+            o.alerts.iter().map(move |e| {
+                format!(
+                    "    {{\"bar\": {}, \"freq\": \"{}\", \"at\": {}, \"message\": {}}}",
+                    o.bar_index,
+                    e.freq.as_str(),
+                    e.span.start,
+                    serde_json::to_string(&e.message).unwrap()
+                )
+            })
+        })
+        .collect();
+    if !events.is_empty() {
+        append_member(s, "alerts", &format!("[\n{}\n  ]", events.join(",\n")));
+    }
+}
+
+/// `render` plus alerts and, for strategies, the whole strategy report.
 fn render_with_report(
     info: &ScriptInfo,
     outs: &[ScriptOutput],
     report: Option<&StrategyReport>,
 ) -> String {
     let mut s = render(info, outs);
+    render_alerts(&mut s, info, outs);
     if let Some(report) = report {
         s.truncate(s.len() - "}\n".len());
         s.truncate(s.trim_end().len());
@@ -315,10 +371,20 @@ fn realtime_ticks_roll_back() {
                 format!("{:?}", history[i].plots),
                 "{name}: unconfirmed bar {i} differs from history"
             );
-            let done = rt.update(bar, true).unwrap();
             assert_eq!(
-                format!("{:?}", done),
-                format!("{:?}", history[i]),
+                tick.alert_conditions, history[i].alert_conditions,
+                "{name}: unconfirmed alert conditions of bar {i} differ from history"
+            );
+            // `alert()` events are not rolled back (a fired alert was sent),
+            // so they are compared separately in `tests/alerts.rs`.
+            let done = rt.update(bar, true).unwrap();
+            let strip = |o: &ScriptOutput| ScriptOutput {
+                alerts: Vec::new(),
+                ..o.clone()
+            };
+            assert_eq!(
+                format!("{:?}", strip(&done)),
+                format!("{:?}", strip(&history[i])),
                 "{name}: confirmed bar {i} differs from history"
             );
         }

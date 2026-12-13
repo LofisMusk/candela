@@ -202,7 +202,7 @@ pub fn input_json(i: &InputInfo) -> Value {
     Value::Object(m)
 }
 
-/// Script metadata (title, overlay, inputs, outputs) as JSON.
+/// Script metadata (title, overlay, inputs, outputs, alert conditions) as JSON.
 pub fn script_json(info: &ScriptInfo) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("kind".into(), json!(info.kind().as_str()));
@@ -221,6 +221,15 @@ pub fn script_json(info: &ScriptInfo) -> Map<String, Value> {
             info.plots
                 .iter()
                 .map(|p| json!({ "id": p.id, "kind": output_name(p.kind), "title": p.title() }))
+                .collect(),
+        ),
+    );
+    m.insert(
+        "alertConditions".into(),
+        Value::Array(
+            info.alert_conditions
+                .iter()
+                .map(|c| json!({ "id": c.id, "title": c.title, "message": c.message }))
                 .collect(),
         ),
     );
@@ -411,6 +420,16 @@ mod tests {
         assert_eq!(inputs[2]["defval"], "#FF0000FF");
         assert_eq!(v["outputs"][0]["kind"], "plot");
         assert_eq!(v["outputs"][0]["title"], "S");
+        assert_eq!(v["alertConditions"], json!([]));
+
+        let alerts = "//@version=6\nindicator(\"A\")\nalertcondition(close > open, \"Up\", \"{{ticker}} up\")\nalertcondition(close < open)\n";
+        assert_eq!(
+            compile_pine(alerts)["alertConditions"],
+            json!([
+                { "id": 0, "title": "Up", "message": "{{ticker}} up" },
+                { "id": 1, "title": "", "message": "" },
+            ])
+        );
 
         let bad = "//@version=6\nindicator(\"ä\")\nplot(nope)\n";
         let v = compile_pine(bad);
