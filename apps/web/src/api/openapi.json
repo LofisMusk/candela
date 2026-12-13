@@ -1773,6 +1773,296 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/notifications/ntfy/topic": {
+      "post": {
+        "tags": ["notifications"],
+        "summary": "Replace the ntfy topic with a new random one.",
+        "operationId": "rotate_ntfy_topic",
+        "responses": {
+          "200": {
+            "description": "The settings with the new topic; the old topic gets no more notifications",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/NotificationSettings" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/settings": {
+      "get": {
+        "tags": ["notifications"],
+        "summary": "The caller's notification channels.",
+        "operationId": "get_notification_settings",
+        "responses": {
+          "200": {
+            "description": "Channel settings; creates the user's ntfy topic on first call",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/NotificationSettings" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["notifications"],
+        "summary": "Turn notification channels on or off.",
+        "operationId": "update_notification_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SettingsUpdate" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated settings",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/NotificationSettings" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON or an unknown field",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: email turned on without a verified email address",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/subscriptions": {
+      "get": {
+        "tags": ["notifications"],
+        "summary": "The caller's push subscriptions (devices).",
+        "operationId": "list_push_subscriptions",
+        "responses": {
+          "200": {
+            "description": "Web Push and UnifiedPush subscriptions, oldest first",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["notifications"],
+        "summary": "Register a Web Push or UnifiedPush subscription.",
+        "operationId": "register_push_subscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SubscriptionInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The endpoint was already registered: keys and label updated (it now belongs to the caller)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionView" }
+              }
+            }
+          },
+          "201": {
+            "description": "Registered",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionView" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (endpoint not a public https URL, bad keys, label too long) or `limit_reached` (50 subscriptions)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/subscriptions/{id}": {
+      "delete": {
+        "tags": ["notifications"],
+        "summary": "Remove a push subscription.",
+        "operationId": "delete_push_subscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Removed" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/test": {
+      "post": {
+        "tags": ["notifications"],
+        "summary": "Send a test notification.",
+        "operationId": "send_test_notification",
+        "requestBody": {
+          "description": "Optional; an empty body tests every channel",
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/TestInput" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What happened on each channel",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Report" } }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: 5 tests, then one every 12 s",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/vapid-public-key": {
+      "get": {
+        "tags": ["notifications"],
+        "summary": "The server's VAPID public key (no authentication needed).",
+        "operationId": "get_vapid_public_key",
+        "responses": {
+          "200": {
+            "description": "The `applicationServerKey` for Web Push subscriptions",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/VapidPublicKey" }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: the stored key cannot be used (see the server log)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "tags": ["meta"],
@@ -3169,6 +3459,51 @@
           "timeframe": { "type": "string", "example": "60" }
         }
       },
+      "Channel": {
+        "type": "string",
+        "description": "A notification channel.",
+        "enum": ["ntfy", "web_push", "unified_push", "email"]
+      },
+      "ChannelReport": {
+        "type": "object",
+        "description": "The result on one channel.",
+        "required": ["channel", "status", "delivered", "failed", "removed"],
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/Channel" },
+          "delivered": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Targets (devices, topic, address) that accepted the message.",
+            "minimum": 0
+          },
+          "error": {
+            "type": ["string", "null"],
+            "description": "The last error, without endpoints or keys."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Targets that failed after retries.",
+            "minimum": 0
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkipReason",
+                "description": "Set when `status` is `skipped`."
+              },
+              { "type": "null" }
+            ]
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Subscriptions removed because the push service said they are gone.",
+            "minimum": 0
+          },
+          "status": { "$ref": "#/components/schemas/DeliveryStatus" }
+        }
+      },
       "CredentialsInfo": {
         "type": "object",
         "description": "Stored keys, masked. The secret is never returned.",
@@ -3188,6 +3523,11 @@
           }
         }
       },
+      "DeliveryStatus": {
+        "type": "string",
+        "description": "What happened on one channel.",
+        "enum": ["sent", "partial", "failed", "skipped"]
+      },
       "DrawingsInput": {
         "type": "object",
         "description": "The new drawings of a symbol (`PUT`).",
@@ -3204,6 +3544,22 @@
         "type": "object",
         "required": ["email"],
         "properties": { "email": { "type": "string", "example": "trader@example.com" } }
+      },
+      "EmailSettings": {
+        "type": "object",
+        "description": "Email channel settings.",
+        "required": ["enabled", "available"],
+        "properties": {
+          "address": { "type": ["string", "null"] },
+          "available": {
+            "type": "boolean",
+            "description": "Whether the account has a verified email address."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Opt-in; off by default. Email is never used as a fallback."
+          }
+        }
       },
       "FieldError": {
         "type": "object",
@@ -3496,6 +3852,41 @@
             "example": "trader_1"
           },
           "password": { "type": "string" }
+        }
+      },
+      "NotificationSettings": {
+        "type": "object",
+        "description": "The user's notification channels.",
+        "required": ["ntfy", "web_push", "unified_push", "email"],
+        "properties": {
+          "email": { "$ref": "#/components/schemas/EmailSettings" },
+          "ntfy": { "$ref": "#/components/schemas/NtfySettings" },
+          "unified_push": { "$ref": "#/components/schemas/PushChannelSettings" },
+          "web_push": { "$ref": "#/components/schemas/PushChannelSettings" }
+        }
+      },
+      "NtfySettings": {
+        "type": "object",
+        "description": "ntfy channel settings.",
+        "required": ["enabled", "available", "topic"],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether this server has an ntfy server configured."
+          },
+          "enabled": { "type": "boolean" },
+          "server_url": {
+            "type": ["string", "null"],
+            "description": "The ntfy server to add in the ntfy app (`null` when not available)."
+          },
+          "subscribe_url": {
+            "type": ["string", "null"],
+            "description": "`server_url` + `/` + `topic`: subscribe link (also opens the ntfy web app)."
+          },
+          "topic": {
+            "type": "string",
+            "description": "The user's secret topic. Anyone who knows it can read the user's\nnotifications: show it only to the user, offer to rotate it."
+          }
         }
       },
       "PaperAccount": {
@@ -4370,6 +4761,23 @@
           }
         }
       },
+      "PushChannelSettings": {
+        "type": "object",
+        "description": "Web Push or UnifiedPush channel settings.",
+        "required": ["enabled", "available", "subscriptions"],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the server can send (its VAPID keys are usable)."
+          },
+          "enabled": { "type": "boolean" },
+          "subscriptions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Registered devices of this kind."
+          }
+        }
+      },
       "Quote": {
         "type": "object",
         "description": "Top of the order book.",
@@ -4425,6 +4833,17 @@
           }
         }
       },
+      "Report": {
+        "type": "object",
+        "description": "The result of [`Notifier::send`], one entry per requested channel.",
+        "required": ["channels"],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ChannelReport" }
+          }
+        }
+      },
       "ResetPasswordRequest": {
         "type": "object",
         "required": ["token", "password"],
@@ -4457,6 +4876,94 @@
           "secret": {
             "type": "string",
             "description": "API secret (Alpaca: `APCA-API-SECRET-KEY`)."
+          }
+        }
+      },
+      "SettingsUpdate": {
+        "type": "object",
+        "description": "Turn channels on or off; absent fields stay as they are.",
+        "properties": {
+          "email": {
+            "type": ["boolean", "null"],
+            "description": "Needs a verified email address."
+          },
+          "ntfy": { "type": ["boolean", "null"] },
+          "unified_push": { "type": ["boolean", "null"] },
+          "web_push": { "type": ["boolean", "null"] }
+        },
+        "additionalProperties": false
+      },
+      "SkipReason": {
+        "type": "string",
+        "description": "Why a channel was skipped.",
+        "enum": ["disabled", "not_configured", "no_target", "rate_limited"]
+      },
+      "SubscriptionInput": {
+        "type": "object",
+        "description": "A push subscription to register. Extra fields of `PushSubscription.toJSON()`\n(`expirationTime`) are ignored.",
+        "required": ["kind", "endpoint", "keys"],
+        "properties": {
+          "endpoint": { "type": "string", "description": "The push endpoint (https)." },
+          "keys": { "$ref": "#/components/schemas/SubscriptionKeys" },
+          "kind": { "$ref": "#/components/schemas/SubscriptionKind" },
+          "label": {
+            "type": ["string", "null"],
+            "description": "Device name shown in settings, at most 100 characters."
+          }
+        }
+      },
+      "SubscriptionKeys": {
+        "type": "object",
+        "description": "A subscription's keys, as in `PushSubscription.toJSON()`.",
+        "required": ["p256dh", "auth"],
+        "properties": {
+          "auth": {
+            "type": "string",
+            "description": "base64url authentication secret (16 bytes)."
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "base64url P-256 public key (65 bytes uncompressed)."
+          }
+        }
+      },
+      "SubscriptionKind": {
+        "type": "string",
+        "description": "Who registered a push subscription.",
+        "enum": ["web_push", "unified_push"]
+      },
+      "SubscriptionList": {
+        "type": "object",
+        "required": ["subscriptions"],
+        "properties": {
+          "subscriptions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SubscriptionView" }
+          }
+        }
+      },
+      "SubscriptionView": {
+        "type": "object",
+        "description": "A registered push subscription.",
+        "required": ["id", "kind", "push_service", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "kind": { "$ref": "#/components/schemas/SubscriptionKind" },
+          "label": { "type": ["string", "null"] },
+          "last_success_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Unix ms of the last accepted message."
+          },
+          "push_service": {
+            "type": "string",
+            "description": "Origin of the push service (the endpoint's path is never returned).",
+            "example": "https://fcm.googleapis.com"
           }
         }
       },
@@ -4557,6 +5064,17 @@
           "version": { "type": "integer", "format": "int64" }
         }
       },
+      "TestInput": {
+        "type": "object",
+        "description": "Which channels to test.",
+        "properties": {
+          "channels": {
+            "type": ["array", "null"],
+            "items": { "$ref": "#/components/schemas/Channel" },
+            "description": "Default: every channel."
+          }
+        }
+      },
       "Tick": {
         "type": "object",
         "description": "A trade print.",
@@ -4638,6 +5156,18 @@
           "id": { "type": "string", "format": "uuid" },
           "username": { "type": "string" }
         }
+      },
+      "VapidPublicKey": {
+        "type": "object",
+        "description": "The server's VAPID public key.",
+        "required": ["public_key"],
+        "properties": {
+          "public_key": {
+            "type": "string",
+            "description": "Unpadded base64url of the uncompressed P-256 point: pass it (decoded)\nas `applicationServerKey` to `PushManager.subscribe`.",
+            "example": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -4661,6 +5191,10 @@
     {
       "name": "drawings",
       "description": "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"
+    },
+    {
+      "name": "notifications",
+      "description": "Notification channels (ntfy, Web Push, UnifiedPush, email), push subscriptions and test notifications (docs/api-notifications.md)"
     },
     { "name": "meta", "description": "Server status" }
   ]

@@ -6,6 +6,7 @@
 // (Chrome 129+, Firefox 119+, Safari 18.4+) do it natively; older ones (iOS 17
 // and early 18) use the decoders below, which do the same for the fields the
 // server sends.
+import { deviceName } from "./device";
 
 /** Bytes → base64url without padding. */
 export function toBase64Url(data: ArrayBuffer | ArrayBufferView): string {
@@ -206,30 +207,5 @@ export function ceremonyFailure(err: unknown): CeremonyFailure | null {
 
 /** A default passkey name from the device, e.g. "Safari on iPhone". */
 export function suggestPasskeyName(ua: string, platform = ""): string {
-  const device = /iPhone/.test(ua)
-    ? "iPhone"
-    : /iPad/.test(ua) || (/Macintosh/.test(ua) && /Mobile/.test(ua))
-      ? "iPad"
-      : /Android/.test(ua)
-        ? "Android"
-        : /Mac OS X|Macintosh/.test(ua) || /mac/i.test(platform)
-          ? "Mac"
-          : /Windows/.test(ua)
-            ? "Windows"
-            : /CrOS/.test(ua)
-              ? "ChromeOS"
-              : /Linux/.test(ua)
-                ? "Linux"
-                : "";
-  const browser = /Edg\//.test(ua)
-    ? "Edge"
-    : /Firefox\/|FxiOS/.test(ua)
-      ? "Firefox"
-      : /Chrome\/|CriOS/.test(ua)
-        ? "Chrome"
-        : /Safari\//.test(ua)
-          ? "Safari"
-          : "";
-  if (device && browser) return `${browser} on ${device}`;
-  return device || browser || "Passkey";
+  return deviceName(ua, platform, "Passkey");
 }

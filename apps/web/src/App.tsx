@@ -8,6 +8,7 @@ import Register from "./routes/Register";
 import ResendVerification from "./routes/ResendVerification";
 import ResetPassword from "./routes/ResetPassword";
 import VerifyEmail from "./routes/VerifyEmail";
+import PushBridge from "./notifications/PushBridge";
 import { PwaToasts } from "./pwa";
 
 const Settings = lazy(() => import("./settings/Settings"));
@@ -19,6 +20,7 @@ export default function App() {
         <>
           {props.children}
           <PwaToasts />
+          <PushBridge />
         </>
       )}
     >

@@ -114,3 +114,11 @@ export type JournalAttachmentUsage = Schemas["JournalAttachmentUsage"];
 export type SymbolDrawings = Schemas["SymbolDrawings"];
 export type DrawingSymbolList = Schemas["SymbolList"];
 export type DrawingSymbolSummary = Schemas["SymbolSummary"];
+
+// Notifications (docs/api-notifications.md).
+export type NotificationSettings = Schemas["NotificationSettings"];
+export type NotificationSettingsUpdate = Schemas["SettingsUpdate"];
+export type PushSubscriptionView = Schemas["SubscriptionView"];
+export type SubscriptionInput = Schemas["SubscriptionInput"];
+export type ChannelReport = Schemas["ChannelReport"];
+export type NotificationChannel = Schemas["Channel"];

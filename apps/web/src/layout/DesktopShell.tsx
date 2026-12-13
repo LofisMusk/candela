@@ -11,8 +11,8 @@ import {
   type JSX,
 } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { auth } from "../api";
 import { currentUser } from "../auth/session";
+import { signOut } from "../auth/signOut";
 import { canInstall, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import DrawingToolbar from "../drawings/DrawingToolbar";
@@ -352,7 +352,7 @@ export default function DesktopShell() {
                 <Icon name="gear" />
                 Settings
               </button>
-              <button type="button" role="menuitem" onClick={() => void auth.logout()}>
+              <button type="button" role="menuitem" onClick={() => void signOut()}>
                 <Icon name="logout" />
                 Sign out
               </button>

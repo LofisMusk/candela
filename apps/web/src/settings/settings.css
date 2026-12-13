@@ -390,3 +390,37 @@
   flex-direction: column;
   align-items: center;
 }
+
+a.pd-btn.st-btn-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--c-text-primary);
+  text-decoration: none;
+}
+
+.st-row.st-topic {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.st-topic .st-row-actions {
+  flex-wrap: wrap;
+}
+
+.st-wide {
+  width: 100%;
+}
+
+.st-report {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.st-report li {
+  padding: 2px 0;
+}
+
+.st-ok {
+  color: var(--c-up);
+}

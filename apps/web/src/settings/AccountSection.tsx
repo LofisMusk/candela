@@ -1,14 +1,14 @@
 import { useNavigate } from "@solidjs/router";
 import { Show } from "solid-js";
-import { auth } from "../api";
 import { currentUser } from "../auth/session";
+import { signOut } from "../auth/signOut";
 import { formatDate } from "./model";
 
 export default function AccountSection(props: { touch: boolean }) {
   const navigate = useNavigate();
-  const signOut = () => {
+  const onSignOut = () => {
     navigate("/", { replace: true });
-    void auth.logout();
+    void signOut();
   };
   return (
     <>
@@ -39,7 +39,7 @@ export default function AccountSection(props: { touch: boolean }) {
         <button
           type="button"
           class={props.touch ? "st-row st-danger" : "pd-btn"}
-          onClick={signOut}
+          onClick={onSignOut}
         >
           Sign out
         </button>

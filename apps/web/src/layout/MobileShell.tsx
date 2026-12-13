@@ -9,8 +9,8 @@ import {
   onCleanup,
 } from "solid-js";
 import { A } from "@solidjs/router";
-import { auth } from "../api";
 import { currentUser } from "../auth/session";
+import { signOut } from "../auth/signOut";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import DrawingSheet from "../drawings/DrawingSheet";
@@ -454,7 +454,7 @@ function More(props: {
         </section>
       </Show>
       <section>
-        <button type="button" class="ms-row ms-danger" onClick={() => void auth.logout()}>
+        <button type="button" class="ms-row ms-danger" onClick={() => void signOut()}>
           <Icon name="logout" />
           Sign out
         </button>
