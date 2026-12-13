@@ -10,7 +10,7 @@ Every non-2xx response is an RFC 9457 problem document (`Content-Type: applicati
 { "type": "about:blank", "title": "Invalid email/username or password", "status": 401, "code": "invalid_credentials" }
 ```
 
-Branch on `code`, never on `title`. Codes: `validation_failed` (422, with `errors: [{ field, message }]`), `bad_request` (400, malformed JSON or missing fields), `invalid_credentials` (401), `unauthorized` (401, missing/invalid access token), `invalid_token` (401, bad/used/expired email or refresh token), `email_not_verified` (403), `registration_closed` (403), `username_taken` (409), `rate_limited` (429, with a `Retry-After` header in seconds), `internal` (500). Passkeys add `challenge_expired` (400), `passkey_rejected` (400), `passkey_exists` (409), `last_credential` (409), `passkeys_unavailable` (503) and use `limit_reached` (422) and `not_found` (404); see [Passkeys](#passkeys).
+Branch on `code`, never on `title`. Codes: `validation_failed` (422, with `errors: [{ field, message }]`), `bad_request` (400, malformed JSON or missing fields), `invalid_credentials` (401), `unauthorized` (401, missing/invalid access token), `invalid_token` (401, bad/used/expired email or refresh token), `email_not_verified` (403), `registration_closed` (403), `username_taken` (409), `rate_limited` (429, with a `Retry-After` header in seconds), `internal` (500). Passkeys add `challenge_expired` (400), `passkey_rejected` (400), `passkey_exists` (409), `last_credential` (409), `passkeys_unavailable` (503) and use `limit_reached` (422) and `not_found` (404); see [Passkeys](#passkeys). The native-app code exchange adds `invalid_grant` (400); see [Native apps](#native-apps).
 
 ## Accounts
 
@@ -97,10 +97,40 @@ Deleting the account's last passkey while it has no password gives `409 last_cre
 - Then the email-verification flow is the same as for `register`: sign-in works once the link was opened.
 - Such an account has no password (`has_password: false`). The user can set one any time through `forgot-password` / `reset-password`, which keeps the passkeys (and, as always, signs out every session).
 
-### Native apps (planned, not implemented yet)
+### Native apps
 
-Self-hosted domains differ per deployment, so apps cannot rely on bundled Associated Domains / Digital Asset Links. The apps will run the ceremony in a system web-auth session (ASWebAuthenticationSession, Custom Tabs, WebView2/system browser) on a server-hosted page `GET /auth/passkey?state=…&code_challenge=…`, which runs the same endpoints in the browser and then redirects to `candela://auth?code=…&state=…`. The app exchanges the one-time code together with its PKCE `code_verifier` for the usual token pair. Until then, apps use password sign-in.
+Self-hosted domains differ per deployment, so apps cannot rely on bundled Associated Domains / Digital Asset Links, and WebAuthn inside the app would run for the wrong relying party. Instead the app opens a page served by the Candela server in a **system web-auth session**, the page runs the passkey ceremony on the server's own origin, and it hands the app a one-time code that the app exchanges for the usual token pair. It is the OAuth 2.0 authorization-code flow with PKCE (RFC 7636, `S256` only), without client registration.
+
+1. **Prepare.** Generate a `code_verifier`: 32 random bytes as base64url without padding (43 characters; RFC 7636 allows 43–128 of `A-Z a-z 0-9 - . _ ~`). Compute `code_challenge = BASE64URL(SHA-256(code_verifier))` (43 characters, no padding). Generate a random `state` (1–512 visible ASCII characters; base64url of 16 random bytes is fine) and keep both in memory.
+2. **Open the page** in the platform's web-auth session, with callback scheme `candela`:
+
+   ```
+   <server>/api/v1/auth/native/passkey?redirect_uri=candela%3A%2F%2Fauth&state=<state>&code_challenge=<challenge>&code_challenge_method=S256
+   ```
+
+   - Apple: `ASWebAuthenticationSession(url:callbackURLScheme: "candela")`; `prefersEphemeralWebBrowserSession` may stay `false` (no cookies are used either way).
+   - Android: Custom Tabs, with an intent filter for `candela://auth` on the activity that receives the result.
+   - Windows: the system browser with a `candela:` protocol activation (or WebView2, where it offers Windows Hello passkeys); Linux: the system browser with a `candela` URI-scheme handler (`.desktop` `MimeType=x-scheme-handler/candela`).
+   - Optional `screen=signup` opens the "Create an account" form first (for an app's own "Create account" button); default `signin`.
+3. **On the page** the user signs in with a passkey (usernameless, or by typing their email/username) or creates a passwordless account. A sign-up ends on "Check your inbox": the user verifies their email, then signs in (on the page again). After a sign-in the page navigates to `candela://auth?code=<code>&state=<state>`.
+4. **Handle the redirect.** Check that `state` equals the one you generated (otherwise ignore the redirect). Then exchange the code within **60 seconds**:
+
+   | Step | Request | Success |
+   |---|---|---|
+   | Exchange | `POST /native/token` `{ code, code_verifier }` | `200`, same body as `POST /login` |
+
+   The result is a normal session (refresh, logout etc. as above; the session's device name is the exchange request's `User-Agent`). A code is **single-use**, also when the exchange fails: an unknown, used or expired code and a wrong `code_verifier` all give `400 invalid_grant` ("start again"). `403 email_not_verified` can only happen if the email lost its verification in between.
+
+Errors before the redirect:
+
+- If `redirect_uri` is not on the server's list (`CANDELA_NATIVE_REDIRECT_URIS`, default only `candela://auth`; compared as exact strings), `state` or the PKCE parameters are malformed, or `code_challenge_method` is not `S256`, the page answers `400` with an HTML error page and **never redirects**. The app sees nothing until the user closes the session: treat a cancelled session as "not signed in".
+- When the server cannot use passkeys (`CANDELA_PUBLIC_URL` on an IP address) the page answers `503` with an explanation; offer password sign-in. Apps can check this beforehand with `POST /passkeys/login/options` `{}` (`503 passkeys_unavailable`).
+- The page offers no "cancel" redirect; the web-auth session's own close button is the way out.
+
+Behind the page (for reference; apps do not call these): it uses `POST /passkeys/login/options`, `POST /passkeys/signup/options` and `POST /passkeys/signup` as documented above, and finishes a sign-in with `POST /native/passkey/login` `{ challenge_id, credential, redirect_uri, state, code_challenge, code_challenge_method }`, which verifies the passkey like `POST /passkeys/login` but answers `200 { redirect_url }` instead of tokens (`422 validation_failed` for bad redirect or PKCE parameters, checked before the passkey, so the challenge stays usable).
+
+The page lives under `/api/v1` so that the web app's service worker, which answers every other same-origin navigation with the web app, never replaces it. It is plain server-rendered HTML with one inline script and stylesheet, served with a CSP that allows only those two (by hash) and `fetch` to the same origin, plus `frame-ancestors 'none'`, `form-action 'none'`, `base-uri 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 
 ## Rate limits
 
-Per client IP and, for login and email requests, per account identifier. Defaults: login 10/min per IP and 5 bursts then 1/min per identifier; register 5 then 1 per 2 min per IP; verification/reset emails 5 then 1/min per IP and 3 then 1 per 5 min per address; token endpoints (refresh, verify, reset, logout) 30 then 1 per 2 s per IP. Passkeys: sign-in options and finish count as login attempts per IP (with an `identifier`, also per identifier); sign-up options count as a registration; the finish calls of sign-up and of adding a passkey, and the start of adding one, use the token-endpoint quota. On `429`, wait `Retry-After` seconds.
+Per client IP and, for login and email requests, per account identifier. Defaults: login 10/min per IP and 5 bursts then 1/min per identifier; register 5 then 1 per 2 min per IP; verification/reset emails 5 then 1/min per IP and 3 then 1 per 5 min per address; token endpoints (refresh, verify, reset, logout) 30 then 1 per 2 s per IP. Passkeys: sign-in options and finish count as login attempts per IP (with an `identifier`, also per identifier); sign-up options count as a registration; the finish calls of sign-up and of adding a passkey, and the start of adding one, use the token-endpoint quota. Native apps: opening the sign-in page and `POST /native/token` use the token-endpoint quota; the page's sign-in finish counts as a login attempt. On `429`, wait `Retry-After` seconds.

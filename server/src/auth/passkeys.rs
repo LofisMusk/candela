@@ -473,10 +473,20 @@ pub async fn finish_login(
     headers: HeaderMap,
     ApiJson(req): ApiJson<PasskeyLoginRequest>,
 ) -> ApiResult<Json<TokenResponse>> {
-    state
-        .limiter
-        .check("login_ip", &ip, state.quotas.login_ip)?;
-    let webauthn = webauthn(&state)?;
+    let user = verify_login(&state, &ip, &req).await?;
+    Ok(Json(start_session(&state, user, &headers).await?))
+}
+
+/// Finishes a sign-in ceremony: verifies the assertion, records the use and
+/// returns the account (with a verified email). Counts as a login attempt.
+/// Shared by [`finish_login`] and the native flow (`super::native`).
+pub(super) async fn verify_login(
+    state: &AppState,
+    ip: &str,
+    req: &PasskeyLoginRequest,
+) -> ApiResult<UserRow> {
+    state.limiter.check("login_ip", ip, state.quotas.login_ip)?;
+    let webauthn = webauthn(state)?;
     let ceremony = state
         .challenges
         .take(req.challenge_id)?
@@ -524,7 +534,7 @@ pub async fn finish_login(
         return Err(ApiError::EmailNotVerified);
     }
     tx.commit().await?;
-    Ok(Json(start_session(&state, user, &headers).await?))
+    Ok(user)
 }
 
 // ---- Passwordless sign-up ----
@@ -663,7 +673,7 @@ pub async fn finish_signup(
 
 // ---- helpers ----
 
-fn webauthn(state: &AppState) -> ApiResult<&Webauthn> {
+pub(super) fn webauthn(state: &AppState) -> ApiResult<&Webauthn> {
     state
         .webauthn
         .as_deref()

@@ -63,6 +63,8 @@ pub struct AppStateInner {
     pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     /// Passkey ceremonies in flight.
     pub challenges: auth::challenges::Challenges,
+    /// One-time codes of the native sign-in flow.
+    pub native_codes: auth::native::codes::NativeCodes,
     /// Push notifications (ntfy, Web Push, UnifiedPush, email).
     pub push: push::Notifier,
     /// The alerts engine.
@@ -137,6 +139,7 @@ impl AppState {
             drawings: drawings::Notifier::default(),
             webauthn,
             challenges: auth::challenges::Challenges::default(),
+            native_codes: auth::native::codes::NativeCodes::default(),
             push,
             alerts,
         })))

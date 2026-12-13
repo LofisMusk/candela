@@ -18,6 +18,8 @@ pub const DEFAULT_DATA_DIR: &str = "./data";
 pub const DEFAULT_ATTACHMENT_MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// Default `CANDELA_ATTACHMENT_QUOTA`: 1 GiB per user.
 pub const DEFAULT_ATTACHMENT_QUOTA_BYTES: u64 = 1024 * 1024 * 1024;
+/// Default `CANDELA_NATIVE_REDIRECT_URIS`: the native apps' callback.
+pub const DEFAULT_NATIVE_REDIRECT_URI: &str = "candela://auth";
 
 /// A byte count from the environment: plain bytes (`10485760`) or a number with a
 /// unit, binary (`KiB`, `MiB`, `GiB`) or decimal (`KB`, `MB`, `GB`), case-insensitive.
@@ -202,6 +204,10 @@ pub struct Config {
     pub attachment_quota_bytes: u64,
     /// ntfy, Web Push and UnifiedPush.
     pub push: PushConfig,
+    /// `CANDELA_NATIVE_REDIRECT_URIS` (comma-separated), default `candela://auth`:
+    /// where the native sign-in page may send its one-time code. Compared as
+    /// exact strings.
+    pub native_redirect_uris: Vec<String>,
 }
 
 impl fmt::Debug for Config {
@@ -219,6 +225,7 @@ impl fmt::Debug for Config {
             .field("attachment_max_bytes", &self.attachment_max_bytes)
             .field("attachment_quota_bytes", &self.attachment_quota_bytes)
             .field("push", &self.push)
+            .field("native_redirect_uris", &self.native_redirect_uris)
             .finish()
     }
 }
@@ -367,6 +374,7 @@ impl Config {
             })
         });
 
+        let native_redirect_uris = parse_redirect_uris(&get, &mut errors);
         let allow_private_endpoints =
             parse_bool(&get, "CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", &mut errors);
         let ntfy = parse_ntfy(&get, &mut errors);
@@ -432,6 +440,7 @@ impl Config {
                     vapid_subject,
                     allow_private_endpoints,
                 },
+                native_redirect_uris,
             }),
             _ => Err(ConfigError(errors)),
         }
@@ -479,6 +488,42 @@ fn parse_ntfy(
         public_url,
         token,
     })
+}
+
+/// `CANDELA_NATIVE_REDIRECT_URIS`: absolute URIs without a fragment; custom
+/// schemes (`candela://auth`) or http(s) with a host (e.g. a loopback
+/// redirect of a desktop app). Schemes a browser would run or load locally
+/// are refused.
+fn parse_redirect_uris(
+    get: &impl Fn(&str) -> Option<String>,
+    errors: &mut Vec<String>,
+) -> Vec<String> {
+    const KEY: &str = "CANDELA_NATIVE_REDIRECT_URIS";
+    let Some(raw) = get(KEY) else {
+        return vec![DEFAULT_NATIVE_REDIRECT_URI.to_owned()];
+    };
+    let mut uris = Vec::new();
+    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        match Url::parse(item) {
+            Ok(url)
+                if url.fragment().is_none()
+                    && !matches!(
+                        url.scheme(),
+                        "javascript" | "data" | "blob" | "file" | "about" | "vbscript"
+                    )
+                    && (!matches!(url.scheme(), "http" | "https") || url.host().is_some()) =>
+            {
+                uris.push(item.to_owned());
+            }
+            _ => errors.push(format!(
+                "{KEY}: `{item}` must be an absolute URI like candela://auth, without a fragment"
+            )),
+        }
+    }
+    if uris.is_empty() && errors.iter().all(|e| !e.starts_with(KEY)) {
+        errors.push(format!("{KEY} must list at least one URI"));
+    }
+    uris
 }
 
 fn parse_vapid(
@@ -587,6 +632,7 @@ mod tests {
         assert_eq!(cfg.data_dir, PathBuf::from("./data"));
         assert_eq!(cfg.attachment_max_bytes, 10 * 1024 * 1024);
         assert_eq!(cfg.attachment_quota_bytes, 1024 * 1024 * 1024);
+        assert_eq!(cfg.native_redirect_uris, ["candela://auth"]);
         assert_eq!(
             cfg.link("/verify-email"),
             "https://candela.example.com/verify-email"
@@ -748,6 +794,33 @@ mod tests {
         let smtp = load(&vars).unwrap().smtp.unwrap();
         assert_eq!(smtp.port, 465);
         assert_eq!(smtp.tls, SmtpTls::Tls);
+    }
+
+    #[test]
+    fn native_redirect_uris() {
+        let mut vars = MINIMAL.to_vec();
+        vars.push((
+            "CANDELA_NATIVE_REDIRECT_URIS",
+            " candela://auth , http://127.0.0.1:47123/callback",
+        ));
+        assert_eq!(
+            load(&vars).unwrap().native_redirect_uris,
+            ["candela://auth", "http://127.0.0.1:47123/callback"]
+        );
+
+        for bad in [
+            "javascript:alert(1)",
+            "candela://auth#x",
+            "/relative",
+            "data:text/html;base64",
+            ",",
+        ] {
+            let mut vars = MINIMAL.to_vec();
+            vars.push(("CANDELA_NATIVE_REDIRECT_URIS", bad));
+            let err = load(&vars).unwrap_err();
+            assert_eq!(err.0.len(), 1, "{bad}: {err}");
+            assert!(err.0[0].contains("CANDELA_NATIVE_REDIRECT_URIS"), "{err}");
+        }
     }
 
     #[test]
