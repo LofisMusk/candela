@@ -68,7 +68,7 @@ The chart crate owns: viewport (time/price scales, zoom, pan, auto-scale, log/pe
 
 ## Data model (server, high level)
 
-`users`, `sessions` (refresh tokens), `passkeys`, `email_tokens`, `provider_credentials` (encrypted with a server key), `watchlists` + `watchlist_items`, `layouts` (JSON chart state per layout), `drawings`, `scripts` (user Pine library, versions), `paper_accounts` (currency, starting balance, commission model, leverage, margin rules), `orders`, `fills`, `positions` (derived/materialised), `journal_entries` + `journal_attachments`, `alerts` + `alert_events`, `notification_settings` (channel switches, ntfy topic), `push_subscriptions` (Web Push and UnifiedPush endpoints + keys), `push_vapid_keys`, `bars_cache`.
+`users`, `sessions` (refresh tokens), `passkeys`, `email_tokens`, `provider_credentials` (encrypted with a server key), `watchlists` + `watchlist_items`, `layouts` (JSON chart state per layout), `drawings`, `scripts` (user Pine library, versions), `paper_accounts` (currency, starting balance, commission model, leverage, margin rules), `orders`, `fills`, `positions` (derived/materialised), `journal_entries` + `journal_attachments`, `alerts` + `alert_triggers`, `notification_settings` (channel switches, ntfy topic), `push_subscriptions` (Web Push and UnifiedPush endpoints + keys), `push_vapid_keys`, `bars_cache`.
 
 Schemas are owned by the server workstream; see `server/migrations`.
 

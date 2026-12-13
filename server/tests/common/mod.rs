@@ -5,6 +5,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -47,6 +48,8 @@ type Sender = mpsc::UnboundedSender<candela_market::Result<StreamEvent>>;
 pub struct MockProvider {
     id: &'static str,
     streams: Mutex<Vec<(StreamRequest, Sender)>>,
+    /// History per ticker (any timeframe); empty by default.
+    history: Mutex<HashMap<String, Vec<Bar>>>,
 }
 
 impl MockProvider {
@@ -54,6 +57,7 @@ impl MockProvider {
         Arc::new(Self {
             id,
             streams: Mutex::default(),
+            history: Mutex::default(),
         })
     }
 
@@ -64,6 +68,27 @@ impl MockProvider {
             .unwrap()
             .iter()
             .any(|(req, tx)| !tx.is_closed() && req.tickers.iter().any(|t| t == ticker))
+    }
+
+    /// History served for `ticker` (oldest first), whatever the timeframe.
+    pub fn set_history(&self, ticker: &str, bars: Vec<Bar>) {
+        self.history.lock().unwrap().insert(ticker.to_owned(), bars);
+    }
+
+    /// Sends a 1-minute bar (forming until a newer minute arrives) on every
+    /// open stream that carries `ticker`.
+    pub fn minute(&self, ticker: &str, bar: Bar) {
+        let symbol = Symbol::new(self.id, ticker).unwrap();
+        for (req, tx) in self.streams.lock().unwrap().iter() {
+            if req.tickers.iter().any(|t| t == ticker) {
+                let _ = tx.send(Ok(StreamEvent::Bar {
+                    symbol: symbol.clone(),
+                    timeframe: Timeframe::Minutes(1),
+                    bar,
+                    closed: false,
+                }));
+            }
+        }
     }
 
     /// Sends a trade on every open stream that carries `ticker`.
@@ -129,8 +154,19 @@ impl Provider for MockProvider {
         })
     }
 
-    async fn history(&self, _req: HistoryRequest) -> candela_market::Result<Vec<Bar>> {
-        Ok(Vec::new())
+    async fn history(&self, req: HistoryRequest) -> candela_market::Result<Vec<Bar>> {
+        Ok(self
+            .history
+            .lock()
+            .unwrap()
+            .get(&req.ticker)
+            .map(|bars| {
+                bars.iter()
+                    .filter(|b| b.time >= req.from && b.time < req.to)
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default())
     }
 
     async fn subscribe(&self, req: StreamRequest) -> candela_market::Result<EventStream> {
