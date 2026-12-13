@@ -38,6 +38,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod alerts;
 pub mod api;
 pub mod drawings;
 pub mod strategy;

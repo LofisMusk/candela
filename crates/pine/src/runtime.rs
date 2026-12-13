@@ -9,12 +9,19 @@
 //! when a *confirmed* bar finishes ("commit"). An unconfirmed update starts
 //! from the committed state, so recalculating the last bar on every tick
 //! rolls back automatically. `varip` values are committed after every update.
+//!
+//! **Alerts.** `alertcondition()` values and `alert()` events are reported in
+//! every [`ScriptOutput`], confirmed or not. Which `alert.freq_once_per_bar`
+//! calls already fired on the current bar is kept outside the rolled-back
+//! state (like `varip`): an alert that was reported on a tick has been sent and
+//! is not reported again on the next tick or on the closing update.
 
 use std::collections::VecDeque;
 
 use candela_model::Bar;
 
 use crate::Span;
+use crate::alert::{AlertEvent, AlertFreq, AlertPlaceholders, AlertPlotValue};
 use crate::ast::BinaryOp;
 use crate::builtins::{BarVar, HostVar, Spec};
 use crate::check::Program;
@@ -102,6 +109,11 @@ pub struct Runtime {
     run_props: Option<Vec<(u32, Prop)>>,
     /// Strategy state (strategies only), as of the last confirmed bar.
     strategy: Option<Broker>,
+    /// Bar time of [`Runtime::fired`].
+    fired_time: Option<i64>,
+    /// `alert()` call instances (see [`Vm::call_path`]) with
+    /// `freq_once_per_bar` that already fired on the bar at `fired_time`.
+    fired: Vec<Vec<u32>>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -145,6 +157,8 @@ impl Runtime {
             epoch: 0,
             run_props: None,
             strategy,
+            fired_time: None,
+            fired: Vec::new(),
         }
     }
 
@@ -214,7 +228,10 @@ impl Runtime {
     /// forming: its result is provisional and the next update of the same
     /// bar (same `time`) recalculates it from the last confirmed state. A
     /// newer bar arriving while the previous one is unconfirmed confirms the
-    /// previous one first with its last values.
+    /// previous one first with its last values; the output of that implicit
+    /// confirmation is discarded, alerts included, so a host that needs
+    /// `alert.freq_once_per_bar_close` events (or the closing values of
+    /// `alertcondition()`) confirms every bar explicitly.
     pub fn update(&mut self, bar: &Bar, confirmed: bool) -> Result<ScriptOutput, RuntimeError> {
         if let Some(prev) = self.pending.take() {
             if bar.time > prev.time {
@@ -232,6 +249,51 @@ impl Runtime {
             self.pending = Some(*bar);
         }
         Ok(out)
+    }
+
+    /// Placeholder values for [`crate::format_alert_message`] on `bar` (the bar
+    /// of `out`): symbol and timeframe from the host context, `timenow_ms`
+    /// from the caller, and one plot value per output that has values
+    /// (`plot`, `plotshape`, `plotchar`, `plotarrow`; `plotcandle` and
+    /// `plotbar` give their close), numbered in source order for
+    /// `{{plot_N}}`. `hline`, `fill`, `bgcolor` and `barcolor` are skipped.
+    pub fn alert_placeholders(
+        &self,
+        bar: &Bar,
+        out: &ScriptOutput,
+        timenow_ms: i64,
+    ) -> AlertPlaceholders {
+        let plots = self
+            .prog
+            .info
+            .plots
+            .iter()
+            .filter(|p| {
+                !matches!(
+                    p.kind,
+                    OutputKind::Hline
+                        | OutputKind::Fill
+                        | OutputKind::Bgcolor
+                        | OutputKind::Barcolor
+                )
+            })
+            .map(|p| AlertPlotValue {
+                title: p.title().to_owned(),
+                value: out
+                    .plots
+                    .get(p.id as usize)
+                    .and_then(|pt| pt.values.last().copied())
+                    .unwrap_or(f64::NAN),
+            })
+            .collect();
+        AlertPlaceholders {
+            ticker: self.host.syminfo.ticker.clone(),
+            exchange: self.host.syminfo.prefix.clone(),
+            interval: self.host.timeframe.clone(),
+            bar: *bar,
+            timenow: timenow_ms,
+            plots,
+        }
     }
 
     /// Runs all bars as confirmed history and returns one output per bar.
@@ -261,8 +323,14 @@ impl Runtime {
             epoch,
             run_props,
             strategy,
+            fired_time,
+            fired,
             ..
         } = self;
+        if *fired_time != Some(bar.time) {
+            fired.clear();
+            *fired_time = Some(bar.time);
+        }
         let mut preview;
         let mut broker = match strategy.as_mut() {
             Some(b) if confirmed => Some(b),
@@ -311,12 +379,20 @@ impl Runtime {
             points,
             props: run_props.is_none().then(Vec::new),
             strat: broker,
+            fired,
+            fired_now: Vec::new(),
+            call_path: Vec::new(),
+            alerts: Vec::new(),
+            conds: vec![false; prog.info.alert_conditions.len()],
         };
         main.epoch = *epoch;
         let res = vm.block(main, None, &prog.main.body);
         let points = std::mem::take(&mut vm.points);
         let props = vm.props.take();
         let broker = vm.strat.take();
+        let alerts = std::mem::take(&mut vm.alerts);
+        let fired_now = std::mem::take(&mut vm.fired_now);
+        let conds = std::mem::take(&mut vm.conds);
         match res {
             Ok(_) => {}
             Err(Ctl::Err(message, span)) => {
@@ -334,6 +410,7 @@ impl Runtime {
         if props.is_some() {
             *run_props = props;
         }
+        fired.extend(fired_now);
         commit(
             main,
             &prog.main,
@@ -347,6 +424,8 @@ impl Runtime {
             time: bar.time,
             confirmed,
             plots: points,
+            alert_conditions: conds,
+            alerts,
         };
         if confirmed {
             bars.push_back(*bar);
@@ -437,6 +516,19 @@ struct Vm<'p> {
     props: Option<Vec<(u32, Prop)>>,
     /// Strategy state (strategies only).
     strat: Option<&'p mut Broker>,
+    /// `freq_once_per_bar` alerts that fired on earlier updates of this bar.
+    fired: &'p [Vec<u32>],
+    /// `freq_once_per_bar` alerts that fired on this update.
+    fired_now: Vec<Vec<u32>>,
+    /// Site indices of the user-function calls being evaluated, from the
+    /// script body down. With an `alert()` span appended it identifies one
+    /// call instance: a helper function calling `alert()` counts as a
+    /// separate alert at each of its call sites.
+    call_path: Vec<u32>,
+    /// `alert()` events of this update.
+    alerts: Vec<AlertEvent>,
+    /// `alertcondition()` values of this update.
+    conds: Vec<bool>,
 }
 
 fn bar_value(v: BarVar, b: &Bar, index: i64, confirmed: bool) -> Value {
@@ -719,6 +811,7 @@ impl<'p> Vm<'p> {
             }
             Expr::User { func, site, args } => {
                 let vals = self.args(fr, g, args)?;
+                let call_site = *site;
                 let prog = self.prog;
                 let Some(f) = prog.fns.get(*func as usize) else {
                     return Ok(Value::Na);
@@ -739,7 +832,10 @@ impl<'p> Vm<'p> {
                 for (p, v) in f.params.iter().zip(vals) {
                     set(&mut child.slots[*p as usize], v, epoch);
                 }
-                self.block(child, Some(globals), &f.body)
+                self.call_path.push(call_site);
+                let res = self.block(child, Some(globals), &f.body);
+                self.call_path.pop();
+                res
             }
             Expr::Tuple(items) => Ok(Value::Tuple(self.args(fr, g, items)?.into())),
             Expr::If {
@@ -897,6 +993,57 @@ impl<'p> Vm<'p> {
                     .strat
                     .as_deref()
                     .map_or(Value::Na, |b| b.trade(*open, *field, &n)))
+            }
+            Expr::Alert {
+                message,
+                freq,
+                span,
+            } => {
+                // The message is always evaluated: it may hold stateful calls
+                // (`str.tostring(ta.rsi(close, 14))`) that must advance.
+                let msg = self.eval(fr, g, message)?;
+                let freq = match self.eval(fr, g, freq)? {
+                    Value::Str(f) => AlertFreq::parse(&f),
+                    _ => None,
+                };
+                let Some(freq) = freq else {
+                    return fail(
+                        "alert: 'freq' must be alert.freq_all, alert.freq_once_per_bar or \
+                         alert.freq_once_per_bar_close",
+                        *span,
+                    );
+                };
+                let fire = match freq {
+                    AlertFreq::All => true,
+                    AlertFreq::OncePerBarClose => self.confirmed,
+                    AlertFreq::OncePerBar => {
+                        let mut key = self.call_path.clone();
+                        key.push(span.start);
+                        let first = !self.fired.contains(&key) && !self.fired_now.contains(&key);
+                        if first {
+                            self.fired_now.push(key);
+                        }
+                        first
+                    }
+                };
+                if fire {
+                    self.alerts.push(AlertEvent {
+                        message: match msg {
+                            Value::Str(s) => s.to_string(),
+                            _ => String::new(),
+                        },
+                        freq,
+                        span: *span,
+                    });
+                }
+                Ok(Value::Void)
+            }
+            Expr::AlertCondition { id, cond } => {
+                let v = self.eval(fr, g, cond)?.truthy();
+                if let Some(c) = self.conds.get_mut(*id as usize) {
+                    *c = v;
+                }
+                Ok(Value::Void)
             }
             Expr::Input(id) => Ok(self.inputs.get(*id as usize).cloned().unwrap_or(Value::Na)),
             Expr::InputSource(id) => {

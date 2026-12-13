@@ -1,0 +1,43 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:26
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Alert errors" @2:11..2:25
+If @3:1..4:34
+  cond: Binary > @3:4..3:16
+    lhs: Ident close @3:4..3:9
+    rhs: Ident open @3:12..3:16
+  then: Block @4:5..4:34
+    Call @4:5..4:34
+      callee: Ident alertcondition @4:5..4:19
+      arg: Bool true @4:20..4:24
+      arg: Str "local" @4:26..4:33
+VarDecl t @5:1..5:29
+  init: Ternary @5:5..5:29
+    cond: Binary > @5:5..5:17
+      lhs: Ident close @5:5..5:10
+      rhs: Ident open @5:13..5:17
+    then: Str "a" @5:20..5:23
+    else: Str "b" @5:26..5:29
+Call @6:1..6:32
+  callee: Ident alertcondition @6:1..6:15
+  arg: Binary > @6:16..6:28
+    lhs: Ident close @6:16..6:21
+    rhs: Ident open @6:24..6:28
+  arg: Ident t @6:30..6:31
+Call @7:1..7:22
+  callee: Ident alertcondition @7:1..7:15
+  arg: Ident close @7:16..7:21
+Call @8:1..8:24
+  callee: Ident alert @8:1..8:6
+  arg: Str "x" @8:7..8:10
+  arg: Str "sometimes" @8:12..8:23
+Call @9:1..9:13
+  callee: Ident alert @9:1..9:6
+  arg: Ident close @9:7..9:12
+FnDef f @10:1..11:25
+  body: Block @11:5..11:25
+    Call @11:5..11:25
+      callee: Ident alertcondition @11:5..11:19
+      arg: Bool true @11:20..11:24
+Call @12:1..12:4
+  callee: Ident f @12:1..12:2

@@ -8,6 +8,7 @@ functions: indicator
 indicator_basic: indicator
 library: library
 line_wrapping: indicator
+run_alerts: indicator
 run_bollinger: indicator
 run_control_flow: indicator
 run_macd: indicator
@@ -16,6 +17,7 @@ run_sma_cross: indicator
 run_supertrend_var: indicator
 run_user_function: indicator
 strategy: strategy
+type_error_alerts: indicator
 type_error_condition: indicator
 type_error_misc: indicator
 type_error_qualifier: indicator

@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::Span;
+use crate::alert::{AlertConditionInfo, AlertFreq};
 use crate::ast::{self, BinaryOp, ExprKind, StmtKind, UnaryOp};
 use crate::builtins::{BVar, Builtin, Impl, PSpec, RPat, TPat, VarImpl, registry};
 use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt};
@@ -1479,6 +1480,59 @@ impl<'a> Checker<'a> {
                         cmd,
                         args: exprs,
                         span,
+                    },
+                    QType::new(Qual::Series, Ty::Void),
+                ))
+            }
+            Impl::Alert => {
+                let mut it = exprs.into_iter();
+                let message = it.next().unwrap_or(Expr::Lit(Value::Na));
+                let freq = it.next().unwrap_or(Expr::Lit(Value::Na));
+                if let Expr::Lit(Value::Str(f)) = &freq
+                    && AlertFreq::parse(f).is_none()
+                {
+                    self.err(
+                        span,
+                        format!(
+                            "Invalid 'freq' value \"{f}\" for 'alert()'; use alert.freq_all, \
+                             alert.freq_once_per_bar or alert.freq_once_per_bar_close"
+                        ),
+                    );
+                    return None;
+                }
+                Some((
+                    Expr::Alert {
+                        message: Box::new(message),
+                        freq: Box::new(freq),
+                        span,
+                    },
+                    QType::new(Qual::Series, Ty::Void),
+                ))
+            }
+            Impl::AlertCondition => {
+                if !self.at_global_scope() {
+                    self.err(
+                        span,
+                        "Cannot use 'alertcondition' in local scope".to_owned(),
+                    );
+                    return None;
+                }
+                let text = |e: Option<&Typed>| match e {
+                    Some((Expr::Lit(Value::Str(s)), _)) => s.to_string(),
+                    _ => String::new(),
+                };
+                let id = self.info.alert_conditions.len() as u32;
+                self.info.alert_conditions.push(AlertConditionInfo {
+                    id,
+                    title: text(bound.get(1)),
+                    message: text(bound.get(2)),
+                    span,
+                });
+                let cond = exprs.into_iter().next().unwrap_or(Expr::Lit(Value::Na));
+                Some((
+                    Expr::AlertCondition {
+                        id,
+                        cond: Box::new(cond),
                     },
                     QType::new(Qual::Series, Ty::Void),
                 ))

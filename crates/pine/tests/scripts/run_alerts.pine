@@ -1,0 +1,26 @@
+//@version=6
+// Alert primitives: alertcondition() metadata and values, alert() events with every freq.
+indicator("Alerts", overlay = true)
+len = input.int(4, "Length", minval = 1)
+fast = ta.sma(close, len)
+slow = ta.sma(close, len * 2)
+plot(fast, "Fast")
+plot(slow, "Slow")
+hline(100, "Level")
+crossUp = ta.crossover(fast, slow)
+crossDown = ta.crossunder(fast, slow)
+alertcondition(crossUp, "Cross up", "{{ticker}} fast {{plot(\"Fast\")}} crossed above slow {{plot_1}}")
+alertcondition(crossDown, title = "Cross down", message = "{{exchange}}:{{ticker}} crossed down at {{close}}")
+alertcondition(close > open)
+if crossUp
+    alert("Cross up at " + str.tostring(close), alert.freq_once_per_bar_close)
+if crossDown
+    alert("Cross down at " + str.tostring(close))
+if bar_index % 20 == 0
+    for i = 1 to 2
+        alert("loop " + str.tostring(i), alert.freq_all)
+warn(cond, what) =>
+    if cond
+        alert("wide " + what, alert.freq_once_per_bar)
+warn(high - low > 2.9, "range")
+warn(volume > 9500, "volume")

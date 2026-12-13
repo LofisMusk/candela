@@ -71,7 +71,9 @@ interface PineScriptInfo {
   inputs: PineInput[];
   outputs: { id: number; kind: "plot" | "plotshape" | "plotchar" | "plotarrow" | "plotcandle"
              | "plotbar" | "hline" | "fill" | "bgcolor" | "barcolor"; title: string }[];
+  alertConditions: PineAlertCondition[];  // alertcondition() calls, ids in source order ([] if none)
 }
+interface PineAlertCondition { id: number; title: string; message: string }   // message: template with {{...}} placeholders
 type PineCompileResult =
   | ({ ok: true; diagnostics: [] } & PineScriptInfo)
   | { ok: false; kind: PineScriptKind | null; diagnostics: PineDiagnostic[] };
@@ -91,6 +93,20 @@ listBuiltinIndicators(): { id: string; title: string; shortTitle: string; catego
                                         // also lists the example strategies (category "Strategies"):
                                         // filter them out of the indicators dialog, run them with runStrategy
 builtinIndicatorSource(id: string): string | undefined;
+// alerts over a history (e.g. preview before creating a server alert); src/alerts.rs.
+// inputsJson / scriptContextJson as for runStrategy; nowMs = {{timenow}} (default: the bar time)
+runPineAlerts(source: string, inputsJson: string, flatBars: Float64Array, scriptContextJson: string,
+              nowMs?: number): { ok: true; conditions: PineAlertHit[]; events: PineAlertEvent[] }
+                             | { ok: false; diagnostics: PineDiagnostic[] };
+interface PineAlertHit { barIndex: number; time: number; id: number; message: string }   // a true alertcondition, message expanded
+interface PineAlertEvent {
+  barIndex: number; time: number; message: string;          // alert() message, as evaluated (no placeholders)
+  freq: "all" | "once_per_bar" | "once_per_bar_close";
+  line: number; from: number; to: number;                   // the alert() call (UTF-16 offsets)
+}
+formatAlertMessage(template: string, placeholdersJson: string): string;
+  // placeholders: { ticker?, exchange?, interval?: string; time?, open?, high?, low?, close?, volume?, timenow?: number;
+  //                 plots?: { title: string; value: number | null }[] }   (absent: "" / NaN / 0)
 
 // CandelaChart
 addIndicator(source: string, inputsJson: string): { ok: true; id: number } | { ok: false; diagnostics: PineDiagnostic[] };
@@ -107,6 +123,8 @@ wantsHistoryBefore(): number | undefined;           // take semantics: once per 
 historyRequestFailed(): void;
 showSince(fromMs: number): void;                    // range buttons: bars from fromMs to the latest; fits all if before the first bar
 ```
+
+Alerts (semantics in [docs/pine.md](../docs/pine.md#alerts)): `runPineAlerts` runs every bar as confirmed, so each `alert()` fires at most once per bar and call instance there, and `once_per_bar_close` events show up too. Placeholders (`{{ticker}}`, `{{exchange}}`, `{{interval}}`, `{{open}}`…`{{volume}}`, `{{time}}`, `{{timenow}}`, `{{plot_N}}`, `{{plot("title")}}`) are expanded in `alertcondition` messages only; unknown ones stay verbatim. Rust: `candela_pine::format_alert_message`, `Runtime::alert_placeholders`.
 
 `kind` comes from the first top-level `indicator()` / `strategy()` / `library()` call (comments, `//@` annotations and `strategy.*` calls are ignored), so hosts tell strategies from indicators with `compilePine(source).kind === "strategy"` instead of reading the source; it is set on failed compiles too (a strategy with a typo is still a strategy). Rust: `candela_pine::script_kind(src)` and `ScriptInfo::kind()`.
 

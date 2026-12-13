@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+mod alert;
 pub mod ast;
 mod builtins;
 mod check;
@@ -30,6 +31,10 @@ mod stdlib;
 pub mod strategy;
 mod types;
 
+pub use alert::{
+    AlertConditionInfo, AlertEvent, AlertFreq, AlertPlaceholders, AlertPlotValue,
+    format_alert_message,
+};
 pub use ast::ScriptKind;
 pub use check::Program;
 pub use dump::dump;
