@@ -1,0 +1,75 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.email AS \"email?\", u.email_verified_at IS NOT NULL AS \"email_verified!\",\n                      s.ntfy_topic AS \"ntfy_topic?\",\n                      COALESCE(s.ntfy_enabled, true) AS \"ntfy_enabled!\",\n                      COALESCE(s.web_push_enabled, true) AS \"web_push_enabled!\",\n                      COALESCE(s.unified_push_enabled, true) AS \"unified_push_enabled!\",\n                      COALESCE(s.email_enabled, false) AS \"email_enabled!\"\n               FROM users u LEFT JOIN notification_settings s ON s.user_id = u.id\n               WHERE u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email_verified!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "ntfy_topic?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_settings",
+            "name": "ntfy_topic"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ntfy_enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "web_push_enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "unified_push_enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "email_enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f002131d5bcb3f2958c2c9a27397b2f4cd73e32c27b1590110ee2c82c705b8c9"
+}

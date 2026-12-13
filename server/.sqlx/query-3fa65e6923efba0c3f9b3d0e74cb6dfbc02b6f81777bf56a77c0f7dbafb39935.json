@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO push_vapid_keys (public_key, private_key_nonce, private_key_ciphertext)\n         VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3fa65e6923efba0c3f9b3d0e74cb6dfbc02b6f81777bf56a77c0f7dbafb39935"
+}

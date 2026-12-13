@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT public_key, private_key_nonce, private_key_ciphertext FROM push_vapid_keys",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "public_key",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "push_vapid_keys",
+            "name": "public_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "private_key_nonce",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "push_vapid_keys",
+            "name": "private_key_nonce"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "private_key_ciphertext",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "push_vapid_keys",
+            "name": "private_key_ciphertext"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "88fde75a57f7703284e97580d9669f1670f4ad5bc6c5ddb7947495a65ec7f4df"
+}

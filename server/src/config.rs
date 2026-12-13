@@ -123,6 +123,58 @@ impl fmt::Debug for SmtpConfig {
     }
 }
 
+/// The ntfy server notifications are published to. Absent when `CANDELA_NTFY_URL` is unset.
+#[derive(Clone)]
+pub struct NtfyConfig {
+    /// `CANDELA_NTFY_URL`: where the server publishes (may be an internal address).
+    pub url: Url,
+    /// `CANDELA_NTFY_PUBLIC_URL`: the address users subscribe to in the ntfy app;
+    /// defaults to `url`.
+    pub public_url: Url,
+    /// `CANDELA_NTFY_TOKEN`: access token sent as `Authorization: Bearer`.
+    pub token: Option<String>,
+}
+
+impl fmt::Debug for NtfyConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NtfyConfig")
+            .field("url", &self.url.as_str())
+            .field("public_url", &self.public_url.as_str())
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+/// Push notification settings.
+#[derive(Clone)]
+pub struct PushConfig {
+    /// ntfy, `None` when `CANDELA_NTFY_URL` is unset.
+    pub ntfy: Option<NtfyConfig>,
+    /// `CANDELA_VAPID_PRIVATE_KEY`: the raw 32-byte P-256 key. `None`: the server
+    /// generates a key pair once and stores it encrypted in the database.
+    pub vapid_private_key: Option<[u8; 32]>,
+    /// `CANDELA_VAPID_SUBJECT`: contact sent to push services (`mailto:` or
+    /// `https:`), default `CANDELA_PUBLIC_URL`.
+    pub vapid_subject: String,
+    /// `CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS`: accept Web Push / UnifiedPush
+    /// endpoints on private, loopback or link-local addresses and plain `http`.
+    pub allow_private_endpoints: bool,
+}
+
+impl fmt::Debug for PushConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PushConfig")
+            .field("ntfy", &self.ntfy)
+            .field(
+                "vapid_private_key",
+                &self.vapid_private_key.map(|_| "<redacted>"),
+            )
+            .field("vapid_subject", &self.vapid_subject)
+            .field("allow_private_endpoints", &self.allow_private_endpoints)
+            .finish()
+    }
+}
+
 /// Validated server configuration.
 #[derive(Clone)]
 pub struct Config {
@@ -148,6 +200,8 @@ pub struct Config {
     pub attachment_max_bytes: u64,
     /// `CANDELA_ATTACHMENT_QUOTA`: journal attachment bytes per user, default 1 GiB.
     pub attachment_quota_bytes: u64,
+    /// ntfy, Web Push and UnifiedPush.
+    pub push: PushConfig,
 }
 
 impl fmt::Debug for Config {
@@ -164,6 +218,7 @@ impl fmt::Debug for Config {
             .field("data_dir", &self.data_dir)
             .field("attachment_max_bytes", &self.attachment_max_bytes)
             .field("attachment_quota_bytes", &self.attachment_quota_bytes)
+            .field("push", &self.push)
             .finish()
     }
 }
@@ -312,6 +367,28 @@ impl Config {
             })
         });
 
+        let allow_private_endpoints =
+            parse_bool(&get, "CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", &mut errors);
+        let ntfy = parse_ntfy(&get, &mut errors);
+        let vapid_private_key = parse_vapid(&get, &mut errors);
+        let vapid_subject = match get("CANDELA_VAPID_SUBJECT").map(|s| s.trim().to_owned()) {
+            None => public_url
+                .as_ref()
+                .map(|u| u.as_str().trim_end_matches('/').to_owned()),
+            Some(s)
+                if (s.starts_with("mailto:") && s.len() > 7)
+                    || Url::parse(&s).is_ok_and(|u| u.scheme() == "https") =>
+            {
+                Some(s)
+            }
+            Some(_) => {
+                errors.push(
+                    "CANDELA_VAPID_SUBJECT must be a `mailto:` address or an `https:` URL".into(),
+                );
+                None
+            }
+        };
+
         match (
             bind,
             registration,
@@ -322,6 +399,8 @@ impl Config {
             secret_key,
             attachment_max,
             attachment_quota,
+            allow_private_endpoints,
+            vapid_subject,
         ) {
             (
                 Some(bind),
@@ -333,6 +412,8 @@ impl Config {
                 Some(secret_key),
                 Some(ByteSize(attachment_max_bytes)),
                 Some(ByteSize(attachment_quota_bytes)),
+                Some(allow_private_endpoints),
+                Some(vapid_subject),
             ) if errors.is_empty() => Ok(Self {
                 bind,
                 public_url,
@@ -345,6 +426,12 @@ impl Config {
                 data_dir,
                 attachment_max_bytes,
                 attachment_quota_bytes,
+                push: PushConfig {
+                    ntfy,
+                    vapid_private_key,
+                    vapid_subject,
+                    allow_private_endpoints,
+                },
             }),
             _ => Err(ConfigError(errors)),
         }
@@ -354,6 +441,78 @@ impl Config {
     pub fn link(&self, path: &str) -> String {
         format!("{}{path}", self.public_url.as_str().trim_end_matches('/'))
     }
+}
+
+fn parse_http_url(raw: &str) -> Result<Url, String> {
+    match Url::parse(raw.trim()) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") && url.host().is_some() => Ok(url),
+        Ok(_) => Err("must be an http(s) URL with a host".into()),
+        Err(err) => Err(format!("is not a valid URL: {err}")),
+    }
+}
+
+fn parse_ntfy(
+    get: &impl Fn(&str) -> Option<String>,
+    errors: &mut Vec<String>,
+) -> Option<NtfyConfig> {
+    let public = get("CANDELA_NTFY_PUBLIC_URL");
+    let token = get("CANDELA_NTFY_TOKEN").map(|t| t.trim().to_owned());
+    let Some(raw) = get("CANDELA_NTFY_URL") else {
+        if public.is_some() || token.is_some() {
+            errors.push(
+                "CANDELA_NTFY_PUBLIC_URL and CANDELA_NTFY_TOKEN need CANDELA_NTFY_URL".into(),
+            );
+        }
+        return None;
+    };
+    let url = parse_http_url(&raw)
+        .map_err(|e| errors.push(format!("CANDELA_NTFY_URL {e}")))
+        .ok()?;
+    let public_url = match public {
+        None => url.clone(),
+        Some(raw) => parse_http_url(&raw)
+            .map_err(|e| errors.push(format!("CANDELA_NTFY_PUBLIC_URL {e}")))
+            .ok()?,
+    };
+    Some(NtfyConfig {
+        url,
+        public_url,
+        token,
+    })
+}
+
+fn parse_vapid(
+    get: &impl Fn(&str) -> Option<String>,
+    errors: &mut Vec<String>,
+) -> Option<[u8; 32]> {
+    use crate::push::vapid::{VapidKeys, decode_key};
+
+    let public = get("CANDELA_VAPID_PUBLIC_KEY");
+    let Some(raw) = get("CANDELA_VAPID_PRIVATE_KEY") else {
+        if public.is_some() {
+            errors.push("CANDELA_VAPID_PUBLIC_KEY needs CANDELA_VAPID_PRIVATE_KEY".into());
+        }
+        return None;
+    };
+    let Some((bytes, keys)) = decode_key(&raw).and_then(|b| {
+        let keys = VapidKeys::from_private_bytes(&b)?;
+        Some((<[u8; 32]>::try_from(b).ok()?, keys))
+    }) else {
+        errors.push(
+            "CANDELA_VAPID_PRIVATE_KEY must be a P-256 private key: 32 bytes as base64url".into(),
+        );
+        return None;
+    };
+    if let Some(public) = public
+        && decode_key(&public).as_deref() != decode_key(&keys.public_key()).as_deref()
+    {
+        errors.push(
+            "CANDELA_VAPID_PUBLIC_KEY does not belong to CANDELA_VAPID_PRIVATE_KEY (it can be left out)"
+                .into(),
+        );
+        return None;
+    }
+    Some(bytes)
 }
 
 fn parse_or<T: FromStr>(
@@ -492,6 +651,85 @@ mod tests {
         assert_eq!(cfg.data_dir, PathBuf::from("/var/lib/candela/data"));
         assert_eq!(cfg.attachment_max_bytes, 5 << 20);
         assert_eq!(cfg.attachment_quota_bytes, 200_000_000);
+    }
+
+    #[test]
+    fn push_defaults() {
+        let push = load(MINIMAL).unwrap().push;
+        assert!(push.ntfy.is_none());
+        assert!(push.vapid_private_key.is_none());
+        assert_eq!(push.vapid_subject, "https://candela.example.com");
+        assert!(!push.allow_private_endpoints);
+    }
+
+    #[test]
+    fn reads_push_settings() {
+        // RFC 8291 appendix A application server key pair.
+        const PRIVATE: &str = "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw";
+        const PUBLIC: &str = "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_NTFY_URL", "http://ntfy:80"),
+            ("CANDELA_NTFY_PUBLIC_URL", "https://ntfy.example.com"),
+            ("CANDELA_NTFY_TOKEN", "tk_secret-ntfy-token"),
+            ("CANDELA_VAPID_PRIVATE_KEY", PRIVATE),
+            ("CANDELA_VAPID_PUBLIC_KEY", PUBLIC),
+            ("CANDELA_VAPID_SUBJECT", "mailto:admin@example.com"),
+            ("CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", "true"),
+        ]);
+        let cfg = load(&vars).unwrap();
+        let ntfy = cfg.push.ntfy.as_ref().unwrap();
+        assert_eq!(ntfy.url.as_str(), "http://ntfy/");
+        assert_eq!(ntfy.public_url.as_str(), "https://ntfy.example.com/");
+        assert_eq!(ntfy.token.as_deref(), Some("tk_secret-ntfy-token"));
+        assert!(cfg.push.vapid_private_key.is_some());
+        assert_eq!(cfg.push.vapid_subject, "mailto:admin@example.com");
+        assert!(cfg.push.allow_private_endpoints);
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains("tk_secret"));
+        assert!(!dbg.contains(PRIVATE));
+
+        // The public URL defaults to the publishing URL; the public key is optional.
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_NTFY_URL", "https://ntfy.sh"),
+            ("CANDELA_VAPID_PRIVATE_KEY", PRIVATE),
+        ]);
+        let cfg = load(&vars).unwrap();
+        assert_eq!(
+            cfg.push.ntfy.unwrap().public_url.as_str(),
+            "https://ntfy.sh/"
+        );
+    }
+
+    #[test]
+    fn rejects_bad_push_settings() {
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_NTFY_URL", "ntfy.sh"),
+            ("CANDELA_VAPID_PRIVATE_KEY", "dG9vLXNob3J0"),
+            ("CANDELA_VAPID_SUBJECT", "admin@example.com"),
+            ("CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", "sometimes"),
+        ]);
+        let err = load(&vars).unwrap_err();
+        assert_eq!(err.0.len(), 4, "{err}");
+
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_NTFY_TOKEN", "x"),
+            ("CANDELA_VAPID_PUBLIC_KEY", "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"),
+        ]);
+        let err = load(&vars).unwrap_err();
+        assert_eq!(err.0.len(), 2, "{err}");
+
+        // A public key of another pair.
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_VAPID_PRIVATE_KEY", "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"),
+            ("CANDELA_VAPID_PUBLIC_KEY", "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"),
+        ]);
+        let err = load(&vars).unwrap_err();
+        assert!(err.to_string().contains("does not belong"), "{err}");
     }
 
     #[test]

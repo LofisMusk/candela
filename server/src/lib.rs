@@ -17,6 +17,7 @@ pub mod journal;
 pub mod market;
 pub mod openapi;
 pub mod paper;
+pub mod push;
 pub mod rate_limit;
 pub mod ws;
 
@@ -61,6 +62,8 @@ pub struct AppStateInner {
     pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     /// Passkey ceremonies in flight.
     pub challenges: auth::challenges::Challenges,
+    /// Push notifications (ntfy, Web Push, UnifiedPush, email).
+    pub push: push::Notifier,
 }
 
 impl Deref for AppState {
@@ -110,6 +113,12 @@ impl AppState {
         paper.start();
         let attachments = journal::storage::Store::open(&config.data_dir)?;
         let webauthn = auth::passkeys::relying_party(&config.public_url).map(Arc::new);
+        let push = push::Notifier::new(
+            db.clone(),
+            mailer.clone(),
+            &config,
+            push::NotifierOptions::default(),
+        )?;
         Ok(Self(Arc::new(AppStateInner {
             config,
             db,
@@ -123,6 +132,7 @@ impl AppState {
             drawings: drawings::Notifier::default(),
             webauthn,
             challenges: auth::challenges::Challenges::default(),
+            push,
         })))
     }
 }
@@ -152,6 +162,7 @@ pub fn router(state: AppState) -> Router {
         .merge(paper::router())
         .merge(journal::router(max_attachment))
         .merge(drawings::router())
+        .merge(push::router())
         .route("/ws", get(ws::handler))
         .route("/openapi.json", get(openapi::serve));
     Router::new()

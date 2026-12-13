@@ -642,6 +642,7 @@ dependencies = [
 name = "candela-server"
 version = "0.0.1"
 dependencies = [
+ "aes-gcm",
  "anyhow",
  "argon2",
  "async-trait",
@@ -653,9 +654,12 @@ dependencies = [
  "chacha20poly1305",
  "futures-util",
  "getrandom 0.4.4",
+ "hkdf",
  "http-body-util",
  "jsonwebtoken",
  "lettre",
+ "p256",
+ "reqwest",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -676,6 +680,7 @@ dependencies = [
  "uuid",
  "webauthn-authenticator-rs",
  "webauthn-rs",
+ "wiremock",
 ]
 
 [[package]]

@@ -35,7 +35,7 @@
 │  journal: entries, tags, screenshots (stored on disk or S3-compatible storage)      │
 │  market gateway: provider adapters (candela-market), bar cache, tick fan-out        │
 │  alerts: price alerts + Pine alertcondition()/alert() evaluated on bar close/tick   │
-│  push: ntfy publisher, UnifiedPush (Web Push encrypted) sender, email fallback      │
+│  push: ntfy publisher, Web Push + UnifiedPush sender (RFC 8291), opt-in email       │
 └──────────────┬───────────────────────────────┬──────────────────────────────────────┘
           PostgreSQL                     Alpaca, Binance, Coinbase, Yahoo, ntfy, SMTP
 ```
@@ -68,7 +68,7 @@ The chart crate owns: viewport (time/price scales, zoom, pan, auto-scale, log/pe
 
 ## Data model (server, high level)
 
-`users`, `sessions` (refresh tokens), `passkeys`, `email_tokens`, `provider_credentials` (encrypted with a server key), `watchlists` + `watchlist_items`, `layouts` (JSON chart state per layout), `drawings`, `scripts` (user Pine library, versions), `paper_accounts` (currency, starting balance, commission model, leverage, margin rules), `orders`, `fills`, `positions` (derived/materialised), `journal_entries` + `journal_attachments`, `alerts` + `alert_events`, `push_targets` (ntfy topics, UnifiedPush endpoints + keys), `bars_cache`.
+`users`, `sessions` (refresh tokens), `passkeys`, `email_tokens`, `provider_credentials` (encrypted with a server key), `watchlists` + `watchlist_items`, `layouts` (JSON chart state per layout), `drawings`, `scripts` (user Pine library, versions), `paper_accounts` (currency, starting balance, commission model, leverage, margin rules), `orders`, `fills`, `positions` (derived/materialised), `journal_entries` + `journal_attachments`, `alerts` + `alert_events`, `notification_settings` (channel switches, ntfy topic), `push_subscriptions` (Web Push and UnifiedPush endpoints + keys), `push_vapid_keys`, `bars_cache`.
 
 Schemas are owned by the server workstream; see `server/migrations`.
 

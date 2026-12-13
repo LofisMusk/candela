@@ -9,7 +9,7 @@ use utoipa::{
     },
 };
 
-use crate::{auth, drawings, error, journal, market, paper, ws};
+use crate::{auth, drawings, error, journal, market, paper, push, ws};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -77,6 +77,14 @@ use crate::{auth, drawings, error, journal, market, paper, ws};
         drawings::get_symbol,
         drawings::put_symbol,
         drawings::delete_symbol,
+        push::handlers::get_settings,
+        push::handlers::update_settings,
+        push::handlers::rotate_ntfy_topic,
+        push::handlers::vapid_public_key,
+        push::handlers::list_subscriptions,
+        push::handlers::register_subscription,
+        push::handlers::delete_subscription,
+        push::handlers::send_test,
     ),
     components(schemas(
         error::Problem,
@@ -92,6 +100,7 @@ use crate::{auth, drawings, error, journal, market, paper, ws};
         (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
         (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),
         (name = "drawings", description = "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"),
+        (name = "notifications", description = "Notification channels (ntfy, Web Push, UnifiedPush, email), push subscriptions and test notifications (docs/api-notifications.md)"),
         (name = "meta", description = "Server status"),
     ),
 )]
@@ -149,7 +158,7 @@ mod tests {
             }
         }
         assert_eq!(count, seen.len());
-        assert!(count >= 55, "only {count} operations documented");
+        assert!(count >= 63, "only {count} operations documented");
         // The two that used to collide as `delete`.
         assert_eq!(
             doc["paths"]["/api/v1/journal/entries/{id}"]["delete"]["operationId"],

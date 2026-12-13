@@ -60,23 +60,7 @@ impl SecretBox {
         provider: &str,
         plaintext: &[u8],
     ) -> Result<Sealed, CryptoError> {
-        let mut nonce = [0u8; NONCE_LEN];
-        getrandom::fill(&mut nonce).map_err(|_| CryptoError::Random)?;
-        let aad = associated_data(user, provider);
-        let ciphertext = self
-            .cipher
-            .encrypt(
-                &XNonce::from(nonce),
-                Payload {
-                    msg: plaintext,
-                    aad: &aad,
-                },
-            )
-            .map_err(|_| CryptoError::Encrypt)?;
-        Ok(Sealed {
-            nonce: nonce.to_vec(),
-            ciphertext,
-        })
+        self.seal_with(&associated_data(user, provider), plaintext)
     }
 
     /// Decrypts a value written by [`seal`](Self::seal) for the same row.
@@ -86,18 +70,43 @@ impl SecretBox {
         provider: &str,
         sealed: &Sealed,
     ) -> Result<Vec<u8>, CryptoError> {
+        self.open_with(&associated_data(user, provider), sealed)
+    }
+
+    /// Encrypts `plaintext` bound to `aad` (a fixed, versioned label naming
+    /// what the value is, e.g. `candela/vapid/v1`).
+    pub fn seal_with(&self, aad: &[u8], plaintext: &[u8]) -> Result<Sealed, CryptoError> {
+        let mut nonce = [0u8; NONCE_LEN];
+        getrandom::fill(&mut nonce).map_err(|_| CryptoError::Random)?;
+        let ciphertext = self
+            .cipher
+            .encrypt(
+                &XNonce::from(nonce),
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
+            .map_err(|_| CryptoError::Encrypt)?;
+        Ok(Sealed {
+            nonce: nonce.to_vec(),
+            ciphertext,
+        })
+    }
+
+    /// Decrypts a value written by [`seal_with`](Self::seal_with) with the same `aad`.
+    pub fn open_with(&self, aad: &[u8], sealed: &Sealed) -> Result<Vec<u8>, CryptoError> {
         let nonce: [u8; NONCE_LEN] = sealed
             .nonce
             .as_slice()
             .try_into()
             .map_err(|_| CryptoError::Decrypt)?;
-        let aad = associated_data(user, provider);
         self.cipher
             .decrypt(
                 &XNonce::from(nonce),
                 Payload {
                     msg: &sealed.ciphertext,
-                    aad: &aad,
+                    aad,
                 },
             )
             .map_err(|_| CryptoError::Decrypt)
