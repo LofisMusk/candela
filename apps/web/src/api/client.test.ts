@@ -9,6 +9,7 @@ const USER: User = {
   email: "trader@example.com",
   username: "trader_1",
   email_verified: true,
+  has_password: true,
   created_at: 1765000000000,
 };
 

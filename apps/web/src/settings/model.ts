@@ -1,0 +1,58 @@
+// Pure helpers for the Settings screen (tested in model.test.ts).
+
+export type SectionId = "account" | "security" | "notifications";
+
+export const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
+  { id: "account", label: "Account", hint: "Username, email, sign out" },
+  { id: "security", label: "Security", hint: "Password and passkeys" },
+  { id: "notifications", label: "Notifications", hint: "ntfy, push, email" },
+];
+
+export function sectionId(raw: string | undefined): SectionId | undefined {
+  return SECTIONS.find((s) => s.id === raw)?.id;
+}
+
+export const PASSKEY_NAME_MAX = 64;
+
+/** Client-side check for a passkey name (the server trims and allows 1–64). */
+export function checkPasskeyName(name: string): string | undefined {
+  const n = name.trim();
+  if (!n) return "Enter a name";
+  if ([...n].length > PASSKEY_NAME_MAX) return `At most ${PASSKEY_NAME_MAX} characters`;
+  return undefined;
+}
+
+/** Replaces the item with the same id, or appends it (lists are oldest first). */
+export function upsertById<T extends { id: string }>(list: readonly T[], item: T): T[] {
+  const i = list.findIndex((x) => x.id === item.id);
+  if (i < 0) return [...list, item];
+  const out = list.slice();
+  out[i] = item;
+  return out;
+}
+
+export function withoutId<T extends { id: string }>(list: readonly T[], id: string): T[] {
+  return list.filter((x) => x.id !== id);
+}
+
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/** "13 Dec 2026" in local time. */
+export function formatDate(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", else a date. */
+export function formatAgo(ms: number, now: number): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const days = Math.floor(h / 24);
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return formatDate(ms);
+}

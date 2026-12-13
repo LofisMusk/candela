@@ -8,8 +8,9 @@ import {
   lazy,
   onCleanup,
 } from "solid-js";
-import { auth } from "../api";
+import { A } from "@solidjs/router";
 import { currentUser } from "../auth/session";
+import { signOut } from "../auth/signOut";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import DrawingSheet from "../drawings/DrawingSheet";
@@ -375,10 +376,21 @@ function More(props: {
     <div class="ms-more">
       <section>
         <h2>Account</h2>
-        <div class="ms-row">
-          <span>{currentUser()?.username}</span>
-          <span class="muted">{currentUser()?.email}</span>
-        </div>
+        <A href="/settings" state={{ inApp: true }} class="ms-row ms-link">
+          <span class="ms-account">
+            <span>{currentUser()?.username}</span>
+            <span class="muted">{currentUser()?.email}</span>
+          </span>
+          <Icon name="chev" />
+        </A>
+        <A href="/settings/security" state={{ inApp: true }} class="ms-row ms-link">
+          <span>Security</span>
+          <Icon name="chev" />
+        </A>
+        <A href="/settings/notifications" state={{ inApp: true }} class="ms-row ms-link">
+          <span>Notifications</span>
+          <Icon name="chev" />
+        </A>
       </section>
       <section>
         <h2>Pine</h2>
@@ -442,7 +454,7 @@ function More(props: {
         </section>
       </Show>
       <section>
-        <button type="button" class="ms-row ms-danger" onClick={() => void auth.logout()}>
+        <button type="button" class="ms-row ms-danger" onClick={() => void signOut()}>
           <Icon name="logout" />
           Sign out
         </button>

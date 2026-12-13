@@ -9,6 +9,7 @@ export type TokenResponse = Schemas["TokenResponse"];
 export type Problem = Schemas["Problem"];
 export type FieldError = Schemas["FieldError"];
 export type Accepted = Schemas["Accepted"];
+export type Passkey = Schemas["PasskeyResponse"];
 
 export type HttpMethod = "get" | "put" | "post" | "delete" | "patch";
 
@@ -67,6 +68,11 @@ export type ErrorCode =
   | "quota_exceeded"
   | "version_conflict"
   | "precondition_required"
+  | "challenge_expired"
+  | "passkey_rejected"
+  | "passkey_exists"
+  | "last_credential"
+  | "passkeys_unavailable"
   | "network";
 
 // Market data (docs/api-market.md).
@@ -108,3 +114,11 @@ export type JournalAttachmentUsage = Schemas["JournalAttachmentUsage"];
 export type SymbolDrawings = Schemas["SymbolDrawings"];
 export type DrawingSymbolList = Schemas["SymbolList"];
 export type DrawingSymbolSummary = Schemas["SymbolSummary"];
+
+// Notifications (docs/api-notifications.md).
+export type NotificationSettings = Schemas["NotificationSettings"];
+export type NotificationSettingsUpdate = Schemas["SettingsUpdate"];
+export type PushSubscriptionView = Schemas["SubscriptionView"];
+export type SubscriptionInput = Schemas["SubscriptionInput"];
+export type ChannelReport = Schemas["ChannelReport"];
+export type NotificationChannel = Schemas["Channel"];

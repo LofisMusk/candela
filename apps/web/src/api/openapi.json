@@ -143,6 +143,484 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/auth/passkeys": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "The signed-in account's passkeys, oldest first.",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "description": "Passkeys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PasskeyResponse" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/passkeys/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finish signing in with a passkey; issues the same tokens as `login`.",
+        "description": "Any failed check gives `401 invalid_credentials`, including a signature\ncounter that went backwards (a possibly cloned authenticator).\n`403 email_not_verified` is only returned after the passkey was verified.",
+        "operationId": "finish_passkey_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyLoginRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TokenResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "`challenge_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`email_not_verified`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/login/options": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start signing in with a passkey.",
+        "description": "Without `identifier`: a usernameless (discoverable-credential) ceremony\nwhose options carry `mediation: \"conditional\"` for passkey autofill; drop\n`mediation` for a modal prompt. With `identifier`: the account's\ncredentials are listed in `allowCredentials`. An unknown account (or one\nwithout passkeys) gets stable decoy credential IDs instead of an error, so\nthe answer does not reveal whether an email address has an account.",
+        "operationId": "start_passkey_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyLoginOptionsRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Request options",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyChallenge" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`passkeys_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/register": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finish adding a passkey to the signed-in account.",
+        "operationId": "finish_passkey_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyRegistrationRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Passkey added",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "`challenge_expired` or `passkey_rejected`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`passkey_exists`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` or `limit_reached`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/passkeys/register/options": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start adding a passkey to the signed-in account.",
+        "operationId": "start_passkey_registration",
+        "responses": {
+          "200": {
+            "description": "Creation options",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyChallenge" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`limit_reached` (20 passkeys)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`passkeys_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/passkeys/signup": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finish a passwordless sign-up and email a verification link.",
+        "description": "Answers `202` like `register`, whether or not the email address already\nhas an account (its owner then gets a notice email, and the new passkey is\nnot stored). Sign-in works once the email is verified.",
+        "operationId": "finish_passkey_signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyRegistrationRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Verification email sent (if possible)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Accepted" }
+              }
+            }
+          },
+          "400": {
+            "description": "`challenge_expired` or `passkey_rejected`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`registration_closed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`username_taken` or `passkey_exists`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/signup/options": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start creating an account with a passkey and no password.",
+        "description": "Validates like `register` (`username_taken` is reported here, the email\nis not checked until the finish).",
+        "operationId": "start_passkey_signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeySignupRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Creation options",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyChallenge" }
+              }
+            }
+          },
+          "403": {
+            "description": "`registration_closed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`username_taken`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`passkeys_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/{id}": {
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Delete a passkey. Refused with `409 last_credential` when it is the\naccount's only way to sign in (no password and no other passkey).",
+        "operationId": "delete_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`last_credential`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["auth"],
+        "summary": "Rename a passkey.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RenamePasskeyRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/auth/refresh": {
       "post": {
         "tags": ["auth"],
@@ -1293,6 +1771,296 @@
           }
         },
         "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/ntfy/topic": {
+      "post": {
+        "tags": ["notifications"],
+        "summary": "Replace the ntfy topic with a new random one.",
+        "operationId": "rotate_ntfy_topic",
+        "responses": {
+          "200": {
+            "description": "The settings with the new topic; the old topic gets no more notifications",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/NotificationSettings" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/settings": {
+      "get": {
+        "tags": ["notifications"],
+        "summary": "The caller's notification channels.",
+        "operationId": "get_notification_settings",
+        "responses": {
+          "200": {
+            "description": "Channel settings; creates the user's ntfy topic on first call",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/NotificationSettings" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["notifications"],
+        "summary": "Turn notification channels on or off.",
+        "operationId": "update_notification_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SettingsUpdate" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated settings",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/NotificationSettings" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON or an unknown field",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: email turned on without a verified email address",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/subscriptions": {
+      "get": {
+        "tags": ["notifications"],
+        "summary": "The caller's push subscriptions (devices).",
+        "operationId": "list_push_subscriptions",
+        "responses": {
+          "200": {
+            "description": "Web Push and UnifiedPush subscriptions, oldest first",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["notifications"],
+        "summary": "Register a Web Push or UnifiedPush subscription.",
+        "operationId": "register_push_subscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SubscriptionInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The endpoint was already registered: keys and label updated (it now belongs to the caller)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionView" }
+              }
+            }
+          },
+          "201": {
+            "description": "Registered",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubscriptionView" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (endpoint not a public https URL, bad keys, label too long) or `limit_reached` (50 subscriptions)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/subscriptions/{id}": {
+      "delete": {
+        "tags": ["notifications"],
+        "summary": "Remove a push subscription.",
+        "operationId": "delete_push_subscription",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Subscription id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Removed" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/test": {
+      "post": {
+        "tags": ["notifications"],
+        "summary": "Send a test notification.",
+        "operationId": "send_test_notification",
+        "requestBody": {
+          "description": "Optional; an empty body tests every channel",
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/TestInput" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What happened on each channel",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Report" } }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: 5 tests, then one every 12 s",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/notifications/vapid-public-key": {
+      "get": {
+        "tags": ["notifications"],
+        "summary": "The server's VAPID public key (no authentication needed).",
+        "operationId": "get_vapid_public_key",
+        "responses": {
+          "200": {
+            "description": "The `applicationServerKey` for Web Push subscriptions",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/VapidPublicKey" }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: the stored key cannot be used (see the server log)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/openapi.json": {
@@ -2691,6 +3459,51 @@
           "timeframe": { "type": "string", "example": "60" }
         }
       },
+      "Channel": {
+        "type": "string",
+        "description": "A notification channel.",
+        "enum": ["ntfy", "web_push", "unified_push", "email"]
+      },
+      "ChannelReport": {
+        "type": "object",
+        "description": "The result on one channel.",
+        "required": ["channel", "status", "delivered", "failed", "removed"],
+        "properties": {
+          "channel": { "$ref": "#/components/schemas/Channel" },
+          "delivered": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Targets (devices, topic, address) that accepted the message.",
+            "minimum": 0
+          },
+          "error": {
+            "type": ["string", "null"],
+            "description": "The last error, without endpoints or keys."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Targets that failed after retries.",
+            "minimum": 0
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkipReason",
+                "description": "Set when `status` is `skipped`."
+              },
+              { "type": "null" }
+            ]
+          },
+          "removed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Subscriptions removed because the push service said they are gone.",
+            "minimum": 0
+          },
+          "status": { "$ref": "#/components/schemas/DeliveryStatus" }
+        }
+      },
       "CredentialsInfo": {
         "type": "object",
         "description": "Stored keys, masked. The secret is never returned.",
@@ -2710,6 +3523,11 @@
           }
         }
       },
+      "DeliveryStatus": {
+        "type": "string",
+        "description": "What happened on one channel.",
+        "enum": ["sent", "partial", "failed", "skipped"]
+      },
       "DrawingsInput": {
         "type": "object",
         "description": "The new drawings of a symbol (`PUT`).",
@@ -2726,6 +3544,22 @@
         "type": "object",
         "required": ["email"],
         "properties": { "email": { "type": "string", "example": "trader@example.com" } }
+      },
+      "EmailSettings": {
+        "type": "object",
+        "description": "Email channel settings.",
+        "required": ["enabled", "available"],
+        "properties": {
+          "address": { "type": ["string", "null"] },
+          "available": {
+            "type": "boolean",
+            "description": "Whether the account has a verified email address."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Opt-in; off by default. Email is never used as a fallback."
+          }
+        }
       },
       "FieldError": {
         "type": "object",
@@ -3018,6 +3852,41 @@
             "example": "trader_1"
           },
           "password": { "type": "string" }
+        }
+      },
+      "NotificationSettings": {
+        "type": "object",
+        "description": "The user's notification channels.",
+        "required": ["ntfy", "web_push", "unified_push", "email"],
+        "properties": {
+          "email": { "$ref": "#/components/schemas/EmailSettings" },
+          "ntfy": { "$ref": "#/components/schemas/NtfySettings" },
+          "unified_push": { "$ref": "#/components/schemas/PushChannelSettings" },
+          "web_push": { "$ref": "#/components/schemas/PushChannelSettings" }
+        }
+      },
+      "NtfySettings": {
+        "type": "object",
+        "description": "ntfy channel settings.",
+        "required": ["enabled", "available", "topic"],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether this server has an ntfy server configured."
+          },
+          "enabled": { "type": "boolean" },
+          "server_url": {
+            "type": ["string", "null"],
+            "description": "The ntfy server to add in the ntfy app (`null` when not available)."
+          },
+          "subscribe_url": {
+            "type": ["string", "null"],
+            "description": "`server_url` + `/` + `topic`: subscribe link (also opens the ntfy web app)."
+          },
+          "topic": {
+            "type": "string",
+            "description": "The user's secret topic. Anyone who knows it can read the user's\nnotifications: show it only to the user, offer to rotate it."
+          }
         }
       },
       "PaperAccount": {
@@ -3744,6 +4613,91 @@
         "description": "`gtc` (default) or `day` (expires at the end of the instrument's session,\nsee docs/api-paper.md).",
         "enum": ["gtc", "day"]
       },
+      "PasskeyChallenge": {
+        "type": "object",
+        "description": "A started ceremony. Pass `options.publicKey` to\n`PublicKeyCredential.parseCreationOptionsFromJSON()` /\n`parseRequestOptionsFromJSON()` (or decode its base64url fields yourself),\nthen send the result back with `challenge_id`.",
+        "required": ["challenge_id", "options"],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identifies the ceremony; valid for 5 minutes, single-use."
+          },
+          "options": {
+            "type": "object",
+            "description": "`{ publicKey: … }` (WebAuthn JSON, binary fields base64url). Sign-in\noptions may carry `mediation: \"conditional\"`."
+          }
+        }
+      },
+      "PasskeyLoginOptionsRequest": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": ["string", "null"],
+            "description": "Email or username. Omit for a usernameless (discoverable) sign-in,\nwhich also suits conditional UI (passkey autofill).",
+            "example": "trader_1"
+          }
+        }
+      },
+      "PasskeyLoginRequest": {
+        "type": "object",
+        "required": ["challenge_id", "credential"],
+        "properties": {
+          "challenge_id": { "type": "string", "format": "uuid" },
+          "credential": {
+            "type": "object",
+            "description": "`PublicKeyCredential.toJSON()` of the result of `navigator.credentials.get()`."
+          }
+        }
+      },
+      "PasskeyRegistrationRequest": {
+        "type": "object",
+        "description": "Finishes a registration (adding a passkey or passwordless sign-up).",
+        "required": ["challenge_id", "credential"],
+        "properties": {
+          "challenge_id": { "type": "string", "format": "uuid" },
+          "credential": {
+            "type": "object",
+            "description": "`PublicKeyCredential.toJSON()` of the result of `navigator.credentials.create()`."
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "Label shown in the passkey list, 1–64 characters. Default `Passkey`.",
+            "example": "MacBook"
+          }
+        }
+      },
+      "PasskeyResponse": {
+        "type": "object",
+        "description": "A registered passkey.",
+        "required": ["id", "name", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix epoch milliseconds (UTC)."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "last_used_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Last successful sign-in with it; Unix epoch milliseconds (UTC)."
+          },
+          "name": { "type": "string" }
+        }
+      },
+      "PasskeySignupRequest": {
+        "type": "object",
+        "required": ["email", "username"],
+        "properties": {
+          "email": { "type": "string", "example": "trader@example.com" },
+          "username": {
+            "type": "string",
+            "description": "Same rules as `register`.",
+            "example": "trader_1"
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "Problem document returned for every non-2xx response.",
@@ -3807,6 +4761,23 @@
           }
         }
       },
+      "PushChannelSettings": {
+        "type": "object",
+        "description": "Web Push or UnifiedPush channel settings.",
+        "required": ["enabled", "available", "subscriptions"],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether the server can send (its VAPID keys are usable)."
+          },
+          "enabled": { "type": "boolean" },
+          "subscriptions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Registered devices of this kind."
+          }
+        }
+      },
       "Quote": {
         "type": "object",
         "description": "Top of the order book.",
@@ -3851,6 +4822,28 @@
           }
         }
       },
+      "RenamePasskeyRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1–64 characters.",
+            "example": "iPhone"
+          }
+        }
+      },
+      "Report": {
+        "type": "object",
+        "description": "The result of [`Notifier::send`], one entry per requested channel.",
+        "required": ["channels"],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ChannelReport" }
+          }
+        }
+      },
       "ResetPasswordRequest": {
         "type": "object",
         "required": ["token", "password"],
@@ -3883,6 +4876,94 @@
           "secret": {
             "type": "string",
             "description": "API secret (Alpaca: `APCA-API-SECRET-KEY`)."
+          }
+        }
+      },
+      "SettingsUpdate": {
+        "type": "object",
+        "description": "Turn channels on or off; absent fields stay as they are.",
+        "properties": {
+          "email": {
+            "type": ["boolean", "null"],
+            "description": "Needs a verified email address."
+          },
+          "ntfy": { "type": ["boolean", "null"] },
+          "unified_push": { "type": ["boolean", "null"] },
+          "web_push": { "type": ["boolean", "null"] }
+        },
+        "additionalProperties": false
+      },
+      "SkipReason": {
+        "type": "string",
+        "description": "Why a channel was skipped.",
+        "enum": ["disabled", "not_configured", "no_target", "rate_limited"]
+      },
+      "SubscriptionInput": {
+        "type": "object",
+        "description": "A push subscription to register. Extra fields of `PushSubscription.toJSON()`\n(`expirationTime`) are ignored.",
+        "required": ["kind", "endpoint", "keys"],
+        "properties": {
+          "endpoint": { "type": "string", "description": "The push endpoint (https)." },
+          "keys": { "$ref": "#/components/schemas/SubscriptionKeys" },
+          "kind": { "$ref": "#/components/schemas/SubscriptionKind" },
+          "label": {
+            "type": ["string", "null"],
+            "description": "Device name shown in settings, at most 100 characters."
+          }
+        }
+      },
+      "SubscriptionKeys": {
+        "type": "object",
+        "description": "A subscription's keys, as in `PushSubscription.toJSON()`.",
+        "required": ["p256dh", "auth"],
+        "properties": {
+          "auth": {
+            "type": "string",
+            "description": "base64url authentication secret (16 bytes)."
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "base64url P-256 public key (65 bytes uncompressed)."
+          }
+        }
+      },
+      "SubscriptionKind": {
+        "type": "string",
+        "description": "Who registered a push subscription.",
+        "enum": ["web_push", "unified_push"]
+      },
+      "SubscriptionList": {
+        "type": "object",
+        "required": ["subscriptions"],
+        "properties": {
+          "subscriptions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SubscriptionView" }
+          }
+        }
+      },
+      "SubscriptionView": {
+        "type": "object",
+        "description": "A registered push subscription.",
+        "required": ["id", "kind", "push_service", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix ms."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "kind": { "$ref": "#/components/schemas/SubscriptionKind" },
+          "label": { "type": ["string", "null"] },
+          "last_success_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Unix ms of the last accepted message."
+          },
+          "push_service": {
+            "type": "string",
+            "description": "Origin of the push service (the endpoint's path is never returned).",
+            "example": "https://fcm.googleapis.com"
           }
         }
       },
@@ -3983,6 +5064,17 @@
           "version": { "type": "integer", "format": "int64" }
         }
       },
+      "TestInput": {
+        "type": "object",
+        "description": "Which channels to test.",
+        "properties": {
+          "channels": {
+            "type": ["array", "null"],
+            "items": { "$ref": "#/components/schemas/Channel" },
+            "description": "Default: every channel."
+          }
+        }
+      },
       "Tick": {
         "type": "object",
         "description": "A trade print.",
@@ -4041,7 +5133,14 @@
       "UserResponse": {
         "type": "object",
         "description": "The signed-in user.",
-        "required": ["id", "email", "username", "email_verified", "created_at"],
+        "required": [
+          "id",
+          "email",
+          "username",
+          "email_verified",
+          "has_password",
+          "created_at"
+        ],
         "properties": {
           "created_at": {
             "type": "integer",
@@ -4050,8 +5149,24 @@
           },
           "email": { "type": "string" },
           "email_verified": { "type": "boolean" },
+          "has_password": {
+            "type": "boolean",
+            "description": "`false` for passwordless accounts (passkeys only); they can set one\nthrough the reset-password email."
+          },
           "id": { "type": "string", "format": "uuid" },
           "username": { "type": "string" }
+        }
+      },
+      "VapidPublicKey": {
+        "type": "object",
+        "description": "The server's VAPID public key.",
+        "required": ["public_key"],
+        "properties": {
+          "public_key": {
+            "type": "string",
+            "description": "Unpadded base64url of the uncompressed P-256 point: pass it (decoded)\nas `applicationServerKey` to `PushManager.subscribe`.",
+            "example": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+          }
         }
       }
     },
@@ -4076,6 +5191,10 @@
     {
       "name": "drawings",
       "description": "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"
+    },
+    {
+      "name": "notifications",
+      "description": "Notification channels (ntfy, Web Push, UnifiedPush, email), push subscriptions and test notifications (docs/api-notifications.md)"
     },
     { "name": "meta", "description": "Server status" }
   ]

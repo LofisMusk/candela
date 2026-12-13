@@ -75,6 +75,168 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/auth/passkeys": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The signed-in account's passkeys, oldest first. */
+    get: operations["list_passkeys"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/login": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Finish signing in with a passkey; issues the same tokens as `login`.
+     * @description Any failed check gives `401 invalid_credentials`, including a signature
+     *     counter that went backwards (a possibly cloned authenticator).
+     *     `403 email_not_verified` is only returned after the passkey was verified.
+     */
+    post: operations["finish_passkey_login"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/login/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start signing in with a passkey.
+     * @description Without `identifier`: a usernameless (discoverable-credential) ceremony
+     *     whose options carry `mediation: "conditional"` for passkey autofill; drop
+     *     `mediation` for a modal prompt. With `identifier`: the account's
+     *     credentials are listed in `allowCredentials`. An unknown account (or one
+     *     without passkeys) gets stable decoy credential IDs instead of an error, so
+     *     the answer does not reveal whether an email address has an account.
+     */
+    post: operations["start_passkey_login"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/register": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Finish adding a passkey to the signed-in account. */
+    post: operations["finish_passkey_registration"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/register/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start adding a passkey to the signed-in account. */
+    post: operations["start_passkey_registration"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/signup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Finish a passwordless sign-up and email a verification link.
+     * @description Answers `202` like `register`, whether or not the email address already
+     *     has an account (its owner then gets a notice email, and the new passkey is
+     *     not stored). Sign-in works once the email is verified.
+     */
+    post: operations["finish_passkey_signup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/signup/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start creating an account with a passkey and no password.
+     * @description Validates like `register` (`username_taken` is reported here, the email
+     *     is not checked until the finish).
+     */
+    post: operations["start_passkey_signup"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a passkey. Refused with `409 last_credential` when it is the
+     *     account's only way to sign in (no password and no other passkey).
+     */
+    delete: operations["delete_passkey"];
+    options?: never;
+    head?: never;
+    /** Rename a passkey. */
+    patch: operations["rename_passkey"];
+    trace?: never;
+  };
   "/api/v1/auth/refresh": {
     parameters: {
       query?: never;
@@ -324,6 +486,110 @@ export interface paths {
     post?: never;
     /** Delete an attachment and its file. */
     delete: operations["delete_journal_attachment"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notifications/ntfy/topic": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Replace the ntfy topic with a new random one. */
+    post: operations["rotate_ntfy_topic"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notifications/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's notification channels. */
+    get: operations["get_notification_settings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Turn notification channels on or off. */
+    patch: operations["update_notification_settings"];
+    trace?: never;
+  };
+  "/api/v1/notifications/subscriptions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The caller's push subscriptions (devices). */
+    get: operations["list_push_subscriptions"];
+    put?: never;
+    /** Register a Web Push or UnifiedPush subscription. */
+    post: operations["register_push_subscription"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notifications/subscriptions/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove a push subscription. */
+    delete: operations["delete_push_subscription"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notifications/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Send a test notification. */
+    post: operations["send_test_notification"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/notifications/vapid-public-key": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The server's VAPID public key (no authentication needed). */
+    get: operations["get_vapid_public_key"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -736,6 +1002,34 @@ export interface components {
       /** @example 60 */
       timeframe: string;
     };
+    /**
+     * @description A notification channel.
+     * @enum {string}
+     */
+    Channel: "ntfy" | "web_push" | "unified_push" | "email";
+    /** @description The result on one channel. */
+    ChannelReport: {
+      channel: components["schemas"]["Channel"];
+      /**
+       * Format: int32
+       * @description Targets (devices, topic, address) that accepted the message.
+       */
+      delivered: number;
+      /** @description The last error, without endpoints or keys. */
+      error?: string | null;
+      /**
+       * Format: int32
+       * @description Targets that failed after retries.
+       */
+      failed: number;
+      reason?: components["schemas"]["SkipReason"] | null;
+      /**
+       * Format: int32
+       * @description Subscriptions removed because the push service said they are gone.
+       */
+      removed: number;
+      status: components["schemas"]["DeliveryStatus"];
+    };
     /** @description Stored keys, masked. The secret is never returned. */
     CredentialsInfo: {
       environment: components["schemas"]["KeyEnvironment"];
@@ -752,6 +1046,11 @@ export interface components {
        */
       updated_at: number;
     };
+    /**
+     * @description What happened on one channel.
+     * @enum {string}
+     */
+    DeliveryStatus: "sent" | "partial" | "failed" | "skipped";
     /** @description The new drawings of a symbol (`PUT`). */
     DrawingsInput: {
       /** @description Up to 1000 drawing objects with unique ids, at most 512 KiB as compact JSON. */
@@ -760,6 +1059,14 @@ export interface components {
     EmailRequest: {
       /** @example trader@example.com */
       email: string;
+    };
+    /** @description Email channel settings. */
+    EmailSettings: {
+      address?: string | null;
+      /** @description Whether the account has a verified email address. */
+      available: boolean;
+      /** @description Opt-in; off by default. Email is never used as a fallback. */
+      enabled: boolean;
     };
     /** @description One invalid request field. */
     FieldError: {
@@ -977,6 +1284,28 @@ export interface components {
        */
       identifier: string;
       password: string;
+    };
+    /** @description The user's notification channels. */
+    NotificationSettings: {
+      email: components["schemas"]["EmailSettings"];
+      ntfy: components["schemas"]["NtfySettings"];
+      unified_push: components["schemas"]["PushChannelSettings"];
+      web_push: components["schemas"]["PushChannelSettings"];
+    };
+    /** @description ntfy channel settings. */
+    NtfySettings: {
+      /** @description Whether this server has an ntfy server configured. */
+      available: boolean;
+      enabled: boolean;
+      /** @description The ntfy server to add in the ntfy app (`null` when not available). */
+      server_url?: string | null;
+      /** @description `server_url` + `/` + `topic`: subscribe link (also opens the ntfy web app). */
+      subscribe_url?: string | null;
+      /**
+       * @description The user's secret topic. Anyone who knows it can read the user's
+       *     notifications: show it only to the user, offer to rotate it.
+       */
+      topic: string;
     };
     /** @description A paper account with its current state. */
     PaperAccount: {
@@ -1451,6 +1780,75 @@ export interface components {
      */
     PaperTimeInForce: "gtc" | "day";
     /**
+     * @description A started ceremony. Pass `options.publicKey` to
+     *     `PublicKeyCredential.parseCreationOptionsFromJSON()` /
+     *     `parseRequestOptionsFromJSON()` (or decode its base64url fields yourself),
+     *     then send the result back with `challenge_id`.
+     */
+    PasskeyChallenge: {
+      /**
+       * Format: uuid
+       * @description Identifies the ceremony; valid for 5 minutes, single-use.
+       */
+      challenge_id: string;
+      /**
+       * @description `{ publicKey: … }` (WebAuthn JSON, binary fields base64url). Sign-in
+       *     options may carry `mediation: "conditional"`.
+       */
+      options: Record<string, never>;
+    };
+    PasskeyLoginOptionsRequest: {
+      /**
+       * @description Email or username. Omit for a usernameless (discoverable) sign-in,
+       *     which also suits conditional UI (passkey autofill).
+       * @example trader_1
+       */
+      identifier?: string | null;
+    };
+    PasskeyLoginRequest: {
+      /** Format: uuid */
+      challenge_id: string;
+      /** @description `PublicKeyCredential.toJSON()` of the result of `navigator.credentials.get()`. */
+      credential: Record<string, never>;
+    };
+    /** @description Finishes a registration (adding a passkey or passwordless sign-up). */
+    PasskeyRegistrationRequest: {
+      /** Format: uuid */
+      challenge_id: string;
+      /** @description `PublicKeyCredential.toJSON()` of the result of `navigator.credentials.create()`. */
+      credential: Record<string, never>;
+      /**
+       * @description Label shown in the passkey list, 1–64 characters. Default `Passkey`.
+       * @example MacBook
+       */
+      name?: string | null;
+    };
+    /** @description A registered passkey. */
+    PasskeyResponse: {
+      /**
+       * Format: int64
+       * @description Unix epoch milliseconds (UTC).
+       */
+      created_at: number;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int64
+       * @description Last successful sign-in with it; Unix epoch milliseconds (UTC).
+       */
+      last_used_at?: number | null;
+      name: string;
+    };
+    PasskeySignupRequest: {
+      /** @example trader@example.com */
+      email: string;
+      /**
+       * @description Same rules as `register`.
+       * @example trader_1
+       */
+      username: string;
+    };
+    /**
      * @description Problem document returned for every non-2xx response.
      * @example {
      *       "code": "invalid_credentials",
@@ -1488,6 +1886,17 @@ export interface components {
       name: string;
       /** @description Data needs the user's own keys (without them, `ALPACA:` symbols fall back to Yahoo). */
       requires_keys: boolean;
+    };
+    /** @description Web Push or UnifiedPush channel settings. */
+    PushChannelSettings: {
+      /** @description Whether the server can send (its VAPID keys are usable). */
+      available: boolean;
+      enabled: boolean;
+      /**
+       * Format: int64
+       * @description Registered devices of this kind.
+       */
+      subscriptions: number;
     };
     /** @description Top of the order book. */
     Quote: {
@@ -1529,6 +1938,17 @@ export interface components {
        */
       username: string;
     };
+    RenamePasskeyRequest: {
+      /**
+       * @description 1–64 characters.
+       * @example iPhone
+       */
+      name: string;
+    };
+    /** @description The result of [`Notifier::send`], one entry per requested channel. */
+    Report: {
+      channels: components["schemas"]["ChannelReport"][];
+    };
     ResetPasswordRequest: {
       /** @description The new password, 8–256 characters. */
       password: string;
@@ -1542,6 +1962,68 @@ export interface components {
       key_id: string;
       /** @description API secret (Alpaca: `APCA-API-SECRET-KEY`). */
       secret: string;
+    };
+    /** @description Turn channels on or off; absent fields stay as they are. */
+    SettingsUpdate: {
+      /** @description Needs a verified email address. */
+      email?: boolean | null;
+      ntfy?: boolean | null;
+      unified_push?: boolean | null;
+      web_push?: boolean | null;
+    };
+    /**
+     * @description Why a channel was skipped.
+     * @enum {string}
+     */
+    SkipReason: "disabled" | "not_configured" | "no_target" | "rate_limited";
+    /**
+     * @description A push subscription to register. Extra fields of `PushSubscription.toJSON()`
+     *     (`expirationTime`) are ignored.
+     */
+    SubscriptionInput: {
+      /** @description The push endpoint (https). */
+      endpoint: string;
+      keys: components["schemas"]["SubscriptionKeys"];
+      kind: components["schemas"]["SubscriptionKind"];
+      /** @description Device name shown in settings, at most 100 characters. */
+      label?: string | null;
+    };
+    /** @description A subscription's keys, as in `PushSubscription.toJSON()`. */
+    SubscriptionKeys: {
+      /** @description base64url authentication secret (16 bytes). */
+      auth: string;
+      /** @description base64url P-256 public key (65 bytes uncompressed). */
+      p256dh: string;
+    };
+    /**
+     * @description Who registered a push subscription.
+     * @enum {string}
+     */
+    SubscriptionKind: "web_push" | "unified_push";
+    SubscriptionList: {
+      subscriptions: components["schemas"]["SubscriptionView"][];
+    };
+    /** @description A registered push subscription. */
+    SubscriptionView: {
+      /**
+       * Format: int64
+       * @description Unix ms.
+       */
+      created_at: number;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["SubscriptionKind"];
+      label?: string | null;
+      /**
+       * Format: int64
+       * @description Unix ms of the last accepted message.
+       */
+      last_success_at?: number | null;
+      /**
+       * @description Origin of the push service (the endpoint's path is never returned).
+       * @example https://fcm.googleapis.com
+       */
+      push_service: string;
     };
     /** @description The drawings of one symbol. */
     SymbolDrawings: {
@@ -1625,6 +2107,11 @@ export interface components {
       /** Format: int64 */
       version: number;
     };
+    /** @description Which channels to test. */
+    TestInput: {
+      /** @description Default: every channel. */
+      channels?: components["schemas"]["Channel"][] | null;
+    };
     /** @description A trade print. */
     Tick: {
       /** Format: double */
@@ -1670,9 +2157,23 @@ export interface components {
       created_at: number;
       email: string;
       email_verified: boolean;
+      /**
+       * @description `false` for passwordless accounts (passkeys only); they can set one
+       *     through the reset-password email.
+       */
+      has_password: boolean;
       /** Format: uuid */
       id: string;
       username: string;
+    };
+    /** @description The server's VAPID public key. */
+    VapidPublicKey: {
+      /**
+       * @description Unpadded base64url of the uncompressed P-256 point: pass it (decoded)
+       *     as `applicationServerKey` to `PushManager.subscribe`.
+       * @example BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8
+       */
+      public_key: string;
     };
   };
   responses: never;
@@ -1818,6 +2319,502 @@ export interface operations {
       };
       /** @description `unauthorized` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_passkeys: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Passkeys */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyResponse"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  finish_passkey_login: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyLoginRequest"];
+      };
+    };
+    responses: {
+      /** @description Signed in */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TokenResponse"];
+        };
+      };
+      /** @description `challenge_expired` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `invalid_credentials` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `email_not_verified` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  start_passkey_login: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyLoginOptionsRequest"];
+      };
+    };
+    responses: {
+      /** @description Request options */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyChallenge"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `passkeys_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  finish_passkey_registration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyRegistrationRequest"];
+      };
+    };
+    responses: {
+      /** @description Passkey added */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyResponse"];
+        };
+      };
+      /** @description `challenge_expired` or `passkey_rejected` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `passkey_exists` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` or `limit_reached` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  start_passkey_registration: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Creation options */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyChallenge"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `limit_reached` (20 passkeys) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `passkeys_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  finish_passkey_signup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyRegistrationRequest"];
+      };
+    };
+    responses: {
+      /** @description Verification email sent (if possible) */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Accepted"];
+        };
+      };
+      /** @description `challenge_expired` or `passkey_rejected` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `registration_closed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `username_taken` or `passkey_exists` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  start_passkey_signup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeySignupRequest"];
+      };
+    };
+    responses: {
+      /** @description Creation options */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyChallenge"];
+        };
+      };
+      /** @description `registration_closed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `username_taken` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `passkeys_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_passkey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Passkey id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `last_credential` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  rename_passkey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Passkey id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RenamePasskeyRequest"];
+      };
+    };
+    responses: {
+      /** @description Renamed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyResponse"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -2915,6 +3912,324 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  rotate_ntfy_topic: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The settings with the new topic; the old topic gets no more notifications */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotificationSettings"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_notification_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Channel settings; creates the user's ntfy topic on first call */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotificationSettings"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  update_notification_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsUpdate"];
+      };
+    };
+    responses: {
+      /** @description The updated settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NotificationSettings"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON or an unknown field */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: email turned on without a verified email address */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_push_subscriptions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Web Push and UnifiedPush subscriptions, oldest first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubscriptionList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  register_push_subscription: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubscriptionInput"];
+      };
+    };
+    responses: {
+      /** @description The endpoint was already registered: keys and label updated (it now belongs to the caller) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubscriptionView"];
+        };
+      };
+      /** @description Registered */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubscriptionView"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (endpoint not a public https URL, bad keys, label too long) or `limit_reached` (50 subscriptions) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_push_subscription: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Subscription id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  send_test_notification: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Optional; an empty body tests every channel */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TestInput"];
+      };
+    };
+    responses: {
+      /** @description What happened on each channel */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Report"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited`: 5 tests, then one every 12 s */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_vapid_public_key: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The `applicationServerKey` for Web Push subscriptions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VapidPublicKey"];
+        };
+      };
+      /** @description `internal`: the stored key cannot be used (see the server log) */
+      500: {
         headers: {
           [name: string]: unknown;
         };

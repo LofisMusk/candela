@@ -1,4 +1,5 @@
 import { Navigate, Route, Router } from "@solidjs/router";
+import { lazy } from "solid-js";
 import RequireAuth from "./auth/RequireAuth";
 import LayoutSwitch from "./layout/LayoutSwitch";
 import ForgotPassword from "./routes/ForgotPassword";
@@ -7,7 +8,10 @@ import Register from "./routes/Register";
 import ResendVerification from "./routes/ResendVerification";
 import ResetPassword from "./routes/ResetPassword";
 import VerifyEmail from "./routes/VerifyEmail";
+import PushBridge from "./notifications/PushBridge";
 import { PwaToasts } from "./pwa";
+
+const Settings = lazy(() => import("./settings/Settings"));
 
 export default function App() {
   return (
@@ -16,6 +20,7 @@ export default function App() {
         <>
           {props.children}
           <PwaToasts />
+          <PushBridge />
         </>
       )}
     >
@@ -28,7 +33,11 @@ export default function App() {
       <Route path="/reset-password" component={ResetPassword} />
       {/* Everything else needs a session. */}
       <Route component={RequireAuth}>
-        <Route path="/" component={LayoutSwitch} />
+        {/* Settings render over the shell, which stays mounted (chart, tabs). */}
+        <Route path="/" component={LayoutSwitch}>
+          <Route path="/" />
+          <Route path="/settings/:section?" component={Settings} />
+        </Route>
       </Route>
       <Route path="*" component={() => <Navigate href="/" />} />
     </Router>

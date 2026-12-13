@@ -9,6 +9,15 @@
 //   not go through service workers.
 // - A new version waits until the page asks it to take over (the "New version
 //   available" prompt), so a running session is never swapped underneath.
+// - Web Push: `push` shows the notification; a click focuses an open window
+//   and routes it to the notification's `url` (or opens a new one).
+import {
+  OPEN_URL,
+  PUSH_SUBSCRIPTION_CHANGED,
+  inAppPath,
+  notificationTarget,
+  parsePushPayload,
+} from "./push";
 import { SHELL_URL, cacheName, routeRequest, staleCaches } from "./routing";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -81,3 +90,71 @@ function offlinePage() {
     { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
   );
 }
+
+// ---------- Web Push ----------
+
+self.addEventListener("push", (event) => {
+  let data: unknown = null;
+  try {
+    data = event.data?.json();
+  } catch {
+    data = event.data?.text() ?? null;
+  }
+  const p = parsePushPayload(data);
+  const options: NotificationOptions = {
+    body: p.body,
+    icon: "/icons/icon-192.png",
+    data: { url: notificationTarget(p.url, self.location.origin) },
+  };
+  if (p.tag) options.tag = p.tag;
+  event.waitUntil(self.registration.showNotification(p.title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data as { url?: unknown } | null;
+  const target = notificationTarget(data?.url, self.location.origin);
+  event.waitUntil(
+    (async () => {
+      const path = inAppPath(target, self.location.origin);
+      if (path !== null) {
+        const windows = await self.clients.matchAll({
+          type: "window",
+          includeUncontrolled: true,
+        });
+        const win = windows.find((c) => new URL(c.url).origin === self.location.origin);
+        if (win) {
+          // The page routes in place, keeping its state (chart, session).
+          await win.focus();
+          win.postMessage({ type: OPEN_URL, url: path });
+          return;
+        }
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
+});
+
+// The push service replaced the subscription. Subscribe again with the same
+// key and tell open pages to register it; the worker has no session token, so
+// otherwise the page does it on its next start.
+self.addEventListener("pushsubscriptionchange", (event: Event) => {
+  const e = event as ExtendableEvent & { oldSubscription?: PushSubscription | null };
+  e.waitUntil(
+    (async () => {
+      const key = e.oldSubscription?.options.applicationServerKey;
+      if (key) {
+        try {
+          await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: key,
+          });
+        } catch {
+          // The page subscribes again on its next start.
+        }
+      }
+      for (const c of await self.clients.matchAll({ type: "window" }))
+        c.postMessage({ type: PUSH_SUBSCRIPTION_CHANGED });
+    })(),
+  );
+});
