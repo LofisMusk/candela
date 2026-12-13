@@ -169,6 +169,8 @@
 .st-mono {
   font-family: var(--font-mono);
   font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .st-row-actions {
@@ -388,7 +390,11 @@
 
 .st-mobile .st-topic {
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
+}
+
+.st-mobile .st-qr {
+  align-self: center;
 }
 
 a.pd-btn.st-btn-link {
@@ -423,4 +429,9 @@ a.pd-btn.st-btn-link {
 
 .st-ok {
   color: var(--c-up);
+}
+
+/* Drill-in rows: the shared chevron points right. */
+.st-link > .icon {
+  transform: rotate(-90deg);
 }

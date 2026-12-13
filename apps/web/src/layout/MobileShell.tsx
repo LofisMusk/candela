@@ -376,18 +376,18 @@ function More(props: {
     <div class="ms-more">
       <section>
         <h2>Account</h2>
-        <A href="/settings" class="ms-row ms-link">
+        <A href="/settings" state={{ inApp: true }} class="ms-row ms-link">
           <span class="ms-account">
             <span>{currentUser()?.username}</span>
             <span class="muted">{currentUser()?.email}</span>
           </span>
           <Icon name="chev" />
         </A>
-        <A href="/settings/security" class="ms-row ms-link">
+        <A href="/settings/security" state={{ inApp: true }} class="ms-row ms-link">
           <span>Security</span>
           <Icon name="chev" />
         </A>
-        <A href="/settings/notifications" class="ms-row ms-link">
+        <A href="/settings/notifications" state={{ inApp: true }} class="ms-row ms-link">
           <span>Notifications</span>
           <Icon name="chev" />
         </A>

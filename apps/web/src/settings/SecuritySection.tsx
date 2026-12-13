@@ -213,6 +213,9 @@ function PasskeysGroup(props: { touch: boolean }) {
           </p>
         </Show>
         <div class="st-group">
+          <Show when={list() === null && !loadError()}>
+            <div class="st-row muted">Loading…</div>
+          </Show>
           <Show when={list()?.length === 0}>
             <div class="st-row muted">No passkeys yet.</div>
           </Show>

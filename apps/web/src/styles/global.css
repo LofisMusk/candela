@@ -56,3 +56,8 @@ a:focus-visible {
     animation: none !important;
   }
 }
+
+/* LayoutSwitch's wrapper must not affect the shells' layout. */
+.ls-shell {
+  display: contents;
+}

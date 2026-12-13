@@ -3,7 +3,7 @@
 // on phones, to the More tab).
 // - Desktop: a page over the whole window with a section list on the left.
 // - Phones: a grouped list of sections; each opens as its own screen.
-import { A, useNavigate, useParams } from "@solidjs/router";
+import { A, useLocation, useNavigate, useParams } from "@solidjs/router";
 import {
   createEffect,
   For,
@@ -25,6 +25,7 @@ const NotificationsSection = lazy(() => import("./NotificationsSection"));
 
 export default function Settings() {
   const params = useParams<{ section?: string }>();
+  const location = useLocation<{ inApp?: boolean } | undefined>();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const section = () => sectionId(params.section);
@@ -104,7 +105,13 @@ export default function Settings() {
             type="button"
             class="st-back"
             aria-label="Back"
-            onClick={() => (section() ? navigate("/settings") : close())}
+            onClick={() => {
+              // Opened from inside the app (More, or the list): go back there.
+              // A deep link has no such entry: go to the parent instead.
+              if (location.state?.inApp) navigate(-1);
+              else if (section()) navigate("/settings");
+              else close();
+            }}
           >
             <Icon name="back" size={22} />
           </button>
@@ -117,7 +124,11 @@ export default function Settings() {
               <div class="st-group">
                 <For each={SECTIONS}>
                   {(s) => (
-                    <A href={`/settings/${s.id}`} class="st-row st-link">
+                    <A
+                      href={`/settings/${s.id}`}
+                      state={{ inApp: true }}
+                      class="st-row st-link"
+                    >
                       <span class="st-row-main">
                         <span>{s.label}</span>
                         <span class="muted">{s.hint}</span>

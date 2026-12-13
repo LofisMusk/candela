@@ -290,3 +290,7 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+.ms-link > .icon {
+  transform: rotate(-90deg);
+}

@@ -29,6 +29,19 @@ function retryAutofill(err: unknown): boolean {
   );
 }
 
+/**
+ * Autofill runs in the background; only report what follows a passkey the
+ * user picked (not a server without passkeys, the network or an expiry).
+ */
+function reportAutofill(err: unknown): boolean {
+  return (
+    isApiError(err, "invalid_credentials") ||
+    isApiError(err, "passkey_rejected") ||
+    isApiError(err, "email_not_verified") ||
+    isApiError(err, "rate_limited")
+  );
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const [params] = useSearchParams<{ next: string }>();
@@ -62,7 +75,7 @@ export default function Login() {
     signInWithPasskey({ conditional: true, signal: ctrl.signal }).catch((err) => {
       if (ctrl.signal.aborted) return;
       clearTimeout(renew);
-      showPasskeyError(err);
+      if (reportAutofill(err)) showPasskeyError(err);
       if (retryAutofill(err)) renew = setTimeout(startAutofill, 1000);
     });
   };

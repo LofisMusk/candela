@@ -315,6 +315,8 @@ function WebPushGroup(props: {
   onDevices: (d: PushSubscriptionView[]) => void;
 }) {
   const capability = pushCapability(readPushEnv());
+  const blocked = () =>
+    capability === "supported" && !on() && Notification.permission === "denied";
   const [prep, setPrep] = createSignal<PreparedPush | null>(null);
   const [prepError, setPrepError] = createSignal<string | null>(null);
   const [hasSub, setHasSub] = createSignal(false);
@@ -395,6 +397,8 @@ function WebPushGroup(props: {
       case "unsupported":
         return "This browser does not support push notifications. Use ntfy instead.";
       default:
+        if (blocked())
+          return "Notifications are blocked for this site. Allow them in the browser's site settings, then reload.";
         return prepError();
     }
   };
@@ -427,7 +431,11 @@ function WebPushGroup(props: {
                     : "Off. Your browser will ask for permission.")}
               </span>
             </span>
-            <Show when={!props.touch && capability === "supported" && !prepError()}>
+            <Show
+              when={
+                !props.touch && capability === "supported" && !prepError() && !blocked()
+              }
+            >
               <button
                 type="button"
                 class="pd-btn"
@@ -439,7 +447,9 @@ function WebPushGroup(props: {
               </button>
             </Show>
           </div>
-          <Show when={props.touch && capability === "supported" && !prepError()}>
+          <Show
+            when={props.touch && capability === "supported" && !prepError() && !blocked()}
+          >
             <button
               type="button"
               class="st-row st-link st-accent"
