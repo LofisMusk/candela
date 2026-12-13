@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH a AS (\n                 UPDATE alerts\n                 SET trigger_count = trigger_count + 1, last_triggered_at = $3,\n                     state = CASE WHEN $4 THEN 'triggered' ELSE state END,\n                     updated_at = CASE WHEN $4 THEN now() ELSE updated_at END\n                 WHERE id = $1 AND revision = $2 AND state = 'active'\n                 RETURNING id, user_id)\n               INSERT INTO alert_triggers (alert_id, user_id, fired_at, bar_time, price, message)\n               SELECT id, user_id, $3, $5, $6, $7 FROM a\n               RETURNING id, fired_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "alert_triggers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "fired_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "alert_triggers",
+            "name": "fired_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Timestamptz",
+        "Bool",
+        "Int8",
+        "Float8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d4e5005feca841ea297f1e0c772f89b70536d156f0d1ebd2333a36d4612e1d05"
+}

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bar_time, fired_at FROM alert_triggers\n             WHERE alert_id = $1 ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bar_time",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "alert_triggers",
+            "name": "bar_time"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "fired_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "alert_triggers",
+            "name": "fired_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bf89282303af7a6b2e6009fe5762d67c97bdb745c587e5e7f78431cbb335ec53"
+}

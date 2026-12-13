@@ -27,7 +27,7 @@ use axum::{
     routing::{get, put},
 };
 use candela_market::{HistoryRequest, Provider};
-use candela_model::{Bar, Symbol, Timeframe, TimestampMs};
+use candela_model::{Bar, BarAligner, Instrument, Symbol, Timeframe, TimestampMs};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -37,6 +37,7 @@ use self::{
     cache::Span,
     crypto::SecretBox,
     hub::{Hub, HubConfig, Owner},
+    live::{LiveBars, Seed, SeedKind},
     providers::{ALPACA, BINANCE, COINBASE, ProviderFactory, YAHOO},
 };
 use crate::{
@@ -294,6 +295,49 @@ impl Gateway {
         let excess = out.len().saturating_sub(limit);
         out.drain(..excess);
         Ok(out)
+    }
+}
+
+impl Gateway {
+    /// History that lets a new live aggregator start mid-bar (see [`live`]):
+    /// call after [`hub::Subscription::add_timeframe`] returned `true`.
+    /// Failures give [`Seed::None`].
+    pub async fn seed(
+        &self,
+        db: &PgPool,
+        resolved: &Resolved,
+        instrument: &Instrument,
+        timeframe: Timeframe,
+    ) -> Seed {
+        let now = now_ms();
+        let fetch = |tf: Timeframe, span: Span| async move {
+            match self.history(db, resolved, tf, span, now).await {
+                Ok(bars) => Some(bars),
+                Err(err) => {
+                    tracing::debug!(error = %err, "no seed history for live bars");
+                    None
+                }
+            }
+        };
+        match LiveBars::seed_kind(timeframe) {
+            SeedKind::None => Seed::None,
+            SeedKind::Minutes => {
+                let Some(start) = BarAligner::for_instrument(timeframe, instrument).bar_time(now)
+                else {
+                    return Seed::None;
+                };
+                fetch(Timeframe::Minutes(1), Span::new(start, now + 1))
+                    .await
+                    .map_or(Seed::None, Seed::Minutes)
+            }
+            SeedKind::Forming => {
+                let from: TimestampMs = now - 2 * cache::max_bar_len(timeframe);
+                fetch(timeframe, Span::new(from, now + 1))
+                    .await
+                    .and_then(|bars| bars.last().copied())
+                    .map_or(Seed::None, Seed::Forming)
+            }
+        }
     }
 }
 
