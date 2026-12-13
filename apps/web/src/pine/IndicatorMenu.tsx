@@ -1,6 +1,7 @@
 import { Show, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../ui/Icon";
+import { hasAlertCalls } from "../alerts/model";
 import { openInEditor } from "./actions";
 import {
   chartIndicators,
@@ -24,6 +25,8 @@ export interface IndicatorMenuProps {
   onSettings: (uid: string) => void;
   /** Desktop only: the Pine editor exists there. */
   onEditor?: () => void;
+  /** "Add alert on …": shown for scripts with alertcondition() or alert() calls. */
+  onAlert?: (uid: string) => void;
 }
 
 /** Menu for an indicator on the chart, opened from its status line. */
@@ -58,6 +61,18 @@ export default function IndicatorMenu(props: IndicatorMenuProps) {
       document.removeEventListener("keydown", onKey);
     });
   });
+
+  /** Whether the script can drive an alert. */
+  const alertable = () => {
+    const i = ind();
+    if (!i) return false;
+    if (view()?.state?.alertConditions?.length) return true;
+    const source =
+      i.ref.kind === "builtin"
+        ? pineEngine()?.builtinIndicatorSource(i.ref.id)
+        : i.ref.source;
+    return !!source && hasAlertCalls(source);
+  };
 
   const act = (fn: () => void) => () => {
     fn();
@@ -99,6 +114,16 @@ export default function IndicatorMenu(props: IndicatorMenuProps) {
             <Icon name="gear" />
             Settings…
           </button>
+          <Show when={props.onAlert && alertable()}>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={act(() => props.onAlert?.(props.uid))}
+            >
+              <Icon name="bell" />
+              Add alert on {indicatorTitle(i())}…
+            </button>
+          </Show>
           <button
             type="button"
             role="menuitem"

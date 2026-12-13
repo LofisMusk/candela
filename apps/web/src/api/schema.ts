@@ -2,6 +2,116 @@
 // Do not edit by hand.
 
 export interface paths {
+  "/api/v1/alerts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The user's alerts, newest first. */
+    get: operations["list_alerts"];
+    put?: never;
+    /** Creates an alert; it starts at once (`active`). */
+    post: operations["create_alert"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/alerts/log": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The trigger log of all the user's alerts, newest first. */
+    get: operations["list_alert_log"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/alerts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["get_alert"];
+    put?: never;
+    post?: never;
+    /** Deletes an alert and its trigger log. */
+    delete: operations["delete_alert"];
+    options?: never;
+    head?: never;
+    /**
+     * Changes an alert. Its state stays the same; an active alert restarts
+     *     with the new settings (warming up again).
+     */
+    patch: operations["update_alert"];
+    trace?: never;
+  };
+  "/api/v1/alerts/{id}/pause": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Pauses an active alert (others are returned unchanged). */
+    post: operations["pause_alert"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/alerts/{id}/resume": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Starts a paused, triggered or expired alert again and clears its
+     *     `error`. An alert whose `expires_at` has passed needs a new expiry first.
+     */
+    post: operations["resume_alert"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/alerts/{id}/triggers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The trigger log of one alert, newest first. */
+    get: operations["list_alert_triggers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/forgot-password": {
     parameters: {
       query?: never;
@@ -964,6 +1074,139 @@ export interface components {
       message: string;
     };
     /**
+     * @description The condition of an alert. Price conditions compare the alert
+     *     timeframe's `close` (the last price while a bar forms) with fixed levels;
+     *     "previous" means the previous bar's close, as `ta.cross` does in Pine.
+     */
+    AlertCondition:
+      | {
+          /** @enum {string} */
+          type: "crossing";
+          /** Format: double */
+          value: number;
+        }
+      | {
+          /** @enum {string} */
+          type: "crossing_up";
+          /** Format: double */
+          value: number;
+        }
+      | {
+          /** @enum {string} */
+          type: "crossing_down";
+          /** Format: double */
+          value: number;
+        }
+      | {
+          /** @enum {string} */
+          type: "greater_than";
+          /** Format: double */
+          value: number;
+        }
+      | {
+          /** @enum {string} */
+          type: "less_than";
+          /** Format: double */
+          value: number;
+        }
+      | {
+          /** Format: double */
+          lower: number;
+          /** @enum {string} */
+          type: "entering_channel";
+          /** Format: double */
+          upper: number;
+        }
+      | {
+          /** Format: double */
+          lower: number;
+          /** @enum {string} */
+          type: "exiting_channel";
+          /** Format: double */
+          upper: number;
+        }
+      | {
+          /** Format: int32 */
+          bars: number;
+          /** Format: double */
+          percent: number;
+          /** @enum {string} */
+          type: "moving_up";
+        }
+      | {
+          /** Format: int32 */
+          bars: number;
+          /** Format: double */
+          percent: number;
+          /** @enum {string} */
+          type: "moving_down";
+        }
+      | {
+          /**
+           * @description Input values keyed by input id (`{"0": 14}`), as for `compilePine`;
+           *     missing ids use the default.
+           */
+          inputs?: Record<string, never>;
+          /** @description Pine v6 source (at most 64 KiB). */
+          source: string;
+          trigger: components["schemas"]["PineTrigger"];
+          /** @enum {string} */
+          type: "pine";
+        };
+    /** @description The user's alerts. */
+    AlertList: {
+      alerts: components["schemas"]["AlertView"][];
+    };
+    /**
+     * @description Lifecycle of an alert.
+     * @enum {string}
+     */
+    AlertState: "active" | "paused" | "triggered" | "expired";
+    /** @description An alert as the API returns it. */
+    AlertView: {
+      channels: components["schemas"]["Channel"][];
+      condition: components["schemas"]["AlertCondition"];
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      /** @description Why the server paused the alert (e.g. a Pine runtime error). */
+      error?: string | null;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      expires_at?: number | null;
+      frequency: components["schemas"]["Frequency"];
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      last_triggered_at?: number | null;
+      /** @description Notification body template; empty = generated. */
+      message: string;
+      /** @description Empty = a title is generated from the symbol and condition. */
+      name: string;
+      state: components["schemas"]["AlertState"];
+      /** @example BINANCE:BTCUSDT */
+      symbol: string;
+      /**
+       * @description Pine notation.
+       * @example 60
+       */
+      timeframe: string;
+      /** Format: int64 */
+      trigger_count: number;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+    };
+    /**
      * @description One OHLCV bar. `time` is the bar's open time (UTC ms); see
      *     docs/data-providers.md#bar-time-conventions.
      */
@@ -1030,6 +1273,36 @@ export interface components {
       removed: number;
       status: components["schemas"]["DeliveryStatus"];
     };
+    /** @description A new alert. */
+    CreateAlert: {
+      /**
+       * @description Default: `ntfy`, `web_push`, `unified_push` (email only when listed).
+       *     `[]` = no notification, only the trigger log and the WebSocket.
+       */
+      channels?: components["schemas"]["Channel"][] | null;
+      condition: components["schemas"]["AlertCondition"];
+      /**
+       * Format: int64
+       * @description UTC ms; the alert expires then. Must be in the future.
+       */
+      expires_at?: number | null;
+      /** @description Default `once`. */
+      frequency?: components["schemas"]["Frequency"];
+      /**
+       * @description Notification body template with `{{close}}`, `{{ticker}}`, … (and
+       *     `{{plot_N}}` for Pine); empty = generated. At most 2000 characters.
+       */
+      message?: string;
+      /** @description Shown as the notification title; empty = generated. At most 100 characters. */
+      name?: string;
+      /** @example BINANCE:BTCUSDT */
+      symbol: string;
+      /**
+       * @description Pine notation (`1`, `60`, `1D`, …): the bars the condition sees.
+       * @example 60
+       */
+      timeframe: string;
+    };
     /** @description Stored keys, masked. The secret is never returned. */
     CredentialsInfo: {
       environment: components["schemas"]["KeyEnvironment"];
@@ -1073,6 +1346,11 @@ export interface components {
       field: string;
       message: string;
     };
+    /**
+     * @description When an alert fires while its condition holds.
+     * @enum {string}
+     */
+    Frequency: "once" | "once_per_bar" | "once_per_bar_close" | "once_per_minute";
     Health: {
       status: string;
       version: string;
@@ -1848,6 +2126,18 @@ export interface components {
        */
       username: string;
     };
+    /** @description What a Pine alert listens to. */
+    PineTrigger:
+      | {
+          /** Format: int32 */
+          id: number;
+          /** @enum {string} */
+          type: "alert_condition";
+        }
+      | {
+          /** @enum {string} */
+          type: "any_alert_call";
+        };
     /**
      * @description Problem document returned for every non-2xx response.
      * @example {
@@ -2148,6 +2438,54 @@ export interface components {
       token_type: string;
       user: components["schemas"]["UserResponse"];
     };
+    /** @description A page of the trigger log, newest first. */
+    TriggerPage: {
+      /**
+       * Format: int64
+       * @description Pass as `before` for the next (older) page; absent on the last page.
+       */
+      next_before?: number | null;
+      triggers: components["schemas"]["TriggerView"][];
+    };
+    /** @description One entry of the trigger log. */
+    TriggerView: {
+      /** Format: uuid */
+      alert_id: string;
+      /**
+       * Format: int64
+       * @description Open time of the bar it fired on (UTC ms).
+       */
+      bar_time: number;
+      delivery?: components["schemas"]["Report"] | null;
+      /**
+       * Format: int64
+       * @description When the alert fired (UTC ms).
+       */
+      fired_at: number;
+      /** Format: int64 */
+      id: number;
+      message: string;
+      /**
+       * Format: double
+       * @description The bar's close when it fired.
+       */
+      price: number;
+    };
+    /** @description Changes to an alert; missing fields keep their value. */
+    UpdateAlert: {
+      channels?: components["schemas"]["Channel"][] | null;
+      condition?: components["schemas"]["AlertCondition"] | null;
+      /**
+       * Format: int64
+       * @description `null` removes the expiry.
+       */
+      expires_at?: number | null;
+      frequency?: components["schemas"]["Frequency"] | null;
+      message?: string | null;
+      name?: string | null;
+      symbol?: string | null;
+      timeframe?: string | null;
+    };
     /** @description The signed-in user. */
     UserResponse: {
       /**
@@ -2184,6 +2522,436 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  list_alerts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every alert of the user */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  create_alert: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateAlert"];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertView"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON or unknown fields */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unknown_symbol` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: e.g. a Pine script that does not compile (`field` `condition.source`, one error per diagnostic with `line:column`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_error`: the symbol could not be checked */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_alert_log: {
+    parameters: {
+      query?: {
+        /** @description Only triggers with `id` below this (the previous page's `next_before`). */
+        before?: number;
+        /** @description Page size, default 50, max 500. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Triggers of every alert */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriggerPage"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad `limit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_alert: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Alert id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The alert */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertView"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_alert: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Alert id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  update_alert: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Alert id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateAlert"];
+      };
+    };
+    responses: {
+      /** @description Updated */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertView"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` or `unknown_symbol` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  pause_alert: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Alert id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The alert, `paused` if it was active */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertView"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  resume_alert: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Alert id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The alert, `active` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AlertView"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (`field` `expires_at`): the expiry has passed; change or remove it first */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_alert_triggers: {
+    parameters: {
+      query?: {
+        /** @description Only triggers with `id` below this (the previous page's `next_before`). */
+        before?: number;
+        /** @description Page size, default 50, max 500. */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Alert id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Triggers */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriggerPage"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad `limit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   forgot_password: {
     parameters: {
       query?: never;

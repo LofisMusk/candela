@@ -18,6 +18,8 @@ import {
   type TradingLineEvent,
 } from "./lines";
 import { loadAccounts, paper, putAccount, selectedAccount } from "./store";
+import { chartAlertLines, handleAlertLineEvent } from "../alerts/lines";
+import { isAlertLine } from "../alerts/model";
 
 const PREFS_KEY = "candela.chart-trading.v1";
 
@@ -81,12 +83,22 @@ export function useTradingLines(mounted: Accessor<MountedChart | undefined>): ()
   });
 
   let last = "";
+  /** Forces the next set (a line the host did not move must snap back). */
+  const [resyncs, setResyncs] = createSignal(0);
+  const resync = () => {
+    last = "";
+    setResyncs((n) => n + 1);
+  };
   createEffect(() => {
     const m = mounted();
     if (!m) return;
-    const lines = showTradingLines()
-      ? accountLines(selectedAccount(), symbol(), pending())
-      : [];
+    resyncs();
+    // Price alerts share the chart's one set of trading lines (src/alerts/lines.ts);
+    // "Show on chart" hides only orders and positions.
+    const lines = [
+      ...(showTradingLines() ? accountLines(selectedAccount(), symbol(), pending()) : []),
+      ...chartAlertLines(symbol()),
+    ];
     const json = JSON.stringify(lines);
     if (json === last) return;
     try {
@@ -156,6 +168,9 @@ export function useTradingLines(mounted: Accessor<MountedChart | undefined>): ()
     } catch {
       return;
     }
-    for (const e of events) void handle(e);
+    for (const e of events) {
+      if (isAlertLine(e.id)) void handleAlertLineEvent(e, showError).finally(resync);
+      else void handle(e);
+    }
   };
 }

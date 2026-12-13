@@ -8,6 +8,7 @@ import {
   on,
   onCleanup,
   onMount,
+  untrack,
   type JSX,
 } from "solid-js";
 import { useNavigate } from "@solidjs/router";
@@ -53,6 +54,9 @@ import { useClock } from "../ui/useClock";
 import { WatchlistTable } from "./Watchlist";
 import type { PaperSide } from "../api/types";
 import OrderTicket from "../paper/OrderTicket";
+import AlertsPanel from "../alerts/AlertsPanel";
+import ChartContextMenu from "../alerts/ChartContextMenu";
+import { alertDialog, claimAlertsPanelRequest, openCreateAlert } from "../alerts/store";
 import { loadAccounts } from "../paper/store";
 import "./DesktopShell.css";
 
@@ -164,8 +168,21 @@ export default function DesktopShell() {
     y: number;
   }>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
-  /** Right panel: the watchlist or the order ticket. */
-  const [rightPanel, setRightPanel] = createSignal<"watchlist" | "order">("watchlist");
+  /** Right panel: the watchlist, the order ticket or the alerts. */
+  const [rightPanel, setRightPanel] = createSignal<"watchlist" | "order" | "alerts">(
+    "watchlist",
+  );
+  const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number; price?: number }>();
+  /** Alert to highlight in the panel (opened from a toast or a notification). */
+  const [alertHighlight, setAlertHighlight] = createSignal<string>();
+  createEffect(() => {
+    const req = claimAlertsPanelRequest();
+    if (!req) return;
+    untrack(() => {
+      setRightPanel("alerts");
+      setAlertHighlight(req.alertId);
+    });
+  });
   const [ticketSide, setTicketSide] = createSignal<{ side: PaperSide; n: number }>();
   const openTicket = (side: PaperSide) => {
     void loadAccounts();
@@ -234,8 +251,29 @@ export default function DesktopShell() {
         else showEditor();
         return;
       }
-      if (search() || indicators() || settingsFor() || textEditId() || journalEdit())
+      if (
+        search() ||
+        indicators() ||
+        settingsFor() ||
+        textEditId() ||
+        journalEdit() ||
+        alertDialog()
+      )
         return;
+      // Alt+A: add alert (docs/keybindings.md). `code`, since Alt+A types "å" on macOS.
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        e.code === "KeyA" &&
+        !inField &&
+        !t?.isContentEditable
+      ) {
+        e.preventDefault();
+        openCreateAlert();
+        return;
+      }
       // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
       // chart canvas does not have focus; on the canvas the engine got them already.
       if (
@@ -400,7 +438,12 @@ export default function DesktopShell() {
         />
         <ToolButton icon="grid" label="Indicator templates" disabled />
         <Sep />
-        <ToolButton icon="bell" label="Create alert" text="Alert" disabled />
+        <ToolButton
+          icon="bell"
+          label="Create alert (Alt+A)"
+          text="Alert"
+          onClick={() => openCreateAlert()}
+        />
         <ToolButton icon="replay" label="Bar replay" text="Replay" disabled />
         <Sep />
         <ToolButton icon="undo" label="Undo" disabled />
@@ -424,6 +467,10 @@ export default function DesktopShell() {
             onIndicatorTap={(uid, x, y) => {
               setIndicatorMenu(undefined);
               setIndicatorMenu({ uid, x, y });
+            }}
+            onContextMenu={(x, y, price) => {
+              setCtxMenu(undefined);
+              setCtxMenu({ x, y, price });
             }}
           />
           <StyleBar />
@@ -467,24 +514,38 @@ export default function DesktopShell() {
         </div>
       </main>
 
+      <Show when={rightPanel() === "alerts"}>
+        <aside class="ds-panel" aria-label="Alerts">
+          <AlertsPanel
+            highlight={alertHighlight()}
+            onOpen={(a) => {
+              setSymbol(a.symbol);
+              setTimeframe(a.timeframe);
+              setAlertHighlight(a.id);
+            }}
+          />
+        </aside>
+      </Show>
       <Show
         when={rightPanel() === "order"}
         fallback={
-          <aside class="ds-panel" aria-label="Watchlist">
-            <div class="ds-panel-head">
-              <span>Watchlist</span>
-              <span class="ds-spacer" />
-              <ToolButton
-                icon="plus"
-                label="Add symbol"
-                onClick={() => setSearch({ query: "", add: true })}
-              />
-            </div>
-            <div class="ds-panel-body">
-              <WatchlistTable />
-            </div>
-            <Details />
-          </aside>
+          <Show when={rightPanel() === "watchlist"}>
+            <aside class="ds-panel" aria-label="Watchlist">
+              <div class="ds-panel-head">
+                <span>Watchlist</span>
+                <span class="ds-spacer" />
+                <ToolButton
+                  icon="plus"
+                  label="Add symbol"
+                  onClick={() => setSearch({ query: "", add: true })}
+                />
+              </div>
+              <div class="ds-panel-body">
+                <WatchlistTable />
+              </div>
+              <Details />
+            </aside>
+          </Show>
         }
       >
         <aside class="ds-panel" aria-label="Order ticket">
@@ -527,7 +588,14 @@ export default function DesktopShell() {
             rightPanel() === "order" ? setRightPanel("watchlist") : openTicket("buy")
           }
         />
-        <ToolButton icon="bell" label="Alerts" disabled />
+        <ToolButton
+          icon="bell"
+          label="Alerts"
+          active={rightPanel() === "alerts"}
+          onClick={() =>
+            setRightPanel(rightPanel() === "alerts" ? "watchlist" : "alerts")
+          }
+        />
         <ToolButton icon="layers" label="Object tree" disabled />
         <ToolButton
           icon="book"
@@ -652,6 +720,7 @@ export default function DesktopShell() {
             onClose={() => setIndicatorMenu(undefined)}
             onSettings={setSettingsFor}
             onEditor={showEditor}
+            onAlert={(uid) => openCreateAlert({ indicatorUid: uid })}
           />
         )}
       </Show>
@@ -661,6 +730,16 @@ export default function DesktopShell() {
         )}
       </Show>
 
+      <Show when={ctxMenu()}>
+        {(m) => (
+          <ChartContextMenu
+            x={m().x}
+            y={m().y}
+            price={m().price}
+            onClose={() => setCtxMenu(undefined)}
+          />
+        )}
+      </Show>
       <Show when={textEditId()}>{(id) => <TextEditor id={id()} />}</Show>
       <Show when={journalEdit()} keyed>
         {(req) => (

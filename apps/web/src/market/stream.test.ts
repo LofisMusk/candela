@@ -170,6 +170,59 @@ describe("MarketStream", () => {
     });
   });
 
+  describe("alerts", () => {
+    it("subscribes once, routes alert notices and re-subscribes on a new socket", async () => {
+      const { stream, ws } = await connected();
+      const a = vi.fn();
+      const b = vi.fn();
+      const offA = stream.subscribeAlerts(a);
+      const offB = stream.subscribeAlerts(b);
+      expect(ws.ops().slice(2)).toEqual(["alerts_subscribe"]);
+      const msgs = [
+        { type: "alerts_subscribed", id: 2 },
+        { type: "alert_deleted", alert_id: "x" },
+        { type: "alerts_lagged", dropped: 3 },
+        { type: "alert_state", alert: { id: "x" } },
+        { type: "alert_triggered", alert_id: "x", trigger: { id: 1 } },
+      ];
+      for (const m of msgs) ws.receive(m);
+      for (const m of msgs) {
+        expect(a).toHaveBeenCalledWith(m);
+        expect(b).toHaveBeenCalledWith(m);
+      }
+      vi.useFakeTimers();
+      try {
+        ws.onclose?.({ code: 1006 });
+        await vi.advanceTimersByTimeAsync(1_000);
+        const ws2 = FakeSocket.last!;
+        ws2.open();
+        await vi.advanceTimersByTimeAsync(0);
+        ws2.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+        expect(ws2.ops()).toEqual([
+          "auth",
+          "subscribe BINANCE:BTCUSDT 1D",
+          "alerts_subscribe",
+        ]);
+        offA();
+        expect(ws2.ops().at(-1)).toBe("alerts_subscribe");
+        offB();
+        expect(ws2.ops().at(-1)).toBe("alerts_unsubscribe");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the socket open for alerts alone", async () => {
+      const stream = new MarketStream(() => "ws://test/api/v1/ws");
+      stream.subscribeAlerts(vi.fn());
+      const ws = FakeSocket.last!;
+      ws.open();
+      await flush();
+      ws.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+      expect(ws.ops()).toEqual(["auth", "alerts_subscribe"]);
+    });
+  });
+
   describe("paper accounts", () => {
     const account = (id: string) => ({ id, name: "A" });
 

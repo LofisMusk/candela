@@ -4,6 +4,7 @@
 import { createSignal } from "solid-js";
 import { api } from "../api";
 import type { Bar, PaperAccount, PaperEventRecord, Realtime } from "../api/types";
+import type { AlertsMessage } from "../alerts/model";
 
 export type ServerMessage =
   | { type: "ready"; user_id: string; expires_at: number }
@@ -55,6 +56,9 @@ export type DrawingsMessage =
   | { type: "drawings_lagged"; dropped: number };
 export type DrawingsListener = (event: DrawingsMessage) => void;
 
+/** Alert notices (docs/api-alerts.md "Real time"). */
+export type AlertsListener = (event: AlertsMessage) => void;
+
 /** What an account subscriber gets; `lagged`: reload anything derived from events. */
 export type AccountEvent = AccountMessage | { type: "lagged" };
 export type AccountListener = (event: AccountEvent) => void;
@@ -87,6 +91,8 @@ export class MarketStream {
   private readonly accountListeners = new Map<string, Set<AccountListener>>();
   /** Listeners of the user's drawings notifications (one server subscription). */
   private readonly drawingsListeners = new Set<DrawingsListener>();
+  /** Listeners of the user's alert notices (one server subscription). */
+  private readonly alertsListeners = new Set<AlertsListener>();
   private readonly stateSignal = createSignal<ConnectionState>("idle");
   readonly state = this.stateSignal[0];
   private readonly setState = this.stateSignal[1];
@@ -179,11 +185,32 @@ export class MarketStream {
     };
   }
 
+  /**
+   * Alert notices of the signed-in user. `alerts_subscribed` arrives after every
+   * (re)connect: reload the list then, as notices may have been missed. Returns
+   * the function that undoes exactly this subscription.
+   */
+  subscribeAlerts(listener: AlertsListener) {
+    const first = this.alertsListeners.size === 0;
+    this.alertsListeners.add(listener);
+    if (first && this.authed) this.send({ op: "alerts_subscribe", id: this.nextId++ });
+    this.ensureConnected();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.alertsListeners.delete(listener);
+      if (this.alertsListeners.size === 0 && this.authed)
+        this.send({ op: "alerts_unsubscribe", id: this.nextId++ });
+    };
+  }
+
   private hasSubscriptions() {
     return (
       this.counts.size > 0 ||
       this.accountCounts.size > 0 ||
-      this.drawingsListeners.size > 0
+      this.drawingsListeners.size > 0 ||
+      this.alertsListeners.size > 0
     );
   }
 
@@ -194,6 +221,7 @@ export class MarketStream {
     this.accountCounts.clear();
     this.accountListeners.clear();
     this.drawingsListeners.clear();
+    this.alertsListeners.clear();
     this.close();
     this.setState("idle");
   }
@@ -288,9 +316,10 @@ export class MarketStream {
 
   private onMessage(data: unknown) {
     if (typeof data !== "string") return;
-    let msg: ServerMessage | AccountMessage | DrawingsMessage;
+    let msg: ServerMessage | AccountMessage | DrawingsMessage | AlertsMessage;
     try {
-      msg = JSON.parse(data) as ServerMessage | AccountMessage | DrawingsMessage;
+      msg = JSON.parse(data) as
+        ServerMessage | AccountMessage | DrawingsMessage | AlertsMessage;
     } catch {
       return;
     }
@@ -300,6 +329,14 @@ export class MarketStream {
       case "drawings_changed":
       case "drawings_lagged":
         for (const l of [...this.drawingsListeners]) l(msg);
+        return;
+      case "alerts_subscribed":
+      case "alerts_unsubscribed":
+      case "alert_triggered":
+      case "alert_state":
+      case "alert_deleted":
+      case "alerts_lagged":
+        for (const l of [...this.alertsListeners]) l(msg);
         return;
       case "account":
         this.dispatchAccount(msg.account.id, msg);
@@ -330,6 +367,8 @@ export class MarketStream {
             this.send({ op: "account_subscribe", id: this.nextId++, account });
           if (this.drawingsListeners.size)
             this.send({ op: "drawings_subscribe", id: this.nextId++ });
+          if (this.alertsListeners.size)
+            this.send({ op: "alerts_subscribe", id: this.nextId++ });
         }
         return;
       }

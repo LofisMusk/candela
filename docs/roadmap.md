@@ -45,9 +45,9 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 - [x] `apps/web`: strategy tester, on-chart order/position lines and trade markers, journal attachments UI (tested in Chrome desktop and mobile emulation against a local server; the defaults listed in [apps/web/AGENTS.md](../apps/web/AGENTS.md#status) are provisional)
 
 ### M3: Alerts and push
-- [ ] Price alerts, Pine `alertcondition()` / `alert()` on the server
+- [x] Price alerts, Pine `alertcondition()` / `alert()` on the server
   - [x] `server`: alerts engine (price conditions, Pine alertcondition/alert(), per-alert frequency, expiry, channels), trigger log, REST + WebSocket notices; client contract in [api-alerts.md](api-alerts.md)
-  - [ ] `apps/web`: create alerts from the chart, Pine alerts, alert list and log
+  - [x] `apps/web`: create alerts from the chart, Pine alerts, alert list and log (tested in Chrome desktop and mobile emulation against a local server with live Binance data; the defaults and chart-crate gaps listed in [apps/web/AGENTS.md](../apps/web/AGENTS.md#status) are provisional)
 - [ ] Push: ntfy, UnifiedPush, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), opt-in email
   - [x] `server`: channels, subscriptions, VAPID keys, `Notifier` (retries, expired-subscription cleanup, per-user rate limit), test notification; client contract in [api-notifications.md](api-notifications.md)
   - [x] `apps/web`: notification settings, Web Push subscribe, service worker `push`/`notificationclick` (settings, ntfy QR and test report verified in Chrome against a local server; real Web Push delivery not yet tested on a device, see [apps/web/AGENTS.md](../apps/web/AGENTS.md#status))

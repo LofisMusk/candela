@@ -1,5 +1,9 @@
-import { useMatch } from "@solidjs/router";
-import { Show, type ParentProps } from "solid-js";
+import { useMatch, useSearchParams } from "@solidjs/router";
+import { Show, createEffect, untrack, type ParentProps } from "solid-js";
+import AlertsHost from "../alerts/AlertsHost";
+import { showAlertsPanel } from "../alerts/store";
+import { parseTimeframe } from "../market/format";
+import { setSymbol, setTimeframe } from "../state/workspace";
 import DesktopShell from "./DesktopShell";
 import MobileShell from "./MobileShell";
 import { useIsMobile } from "./useIsMobile";
@@ -10,6 +14,26 @@ export default function LayoutSwitch(props: ParentProps) {
   // While Settings cover the shell, keep focus and screen readers out of it.
   const covered = useMatch(() => "/settings/*");
   document.title = "Candela";
+  // Notification links (docs/api-alerts.md): /?symbol=…&interval=…&alert=<id>.
+  const [params, setParams] = useSearchParams();
+  createEffect(() => {
+    const sym = params.symbol;
+    const interval = params.interval;
+    const alertId = params.alert;
+    if (!sym && !interval && !alertId) return;
+    untrack(() => {
+      if (typeof sym === "string" && /^[A-Z0-9_.-]+:[^\s]+$/i.test(sym)) setSymbol(sym);
+      if (typeof interval === "string") {
+        const tf = parseTimeframe(interval) ?? interval;
+        if (/^\d*[SDWM]?$/.test(tf)) setTimeframe(tf);
+      }
+      if (typeof alertId === "string") showAlertsPanel(alertId);
+    });
+    setParams(
+      { symbol: undefined, interval: undefined, alert: undefined },
+      { replace: true },
+    );
+  });
   return (
     <>
       <div
@@ -21,6 +45,7 @@ export default function LayoutSwitch(props: ParentProps) {
           <MobileShell />
         </Show>
       </div>
+      <AlertsHost sheet={isMobile()} />
       {/* Child routes (Settings) draw over the shell. */}
       {props.children}
     </>

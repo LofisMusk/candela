@@ -70,6 +70,15 @@ export interface PineScriptInfo {
   format: string;
   inputs: PineInput[];
   outputs: PineOutput[];
+  /** `alertcondition()` calls, ids in source order (`[]` if none). */
+  alertConditions: PineAlertCondition[];
+}
+
+/** An `alertcondition()` of a script; `message` may hold `{{...}}` placeholders. */
+export interface PineAlertCondition {
+  id: number;
+  title: string;
+  message: string;
 }
 
 export type PineCompileResult =

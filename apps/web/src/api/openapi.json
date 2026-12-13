@@ -8,6 +8,446 @@
     "version": "0.0.1"
   },
   "paths": {
+    "/api/v1/alerts": {
+      "get": {
+        "tags": ["alerts"],
+        "summary": "The user's alerts, newest first.",
+        "operationId": "list_alerts",
+        "responses": {
+          "200": {
+            "description": "Every alert of the user",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AlertList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "post": {
+        "tags": ["alerts"],
+        "summary": "Creates an alert; it starts at once (`active`).",
+        "operationId": "create_alert",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateAlert" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AlertView" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON or unknown fields",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`unknown_symbol`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: e.g. a Pine script that does not compile (`field` `condition.source`, one error per diagnostic with `line:column`)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: the symbol could not be checked",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/alerts/log": {
+      "get": {
+        "tags": ["alerts"],
+        "summary": "The trigger log of all the user's alerts, newest first.",
+        "operationId": "list_alert_log",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only triggers with `id` below this (the previous page's `next_before`).",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 50, max 500.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Triggers of every alert",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TriggerPage" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad `limit`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/alerts/{id}": {
+      "get": {
+        "tags": ["alerts"],
+        "operationId": "get_alert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Alert id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The alert",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AlertView" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["alerts"],
+        "summary": "Deletes an alert and its trigger log.",
+        "operationId": "delete_alert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Alert id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["alerts"],
+        "summary": "Changes an alert. Its state stays the same; an active alert restarts\nwith the new settings (warming up again).",
+        "operationId": "update_alert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Alert id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateAlert" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AlertView" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found` or `unknown_symbol`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/alerts/{id}/pause": {
+      "post": {
+        "tags": ["alerts"],
+        "summary": "Pauses an active alert (others are returned unchanged).",
+        "operationId": "pause_alert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Alert id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The alert, `paused` if it was active",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AlertView" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/alerts/{id}/resume": {
+      "post": {
+        "tags": ["alerts"],
+        "summary": "Starts a paused, triggered or expired alert again and clears its\n`error`. An alert whose `expires_at` has passed needs a new expiry first.",
+        "operationId": "resume_alert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Alert id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The alert, `active`",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AlertView" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (`field` `expires_at`): the expiry has passed; change or remove it first",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/alerts/{id}/triggers": {
+      "get": {
+        "tags": ["alerts"],
+        "summary": "The trigger log of one alert, newest first.",
+        "operationId": "list_alert_triggers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Alert id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "Only triggers with `id` below this (the previous page's `next_before`).",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 50, max 500.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Triggers",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TriggerPage" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad `limit`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/auth/forgot-password": {
       "post": {
         "tags": ["auth"],
@@ -3423,6 +3863,192 @@
           }
         }
       },
+      "AlertCondition": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "`close` crosses `value` in either direction.",
+            "required": ["value", "type"],
+            "properties": {
+              "type": { "type": "string", "enum": ["crossing"] },
+              "value": { "type": "number", "format": "double" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close > value` and the previous close `<= value`.",
+            "required": ["value", "type"],
+            "properties": {
+              "type": { "type": "string", "enum": ["crossing_up"] },
+              "value": { "type": "number", "format": "double" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close < value` and the previous close `>= value`.",
+            "required": ["value", "type"],
+            "properties": {
+              "type": { "type": "string", "enum": ["crossing_down"] },
+              "value": { "type": "number", "format": "double" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close > value`.",
+            "required": ["value", "type"],
+            "properties": {
+              "type": { "type": "string", "enum": ["greater_than"] },
+              "value": { "type": "number", "format": "double" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close < value`.",
+            "required": ["value", "type"],
+            "properties": {
+              "type": { "type": "string", "enum": ["less_than"] },
+              "value": { "type": "number", "format": "double" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close` inside `[lower, upper]` and the previous close outside.",
+            "required": ["lower", "upper", "type"],
+            "properties": {
+              "lower": { "type": "number", "format": "double" },
+              "type": { "type": "string", "enum": ["entering_channel"] },
+              "upper": { "type": "number", "format": "double" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close` outside `[lower, upper]` and the previous close inside.",
+            "required": ["lower", "upper", "type"],
+            "properties": {
+              "lower": { "type": "number", "format": "double" },
+              "type": { "type": "string", "enum": ["exiting_channel"] },
+              "upper": { "type": "number", "format": "double" }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close` at least `percent` % above the close `bars` bars ago.",
+            "required": ["percent", "bars", "type"],
+            "properties": {
+              "bars": { "type": "integer", "format": "int32", "minimum": 0 },
+              "percent": { "type": "number", "format": "double" },
+              "type": { "type": "string", "enum": ["moving_up"] }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`close` at least `percent` % below the close `bars` bars ago.",
+            "required": ["percent", "bars", "type"],
+            "properties": {
+              "bars": { "type": "integer", "format": "int32", "minimum": 0 },
+              "percent": { "type": "number", "format": "double" },
+              "type": { "type": "string", "enum": ["moving_down"] }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A Pine script run on the alert's symbol and timeframe.",
+            "required": ["source", "trigger", "type"],
+            "properties": {
+              "inputs": {
+                "type": "object",
+                "description": "Input values keyed by input id (`{\"0\": 14}`), as for `compilePine`;\nmissing ids use the default."
+              },
+              "source": {
+                "type": "string",
+                "description": "Pine v6 source (at most 64 KiB)."
+              },
+              "trigger": { "$ref": "#/components/schemas/PineTrigger" },
+              "type": { "type": "string", "enum": ["pine"] }
+            }
+          }
+        ],
+        "description": "The condition of an alert. Price conditions compare the alert\ntimeframe's `close` (the last price while a bar forms) with fixed levels;\n\"previous\" means the previous bar's close, as `ta.cross` does in Pine."
+      },
+      "AlertList": {
+        "type": "object",
+        "description": "The user's alerts.",
+        "required": ["alerts"],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AlertView" }
+          }
+        }
+      },
+      "AlertState": {
+        "type": "string",
+        "description": "Lifecycle of an alert.",
+        "enum": ["active", "paused", "triggered", "expired"]
+      },
+      "AlertView": {
+        "type": "object",
+        "description": "An alert as the API returns it.",
+        "required": [
+          "id",
+          "name",
+          "symbol",
+          "timeframe",
+          "condition",
+          "frequency",
+          "message",
+          "channels",
+          "state",
+          "trigger_count",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Channel" }
+          },
+          "condition": { "$ref": "#/components/schemas/AlertCondition" },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "error": {
+            "type": ["string", "null"],
+            "description": "Why the server paused the alert (e.g. a Pine runtime error)."
+          },
+          "expires_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "frequency": { "$ref": "#/components/schemas/Frequency" },
+          "id": { "type": "string", "format": "uuid" },
+          "last_triggered_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "message": {
+            "type": "string",
+            "description": "Notification body template; empty = generated."
+          },
+          "name": {
+            "type": "string",
+            "description": "Empty = a title is generated from the symbol and condition."
+          },
+          "state": { "$ref": "#/components/schemas/AlertState" },
+          "symbol": { "type": "string", "example": "BINANCE:BTCUSDT" },
+          "timeframe": {
+            "type": "string",
+            "description": "Pine notation.",
+            "example": "60"
+          },
+          "trigger_count": { "type": "integer", "format": "int64" },
+          "updated_at": { "type": "integer", "format": "int64", "description": "UTC ms." }
+        }
+      },
       "Bar": {
         "type": "object",
         "description": "One OHLCV bar. `time` is the bar's open time (UTC ms); see\ndocs/data-providers.md#bar-time-conventions.",
@@ -3504,6 +4130,43 @@
           "status": { "$ref": "#/components/schemas/DeliveryStatus" }
         }
       },
+      "CreateAlert": {
+        "type": "object",
+        "description": "A new alert.",
+        "required": ["symbol", "timeframe", "condition"],
+        "properties": {
+          "channels": {
+            "type": ["array", "null"],
+            "items": { "$ref": "#/components/schemas/Channel" },
+            "description": "Default: `ntfy`, `web_push`, `unified_push` (email only when listed).\n`[]` = no notification, only the trigger log and the WebSocket."
+          },
+          "condition": { "$ref": "#/components/schemas/AlertCondition" },
+          "expires_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "UTC ms; the alert expires then. Must be in the future."
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency",
+            "description": "Default `once`."
+          },
+          "message": {
+            "type": "string",
+            "description": "Notification body template with `{{close}}`, `{{ticker}}`, … (and\n`{{plot_N}}` for Pine); empty = generated. At most 2000 characters."
+          },
+          "name": {
+            "type": "string",
+            "description": "Shown as the notification title; empty = generated. At most 100 characters."
+          },
+          "symbol": { "type": "string", "example": "BINANCE:BTCUSDT" },
+          "timeframe": {
+            "type": "string",
+            "description": "Pine notation (`1`, `60`, `1D`, …): the bars the condition sees.",
+            "example": "60"
+          }
+        },
+        "additionalProperties": false
+      },
       "CredentialsInfo": {
         "type": "object",
         "description": "Stored keys, masked. The secret is never returned.",
@@ -3566,6 +4229,11 @@
         "description": "One invalid request field.",
         "required": ["field", "message"],
         "properties": { "field": { "type": "string" }, "message": { "type": "string" } }
+      },
+      "Frequency": {
+        "type": "string",
+        "description": "When an alert fires while its condition holds.",
+        "enum": ["once", "once_per_bar", "once_per_bar_close", "once_per_minute"]
       },
       "Health": {
         "type": "object",
@@ -4698,6 +5366,26 @@
           }
         }
       },
+      "PineTrigger": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "One `alertcondition()` of the script, by id (source order from 0, as\nin `compilePine().alertConditions`).",
+            "required": ["id", "type"],
+            "properties": {
+              "id": { "type": "integer", "format": "int32", "minimum": 0 },
+              "type": { "type": "string", "enum": ["alert_condition"] }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Any `alert()` call; each call's own `freq` is applied by the script.",
+            "required": ["type"],
+            "properties": { "type": { "type": "string", "enum": ["any_alert_call"] } }
+          }
+        ],
+        "description": "What a Pine alert listens to."
+      },
       "Problem": {
         "type": "object",
         "description": "Problem document returned for every non-2xx response.",
@@ -5130,6 +5818,85 @@
           "user": { "$ref": "#/components/schemas/UserResponse" }
         }
       },
+      "TriggerPage": {
+        "type": "object",
+        "description": "A page of the trigger log, newest first.",
+        "required": ["triggers"],
+        "properties": {
+          "next_before": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Pass as `before` for the next (older) page; absent on the last page."
+          },
+          "triggers": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TriggerView" }
+          }
+        }
+      },
+      "TriggerView": {
+        "type": "object",
+        "description": "One entry of the trigger log.",
+        "required": ["id", "alert_id", "fired_at", "bar_time", "price", "message"],
+        "properties": {
+          "alert_id": { "type": "string", "format": "uuid" },
+          "bar_time": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open time of the bar it fired on (UTC ms)."
+          },
+          "delivery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Report",
+                "description": "The delivery report (as from `POST /notifications/test`); `null` while\nsending or when the alert has no channels."
+              },
+              { "type": "null" }
+            ]
+          },
+          "fired_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the alert fired (UTC ms)."
+          },
+          "id": { "type": "integer", "format": "int64" },
+          "message": { "type": "string" },
+          "price": {
+            "type": "number",
+            "format": "double",
+            "description": "The bar's close when it fired."
+          }
+        }
+      },
+      "UpdateAlert": {
+        "type": "object",
+        "description": "Changes to an alert; missing fields keep their value.",
+        "properties": {
+          "channels": {
+            "type": ["array", "null"],
+            "items": { "$ref": "#/components/schemas/Channel" }
+          },
+          "condition": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/AlertCondition" },
+              { "type": "null" }
+            ]
+          },
+          "expires_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "`null` removes the expiry."
+          },
+          "frequency": {
+            "oneOf": [{ "$ref": "#/components/schemas/Frequency" }, { "type": "null" }]
+          },
+          "message": { "type": ["string", "null"] },
+          "name": { "type": ["string", "null"] },
+          "symbol": { "type": ["string", "null"] },
+          "timeframe": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      },
       "UserResponse": {
         "type": "object",
         "description": "The signed-in user.",
@@ -5195,6 +5962,10 @@
     {
       "name": "notifications",
       "description": "Notification channels (ntfy, Web Push, UnifiedPush, email), push subscriptions and test notifications (docs/api-notifications.md)"
+    },
+    {
+      "name": "alerts",
+      "description": "Price and Pine alerts evaluated on the server, their trigger log; real-time notices over the WebSocket (docs/api-alerts.md)"
     },
     { "name": "meta", "description": "Server status" }
   ]

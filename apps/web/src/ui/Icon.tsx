@@ -268,6 +268,8 @@ const PATHS = {
     </>
   ),
   check: () => <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  pause: () => <path d="M9 6.5v11M15 6.5v11" />,
+  play: () => <path d="M8 5.5v13l10-6.5z" />,
   refresh: () => (
     <>
       <path d="M19.5 11a7.5 7.5 0 1 0-2 5.5" />
