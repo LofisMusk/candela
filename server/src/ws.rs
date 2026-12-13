@@ -15,6 +15,8 @@
 //!   and state; see `docs/api-paper.md`.
 //! - **Drawings** (`drawings_subscribe`) push `drawings_changed` after every
 //!   write to the user's drawings; see `docs/api-drawings.md`.
+//! - **Alerts** (`alerts_subscribe`) push `alert_triggered`, `alert_state`
+//!   and `alert_deleted`; see `docs/api-alerts.md`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -30,7 +32,7 @@ use axum::{
     response::Response,
 };
 use candela_market::Realtime;
-use candela_model::{Bar, BarAligner, Instrument, Quote, Symbol, Tick, Timeframe, TimestampMs};
+use candela_model::{Bar, Instrument, Quote, Symbol, Tick, Timeframe};
 use candela_paper::EventRecord;
 use serde::{Deserialize, Serialize};
 use tokio::{
@@ -42,13 +44,12 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    alerts::{AlertView, Notice, TriggerView},
     drawings::DrawingsChanged,
     error::ApiError,
     market::{
         Resolved,
-        cache::{Span, max_bar_len},
         hub::{HubEvent, StreamStatus, Subscription},
-        live::{LiveBars, Seed, SeedKind},
         now_ms,
     },
     paper::{AccountView, Push},
@@ -117,6 +118,16 @@ pub enum ClientMessage {
         #[serde(default)]
         id: Option<u64>,
     },
+    /// Start alert notices (`alert_triggered`, `alert_state`, `alert_deleted`).
+    AlertsSubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// Stop alert notices.
+    AlertsUnsubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+    },
 }
 
 /// Server → client.
@@ -124,7 +135,10 @@ pub enum ClientMessage {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     /// Authenticated; `expires_at` is the token's expiry (UTC ms).
-    Ready { user_id: Uuid, expires_at: i64 },
+    Ready {
+        user_id: Uuid,
+        expires_at: i64,
+    },
     Subscribed {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u64>,
@@ -161,7 +175,10 @@ pub enum ServerMessage {
         closed: bool,
     },
     /// Upstream state of `symbol`. On `closed`, the subscription is gone.
-    Status { symbol: String, state: StreamStatus },
+    Status {
+        symbol: String,
+        state: StreamStatus,
+    },
     Error {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u64>,
@@ -190,7 +207,9 @@ pub enum ServerMessage {
     },
     /// The account's full state: right after `account_subscribed`, after
     /// every change, and at most once per second while prices move.
-    Account { account: Box<AccountView> },
+    Account {
+        account: Box<AccountView>,
+    },
     /// Events appended to the account's log, oldest first (always followed
     /// by an `account` message with the new state).
     AccountEvents {
@@ -198,7 +217,9 @@ pub enum ServerMessage {
         events: Vec<EventRecord>,
     },
     /// The account was deleted; its subscription is gone.
-    AccountDeleted { account: Uuid },
+    AccountDeleted {
+        account: Uuid,
+    },
     DrawingsSubscribed {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u64>,
@@ -215,7 +236,34 @@ pub enum ServerMessage {
     },
     /// `dropped` notifications were lost (slow connection): compare every
     /// symbol's version with `GET /drawings`.
-    DrawingsLagged { dropped: u64 },
+    DrawingsLagged {
+        dropped: u64,
+    },
+    AlertsSubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    AlertsUnsubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    /// An alert fired (`trigger.delivery` is still `null`).
+    AlertTriggered {
+        alert_id: Uuid,
+        trigger: TriggerView,
+    },
+    /// An alert was created or changed, by any client or by the server
+    /// (triggered, expired, paused with an error).
+    AlertState {
+        alert: Box<AlertView>,
+    },
+    AlertDeleted {
+        alert_id: Uuid,
+    },
+    /// `dropped` notices were lost (slow connection): reload `GET /alerts`.
+    AlertsLagged {
+        dropped: u64,
+    },
 }
 
 impl ServerMessage {
@@ -320,6 +368,8 @@ struct Connection {
     accounts: HashSet<Uuid>,
     /// Drawing changes of this user (after `drawings_subscribe`).
     drawing_changes: Option<broadcast::Receiver<DrawingsChanged>>,
+    /// Alert notices of this user (after `alerts_subscribe`).
+    alert_notices: Option<broadcast::Receiver<Notice>>,
 }
 
 /// Monotonic instant of a UTC expiry in seconds.
@@ -352,6 +402,7 @@ impl Connection {
             pushes: None,
             accounts: HashSet::new(),
             drawing_changes: None,
+            alert_notices: None,
         }
     }
 
@@ -405,6 +456,7 @@ impl Connection {
                 Some((symbol, id, fwd)) = self.events_rx.recv() => self.on_forward(symbol, id, fwd).await,
                 push = next_push(&mut self.pushes) => self.on_push(push).await,
                 change = next_change(&mut self.drawing_changes) => self.on_drawings(change).await,
+                notice = next_notice(&mut self.alert_notices) => self.on_alert(notice).await,
                 () = tokio::time::sleep_until(self.deadline) => {
                     let (code, message) = if self.user.is_some() {
                         ("token_expired", "access token expired; reconnect")
@@ -507,6 +559,20 @@ impl Connection {
                 }
                 self.send(&ServerMessage::DrawingsSubscribed { id }).await
             }
+            ClientMessage::AlertsSubscribe { id } => {
+                if self.alert_notices.is_none() {
+                    self.alert_notices = Some(self.state.alerts.subscribe(user));
+                }
+                self.send(&ServerMessage::AlertsSubscribed { id }).await
+            }
+            ClientMessage::AlertsUnsubscribe { id } => {
+                let reply = if self.alert_notices.take().is_some() {
+                    ServerMessage::AlertsUnsubscribed { id }
+                } else {
+                    ServerMessage::error(id, "not_subscribed", "not subscribed to alerts")
+                };
+                self.send(&reply).await
+            }
             ClientMessage::DrawingsUnsubscribe { id } => {
                 let reply = if self.drawing_changes.take().is_some() {
                     ServerMessage::DrawingsUnsubscribed { id }
@@ -516,6 +582,25 @@ impl Connection {
                 self.send(&reply).await
             }
         }
+    }
+
+    async fn on_alert(&mut self, notice: Result<Notice, broadcast::error::RecvError>) -> Flow {
+        let msg = match notice {
+            Ok(Notice::Triggered { alert_id, trigger }) => {
+                ServerMessage::AlertTriggered { alert_id, trigger }
+            }
+            Ok(Notice::State(alert)) => ServerMessage::AlertState { alert },
+            Ok(Notice::Deleted { alert_id }) => ServerMessage::AlertDeleted { alert_id },
+            Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                ServerMessage::AlertsLagged { dropped }
+            }
+            Err(broadcast::error::RecvError::Closed) => {
+                // The engine forgot the channel; listen on a new one.
+                self.alert_notices = self.user.map(|u| self.state.alerts.subscribe(u));
+                ServerMessage::AlertsLagged { dropped: 0 }
+            }
+        };
+        self.send(&msg).await
     }
 
     async fn on_drawings(
@@ -732,7 +817,11 @@ impl Connection {
                 ));
             }
             if entry.sub.add_timeframe(tf) {
-                let seed = seed(&self.state, &db, &entry.resolved, &entry.instrument, tf).await;
+                let seed = self
+                    .state
+                    .market
+                    .seed(&db, &entry.resolved, &entry.instrument, tf)
+                    .await;
                 entry.sub.seed(tf, seed);
             }
         }
@@ -859,6 +948,16 @@ async fn next_change(
     }
 }
 
+/// The next alert notice, or never without a receiver.
+async fn next_notice(
+    rx: &mut Option<broadcast::Receiver<Notice>>,
+) -> Result<Notice, broadcast::error::RecvError> {
+    match rx {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Copies one channel's events into the connection's queue.
 async fn forward(
     symbol: Symbol,
@@ -877,45 +976,6 @@ async fn forward(
         };
         if tx.send((symbol.clone(), sub_id, fwd)).await.is_err() || last {
             return;
-        }
-    }
-}
-
-/// History that lets a new aggregator start mid-bar (see `market::live`).
-async fn seed(
-    state: &AppState,
-    db: &sqlx::PgPool,
-    resolved: &Resolved,
-    instrument: &Instrument,
-    timeframe: Timeframe,
-) -> Seed {
-    let now = now_ms();
-    let fetch = |tf: Timeframe, span: Span| async move {
-        match state.market.history(db, resolved, tf, span, now).await {
-            Ok(bars) => Some(bars),
-            Err(err) => {
-                tracing::debug!(error = %err, "no seed history for live bars");
-                None
-            }
-        }
-    };
-    match LiveBars::seed_kind(timeframe) {
-        SeedKind::None => Seed::None,
-        SeedKind::Minutes => {
-            let Some(start) = BarAligner::for_instrument(timeframe, instrument).bar_time(now)
-            else {
-                return Seed::None;
-            };
-            fetch(Timeframe::Minutes(1), Span::new(start, now + 1))
-                .await
-                .map_or(Seed::None, Seed::Minutes)
-        }
-        SeedKind::Forming => {
-            let from: TimestampMs = now - 2 * max_bar_len(timeframe);
-            fetch(timeframe, Span::new(from, now + 1))
-                .await
-                .and_then(|bars| bars.last().copied())
-                .map_or(Seed::None, Seed::Forming)
         }
     }
 }
@@ -976,6 +1036,10 @@ mod tests {
         assert_eq!(m, ClientMessage::DrawingsSubscribe { id: Some(4) });
         let m: ClientMessage = serde_json::from_str(r#"{"op":"drawings_unsubscribe"}"#).unwrap();
         assert_eq!(m, ClientMessage::DrawingsUnsubscribe { id: None });
+        let m: ClientMessage = serde_json::from_str(r#"{"op":"alerts_subscribe","id":5}"#).unwrap();
+        assert_eq!(m, ClientMessage::AlertsSubscribe { id: Some(5) });
+        let m: ClientMessage = serde_json::from_str(r#"{"op":"alerts_unsubscribe"}"#).unwrap();
+        assert_eq!(m, ClientMessage::AlertsUnsubscribe { id: None });
         assert!(serde_json::from_str::<ClientMessage>(r#"{"op":"nope"}"#).is_err());
         assert!(serde_json::from_str::<ClientMessage>(r#"{"op":"subscribe"}"#).is_err());
     }
@@ -1081,6 +1145,32 @@ mod tests {
         assert_eq!(
             json(ServerMessage::DrawingsLagged { dropped: 3 }),
             json!({"type": "drawings_lagged", "dropped": 3})
+        );
+        let alert_id = Uuid::nil();
+        assert_eq!(
+            json(ServerMessage::AlertTriggered {
+                alert_id,
+                trigger: TriggerView {
+                    id: 7,
+                    alert_id,
+                    fired_at: 2,
+                    bar_time: 1,
+                    price: 1.5,
+                    message: "m".into(),
+                    delivery: None,
+                }
+            }),
+            json!({"type": "alert_triggered", "alert_id": alert_id, "trigger": {
+                "id": 7, "alert_id": alert_id, "fired_at": 2, "bar_time": 1, "price": 1.5,
+                "message": "m", "delivery": null}})
+        );
+        assert_eq!(
+            json(ServerMessage::AlertDeleted { alert_id }),
+            json!({"type": "alert_deleted", "alert_id": alert_id})
+        );
+        assert_eq!(
+            json(ServerMessage::AlertsSubscribed { id: Some(2) }),
+            json!({"type": "alerts_subscribed", "id": 2})
         );
         assert_eq!(
             json(ServerMessage::Quote {

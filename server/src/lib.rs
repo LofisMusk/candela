@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod alerts;
 pub mod auth;
 pub mod config;
 pub mod db;
@@ -64,6 +65,8 @@ pub struct AppStateInner {
     pub challenges: auth::challenges::Challenges,
     /// Push notifications (ntfy, Web Push, UnifiedPush, email).
     pub push: push::Notifier,
+    /// The alerts engine.
+    pub alerts: alerts::Alerts,
 }
 
 impl Deref for AppState {
@@ -96,8 +99,8 @@ impl AppState {
     ///
     /// Creates the attachments directory below `CANDELA_DATA_DIR` (failing if
     /// it is not writable). Inside a Tokio runtime this also starts the paper
-    /// trading service: it loads every paper account and starts their price
-    /// feeds. The attachment sweep is started by the binary
+    /// trading service (it loads every paper account and starts their price
+    /// feeds) and the alerts engine (it starts every active alert). The attachment sweep is started by the binary
     /// ([`journal::storage::Store::start_sweeper`]); tests call `sweep` directly.
     pub fn with_providers(
         config: Config,
@@ -119,6 +122,8 @@ impl AppState {
             &config,
             push::NotifierOptions::default(),
         )?;
+        let alerts = alerts::Alerts::new(db.clone(), market.clone(), push.clone());
+        alerts.start();
         Ok(Self(Arc::new(AppStateInner {
             config,
             db,
@@ -133,6 +138,7 @@ impl AppState {
             webauthn,
             challenges: auth::challenges::Challenges::default(),
             push,
+            alerts,
         })))
     }
 }
@@ -163,6 +169,7 @@ pub fn router(state: AppState) -> Router {
         .merge(journal::router(max_attachment))
         .merge(drawings::router())
         .merge(push::router())
+        .merge(alerts::router())
         .route("/ws", get(ws::handler))
         .route("/openapi.json", get(openapi::serve));
     Router::new()

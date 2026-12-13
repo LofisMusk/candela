@@ -46,6 +46,8 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 
 ### M3: Alerts and push
 - [ ] Price alerts, Pine `alertcondition()` / `alert()` on the server
+  - [x] `server`: alerts engine (price conditions, Pine alertcondition/alert(), per-alert frequency, expiry, channels), trigger log, REST + WebSocket notices; client contract in [api-alerts.md](api-alerts.md)
+  - [ ] `apps/web`: create alerts from the chart, Pine alerts, alert list and log
 - [ ] Push: ntfy, UnifiedPush, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), opt-in email
   - [x] `server`: channels, subscriptions, VAPID keys, `Notifier` (retries, expired-subscription cleanup, per-user rate limit), test notification; client contract in [api-notifications.md](api-notifications.md)
   - [x] `apps/web`: notification settings, Web Push subscribe, service worker `push`/`notificationclick` (settings, ntfy QR and test report verified in Chrome against a local server; real Web Push delivery not yet tested on a device, see [apps/web/AGENTS.md](../apps/web/AGENTS.md#status))

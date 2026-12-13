@@ -9,7 +9,7 @@ use utoipa::{
     },
 };
 
-use crate::{auth, drawings, error, journal, market, paper, push, ws};
+use crate::{alerts, auth, drawings, error, journal, market, paper, push, ws};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -85,6 +85,15 @@ use crate::{auth, drawings, error, journal, market, paper, push, ws};
         push::handlers::register_subscription,
         push::handlers::delete_subscription,
         push::handlers::send_test,
+        alerts::handlers::create_alert,
+        alerts::handlers::list_alerts,
+        alerts::handlers::get_alert,
+        alerts::handlers::update_alert,
+        alerts::handlers::pause_alert,
+        alerts::handlers::resume_alert,
+        alerts::handlers::delete_alert,
+        alerts::handlers::list_alert_triggers,
+        alerts::handlers::list_alert_log,
     ),
     components(schemas(
         error::Problem,
@@ -101,6 +110,7 @@ use crate::{auth, drawings, error, journal, market, paper, push, ws};
         (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),
         (name = "drawings", description = "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"),
         (name = "notifications", description = "Notification channels (ntfy, Web Push, UnifiedPush, email), push subscriptions and test notifications (docs/api-notifications.md)"),
+        (name = "alerts", description = "Price and Pine alerts evaluated on the server, their trigger log; real-time notices over the WebSocket (docs/api-alerts.md)"),
         (name = "meta", description = "Server status"),
     ),
 )]
