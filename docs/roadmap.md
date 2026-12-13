@@ -47,7 +47,10 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 ### M3: Alerts and push
 - [ ] Price alerts, Pine `alertcondition()` / `alert()` on the server
 - [ ] ntfy publisher, UnifiedPush sender, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), email fallback
-- [ ] Passkeys (server + web), then native flows
+- [ ] Passkeys: server, web, then native flows
+  - [x] `server`: register/list/rename/delete passkeys, sign-in (usernameless and by username/email), passwordless sign-up; client contract in [api-auth.md](api-auth.md#passkeys)
+  - [ ] `apps/web`: passkey sign-in (incl. conditional UI), passwordless sign-up, passkey management in settings
+  - [ ] Native flows: server-hosted `/auth/passkey` page + `candela://auth?code=…` exchange with PKCE (see [server/AGENTS.md](../server/AGENTS.md#passkey-notes)), then the apps
 
 ### M4: Native apps (can start after M1's API stabilises; can run in parallel)
 - [ ] `ffi` + `client` crates exposed to Swift/Kotlin/C#
@@ -85,6 +88,8 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | Web UI framework | SolidJS + TypeScript + Vite (was open decision #1) |
 | PWA push | Web Push to the installed PWA (works on iOS 16.4+ without an Apple Developer account); ntfy stays available everywhere |
 | Registration | Open by default (`CANDELA_REGISTRATION=open`) with email verification; `closed` disables sign-up. No invite mode and no admin role for now (owner, Dec 2026) (was open decision #3) |
+| Passwordless accounts | Passkeys may be the only credential: sign-up with email + username + a passkey and no password is allowed; recovery via email (the reset-password link sets a password). The last sign-in method of an account cannot be deleted (owner, Dec 2026) |
+| Server: passkeys | Ceremony state in server memory (5.5 min, single-use; lost on restart); passkeys ask for a discoverable credential (`residentKey: preferred`) and require user verification; sign-in by username/email answers unknown accounts with stable decoy credential IDs; passkeys are disabled (`503 passkeys_unavailable`) when `CANDELA_PUBLIC_URL`'s host cannot be an RP ID (IP address). Provisional, confirm with owner |
 | Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
 | v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Finnhub, Twelve Data later (was open decision #5) |
 | Journal attachments | Stored on a local disk volume only (a directory mounted into the server container, backed up with the database); no S3-compatible storage for now (owner, Dec 2026) (was open decision #4) |

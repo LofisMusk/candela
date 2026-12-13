@@ -57,6 +57,10 @@ pub struct AppStateInner {
     pub attachments: journal::storage::Store,
     /// `drawings_changed` fan-out to WebSocket connections.
     pub drawings: drawings::Notifier,
+    /// WebAuthn relying party for `CANDELA_PUBLIC_URL`; `None` disables passkeys.
+    pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
+    /// Passkey ceremonies in flight.
+    pub challenges: auth::challenges::Challenges,
 }
 
 impl Deref for AppState {
@@ -105,6 +109,7 @@ impl AppState {
         let paper = paper::Paper::new(db.clone(), market.clone());
         paper.start();
         let attachments = journal::storage::Store::open(&config.data_dir)?;
+        let webauthn = auth::passkeys::relying_party(&config.public_url).map(Arc::new);
         Ok(Self(Arc::new(AppStateInner {
             config,
             db,
@@ -116,6 +121,8 @@ impl AppState {
             paper,
             attachments,
             drawings: drawings::Notifier::default(),
+            webauthn,
+            challenges: auth::challenges::Challenges::default(),
         })))
     }
 }

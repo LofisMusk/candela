@@ -3,7 +3,9 @@
 //! Flow: register → verify email (link) → login → short-lived JWT access token
 //! plus rotating refresh token. See `docs/api-auth.md` for the client contract.
 
+pub mod challenges;
 mod handlers;
+pub mod passkeys;
 pub mod password;
 pub mod tokens;
 pub mod validate;
@@ -12,7 +14,7 @@ use axum::{
     Router,
     extract::FromRequestParts,
     http::{header, request::Parts},
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -34,6 +36,20 @@ pub fn router() -> Router<AppState> {
         .route("/forgot-password", post(handlers::forgot_password))
         .route("/reset-password", post(handlers::reset_password))
         .route("/me", get(handlers::me))
+        .route("/passkeys", get(passkeys::list))
+        .route(
+            "/passkeys/{id}",
+            patch(passkeys::rename).delete(passkeys::delete),
+        )
+        .route(
+            "/passkeys/register/options",
+            post(passkeys::start_registration),
+        )
+        .route("/passkeys/register", post(passkeys::finish_registration))
+        .route("/passkeys/login/options", post(passkeys::start_login))
+        .route("/passkeys/login", post(passkeys::finish_login))
+        .route("/passkeys/signup/options", post(passkeys::start_signup))
+        .route("/passkeys/signup", post(passkeys::finish_signup))
 }
 
 // ---- Request and response bodies (part of the API contract) ----
@@ -104,6 +120,9 @@ pub struct UserResponse {
     pub email: String,
     pub username: String,
     pub email_verified: bool,
+    /// `false` for passwordless accounts (passkeys only); they can set one
+    /// through the reset-password email.
+    pub has_password: bool,
     /// Unix epoch milliseconds (UTC).
     pub created_at: i64,
 }
