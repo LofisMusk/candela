@@ -9,6 +9,7 @@ export type TokenResponse = Schemas["TokenResponse"];
 export type Problem = Schemas["Problem"];
 export type FieldError = Schemas["FieldError"];
 export type Accepted = Schemas["Accepted"];
+export type Passkey = Schemas["PasskeyResponse"];
 
 export type HttpMethod = "get" | "put" | "post" | "delete" | "patch";
 
@@ -67,6 +68,11 @@ export type ErrorCode =
   | "quota_exceeded"
   | "version_conflict"
   | "precondition_required"
+  | "challenge_expired"
+  | "passkey_rejected"
+  | "passkey_exists"
+  | "last_credential"
+  | "passkeys_unavailable"
   | "network";
 
 // Market data (docs/api-market.md).

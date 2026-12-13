@@ -3,6 +3,12 @@ import { createEffect, createSignal, Show } from "solid-js";
 import { auth, isApiError } from "../api";
 import { AuthLayout, Field, Message, SubmitButton } from "../auth/components";
 import { createForm, errorMessage } from "../auth/form";
+import {
+  passkeyErrorMessage,
+  passkeysAvailable,
+  signUpWithPasskey,
+} from "../auth/passkeys";
+import { suggestPasskeyName } from "../auth/webauthn";
 import { sessionStatus } from "../auth/session";
 import {
   checkEmail,
@@ -28,13 +34,36 @@ export default function Register() {
 
   const onSubmit = (e: SubmitEvent) => {
     e.preventDefault();
+    setWithPasskey(false);
     void form.submit(async ({ email, username, password }) => {
       await auth.register(email.trim(), username, password);
       setSentTo(email.trim());
     });
   };
 
+  const [withPasskey, setWithPasskey] = createSignal(false);
+
+  /** Passwordless sign-up: email + username + a passkey on this device. */
+  const onPasskey = () => {
+    setWithPasskey(true);
+    void form.submit(
+      async ({ email, username }) => {
+        await signUpWithPasskey(
+          email.trim(),
+          username,
+          suggestPasskeyName(navigator.userAgent, navigator.platform),
+        );
+        setSentTo(email.trim());
+      },
+      ["email", "username"],
+    );
+  };
+
   const usernameTaken = () => isApiError(form.formError(), "username_taken");
+  const formErrorText = () =>
+    withPasskey()
+      ? passkeyErrorMessage(form.formError(), "create")
+      : errorMessage(form.formError());
 
   return (
     <Show
@@ -49,10 +78,12 @@ export default function Register() {
           }
         >
           <form class="auth-form" onSubmit={onSubmit} noValidate>
-            <Show when={form.formError() && !usernameTaken()}>
-              <Message kind="error">
-                <p>{errorMessage(form.formError())}</p>
-              </Message>
+            <Show when={form.formError() && !usernameTaken() ? formErrorText() : null}>
+              {(text) => (
+                <Message kind="error">
+                  <p>{text()}</p>
+                </Message>
+              )}
             </Show>
             <Field
               label="Email"
@@ -91,9 +122,29 @@ export default function Register() {
               error={form.errors().password}
               hint={`At least ${PASSWORD_MIN} characters`}
             />
-            <SubmitButton pending={form.pending()} pendingLabel="Creating account">
+            <SubmitButton
+              pending={form.pending() && !withPasskey()}
+              pendingLabel="Creating account"
+            >
               Create account
             </SubmitButton>
+            <Show when={passkeysAvailable()}>
+              <div class="auth-or">or</div>
+              <button
+                type="button"
+                class="btn"
+                disabled={form.pending()}
+                onClick={onPasskey}
+              >
+                {form.pending() && withPasskey()
+                  ? "Waiting for passkey"
+                  : "Create account with a passkey"}
+              </button>
+              <p class="field-hint">
+                No password: you sign in with this device's fingerprint, face or PIN. You
+                can add a password later.
+              </p>
+            </Show>
           </form>
         </AuthLayout>
       }

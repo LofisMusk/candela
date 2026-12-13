@@ -1,0 +1,49 @@
+import { useNavigate } from "@solidjs/router";
+import { Show } from "solid-js";
+import { auth } from "../api";
+import { currentUser } from "../auth/session";
+import { formatDate } from "./model";
+
+export default function AccountSection(props: { touch: boolean }) {
+  const navigate = useNavigate();
+  const signOut = () => {
+    navigate("/", { replace: true });
+    void auth.logout();
+  };
+  return (
+    <>
+      <div class="st-group">
+        <div class="st-row">
+          <span>Username</span>
+          <span class="st-value">{currentUser()?.username}</span>
+        </div>
+        <div class="st-row">
+          <span>Email</span>
+          <span class="st-value">
+            {currentUser()?.email}
+            <Show when={currentUser() && !currentUser()!.email_verified}>
+              <span class="muted"> · not verified</span>
+            </Show>
+          </span>
+        </div>
+        <Show when={currentUser()}>
+          {(u) => (
+            <div class="st-row">
+              <span>Member since</span>
+              <span class="st-value">{formatDate(u().created_at)}</span>
+            </div>
+          )}
+        </Show>
+      </div>
+      <div class="st-group" classList={{ "st-actions": !props.touch }}>
+        <button
+          type="button"
+          class={props.touch ? "st-row st-danger" : "pd-btn"}
+          onClick={signOut}
+        >
+          Sign out
+        </button>
+      </div>
+    </>
+  );
+}

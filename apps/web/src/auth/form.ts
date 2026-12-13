@@ -26,6 +26,18 @@ export function errorMessage(err: unknown): string {
       return "Check the highlighted fields.";
     case "internal":
       return "The server had a problem. Try again.";
+    case "challenge_expired":
+      return "The passkey request expired. Try again.";
+    case "passkey_rejected":
+      return "The passkey could not be verified. Try again.";
+    case "passkey_exists":
+      return "This passkey is already registered.";
+    case "last_credential":
+      return "This is your only way to sign in. Add another passkey or set a password first.";
+    case "passkeys_unavailable":
+      return "Passkeys are not available on this server.";
+    case "limit_reached":
+      return "You have reached the limit.";
     default:
       return err.message || "Something went wrong. Try again.";
   }
@@ -55,9 +67,9 @@ export function createForm<K extends string>(
     setErrors((e) => ({ ...e, [key]: undefined }));
   };
 
-  const validate = (): boolean => {
+  const validate = (only?: readonly K[]): boolean => {
     const found: Partial<Record<K, string>> = {};
-    for (const key of Object.keys(checks) as K[]) {
+    for (const key of (only ?? Object.keys(checks)) as K[]) {
       const message = checks[key]?.(values()[key]);
       if (message) found[key] = message;
     }
@@ -65,11 +77,17 @@ export function createForm<K extends string>(
     return Object.keys(found).length === 0;
   };
 
-  /** Runs `action` unless a submit is pending; maps server field errors onto fields. */
-  const submit = async (action: (values: Record<K, string>) => Promise<void>) => {
+  /**
+   * Runs `action` unless a submit is pending; maps server field errors onto
+   * fields. `only` limits the client-side checks to those fields.
+   */
+  const submit = async (
+    action: (values: Record<K, string>) => Promise<void>,
+    only?: readonly K[],
+  ) => {
     if (pending()) return;
     setFormError(null);
-    if (!validate()) return;
+    if (!validate(only)) return;
     setPending(true);
     try {
       await action(values());

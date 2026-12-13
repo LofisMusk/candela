@@ -270,3 +270,23 @@
   background: none;
   color: var(--c-text-secondary);
 }
+
+.ms-more section > .ms-row + .ms-row {
+  margin-top: var(--space-2);
+}
+
+.ms-link {
+  text-decoration: none;
+}
+
+.ms-account {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.ms-account .muted {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

@@ -10,6 +10,7 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
+import { useNavigate } from "@solidjs/router";
 import { auth } from "../api";
 import { currentUser } from "../auth/session";
 import { canInstall, promptInstall } from "../pwa";
@@ -153,6 +154,7 @@ export default function DesktopShell() {
   const [bottomTab, setBottomTab] = createSignal<BottomTab>(panel.tab);
   const [bottomOpen, setBottomOpen] = createSignal(panel.open);
   const [bottomHeight, setBottomHeight] = createSignal(panel.height);
+  const navigate = useNavigate();
   const [userMenu, setUserMenu] = createSignal(false);
   /** The indicators dialog, optionally opened at a category ("Strategies"). */
   const [indicators, setIndicators] = createSignal<false | true | string>(false);
@@ -339,6 +341,17 @@ export default function DesktopShell() {
                   Install app
                 </button>
               </Show>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setUserMenu(false);
+                  navigate("/settings/account");
+                }}
+              >
+                <Icon name="gear" />
+                Settings
+              </button>
               <button type="button" role="menuitem" onClick={() => void auth.logout()}>
                 <Icon name="logout" />
                 Sign out

@@ -143,6 +143,484 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/auth/passkeys": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "The signed-in account's passkeys, oldest first.",
+        "operationId": "list_passkeys",
+        "responses": {
+          "200": {
+            "description": "Passkeys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PasskeyResponse" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/passkeys/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finish signing in with a passkey; issues the same tokens as `login`.",
+        "description": "Any failed check gives `401 invalid_credentials`, including a signature\ncounter that went backwards (a possibly cloned authenticator).\n`403 email_not_verified` is only returned after the passkey was verified.",
+        "operationId": "finish_passkey_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyLoginRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TokenResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "`challenge_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`email_not_verified`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/login/options": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start signing in with a passkey.",
+        "description": "Without `identifier`: a usernameless (discoverable-credential) ceremony\nwhose options carry `mediation: \"conditional\"` for passkey autofill; drop\n`mediation` for a modal prompt. With `identifier`: the account's\ncredentials are listed in `allowCredentials`. An unknown account (or one\nwithout passkeys) gets stable decoy credential IDs instead of an error, so\nthe answer does not reveal whether an email address has an account.",
+        "operationId": "start_passkey_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyLoginOptionsRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Request options",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyChallenge" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`passkeys_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/register": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finish adding a passkey to the signed-in account.",
+        "operationId": "finish_passkey_registration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyRegistrationRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Passkey added",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "`challenge_expired` or `passkey_rejected`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`passkey_exists`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` or `limit_reached`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/passkeys/register/options": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start adding a passkey to the signed-in account.",
+        "operationId": "start_passkey_registration",
+        "responses": {
+          "200": {
+            "description": "Creation options",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyChallenge" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`limit_reached` (20 passkeys)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`passkeys_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/auth/passkeys/signup": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finish a passwordless sign-up and email a verification link.",
+        "description": "Answers `202` like `register`, whether or not the email address already\nhas an account (its owner then gets a notice email, and the new passkey is\nnot stored). Sign-in works once the email is verified.",
+        "operationId": "finish_passkey_signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeyRegistrationRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Verification email sent (if possible)",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Accepted" }
+              }
+            }
+          },
+          "400": {
+            "description": "`challenge_expired` or `passkey_rejected`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`registration_closed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`username_taken` or `passkey_exists`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/signup/options": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Start creating an account with a passkey and no password.",
+        "description": "Validates like `register` (`username_taken` is reported here, the email\nis not checked until the finish).",
+        "operationId": "start_passkey_signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PasskeySignupRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Creation options",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyChallenge" }
+              }
+            }
+          },
+          "403": {
+            "description": "`registration_closed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`username_taken`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`passkeys_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/passkeys/{id}": {
+      "delete": {
+        "tags": ["auth"],
+        "summary": "Delete a passkey. Refused with `409 last_credential` when it is the\naccount's only way to sign in (no password and no other passkey).",
+        "operationId": "delete_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`last_credential`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["auth"],
+        "summary": "Rename a passkey.",
+        "operationId": "rename_passkey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RenamePasskeyRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PasskeyResponse" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/auth/refresh": {
       "post": {
         "tags": ["auth"],
@@ -3744,6 +4222,91 @@
         "description": "`gtc` (default) or `day` (expires at the end of the instrument's session,\nsee docs/api-paper.md).",
         "enum": ["gtc", "day"]
       },
+      "PasskeyChallenge": {
+        "type": "object",
+        "description": "A started ceremony. Pass `options.publicKey` to\n`PublicKeyCredential.parseCreationOptionsFromJSON()` /\n`parseRequestOptionsFromJSON()` (or decode its base64url fields yourself),\nthen send the result back with `challenge_id`.",
+        "required": ["challenge_id", "options"],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identifies the ceremony; valid for 5 minutes, single-use."
+          },
+          "options": {
+            "type": "object",
+            "description": "`{ publicKey: … }` (WebAuthn JSON, binary fields base64url). Sign-in\noptions may carry `mediation: \"conditional\"`."
+          }
+        }
+      },
+      "PasskeyLoginOptionsRequest": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": ["string", "null"],
+            "description": "Email or username. Omit for a usernameless (discoverable) sign-in,\nwhich also suits conditional UI (passkey autofill).",
+            "example": "trader_1"
+          }
+        }
+      },
+      "PasskeyLoginRequest": {
+        "type": "object",
+        "required": ["challenge_id", "credential"],
+        "properties": {
+          "challenge_id": { "type": "string", "format": "uuid" },
+          "credential": {
+            "type": "object",
+            "description": "`PublicKeyCredential.toJSON()` of the result of `navigator.credentials.get()`."
+          }
+        }
+      },
+      "PasskeyRegistrationRequest": {
+        "type": "object",
+        "description": "Finishes a registration (adding a passkey or passwordless sign-up).",
+        "required": ["challenge_id", "credential"],
+        "properties": {
+          "challenge_id": { "type": "string", "format": "uuid" },
+          "credential": {
+            "type": "object",
+            "description": "`PublicKeyCredential.toJSON()` of the result of `navigator.credentials.create()`."
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "Label shown in the passkey list, 1–64 characters. Default `Passkey`.",
+            "example": "MacBook"
+          }
+        }
+      },
+      "PasskeyResponse": {
+        "type": "object",
+        "description": "A registered passkey.",
+        "required": ["id", "name", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix epoch milliseconds (UTC)."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "last_used_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Last successful sign-in with it; Unix epoch milliseconds (UTC)."
+          },
+          "name": { "type": "string" }
+        }
+      },
+      "PasskeySignupRequest": {
+        "type": "object",
+        "required": ["email", "username"],
+        "properties": {
+          "email": { "type": "string", "example": "trader@example.com" },
+          "username": {
+            "type": "string",
+            "description": "Same rules as `register`.",
+            "example": "trader_1"
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "Problem document returned for every non-2xx response.",
@@ -3848,6 +4411,17 @@
             "type": "string",
             "description": "3–32 characters: letters, digits, `_`, `.`, `-`; starts with a letter or digit.",
             "example": "trader_1"
+          }
+        }
+      },
+      "RenamePasskeyRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1–64 characters.",
+            "example": "iPhone"
           }
         }
       },
@@ -4041,7 +4615,14 @@
       "UserResponse": {
         "type": "object",
         "description": "The signed-in user.",
-        "required": ["id", "email", "username", "email_verified", "created_at"],
+        "required": [
+          "id",
+          "email",
+          "username",
+          "email_verified",
+          "has_password",
+          "created_at"
+        ],
         "properties": {
           "created_at": {
             "type": "integer",
@@ -4050,6 +4631,10 @@
           },
           "email": { "type": "string" },
           "email_verified": { "type": "boolean" },
+          "has_password": {
+            "type": "boolean",
+            "description": "`false` for passwordless accounts (passkeys only); they can set one\nthrough the reset-password email."
+          },
           "id": { "type": "string", "format": "uuid" },
           "username": { "type": "string" }
         }

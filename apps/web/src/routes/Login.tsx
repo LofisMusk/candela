@@ -1,13 +1,33 @@
 import { A, useNavigate, useSearchParams } from "@solidjs/router";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { auth, isApiError } from "../api";
 import { AuthLayout, Field, Message, SubmitButton } from "../auth/components";
 import { createForm, errorMessage } from "../auth/form";
+import {
+  passkeyErrorMessage,
+  passkeysAvailable,
+  signInWithPasskey,
+} from "../auth/passkeys";
+import { ceremonyFailure, conditionalMediationAvailable } from "../auth/webauthn";
 import { sessionStatus } from "../auth/session";
 import { checkEmail, safeNext } from "../auth/validate";
 
 const required = (what: string) => (v: string) =>
   v.trim() ? undefined : `Enter ${what}`;
+
+/** Challenges live 5 minutes; renew the autofill request before that. */
+const CONDITIONAL_RENEW_MS = 270_000;
+
+/** Failures after which passkey autofill is offered again. */
+function retryAutofill(err: unknown): boolean {
+  if (ceremonyFailure(err) === "cancelled") return true;
+  return (
+    isApiError(err, "invalid_credentials") ||
+    isApiError(err, "challenge_expired") ||
+    isApiError(err, "passkey_rejected") ||
+    isApiError(err, "email_not_verified")
+  );
+}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -20,6 +40,66 @@ export default function Login() {
     },
   );
   const [resent, setResent] = createSignal(false);
+  const [passkeyPending, setPasskeyPending] = createSignal(false);
+  const [passkeyError, setPasskeyError] = createSignal<string | null>(null);
+  const [autofill, setAutofill] = createSignal(false);
+
+  // Passkey autofill: a pending usernameless request that the browser answers
+  // when the user picks a passkey in the identifier field's suggestions.
+  let conditional: AbortController | null = null;
+  let renew: ReturnType<typeof setTimeout> | undefined;
+  const stopAutofill = () => {
+    conditional?.abort();
+    conditional = null;
+    clearTimeout(renew);
+  };
+  const startAutofill = () => {
+    stopAutofill();
+    if (!passkeysAvailable()) return;
+    const ctrl = new AbortController();
+    conditional = ctrl;
+    renew = setTimeout(startAutofill, CONDITIONAL_RENEW_MS);
+    signInWithPasskey({ conditional: true, signal: ctrl.signal }).catch((err) => {
+      if (ctrl.signal.aborted) return;
+      clearTimeout(renew);
+      showPasskeyError(err);
+      if (retryAutofill(err)) renew = setTimeout(startAutofill, 1000);
+    });
+  };
+  onMount(async () => {
+    if (await conditionalMediationAvailable()) {
+      setAutofill(true);
+      startAutofill();
+    }
+  });
+  onCleanup(stopAutofill);
+
+  const showPasskeyError = (err: unknown) => {
+    if (isApiError(err, "email_not_verified")) {
+      form.setFormError(err);
+      return;
+    }
+    setPasskeyError(passkeyErrorMessage(err, "sign-in"));
+  };
+
+  /** "Sign in with a passkey": for the typed account, or any passkey if empty. */
+  const passkeySignIn = async () => {
+    if (passkeyPending()) return;
+    // Only one WebAuthn request at a time: drop the autofill one first.
+    stopAutofill();
+    setPasskeyPending(true);
+    setPasskeyError(null);
+    form.setFormError(null);
+    try {
+      const identifier = form.values().identifier.trim();
+      await signInWithPasskey(identifier ? { identifier } : {});
+    } catch (err) {
+      showPasskeyError(err);
+      if (autofill()) startAutofill();
+    } finally {
+      setPasskeyPending(false);
+    }
+  };
 
   // Also covers a session resumed at startup or signed in from another tab.
   createEffect(() => {
@@ -30,6 +110,7 @@ export default function Login() {
   const onSubmit = (e: SubmitEvent) => {
     e.preventDefault();
     setResent(false);
+    setPasskeyError(null);
     void form.submit(async ({ identifier, password }) => {
       await auth.login(identifier.trim(), password);
     });
@@ -62,6 +143,13 @@ export default function Login() {
             <p>{errorMessage(form.formError())}</p>
           </Message>
         </Show>
+        <Show when={passkeyError()}>
+          {(text) => (
+            <Message kind="error">
+              <p>{text()}</p>
+            </Message>
+          )}
+        </Show>
         <Show when={unverified()}>
           <Message kind="error">
             <p>{errorMessage(form.formError())}</p>
@@ -91,7 +179,9 @@ export default function Login() {
           name="identifier"
           value={form.values().identifier}
           onInput={form.set("identifier")}
-          autocomplete="username"
+          autocomplete={
+            autofill() && passkeysAvailable() ? "username webauthn" : "username"
+          }
           error={form.errors().identifier}
           autofocus
           plain
@@ -113,6 +203,17 @@ export default function Login() {
         <SubmitButton pending={form.pending()} pendingLabel="Signing in">
           Sign in
         </SubmitButton>
+        <Show when={passkeysAvailable()}>
+          <div class="auth-or">or</div>
+          <button
+            type="button"
+            class="btn"
+            disabled={passkeyPending() || form.pending()}
+            onClick={() => void passkeySignIn()}
+          >
+            {passkeyPending() ? "Waiting for passkey" : "Sign in with a passkey"}
+          </button>
+        </Show>
       </form>
     </AuthLayout>
   );
