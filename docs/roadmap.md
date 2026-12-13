@@ -54,7 +54,9 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 - [ ] Passkeys: server, web, then native flows
   - [x] `server`: register/list/rename/delete passkeys, sign-in (usernameless and by username/email), passwordless sign-up; client contract in [api-auth.md](api-auth.md#passkeys)
   - [x] `apps/web`: passkey sign-in (incl. conditional UI), passwordless sign-up, passkey management in settings (ceremonies verified against a local server with a software authenticator; not yet with Touch ID / Face ID or a phone)
-  - [ ] Native flows: server-hosted `/auth/passkey` page + `candela://auth?code=…` exchange with PKCE (see [server/AGENTS.md](../server/AGENTS.md#passkey-notes)), then the apps
+  - [ ] Native flows: server-hosted sign-in page + `candela://auth?code=…` exchange with PKCE, then the apps
+    - [x] `server`: `GET /api/v1/auth/native/passkey` page, `POST /api/v1/auth/native/token` exchange (client contract in [api-auth.md](api-auth.md#native-apps), notes in [server/AGENTS.md](../server/AGENTS.md#passkey-notes))
+    - [ ] apps: open the page in the platform's web-auth session and exchange the code (each native app's workstream, when it exists)
 
 ### M4: Native apps (can start after M1's API stabilises; can run in parallel)
 - [ ] `ffi` + `client` crates exposed to Swift/Kotlin/C#
