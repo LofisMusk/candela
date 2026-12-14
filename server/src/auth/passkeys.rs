@@ -37,7 +37,7 @@ use super::{
 };
 use crate::{
     AppState,
-    config::RegistrationMode,
+    config::{RegistrationMode, WebauthnConfig},
     error::{ApiError, ApiResult, FieldError, Problem},
     extract::{ApiJson, ClientIp},
 };
@@ -843,18 +843,28 @@ async fn insert_passkey(
     })
 }
 
-/// The WebAuthn relying party for `public_url`: RP ID = its host, origin = its
-/// origin. `None` (passkeys disabled) when the host cannot be an RP ID, e.g.
-/// an IP address.
-pub fn relying_party(public_url: &url::Url) -> Option<Webauthn> {
-    let host = public_url.host_str()?;
-    let origin = url::Url::parse(&public_url.origin().ascii_serialization()).ok()?;
-    match webauthn_rs::WebauthnBuilder::new(host, &origin)
-        .and_then(|b| b.rp_name("Candela").build())
-    {
+/// The WebAuthn relying party (`CANDELA_WEBAUTHN_RP_ID`, accepting
+/// `CANDELA_WEBAUTHN_ORIGINS`; both default to `CANDELA_PUBLIC_URL`). `None`
+/// (passkeys disabled, with a warning) when it is unset because the public
+/// host cannot be an RP ID (an IP address), or webauthn-rs refuses it.
+pub fn relying_party(config: Option<&WebauthnConfig>) -> Option<Webauthn> {
+    let Some(config) = config else {
+        tracing::warn!(
+            "passkeys disabled: the host of CANDELA_PUBLIC_URL cannot be a WebAuthn RP ID; set CANDELA_WEBAUTHN_RP_ID and CANDELA_WEBAUTHN_ORIGINS"
+        );
+        return None;
+    };
+    let (first, rest) = config.origins.split_first()?;
+    let built = webauthn_rs::WebauthnBuilder::new(&config.rp_id, first).and_then(|b| {
+        rest.iter()
+            .fold(b, |b, origin| b.append_allowed_origin(origin))
+            .rp_name("Candela")
+            .build()
+    });
+    match built {
         Ok(w) => Some(w),
         Err(err) => {
-            tracing::warn!(%public_url, error = %err, "passkeys disabled: CANDELA_PUBLIC_URL cannot be a WebAuthn relying party");
+            tracing::warn!(rp_id = %config.rp_id, error = %err, "passkeys disabled: not a valid WebAuthn relying party");
             None
         }
     }
@@ -865,10 +875,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn relying_party_from_public_url() {
-        assert!(relying_party(&"https://candela.example.com".parse().unwrap()).is_some());
-        assert!(relying_party(&"https://candela.example.com/app/".parse().unwrap()).is_some());
-        assert!(relying_party(&"http://localhost:5173".parse().unwrap()).is_some());
+    fn relying_party_from_config() {
+        let rp = |rp_id: &str, origins: &[&str]| {
+            relying_party(Some(&WebauthnConfig {
+                rp_id: rp_id.into(),
+                origins: origins.iter().map(|o| o.parse().unwrap()).collect(),
+            }))
+        };
+        assert!(rp("candela.example.com", &["https://candela.example.com"]).is_some());
+        assert!(rp("localhost", &["http://localhost:5173"]).is_some());
+        assert!(
+            rp(
+                "lofismusk.github.io",
+                &["https://lofismusk.github.io", "http://localhost:5173"]
+            )
+            .is_some()
+        );
+        // The first origin must be on the RP ID (webauthn-rs checks it).
+        assert!(rp("example.com", &["https://other.test"]).is_none());
+        assert!(relying_party(None).is_none());
     }
 
     #[test]
