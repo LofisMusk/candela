@@ -219,6 +219,9 @@ pub struct Config {
     pub smtp: Option<SmtpConfig>,
     /// `CANDELA_DATA_DIR`, default `./data`: journal attachments live in `attachments/` below it.
     pub data_dir: PathBuf,
+    /// `CANDELA_WEB_DIR`, default none: a web app build (`apps/web/dist`) to
+    /// serve at `/` on this origin (see [`crate::web`]). The Docker image sets it.
+    pub web_dir: Option<PathBuf>,
     /// `CANDELA_ATTACHMENT_MAX_SIZE`: largest journal attachment, default 10 MiB.
     pub attachment_max_bytes: u64,
     /// `CANDELA_ATTACHMENT_QUOTA`: journal attachment bytes per user, default 1 GiB.
@@ -246,6 +249,7 @@ impl fmt::Debug for Config {
             .field("trust_proxy", &self.trust_proxy)
             .field("smtp", &self.smtp)
             .field("data_dir", &self.data_dir)
+            .field("web_dir", &self.web_dir)
             .field("attachment_max_bytes", &self.attachment_max_bytes)
             .field("attachment_quota_bytes", &self.attachment_quota_bytes)
             .field("push", &self.push)
@@ -288,6 +292,7 @@ impl Config {
                 .map(|d| d.trim().to_owned())
                 .unwrap_or_else(|| DEFAULT_DATA_DIR.into()),
         );
+        let web_dir = get("CANDELA_WEB_DIR").map(|d| PathBuf::from(d.trim()));
         let attachment_max = parse_or(
             &get,
             "CANDELA_ATTACHMENT_MAX_SIZE",
@@ -467,6 +472,7 @@ impl Config {
                 trust_proxy,
                 smtp,
                 data_dir,
+                web_dir,
                 attachment_max_bytes,
                 attachment_quota_bytes,
                 push: PushConfig {
@@ -881,6 +887,7 @@ mod tests {
         assert!(cfg.smtp.is_none());
         assert_eq!(cfg.secret_key[31], 31);
         assert_eq!(cfg.data_dir, PathBuf::from("./data"));
+        assert_eq!(cfg.web_dir, None);
         assert_eq!(cfg.attachment_max_bytes, 10 * 1024 * 1024);
         assert_eq!(cfg.attachment_quota_bytes, 1024 * 1024 * 1024);
         assert_eq!(cfg.native_redirect_uris, ["candela://auth"]);

@@ -21,6 +21,7 @@ pub mod openapi;
 pub mod paper;
 pub mod push;
 pub mod rate_limit;
+pub mod web;
 pub mod ws;
 
 use std::{ops::Deref, sync::Arc};
@@ -70,6 +71,8 @@ pub struct AppStateInner {
     pub push: push::Notifier,
     /// The alerts engine.
     pub alerts: alerts::Alerts,
+    /// The web app served at `/` (`CANDELA_WEB_DIR`), if any.
+    pub web: Option<web::WebApp>,
 }
 
 impl Deref for AppState {
@@ -118,6 +121,11 @@ impl AppState {
         let paper = paper::Paper::new(db.clone(), market.clone());
         paper.start();
         let attachments = journal::storage::Store::open(&config.data_dir)?;
+        let web = config
+            .web_dir
+            .as_deref()
+            .map(|dir| web::WebApp::open(dir, &config.public_url))
+            .transpose()?;
         let webauthn = auth::passkeys::relying_party(config.webauthn.as_ref()).map(Arc::new);
         if let Some(rp) = &config.webauthn
             && webauthn.is_some()
@@ -152,6 +160,7 @@ impl AppState {
             native_codes: auth::native::codes::NativeCodes::default(),
             push,
             alerts,
+            web,
         })))
     }
 }
@@ -189,6 +198,15 @@ pub fn router(state: AppState) -> Router {
     let app = Router::new()
         .route("/healthz", get(healthz))
         .nest("/api/v1", api);
+    // The web app answers whatever no route matched; it keeps `/api/…` and
+    // `/healthz` a plain 404 (see `web`).
+    let app = match state.web.clone() {
+        Some(web) => app.fallback(move |req: axum::extract::Request| {
+            let web = web.clone();
+            async move { web.serve(req).await }
+        }),
+        None => app,
+    };
     // CORS wraps every route (errors and the 404 fallback too, so browsers can
     // read problem documents); tracing wraps CORS so preflights are logged.
     let app = match cors {

@@ -21,6 +21,9 @@ async fn main() -> anyhow::Result<()> {
     let bind = config.bind;
     let state = AppState::new(config, pool, mailer, AuthQuotas::default())?;
     state.attachments.start_sweeper(state.db.clone());
+    if let Some(web) = &state.web {
+        tracing::info!(dir = %web.dir().display(), "serving the web app at /");
+    }
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!(addr = %bind, version = env!("CARGO_PKG_VERSION"), "candela-server listening");
