@@ -2,6 +2,7 @@ import { A, useNavigate } from "@solidjs/router";
 import { createEffect, createSignal, Show } from "solid-js";
 import { auth, isApiError } from "../api";
 import { AuthLayout, Field, Message, SubmitButton } from "../auth/components";
+import { assertServerReachable } from "../auth/server";
 import { createForm, errorMessage } from "../auth/form";
 import {
   passkeyErrorMessage,
@@ -36,6 +37,7 @@ export default function Register() {
     e.preventDefault();
     setWithPasskey(false);
     void form.submit(async ({ email, username, password }) => {
+      await assertServerReachable();
       await auth.register(email.trim(), username, password);
       setSentTo(email.trim());
     });
@@ -48,6 +50,7 @@ export default function Register() {
     setWithPasskey(true);
     void form.submit(
       async ({ email, username }) => {
+        await assertServerReachable();
         await signUpWithPasskey(
           email.trim(),
           username,
@@ -71,6 +74,7 @@ export default function Register() {
       fallback={
         <AuthLayout
           title="Create account"
+          server
           footer={
             <>
               Already have an account? <A href="/login">Sign in</A>

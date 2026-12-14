@@ -10,6 +10,7 @@ import {
 } from "../auth/passkeys";
 import { ceremonyFailure, conditionalMediationAvailable } from "../auth/webauthn";
 import { sessionStatus } from "../auth/session";
+import { assertServerReachable } from "../auth/server";
 import { checkEmail, safeNext } from "../auth/validate";
 
 const required = (what: string) => (v: string) =>
@@ -125,6 +126,7 @@ export default function Login() {
     setResent(false);
     setPasskeyError(null);
     void form.submit(async ({ identifier, password }) => {
+      await assertServerReachable();
       await auth.login(identifier.trim(), password);
     });
   };
@@ -144,6 +146,7 @@ export default function Login() {
   return (
     <AuthLayout
       title="Sign in"
+      server
       footer={
         <>
           New to Candela? <A href="/register">Create an account</A>

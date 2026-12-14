@@ -7,10 +7,16 @@ import {
   type ParentProps,
 } from "solid-js";
 import { useIsMobile } from "../layout/useIsMobile";
+import { ServerField } from "./ServerField";
 import "./auth.css";
 
-/** Page frame for every auth screen; independent of the app shells. */
-export function AuthLayout(props: ParentProps<{ title: string; footer?: JSX.Element }>) {
+/**
+ * Page frame for every auth screen; independent of the app shells. `server`
+ * shows the server row (sign-in, register and the password screens).
+ */
+export function AuthLayout(
+  props: ParentProps<{ title: string; footer?: JSX.Element; server?: boolean }>,
+) {
   const isMobile = useIsMobile();
   createEffect(() => {
     document.title = `${props.title} · Candela`;
@@ -20,6 +26,9 @@ export function AuthLayout(props: ParentProps<{ title: string; footer?: JSX.Elem
       <main class="auth-panel" aria-labelledby="auth-title">
         <div class="auth-brand">Candela</div>
         <h1 id="auth-title">{props.title}</h1>
+        <Show when={props.server}>
+          <ServerField />
+        </Show>
         {props.children}
       </main>
       <Show when={props.footer}>

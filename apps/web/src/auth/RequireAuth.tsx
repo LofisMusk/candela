@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from "@solidjs/router";
 import { Match, Show, Switch, type ParentProps } from "solid-js";
+import { APP_BASE, stripBase } from "../basePath";
 import { online } from "../pwa/network";
 import { resumeSession, sessionStatus } from "./session";
 import "./auth.css";
@@ -8,7 +9,8 @@ import "./auth.css";
 export default function RequireAuth(props: ParentProps) {
   const location = useLocation();
   const loginHref = () => {
-    const here = location.pathname + location.search + location.hash;
+    // location.pathname includes the base ("/candela/…"); navigate() adds it again.
+    const here = stripBase(location.pathname, APP_BASE) + location.search + location.hash;
     return here === "/" ? "/login" : `/login?next=${encodeURIComponent(here)}`;
   };
   return (

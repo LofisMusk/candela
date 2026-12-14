@@ -8,6 +8,7 @@
 import { batch, createEffect, createRoot, createSignal, on } from "solid-js";
 import { api } from "../api";
 import { webLock } from "../api/client";
+import { apiBase } from "../api/server";
 import { currentUser } from "../auth/session";
 import { marketStream } from "../market/stream";
 import { DrawingsCache, importLegacyDrawings } from "./cache";
@@ -173,7 +174,7 @@ function startSync(userId: string) {
   stopSync();
   syncUser = userId;
   const gen = ++syncGen;
-  const cache = new DrawingsCache(storage, userId);
+  const cache = new DrawingsCache(storage, userId, apiBase());
   // Locked so two tabs signing in at once do not both import the legacy store.
   void webLock("candela.drawings.import", async () =>
     importLegacyDrawings(storage, cache, newId),

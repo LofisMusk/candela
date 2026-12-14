@@ -4,6 +4,7 @@
 // "Reload" we tell the waiting worker to take over and reload once it controls
 // the page. Without a click nothing changes under a running session.
 import { createSignal } from "solid-js";
+import { APP_BASE, withBase } from "../basePath";
 
 /** Just what we use of a ServiceWorker, so the flow can be tested with fakes. */
 export interface WorkerLike extends EventTarget {
@@ -91,7 +92,8 @@ export function registerServiceWorker(): void {
     if (reloading) location.reload();
   });
   window.addEventListener("load", () => {
-    sw.register("/sw.js", { scope: "/" }).then(
+    // Under the app's base on GitHub Pages ("/candela/sw.js", scope "/candela/").
+    sw.register(withBase("sw.js", APP_BASE), { scope: APP_BASE }).then(
       (reg) => {
         registration = reg;
         watchForUpdates(

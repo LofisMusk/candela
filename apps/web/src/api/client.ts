@@ -31,8 +31,11 @@ export interface TokenStore {
 export type LockFn = <T>(name: string, fn: () => Promise<T>) => Promise<T>;
 
 export interface ApiClientOptions {
-  /** Origin of the server; "" means same origin (the default deployment). */
-  baseUrl?: string;
+  /**
+   * Base URL of the server ("" = same origin), or a function read on every
+   * request so the app can switch servers (src/api/server.ts `apiBase`).
+   */
+  baseUrl?: string | (() => string);
   fetch?: typeof fetch;
   store?: TokenStore;
   lock?: LockFn;
@@ -65,7 +68,7 @@ const REFRESH_PATH = "/api/v1/auth/refresh";
 const EXPIRY_MARGIN_MS = 30_000;
 
 export class ApiClient {
-  private readonly baseUrl: string;
+  private readonly baseUrl: () => string;
   private readonly fetchImpl: typeof fetch;
   private readonly store: TokenStore;
   private readonly lock: LockFn;
@@ -76,7 +79,8 @@ export class ApiClient {
   private readonly listeners = new Set<SessionListener>();
 
   constructor(options: ApiClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? "";
+    const base = options.baseUrl ?? "";
+    this.baseUrl = typeof base === "function" ? base : () => base;
     this.fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.store = options.store ?? localStorageStore();
     this.lock = options.lock ?? webLock;
@@ -316,11 +320,13 @@ export class ApiClient {
     if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
     if (token !== null) headers["Authorization"] = `Bearer ${token}`;
     try {
-      return await this.fetchImpl(this.baseUrl + path, {
+      return await this.fetchImpl(this.baseUrl() + path, {
         method: method.toUpperCase(),
         headers,
         body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
         signal,
+        // Bearer tokens only: no cookies, so cross-origin servers need no
+        // credentialed CORS.
         credentials: "same-origin",
       });
     } catch (err) {

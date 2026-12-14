@@ -4,6 +4,7 @@
 import { batch, createEffect, createRoot, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { api, errorText } from "../api";
+import { serverKey } from "../api/server";
 import type { PaperAccount, PaperFill } from "../api/types";
 import { marketStream } from "../market/stream";
 import * as rest from "./api";
@@ -39,7 +40,7 @@ interface PaperState {
 
 function readPreferred(): string | null {
   try {
-    const v = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "null") as {
+    const v = JSON.parse(localStorage.getItem(serverKey(PREFS_KEY)) ?? "null") as {
       account?: unknown;
     } | null;
     return typeof v?.account === "string" ? v.account : null;
@@ -50,7 +51,10 @@ function readPreferred(): string | null {
 
 function writePreferred(id: string | null) {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ version: 1, account: id }));
+    localStorage.setItem(
+      serverKey(PREFS_KEY),
+      JSON.stringify({ version: 1, account: id }),
+    );
   } catch {
     // ignore
   }

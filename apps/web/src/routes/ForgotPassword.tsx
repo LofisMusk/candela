@@ -2,6 +2,7 @@ import { A } from "@solidjs/router";
 import { createSignal, Show } from "solid-js";
 import { auth } from "../api";
 import { AuthLayout, Field, Message, SubmitButton } from "../auth/components";
+import { assertServerReachable } from "../auth/server";
 import { createForm, errorMessage } from "../auth/form";
 import { checkEmail } from "../auth/validate";
 import CheckInbox from "./CheckInbox";
@@ -14,6 +15,7 @@ export default function ForgotPassword() {
   const onSubmit = (e: SubmitEvent) => {
     e.preventDefault();
     void form.submit(async ({ email }) => {
+      await assertServerReachable();
       await auth.forgotPassword(email.trim());
       setSentTo(email.trim());
     });
@@ -23,7 +25,11 @@ export default function ForgotPassword() {
     <Show
       when={sentTo()}
       fallback={
-        <AuthLayout title="Reset password" footer={<A href="/login">Back to sign in</A>}>
+        <AuthLayout
+          title="Reset password"
+          server
+          footer={<A href="/login">Back to sign in</A>}
+        >
           <p class="auth-text">
             Enter the email address of your account and we will send you a link to set a
             new password.

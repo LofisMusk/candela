@@ -61,3 +61,34 @@ describe("inAppPath", () => {
     expect(inAppPath("https://other.example/a", ORIGIN)).toBeNull();
   });
 });
+
+describe("under a base path (GitHub Pages)", () => {
+  const SCOPE = "https://lofismusk.github.io/candela/";
+
+  it("opens server links inside the app", () => {
+    expect(notificationTarget(undefined, SCOPE)).toBe(SCOPE);
+    expect(notificationTarget("/?symbol=X&alert=1", SCOPE)).toBe(
+      `${SCOPE}?symbol=X&alert=1`,
+    );
+    expect(notificationTarget("https://lofismusk.github.io/?symbol=X", SCOPE)).toBe(
+      `${SCOPE}?symbol=X`,
+    );
+    expect(notificationTarget(`${SCOPE}settings/notifications`, SCOPE)).toBe(
+      `${SCOPE}settings/notifications`,
+    );
+    expect(notificationTarget("https://lofismusk.github.io/candela", SCOPE)).toBe(
+      "https://lofismusk.github.io/candela",
+    );
+    expect(notificationTarget("javascript:alert(1)", SCOPE)).toBe(SCOPE);
+  });
+
+  it("routes with paths the router expects (without the base)", () => {
+    expect(inAppPath(`${SCOPE}?symbol=X#h`, SCOPE)).toBe("/?symbol=X#h");
+    expect(inAppPath(`${SCOPE}settings/notifications`, SCOPE)).toBe(
+      "/settings/notifications",
+    );
+    expect(inAppPath("https://lofismusk.github.io/candela", SCOPE)).toBe("/");
+    expect(inAppPath("https://lofismusk.github.io/other/x", SCOPE)).toBeNull();
+    expect(inAppPath("https://other.example/candela/", SCOPE)).toBeNull();
+  });
+});

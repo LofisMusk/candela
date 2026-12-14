@@ -18,14 +18,19 @@ import {
   notificationTarget,
   parsePushPayload,
 } from "./push";
-import { SHELL_URL, cacheName, routeRequest, staleCaches } from "./routing";
+import { cacheName, routeRequest, shellUrl, staleCaches } from "./routing";
 
 declare const self: ServiceWorkerGlobalScope;
 declare const __PRECACHE__: string[];
 declare const __VERSION__: string;
+/** Where the app is served: "/" or e.g. "/candela/" (GitHub Pages). */
+declare const __BASE__: string;
 
 const CACHE = cacheName(__VERSION__);
 const PRECACHE = new Set(__PRECACHE__);
+const SHELL_URL = shellUrl(__BASE__);
+/** The worker's scope URL (`https://host/candela/`): push targets resolve against it. */
+const scope = () => self.registration.scope;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -62,7 +67,7 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  const route = routeRequest(req, self.location.origin, PRECACHE);
+  const route = routeRequest(req, self.location.origin, PRECACHE, __BASE__);
   if (route === "network") return;
   event.respondWith(respond(req, route));
 });
@@ -103,8 +108,8 @@ self.addEventListener("push", (event) => {
   const p = parsePushPayload(data);
   const options: NotificationOptions = {
     body: p.body,
-    icon: "/icons/icon-192.png",
-    data: { url: notificationTarget(p.url, self.location.origin) },
+    icon: `${__BASE__}icons/icon-192.png`,
+    data: { url: notificationTarget(p.url, scope()) },
   };
   if (p.tag) options.tag = p.tag;
   event.waitUntil(self.registration.showNotification(p.title, options));
@@ -113,16 +118,17 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data as { url?: unknown } | null;
-  const target = notificationTarget(data?.url, self.location.origin);
+  const target = notificationTarget(data?.url, scope());
   event.waitUntil(
     (async () => {
-      const path = inAppPath(target, self.location.origin);
+      const path = inAppPath(target, scope());
       if (path !== null) {
         const windows = await self.clients.matchAll({
           type: "window",
           includeUncontrolled: true,
         });
-        const win = windows.find((c) => new URL(c.url).origin === self.location.origin);
+        // A window of this app (the same origin may host other things).
+        const win = windows.find((c) => inAppPath(c.url, scope()) !== null);
         if (win) {
           // The page routes in place, keeping its state (chart, session).
           await win.focus();

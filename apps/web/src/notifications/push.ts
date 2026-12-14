@@ -11,6 +11,7 @@
 // - `syncPush()` re-registers on every start (idempotent on the server) and
 //   after the service worker saw `pushsubscriptionchange`.
 import { isApiError, type PushSubscriptionView, type SubscriptionInput } from "../api";
+import { serverKey } from "../api/server";
 import { fromBase64Url } from "../auth/webauthn";
 import { deviceName } from "../auth/device";
 import { isIos, isStandalone, readPlatform } from "../pwa/platform";
@@ -111,9 +112,15 @@ const storage = (): KeyValue | null => {
   }
 };
 
-export function loadDevice(kv: KeyValue | null = storage()): DeviceRecord | null {
+/** Per server: another server has other user and subscription ids. */
+const deviceKey = () => serverKey(PUSH_STORAGE_KEY);
+
+export function loadDevice(
+  kv: KeyValue | null = storage(),
+  key = deviceKey(),
+): DeviceRecord | null {
   try {
-    const raw: unknown = JSON.parse(kv?.getItem(PUSH_STORAGE_KEY) ?? "null");
+    const raw: unknown = JSON.parse(kv?.getItem(key) ?? "null");
     if (
       raw &&
       typeof raw === "object" &&
@@ -127,12 +134,16 @@ export function loadDevice(kv: KeyValue | null = storage()): DeviceRecord | null
   return null;
 }
 
-export function saveDevice(rec: DeviceRecord, kv: KeyValue | null = storage()): void {
-  kv?.setItem(PUSH_STORAGE_KEY, JSON.stringify(rec));
+export function saveDevice(
+  rec: DeviceRecord,
+  kv: KeyValue | null = storage(),
+  key = deviceKey(),
+): void {
+  kv?.setItem(key, JSON.stringify(rec));
 }
 
-export function clearDevice(kv: KeyValue | null = storage()): void {
-  kv?.removeItem(PUSH_STORAGE_KEY);
+export function clearDevice(kv: KeyValue | null = storage(), key = deviceKey()): void {
+  kv?.removeItem(key);
 }
 
 // ---------- browser side ----------

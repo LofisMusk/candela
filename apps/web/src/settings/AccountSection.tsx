@@ -1,5 +1,6 @@
 import { useNavigate } from "@solidjs/router";
 import { Show } from "solid-js";
+import { currentServerLabel } from "../api/server";
 import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { formatDate } from "./model";
@@ -24,6 +25,12 @@ export default function AccountSection(props: { touch: boolean }) {
             <Show when={currentUser() && !currentUser()!.email_verified}>
               <span class="muted"> · not verified</span>
             </Show>
+          </span>
+        </div>
+        <div class="st-row">
+          <span>Server</span>
+          <span class="st-value" title="Change it on the sign-in screen">
+            {currentServerLabel()}
           </span>
         </div>
         <Show when={currentUser()}>

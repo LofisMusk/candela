@@ -3,6 +3,8 @@
 // chart, the watchlist and the details panel can all watch the same symbol.
 import { createSignal } from "solid-js";
 import { api } from "../api";
+import { apiBase } from "../api/server";
+import { wsUrl } from "../api/serverUrl";
 import type { Bar, PaperAccount, PaperEventRecord, Realtime } from "../api/types";
 import type { AlertsMessage } from "../alerts/model";
 
@@ -414,12 +416,8 @@ export class MarketStream {
   }
 }
 
-function defaultUrl(): string {
-  const base = import.meta.env.VITE_API_URL as string | undefined;
-  const origin = base ? new URL(base) : new URL(location.href);
-  const scheme = origin.protocol === "https:" ? "wss:" : "ws:";
-  return `${scheme}//${origin.host}/api/v1/ws`;
-}
+/** `wss://<server>/api/v1/ws` for the current server, read on every connect. */
+const defaultUrl = (): string => wsUrl(apiBase(), location.href);
 
 /** The app-wide stream. */
 export const marketStream = new MarketStream(defaultUrl);
