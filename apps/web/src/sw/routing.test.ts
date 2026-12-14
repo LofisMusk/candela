@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cacheName, routeRequest, staleCaches } from "./routing";
+import { cacheName, routeRequest, shellUrl, staleCaches } from "./routing";
 
 const origin = "https://candela.example";
 const precache = new Set([
@@ -74,5 +74,28 @@ describe("staleCaches", () => {
         current,
       ),
     ).toEqual([cacheName("aaa"), "candela-shell-old"]);
+  });
+});
+
+describe("routeRequest under a base path", () => {
+  const base = "/candela/";
+  const pre = new Set(["/candela/index.html", "/candela/assets/index-abc.js"]);
+  it("serves the shell only for navigations inside the app", () => {
+    expect(routeRequest(get("/candela/settings", "navigate"), origin, pre, base)).toBe(
+      "shell",
+    );
+    expect(routeRequest(get("/candela", "navigate"), origin, pre, base)).toBe("shell");
+    expect(routeRequest(get("/other/page", "navigate"), origin, pre, base)).toBe(
+      "network",
+    );
+    expect(routeRequest(get("/candela/assets/index-abc.js"), origin, pre, base)).toBe(
+      "precache",
+    );
+    expect(routeRequest(get("/candela/assets/old-1.js"), origin, pre, base)).toBe(
+      "asset",
+    );
+    expect(routeRequest(get("/assets/old-1.js"), origin, pre, base)).toBe("network");
+    expect(shellUrl(base)).toBe("/candela/index.html");
+    expect(shellUrl()).toBe("/index.html");
   });
 });

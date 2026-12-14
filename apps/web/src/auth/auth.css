@@ -295,3 +295,39 @@ input:focus-visible,
   flex: 1;
   border-top: 1px solid var(--c-border);
 }
+
+/* Server row (ServerField): which Candela server this device signs in to. */
+.auth-server {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--c-text-secondary);
+}
+
+.auth-server-host {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-server-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.auth-server-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.auth-mobile .auth-server {
+  align-items: center;
+}

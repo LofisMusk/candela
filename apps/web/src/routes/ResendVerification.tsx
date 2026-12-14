@@ -2,6 +2,7 @@ import { A } from "@solidjs/router";
 import { createSignal, Show } from "solid-js";
 import { auth } from "../api";
 import { AuthLayout, Field, Message, SubmitButton } from "../auth/components";
+import { assertServerReachable } from "../auth/server";
 import { createForm, errorMessage } from "../auth/form";
 import { checkEmail } from "../auth/validate";
 import CheckInbox from "./CheckInbox";
@@ -14,6 +15,7 @@ export default function ResendVerification() {
   const onSubmit = (e: SubmitEvent) => {
     e.preventDefault();
     void form.submit(async ({ email }) => {
+      await assertServerReachable();
       await auth.resendVerification(email.trim());
       setSentTo(email.trim());
     });
@@ -25,6 +27,7 @@ export default function ResendVerification() {
       fallback={
         <AuthLayout
           title="Verify your email"
+          server
           footer={<A href="/login">Back to sign in</A>}
         >
           <p class="auth-text">

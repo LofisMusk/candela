@@ -10,12 +10,15 @@ import ResetPassword from "./routes/ResetPassword";
 import VerifyEmail from "./routes/VerifyEmail";
 import PushBridge from "./notifications/PushBridge";
 import { PwaToasts } from "./pwa";
+import { APP_BASE, routerBase } from "./basePath";
 
 const Settings = lazy(() => import("./settings/Settings"));
 
 export default function App() {
   return (
     <Router
+      // "" normally, "/candela" on GitHub Pages: routes and links stay "/…".
+      base={routerBase(APP_BASE)}
       root={(props) => (
         <>
           {props.children}

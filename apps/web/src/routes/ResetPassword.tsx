@@ -2,6 +2,7 @@ import { A } from "@solidjs/router";
 import { createSignal, Match, onMount, Show, Switch } from "solid-js";
 import { auth, isApiError } from "../api";
 import { AuthLayout, Field, Message, SubmitButton } from "../auth/components";
+import { assertServerReachable } from "../auth/server";
 import { createForm, errorMessage } from "../auth/form";
 import { takeLinkToken } from "../auth/linkToken";
 import { checkPassword, PASSWORD_MIN } from "../auth/validate";
@@ -23,6 +24,7 @@ export default function ResetPassword() {
     const t = token();
     if (t === null) return;
     void form.submit(async ({ password }) => {
+      await assertServerReachable();
       await auth.resetPassword(t, password);
       setDone(true);
     });
@@ -67,6 +69,7 @@ export default function ResetPassword() {
         <Match when={true}>
           <AuthLayout
             title="Set a new password"
+            server
             footer={<A href="/login">Back to sign in</A>}
           >
             <form class="auth-form" onSubmit={onSubmit} noValidate>

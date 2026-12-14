@@ -20,23 +20,31 @@ export interface RouteInput {
 /** Same-origin paths that must always go to the server. */
 const NETWORK_ONLY = [/^\/api(\/|$)/, /^\/healthz$/];
 
+/**
+ * `base` is where the app is served ("/" or "/candela/"); precache entries are
+ * full paths under it. Only navigations inside the base get the shell.
+ */
 export function routeRequest(
   req: RouteInput,
   origin: string,
   precache: ReadonlySet<string>,
+  base = "/",
 ): Route {
   if (req.method !== "GET") return "network";
   const url = new URL(req.url);
   if (url.origin !== origin) return "network";
   if (NETWORK_ONLY.some((re) => re.test(url.pathname))) return "network";
   if (precache.has(url.pathname)) return "precache";
+  const inApp = url.pathname.startsWith(base) || `${url.pathname}/` === base;
+  if (!inApp) return "network";
   if (req.mode === "navigate") return "shell";
-  if (url.pathname.startsWith("/assets/")) return "asset";
+  if (url.pathname.startsWith(`${base}assets/`)) return "asset";
   return "network";
 }
 
 export const CACHE_PREFIX = "candela-";
-export const SHELL_URL = "/index.html";
+/** The cached index.html every navigation gets. */
+export const shellUrl = (base = "/") => `${base}index.html`;
 
 export const cacheName = (version: string) => `${CACHE_PREFIX}shell-${version}`;
 

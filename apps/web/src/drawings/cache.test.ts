@@ -64,6 +64,20 @@ describe("DrawingsCache", () => {
     expect(s.getItem(cacheKey("u1"))).toContain('"version":1');
   });
 
+  it("is per server: the same user id on another server is another cache", () => {
+    const s = new MemStorage();
+    new DrawingsCache(s, "u1").set("A", { baseVersion: 1, base: [], local: [d("a")] });
+    const remote = new DrawingsCache(s, "u1", "https://c.example");
+    expect(remote.load()).toEqual({});
+    remote.set("B", { baseVersion: 1, base: [], local: [d("b")] });
+    expect(cacheKey("u1")).toBe("candela.drawings.cache.v1.u1");
+    expect(cacheKey("u1", "https://c.example")).toBe(
+      "candela.drawings.cache.v1.u1@https://c.example",
+    );
+    expect(s.getItem(cacheKey("u1", "https://c.example"))).toContain('"B"');
+    expect(Object.keys(new DrawingsCache(s, "u1").load())).toEqual(["A"]);
+  });
+
   it("never overwrites a newer version", () => {
     const s = new MemStorage();
     const newer = JSON.stringify({ version: 9, symbols: {} });

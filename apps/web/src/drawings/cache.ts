@@ -2,14 +2,18 @@
 // (docs/api-drawings.md "Client sync"), and the one-time import of the legacy
 // store `candela.drawings.v1`, which belonged to no user.
 //
-// `candela.drawings.cache.v1.<userId>`:
+// `candela.drawings.cache.v1.<userId>`, plus `@<server>` for a server other
+// than the page's own origin (user ids are only unique per server):
 //   { version: 1, symbols: { [symbol]: CachedSymbol } }
 // A value written by a newer app version is neither used nor overwritten.
 import { DRAWINGS_KEY, migrateDrawings, type StoredDrawing } from "./storage";
 import { mergeMigration } from "./merge";
+import { scopedKey } from "../api/serverUrl";
 
 export const CACHE_VERSION = 1;
-export const cacheKey = (userId: string) => `candela.drawings.cache.v1.${userId}`;
+/** `server` is the API base ("" = same origin, which keeps the plain key). */
+export const cacheKey = (userId: string, server = "") =>
+  scopedKey(`candela.drawings.cache.v1.${userId}`, server);
 /** Where the legacy store goes once it has been imported (backup for one release). */
 export const MIGRATED_KEY = `${DRAWINGS_KEY}.migrated`;
 
@@ -83,6 +87,8 @@ export class DrawingsCache {
   constructor(
     private readonly storage: Store | undefined,
     readonly userId: string,
+    /** The API base the user belongs to ("" = same origin). */
+    readonly server = "",
   ) {
     const read = this.read();
     this.writable = read !== undefined;
@@ -92,7 +98,7 @@ export class DrawingsCache {
   private read(): CacheSymbols | undefined {
     let text: string | null = null;
     try {
-      text = this.storage?.getItem(cacheKey(this.userId)) ?? null;
+      text = this.storage?.getItem(cacheKey(this.userId, this.server)) ?? null;
     } catch {
       return {};
     }
@@ -124,7 +130,7 @@ export class DrawingsCache {
     if (!this.writable || !this.storage) return;
     try {
       this.storage.setItem(
-        cacheKey(this.userId),
+        cacheKey(this.userId, this.server),
         JSON.stringify({ version: CACHE_VERSION, symbols: all }),
       );
     } catch {

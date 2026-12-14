@@ -3,6 +3,7 @@
 import { createSignal } from "solid-js";
 import { api, isApiError, type Accepted, type Passkey, type User } from "../api";
 import type { ApiClient } from "../api/client";
+import { apiBase } from "../api/server";
 import type { TokenResponse } from "../api/types";
 import { errorMessage } from "./form";
 import {
@@ -59,12 +60,13 @@ export const passkeys = passkeysApi(api);
  * address, so there is no relying party ID) or the browser cannot do WebAuthn.
  * Passkey UI hides while this is false.
  */
-const [serverAllows, setServerAllows] = createSignal(true);
-export const passkeysAvailable = () => serverAllows() && webAuthnSupported();
+const [refusedBy, setRefusedBy] = createSignal<string | null>(null);
+/** Per server: switching to another server offers passkeys again. */
+export const passkeysAvailable = () => refusedBy() !== apiBase() && webAuthnSupported();
 
 /** Remembers `passkeys_unavailable`; returns the error for rethrowing. */
 function note(err: unknown): unknown {
-  if (isApiError(err, "passkeys_unavailable")) setServerAllows(false);
+  if (isApiError(err, "passkeys_unavailable")) setRefusedBy(apiBase());
   return err;
 }
 
@@ -145,7 +147,7 @@ export async function addPasskey(name: string): Promise<Passkey> {
 export async function listPasskeys(): Promise<Passkey[]> {
   try {
     const list = await passkeys.list();
-    setServerAllows(true);
+    setRefusedBy(null);
     return list;
   } catch (err) {
     throw note(err);

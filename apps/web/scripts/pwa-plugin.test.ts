@@ -32,4 +32,19 @@ describe("web app manifest", () => {
     );
     expect(m.icons.some((i) => i.sizes === "192x192")).toBe(true);
   });
+
+  it("lives under the base path on GitHub Pages", () => {
+    const p = manifest("/candela/");
+    expect(p.id).toBe("/candela/");
+    expect(p.start_url).toBe("/candela/");
+    expect(p.scope).toBe("/candela/");
+    for (const icon of p.icons) {
+      expect(icon.src.startsWith("/candela/icons/")).toBe(true);
+      expect(() =>
+        readFileSync(
+          new URL(`../public${icon.src.slice("/candela".length)}`, import.meta.url),
+        ),
+      ).not.toThrow();
+    }
+  });
 });
