@@ -1,6 +1,18 @@
+# Build context of server/Dockerfile (repository root). Only what the image
+# needs: the Rust workspace, apps/web and the design tokens it builds from.
 target
 .git
-apps
-docs
+.github
+.claude
 deploy/.env
 **/node_modules
+**/.DS_Store
+
+apps/*
+!apps/web
+apps/web/dist
+apps/web/src/wasm-pkg
+apps/web/src/styles/tokens.css
+
+docs/*
+!docs/design-tokens.json

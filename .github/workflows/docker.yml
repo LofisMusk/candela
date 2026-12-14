@@ -7,6 +7,9 @@ on:
     paths:
       - "server/**"
       - "crates/**"
+      - "apps/web/**"
+      - "docs/design-tokens.json"
+      - ".dockerignore"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"

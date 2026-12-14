@@ -4,7 +4,7 @@ Read first: [docs/architecture.md](../docs/architecture.md), [docs/self-hosting.
 
 ## Stack
 
-axum, tokio, sqlx (PostgreSQL, compile-time-checked queries; commit the `.sqlx/` offline data so CI builds without a DB), tower-http (tracing, CORS, compression), `utoipa` (OpenAPI), `argon2`, `jsonwebtoken`, `webauthn-rs`, `lettre` (SMTP), `chacha20poly1305` (provider-key encryption), `reqwest` (ntfy, UnifiedPush, GitHub imports).
+axum, tokio, sqlx (PostgreSQL, compile-time-checked queries; commit the `.sqlx/` offline data so CI builds without a DB), tower-http (tracing, CORS, static files), `utoipa` (OpenAPI), `argon2`, `jsonwebtoken`, `webauthn-rs`, `lettre` (SMTP), `chacha20poly1305` (provider-key encryption), `reqwest` (ntfy, UnifiedPush, GitHub imports).
 
 ## Layout (target)
 
@@ -21,12 +21,13 @@ server/src/
   market/          gateway: provider keys (crypto, credentials), provider instances
                    (providers), bar cache (cache), live bar aggregation (live), fan-out (hub)
   ws.rs            WebSocket multiplexer
+  web.rs           the web app at / (CANDELA_WEB_DIR): static files, SPA fallback, CSP
 server/migrations/ NNNN_description.sql (forward-only)
 ```
 
 ## Configuration (env)
 
-`CANDELA_BIND` (default `0.0.0.0:8080`), `CANDELA_PUBLIC_URL`, `CANDELA_CORS_ORIGINS` (comma-separated exact origins, default none = same-origin only), `CANDELA_WEB_URL` (web app base for generated links, default `CANDELA_PUBLIC_URL`; its origin must be allowed), `CANDELA_WEBAUTHN_RP_ID` + `CANDELA_WEBAUTHN_ORIGINS` (default host/origin of `CANDELA_PUBLIC_URL`), `DATABASE_URL`, `CANDELA_SECRET_KEY` (base64, 32 bytes), `CANDELA_JWT_SECRET`, `CANDELA_REGISTRATION` (`open|closed`, default `open` with email verification), `CANDELA_NATIVE_REDIRECT_URIS` (comma-separated, exact match, default `candela://auth`), `CANDELA_TRUST_PROXY` (use `X-Forwarded-For` for rate limiting), `CANDELA_VAPID_PRIVATE_KEY` (+ optional, checked `CANDELA_VAPID_PUBLIC_KEY`; unset = generated once and stored encrypted), `CANDELA_VAPID_SUBJECT` (default `CANDELA_PUBLIC_URL`), `CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS`, `SMTP_HOST` (unset = emails go to the log), `SMTP_TLS` (`starttls|tls|none`), `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `CANDELA_NTFY_URL` (unset = no ntfy channel), `CANDELA_NTFY_PUBLIC_URL`, `CANDELA_NTFY_TOKEN`, `CANDELA_DATA_DIR` (default `./data`; journal attachments in `attachments/` below it), `CANDELA_ATTACHMENT_MAX_SIZE` (default `10MiB`), `CANDELA_ATTACHMENT_QUOTA` (per user, default `1GiB`), `RUST_LOG`. Document every new variable in `deploy/.env.example` and docs/self-hosting.md.
+`CANDELA_BIND` (default `0.0.0.0:8080`), `CANDELA_PUBLIC_URL`, `CANDELA_CORS_ORIGINS` (comma-separated exact origins, default none = same-origin only), `CANDELA_WEB_URL` (web app base for generated links, default `CANDELA_PUBLIC_URL`; its origin must be allowed), `CANDELA_WEBAUTHN_RP_ID` + `CANDELA_WEBAUTHN_ORIGINS` (default host/origin of `CANDELA_PUBLIC_URL`), `DATABASE_URL`, `CANDELA_SECRET_KEY` (base64, 32 bytes), `CANDELA_JWT_SECRET`, `CANDELA_REGISTRATION` (`open|closed`, default `open` with email verification), `CANDELA_NATIVE_REDIRECT_URIS` (comma-separated, exact match, default `candela://auth`), `CANDELA_TRUST_PROXY` (use `X-Forwarded-For` for rate limiting), `CANDELA_VAPID_PRIVATE_KEY` (+ optional, checked `CANDELA_VAPID_PUBLIC_KEY`; unset = generated once and stored encrypted), `CANDELA_VAPID_SUBJECT` (default `CANDELA_PUBLIC_URL`), `CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS`, `SMTP_HOST` (unset = emails go to the log), `SMTP_TLS` (`starttls|tls|none`), `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `CANDELA_NTFY_URL` (unset = no ntfy channel), `CANDELA_NTFY_PUBLIC_URL`, `CANDELA_NTFY_TOKEN`, `CANDELA_DATA_DIR` (default `./data`; journal attachments in `attachments/` below it), `CANDELA_WEB_DIR` (web app build served at `/`, default none; the image sets `/usr/share/candela/web`), `CANDELA_ATTACHMENT_MAX_SIZE` (default `10MiB`), `CANDELA_ATTACHMENT_QUOTA` (per user, default `1GiB`), `RUST_LOG`. Document every new variable in `deploy/.env.example` and docs/self-hosting.md.
 
 ## Rules
 
@@ -38,7 +39,7 @@ server/migrations/ NNNN_description.sql (forward-only)
 - Queries use the checked `sqlx::query!` macros. After adding or changing a query or migration, run `sqlx migrate run` and `cargo sqlx prepare -- --all-targets` in `server/` against a dev database (`cargo install sqlx-cli --no-default-features --features postgres,rustls`) and commit `server/.sqlx/`. CI and Docker builds compile offline from it (`SQLX_OFFLINE=true`).
 - The library (`src/lib.rs`) holds the router and state; `main.rs` only wires config, DB and the listener. Tests drive `candela_server::router` directly.
 - Errors are RFC 9457 problem documents with a stable `code` (`error.rs`). New error codes are an API change.
-- The image is built from `server/Dockerfile` with the **repo root** as context.
+- The image is built from `server/Dockerfile` with the **repo root** as context. It bundles the web app (see "Web app notes"); `.dockerignore` limits the context to the Rust workspace, `apps/web` and `docs/design-tokens.json`.
 
 ## Status
 
@@ -52,7 +53,17 @@ server/migrations/ NNNN_description.sql (forward-only)
 - Done (push): `migrations/0007_push.sql` (`notification_settings`, `push_subscriptions`, `push_vapid_keys`); `push::Notifier` (`state.push`) delivers to ntfy, Web Push, UnifiedPush and opt-in email; `/api/v1/notifications…` (settings, ntfy topic rotation, VAPID public key, subscriptions, test notification). See "Push notes". Client contract: [docs/api-notifications.md](../docs/api-notifications.md).
 - Done (alerts): `migrations/0009_alerts.sql` (`alerts` with a `revision`, `alert_triggers`: the trigger log with the delivery report); `alerts::Alerts` (`state.alerts`) runs every active alert on live data and delivers through `Notifier::send`; `/api/v1/alerts…` (CRUD, pause, resume, per-alert triggers, log across alerts), WebSocket `alerts_subscribe` → `alert_triggered` / `alert_state` / `alert_deleted`. See "Alerts notes". Client contract: [docs/api-alerts.md](../docs/api-alerts.md).
 - Done (cross-origin web app): `CANDELA_CORS_ORIGINS`, `CANDELA_WEB_URL`, `CANDELA_WEBAUTHN_*`, the WebSocket `Origin` check, Caddy + DuckDNS compose profiles. See "Cross-origin notes".
+- Done (web app): `CANDELA_WEB_DIR`, `web.rs`, the image's `wasm`/`web` stages, Caddy for one origin. See "Web app notes". Operator guide: [docs/self-hosting.md](../docs/self-hosting.md#own-domain-web-app-and-api-on-one-origin).
 - Not yet: admin endpoints, Coinbase adapter, verifying keys with the provider on save, single-flight for concurrent identical history fetches, cache eviction (`bars_cache` grows with use), metrics.
+
+## Web app notes
+
+- `web::WebApp` (`AppState::web`, built from `CANDELA_WEB_DIR`; startup fails without `index.html` there) is the router's **fallback**, so every API route keeps precedence. It answers `/api`, `/api/…`, `/healthz…` with the plain `404` they had before, other methods than `GET`/`HEAD` with `405`, and otherwise `ServeDir` (`append_index_html_on_directories(false)`, precompressed `br`/`gzip`). A `404` from it becomes `index.html` (`ServeFile`, method and headers kept, so `ETag` → `304` works) when the path is a page: no `.` in the last segment or `Accept: text/html`, and not under `/assets/`.
+- Headers: `/assets/*` (Vite content hashes) `public, max-age=31536000, immutable`; everything else `no-cache`; `X-Content-Type-Options: nosniff` on all. `.html` responses (incl. the fallback) get `content_security_policy(public_url)`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy`. Not on `sw.js`: a worker's CSP comes from its script response and would govern its own fetches.
+- CSP `connect-src 'self' <ws(s) origin of CANDELA_PUBLIC_URL>` (explicit because CSP Level 2 browsers do not match `ws:`/`wss:` with `'self'`): the app only talks to its server, which is the market-data gateway. Changing what the app loads (another origin, inline scripts) needs a change here; see apps/web/AGENTS.md "Serving it".
+- No runtime compression layer: the Docker `web` stage writes `.br` (q11) and `.gz` (-9) twins of text files ≥ 1 KiB (the 6 MB engine ships as ~1.6 MB brotli), so nothing is compressed per request. The bundled Caddyfile has no `encode` either: it would change the API's `ETag`s, which the drawings sync sends back in `If-Match`.
+- Image stages: `wasm-bindgen` (version from `Cargo.lock`, its own layer so the CLI is only rebuilt when it changes), `wasm` and `web` on `$BUILDPLATFORM` (architecture-independent output, so multi-arch builds make them once, natively), `build` (server, per target), runtime. The `wasm` stage copies only `server/Cargo.toml` with empty stand-in sources, so server changes do not rebuild the engine.
+- Tests: `web::tests` (fallback, API paths, dotted paths, missing assets, cache headers, precompressed variants, wasm and manifest MIME types, `304`, CSP), `tests/web.rs` (the real router: app routes, `/healthz`, OpenAPI, `401` problem, WebSocket route and unknown API paths not shadowed; nothing served without `CANDELA_WEB_DIR`).
 
 ## Cross-origin notes
 
