@@ -10,8 +10,9 @@
 //   included when `pnpm wasm` was run and simply absent when it was not.
 // - Everything follows Vite's `base` ("/" or "/candela/" for GitHub Pages): the
 //   manifest's id, start_url, scope and icons, the precache paths and the
-//   worker's shell. A subpath build also gets `404.html` (a copy of
-//   index.html), so GitHub Pages answers deep links with the app.
+//   worker's shell. Every build also gets `404.html` (a copy of index.html), so
+//   GitHub Pages answers deep links with the app, at "/" (custom domain) or a
+//   subpath; candela-server ignores it.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -146,10 +147,10 @@ export default function pwa(): Plugin {
         });
 
         // GitHub Pages serves 404.html for unknown paths: with the app in it,
-        // deep links (/candela/settings, /candela/reset-password#token=…) and
-        // hard reloads start the app, whose router reads the real URL.
+        // deep links (/settings, /candela/reset-password#token=…) and hard
+        // reloads start the app, whose router reads the real URL.
         const index = bundle["index.html"];
-        if (config.base !== "/" && index?.type === "asset") {
+        if (index?.type === "asset") {
           this.emitFile({ type: "asset", fileName: "404.html", source: index.source });
         }
 

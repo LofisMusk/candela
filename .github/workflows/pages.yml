@@ -1,7 +1,9 @@
 name: Web on GitHub Pages
 
-# Builds the web app (with the WASM chart engine) for https://<owner>.github.io/<repo>/
-# and deploys it to GitHub Pages (Settings → Pages → Source: GitHub Actions).
+# Builds the web app (with the WASM chart engine) and deploys it to GitHub Pages
+# (Settings → Pages → Source: GitHub Actions). The site lives at
+# https://<owner>.github.io/<repo>/ by default; with a custom domain at the apex,
+# set the repository variable PAGES_BASE_PATH to "/" (empty = "/<repo>/").
 # Users pick their Candela server on the sign-in screen; the repository variable
 # CANDELA_DEFAULT_SERVER_URL (Settings → Secrets and variables → Actions →
 # Variables) pre-fills it and may be empty. See docs/self-hosting.md.
@@ -62,10 +64,18 @@ jobs:
         working-directory: apps/web
         env:
           VITE_DEFAULT_SERVER_URL: ${{ vars.CANDELA_DEFAULT_SERVER_URL }}
+          PAGES_BASE_PATH: ${{ vars.PAGES_BASE_PATH }}
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
+          # "/<repo>/" (here "/candela/") unless PAGES_BASE_PATH is set; always
+          # with a leading and a trailing slash.
+          base="${PAGES_BASE_PATH:-/$REPO_NAME/}"
+          case "$base" in /*) ;; *) base="/$base" ;; esac
+          case "$base" in */) ;; *) base="$base/" ;; esac
+          echo "Pages base path: $base"
           pnpm install --frozen-lockfile
           pnpm wasm
-          pnpm build --base "/${{ github.event.repository.name }}/"
+          pnpm build --base "$base"
           test -f dist/404.html
           ls dist/assets/*.wasm
       - uses: actions/upload-pages-artifact@v5
