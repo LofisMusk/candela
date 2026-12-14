@@ -119,3 +119,18 @@ Users pick their channels in Settings → Notifications; the client contract is 
 - **UnifiedPush distributors:** users install a distributor (e.g. the ntfy app, pointed at your ntfy server or ntfy.sh) and pick it in the Candela app; no extra server setup is needed.
 - **Endpoint safety:** the server only sends to `https` endpoints on public addresses and never follows redirects, so a user cannot make it call into your network. The hosts in `CANDELA_NTFY_URL`/`CANDELA_NTFY_PUBLIC_URL` are exempt (a self-hosted ntfy as UnifiedPush distributor). For a LAN-only setup with other private distributors, `CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS=true` turns the check off; only do that if you trust every user.
 - **Email** is an opt-in channel per user (off by default, never a fallback) and uses the SMTP settings above.
+
+## Using the hosted web app on GitHub Pages
+
+Without a domain of your own, you don't need to host the web app: the build at **https://lofismusk.github.io/candela/** works with any Candela server, and each user enters their server's address on the sign-in screen.
+
+1. Give the server a public HTTPS address, e.g. a free DuckDNS subdomain: see [Free subdomain (DuckDNS + Let's Encrypt)](#free-subdomain-duckdns--lets-encrypt).
+2. Allow the Pages site on the server (CORS for `https://lofismusk.github.io`, links to `https://lofismusk.github.io/candela/`, passkeys for `lofismusk.github.io`): see [Web app on GitHub Pages](#web-app-on-github-pages).
+3. Open https://lofismusk.github.io/candela/, enter the server's address (`candela-demo.duckdns.org` is enough; `https://` is added) under **Server** and press **Connect**. The app checks `https://<server>/healthz` first and says what is wrong: not reachable or not allowing this site, not a Candela server, or no answer. The choice is remembered on this device (Settings → Account shows it). Changing it signs you out. Data kept on the device per server, such as unsynced drawings, stays with the server it belongs to.
+4. On a phone, add the page to the home screen (iOS: Share → Add to Home Screen) to install it as an app; Web Push works from the installed app.
+
+How it is published: `.github/workflows/pages.yml` builds the web app with the chart engine on every push to `main` that touches `apps/web/`, `crates/` or the workflow (or by hand: Actions → "Web on GitHub Pages" → Run workflow), and deploys it. Settings → Pages → Source must be "GitHub Actions". To pre-fill the Server field, set the repository variable `CANDELA_DEFAULT_SERVER_URL` (Settings → Secrets and variables → Actions → Variables, e.g. `https://candela-demo.duckdns.org`) and run the workflow again; users can still change it. Without the variable, new visitors are asked for an address. Plain `http://` addresses only work for `localhost`: browsers block an https page from calling http servers.
+
+A fork deploys to `https://<user>.github.io/<repo>/` the same way (the build takes the repository name as its path); use that origin in the server settings above.
+
+If you serve the web app yourself on the server's origin instead (e.g. `apps/web/dist` behind the same reverse proxy, API under `/api`), none of this is needed: a default build talks to its own origin, and the Server field shows that address.

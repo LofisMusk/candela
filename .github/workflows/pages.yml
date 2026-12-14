@@ -1,0 +1,84 @@
+name: Web on GitHub Pages
+
+# Builds the web app (with the WASM chart engine) for https://<owner>.github.io/<repo>/
+# and deploys it to GitHub Pages (Settings → Pages → Source: GitHub Actions).
+# Users pick their Candela server on the sign-in screen; the repository variable
+# CANDELA_DEFAULT_SERVER_URL (Settings → Secrets and variables → Actions →
+# Variables) pre-fills it and may be empty. See docs/self-hosting.md.
+# Not a required check: main's ruleset only requires the CI jobs.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "crates/**"
+      - "docs/design-tokens.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer push waits instead of cancelling a deploy
+# that is already running.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      # The CLI must match the wasm-bindgen crate in Cargo.lock (apps/web/scripts/build-wasm.ts
+      # checks it too). Cached in ~/.cargo/bin by rust-cache after the first run.
+      - name: Install wasm-bindgen-cli
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $version" ]; then
+            cargo install wasm-bindgen-cli --version "$version" --locked --force
+          fi
+      # pnpm version comes from "packageManager" in apps/web/package.json.
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        working-directory: apps/web
+        env:
+          VITE_DEFAULT_SERVER_URL: ${{ vars.CANDELA_DEFAULT_SERVER_URL }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm wasm
+          pnpm build --base "/${{ github.event.repository.name }}/"
+          test -f dist/404.html
+          ls dist/assets/*.wasm
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/web/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
