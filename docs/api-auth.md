@@ -2,6 +2,15 @@
 
 All endpoints live under `/api/v1/auth`, take and return JSON, and are described in the OpenAPI document at `GET /api/v1/openapi.json`. This page explains how a client (web app first, native apps later) should use them.
 
+## Clients on another origin
+
+The web app may run on another origin than the server (e.g. GitHub Pages at `https://lofismusk.github.io/candela/` against `https://<name>.duckdns.org`), with the user choosing the server at sign-in. The server allows this for the origins in `CANDELA_CORS_ORIGINS` (exact origins; none by default = same-origin only):
+
+- **CORS:** `Access-Control-Allow-Origin` echoes a listed origin (never `*`), methods `GET HEAD POST PUT PATCH DELETE`, request headers `Authorization`, `Content-Type`, `If-Match`, `If-None-Match`, exposed response headers `ETag`, `Retry-After`, `Content-Disposition`; preflights are cacheable for 24 h (`Access-Control-Max-Age: 86400`, browsers may cap it lower). Credentials are not allowed: tokens travel in `Authorization: Bearer`, never in cookies, so use `fetch` without `credentials: "include"`. Error responses carry the same headers, so problem documents are readable.
+- **WebSocket:** browsers do not apply CORS to WebSockets, so the server checks the handshake's `Origin` header itself; see [api-market.md](api-market.md#real-time-websocket-apiv1ws).
+- **Links in emails and notifications** point at `CANDELA_WEB_URL` (default `CANDELA_PUBLIC_URL`), the web app's base URL: routes are appended to it with their leading `/`, e.g. `https://lofismusk.github.io/candela/verify-email#token=…`. The web app must serve its routes below that base.
+- **Passkeys** are bound to `CANDELA_WEBAUTHN_RP_ID` and `CANDELA_WEBAUTHN_ORIGINS`; see [Passkeys](#passkeys).
+
 ## Errors
 
 Every non-2xx response is an RFC 9457 problem document (`Content-Type: application/problem+json`):
@@ -49,7 +58,7 @@ Branch on `code`, never on `title`. Codes: `validation_failed` (422, with `error
 
 ## Passkeys
 
-WebAuthn passkeys sit next to passwords: an account may have a password, passkeys, or both (passwordless accounts are allowed). The relying party ID is the host of `CANDELA_PUBLIC_URL` and the expected origin is its origin, so passkeys only work on the address users open the web app at (HTTPS, or `localhost` in development). When the host cannot be an RP ID (an IP address), every passkey endpoint answers `503 passkeys_unavailable`.
+WebAuthn passkeys sit next to passwords: an account may have a password, passkeys, or both (passwordless accounts are allowed). The relying party ID is `CANDELA_WEBAUTHN_RP_ID` and the accepted origins are `CANDELA_WEBAUTHN_ORIGINS`; by default the host and origin of `CANDELA_PUBLIC_URL`. Passkeys only work on the origins listed (HTTPS, or `localhost` in development), and each must be the RP ID or a subdomain of it. For a web app on GitHub Pages the operator sets RP ID `lofismusk.github.io` and origin `https://lofismusk.github.io` (`github.io` is on the Public Suffix List, so the RP ID is the full `<user>.github.io`; browsers refuse a public suffix). The RP ID is part of every passkey: changing it later makes all existing passkeys unusable. When the RP ID is not configured and the host of `CANDELA_PUBLIC_URL` cannot be one (an IP address), every passkey endpoint answers `503 passkeys_unavailable`.
 
 Every ceremony is two calls. The `…/options` call returns
 
@@ -100,6 +109,8 @@ Deleting the account's last passkey while it has no password gives `409 last_cre
 ### Native apps
 
 Self-hosted domains differ per deployment, so apps cannot rely on bundled Associated Domains / Digital Asset Links, and WebAuthn inside the app would run for the wrong relying party. Instead the app opens a page served by the Candela server in a **system web-auth session**, the page runs the passkey ceremony on the server's own origin, and it hands the app a one-time code that the app exchanges for the usual token pair. It is the OAuth 2.0 authorization-code flow with PKCE (RFC 7636, `S256` only), without client registration.
+
+> **Known limitation (native app workstreams):** the page runs on the server's own origin (`CANDELA_PUBLIC_URL`), so it only works when that origin is on the RP ID and listed in `CANDELA_WEBAUTHN_ORIGINS`. With the GitHub Pages setup (RP ID `lofismusk.github.io`, server on `<name>.duckdns.org`) the browser refuses the ceremony on this page, and the server logs a warning at startup. Native passkey sign-in then needs the page served from an origin on the RP ID (e.g. a copy published with the web app on Pages, posting to the server cross-origin); passwords keep working. Not designed yet.
 
 1. **Prepare.** Generate a `code_verifier`: 32 random bytes as base64url without padding (43 characters; RFC 7636 allows 43–128 of `A-Z a-z 0-9 - . _ ~`). Compute `code_challenge = BASE64URL(SHA-256(code_verifier))` (43 characters, no padding). Generate a random `state` (1–512 visible ASCII characters; base64url of 16 random bytes is fine) and keep both in memory.
 2. **Open the page** in the platform's web-auth session, with callback scheme `candela`:

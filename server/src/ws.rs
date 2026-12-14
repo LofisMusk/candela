@@ -29,7 +29,7 @@ use axum::{
         ws::{CloseFrame, Message, WebSocket},
     },
     http::{HeaderMap, header},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use candela_market::Realtime;
 use candela_model::{Bar, Instrument, Quote, Symbol, Tick, Timeframe};
@@ -308,12 +308,24 @@ impl ServerMessage {
 #[utoipa::path(get, path = "/api/v1/ws", tag = "market", operation_id = "open_websocket",
     responses(
         (status = 101, description = "Switching protocols; see docs/api-market.md for the message schema"),
+        (status = 403, description = "`origin_not_allowed`: the `Origin` header is neither this server's origin nor in `CANDELA_CORS_ORIGINS`", body = crate::error::Problem, content_type = "application/problem+json"),
     ))]
 pub async fn handler(
     State(state): State<AppState>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    // Browsers always send `Origin` on a WebSocket handshake and do not apply
+    // CORS to it, so a page on any site could open a socket here. Only the
+    // server's own origin and `CANDELA_CORS_ORIGINS` may; native clients send
+    // no `Origin` and are let through (they authenticate like everyone else).
+    if let Some(origin) = headers.get(header::ORIGIN)
+        && !origin
+            .to_str()
+            .is_ok_and(|o| state.config.is_allowed_origin(o))
+    {
+        return ApiError::OriginNotAllowed.into_response();
+    }
     let pre_auth = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())

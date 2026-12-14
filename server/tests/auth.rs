@@ -557,6 +557,60 @@ async fn forgot_and_reset_password(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn email_links_use_the_web_url(pool: PgPool) {
+    let app = TestApp::with(
+        pool,
+        &[
+            ("CANDELA_CORS_ORIGINS", "https://lofismusk.github.io"),
+            ("CANDELA_WEB_URL", "https://lofismusk.github.io/candela/"),
+        ],
+        AuthQuotas::unlimited(),
+    );
+    app.signed_up("web@example.com", "webuser", "a-long-password")
+        .await;
+    let verify = app.email("web@example.com", 1).await;
+    assert!(
+        verify
+            .body
+            .contains("https://lofismusk.github.io/candela/verify-email#token="),
+        "{}",
+        verify.body
+    );
+
+    let (status, _) = app
+        .post(
+            "/api/v1/auth/forgot-password",
+            json!({ "email": "web@example.com" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let reset = app.email("web@example.com", 2).await;
+    assert!(
+        reset
+            .body
+            .contains("https://lofismusk.github.io/candela/reset-password#token="),
+        "{}",
+        reset.body
+    );
+
+    // Signing up again with the address: the "you already have an account" email.
+    assert_eq!(
+        app.register("web@example.com", "webuser2", "a-long-password")
+            .await,
+        StatusCode::ACCEPTED
+    );
+    let exists = app.email("web@example.com", 3).await;
+    assert!(
+        exists
+            .body
+            .contains("https://lofismusk.github.io/candela/forgot-password"),
+        "{}",
+        exists.body
+    );
+    assert!(!exists.body.contains("candela.test"), "{}", exists.body);
+}
+
+#[sqlx::test]
 async fn reset_password_verifies_the_email(pool: PgPool) {
     let app = TestApp::new(pool);
     app.register("unv@example.com", "unv", "password-1").await;

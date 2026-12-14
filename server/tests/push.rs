@@ -571,6 +571,76 @@ async fn delivers_to_ntfy_web_push_unified_push_and_email(pool: PgPool) {
     }
 }
 
+/// With the web app elsewhere (`CANDELA_WEB_URL`), links that leave the app
+/// (ntfy click, email) point below it; the Web Push payload keeps the route
+/// relative, for the app to resolve against its own base.
+#[sqlx::test]
+async fn links_point_at_the_web_url(pool: PgPool) {
+    let mock = MockServer::start().await;
+    let ntfy = format!("{}/", mock.uri());
+    let app = TestApp::with_env(
+        pool,
+        &[
+            ("CANDELA_NTFY_URL", ntfy.as_str()),
+            ("CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", "true"),
+            ("CANDELA_CORS_ORIGINS", "https://lofismusk.github.io"),
+            ("CANDELA_WEB_URL", "https://lofismusk.github.io/candela/"),
+        ],
+    );
+    let (user, token) = app.user("bob").await;
+    app.call(
+        "PATCH",
+        SETTINGS,
+        Some(&token),
+        Some(json!({ "email": true })),
+    )
+    .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(201))
+        .mount(&mock)
+        .await;
+    let device = Device::new();
+    let endpoint = format!("{}/push/browser", mock.uri());
+    assert_eq!(
+        register(&app, &token, "web_push", &endpoint, &device)
+            .await
+            .0,
+        StatusCode::CREATED
+    );
+
+    let outbox = Arc::new(Mutex::new(Vec::new()));
+    let report = notifier(&app, outbox.clone(), fast_options())
+        .send(user, &alert(), &Channel::ALL)
+        .await
+        .unwrap();
+    assert!(report.delivered());
+
+    let requests = mock.received_requests().await.unwrap();
+    let published: Value =
+        serde_json::from_slice(&requests.iter().find(|r| r.url.path() == "/").unwrap().body)
+            .unwrap();
+    assert_eq!(
+        published["click"],
+        "https://lofismusk.github.io/candela/?symbol=BINANCE:BTCUSDT"
+    );
+    let push = requests
+        .iter()
+        .find(|r| r.url.path() == "/push/browser")
+        .unwrap();
+    assert_eq!(
+        device.decrypt(&push.body)["url"],
+        "/?symbol=BINANCE:BTCUSDT"
+    );
+    let sent = outbox.lock().unwrap().clone();
+    assert!(
+        sent[0]
+            .body
+            .contains("https://lofismusk.github.io/candela/?symbol=BINANCE:BTCUSDT"),
+        "{}",
+        sent[0].body
+    );
+}
+
 #[sqlx::test]
 async fn retries_transient_errors_and_drops_gone_subscriptions(pool: PgPool) {
     let mock = MockServer::start().await;

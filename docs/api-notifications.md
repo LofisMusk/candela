@@ -53,7 +53,7 @@ The push message body (decrypted by the browser, `event.data.json()` in the serv
   "url": "/?symbol=BINANCE:BTCUSDT", "tag": "alert-1" }
 ```
 
-`url` and `tag` are optional. `url` is a path on the Candela origin (or an absolute URL): open it on `notificationclick`. Use `tag` as the notification's `tag`, so a newer notification replaces the older one. The server also sends it as an RFC 8030 `Topic` (a hash of the tag), so a push service replaces an undelivered older message. Long bodies are cut (with "…") to fit one 4096-byte message.
+`url` and `tag` are optional. `url` is a route of the web app (`/?symbol=…`), or an absolute URL: open it on `notificationclick`. Resolve a route against the web app's own base, not the origin root: the app may live below a path (`https://lofismusk.github.io/candela/`). The server sends routes relative so native apps can route them in-app; where it hands out a link to be opened outside an app (the ntfy `click` action, email) it makes it absolute below `CANDELA_WEB_URL`. Use `tag` as the notification's `tag`, so a newer notification replaces the older one. The server also sends it as an RFC 8030 `Topic` (a hash of the tag), so a push service replaces an undelivered older message. Long bodies are cut (with "…") to fit one 4096-byte message.
 
 ## UnifiedPush from the Android app
 
@@ -70,7 +70,7 @@ Register the endpoint the distributor gives the app, with `"kind": "unified_push
 
 - Every requested channel and every device is tried concurrently. Transient failures (network errors, timeouts, `408`, `429`, `5xx`) are retried with exponential backoff (3 attempts; a `Retry-After` of up to 10 s is honoured). Other errors fail at once.
 - A push service answering `404` or `410` means the subscription is gone: the server deletes it (`removed` in the report). The client registers again next time it starts.
-- Web Push / UnifiedPush messages carry `TTL: 86400` (the push service keeps them a day for an offline device) and `Urgency: high`. ntfy messages use priority `high` (4) and `click` = the notification's URL.
+- Web Push / UnifiedPush messages carry `TTL: 86400` (the push service keeps them a day for an offline device) and `Urgency: high`. ntfy messages use priority `high` (4) and `click` = the notification's URL (a route made absolute below `CANDELA_WEB_URL`).
 - **Rate limit:** at most 30 notifications per user in a burst, then one every 6 seconds (alerts and tests together). Above that, notifications are dropped and reported as `rate_limited`.
 
 ## Test notification

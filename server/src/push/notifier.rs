@@ -197,7 +197,8 @@ pub struct Notifier(Arc<Inner>);
 struct Inner {
     db: PgPool,
     mailer: Mailer,
-    public_url: Url,
+    /// `CANDELA_WEB_URL`: relative notification URLs are web-app routes below it.
+    web_url: Url,
     ntfy: Option<NtfyConfig>,
     ntfy_client: reqwest::Client,
     push_client: reqwest::Client,
@@ -248,7 +249,7 @@ impl Notifier {
         Ok(Self(Arc::new(Inner {
             db,
             mailer,
-            public_url: config.public_url.clone(),
+            web_url: config.web_url.clone(),
             ntfy: push.ntfy.clone(),
             ntfy_client: reqwest::Client::builder()
                 .timeout(NTFY_TIMEOUT)
@@ -620,12 +621,15 @@ impl Notifier {
         result
     }
 
-    /// `url` as an absolute URL: relative paths resolve against `CANDELA_PUBLIC_URL`.
+    /// `url` as an absolute URL: relative paths are web-app routes below
+    /// `CANDELA_WEB_URL` ([`crate::config::web_link`]).
     fn absolute_url(&self, url: Option<&str>) -> Option<String> {
         let url = url?;
         let parsed = match Url::parse(url) {
             Ok(u) => u,
-            Err(url::ParseError::RelativeUrlWithoutBase) => self.0.public_url.join(url).ok()?,
+            Err(url::ParseError::RelativeUrlWithoutBase) => {
+                Url::parse(&crate::config::web_link(&self.0.web_url, url)).ok()?
+            }
             Err(_) => return None,
         };
         matches!(parsed.scheme(), "http" | "https").then(|| parsed.to_string())

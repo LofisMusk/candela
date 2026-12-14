@@ -54,6 +54,8 @@ Instrument JSON:
 
 ## Real time: WebSocket `/api/v1/ws`
 
+**Origin check.** Browsers send an `Origin` header with the handshake and do not apply CORS to WebSockets, so the server checks it: the origin of `CANDELA_PUBLIC_URL` and the origins in `CANDELA_CORS_ORIGINS` may connect; any other (including `null`) gets `403` with a problem document, code `origin_not_allowed`, before the upgrade. A handshake without `Origin` (native apps, scripts) is accepted; every client still authenticates below.
+
 One socket per client carries every subscription. All messages are JSON text frames: client messages have an `op`, server messages a `type`. Optional `id`s on client messages are echoed in the reply.
 
 ### Authentication

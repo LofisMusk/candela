@@ -177,13 +177,34 @@ impl fmt::Debug for PushConfig {
     }
 }
 
+/// The WebAuthn relying party passkeys are bound to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebauthnConfig {
+    /// `CANDELA_WEBAUTHN_RP_ID`, default: the host of `CANDELA_PUBLIC_URL`.
+    pub rp_id: String,
+    /// `CANDELA_WEBAUTHN_ORIGINS` (comma-separated), default: the origin of
+    /// `CANDELA_PUBLIC_URL`. Every origin's host is `rp_id` or a subdomain of it.
+    pub origins: Vec<Url>,
+}
+
 /// Validated server configuration.
 #[derive(Clone)]
 pub struct Config {
     /// `CANDELA_BIND`, default `0.0.0.0:8080`.
     pub bind: SocketAddr,
-    /// `CANDELA_PUBLIC_URL`: base for links in emails (no trailing slash).
+    /// `CANDELA_PUBLIC_URL`: the address clients reach this server at.
     pub public_url: Url,
+    /// `CANDELA_WEB_URL`, default `CANDELA_PUBLIC_URL`: base URL of the web app,
+    /// used for every link the server generates (see [`Config::link`]).
+    pub web_url: Url,
+    /// `CANDELA_CORS_ORIGINS` (comma-separated), default none: other origins
+    /// whose web pages may call the API and open the WebSocket. Serialized
+    /// origins (`https://example.com`, no path).
+    pub cors_origins: Vec<String>,
+    /// `CANDELA_WEBAUTHN_RP_ID` + `CANDELA_WEBAUTHN_ORIGINS`. `None` when both
+    /// are unset and the host of `CANDELA_PUBLIC_URL` cannot be an RP ID (an
+    /// IP address): passkeys are then disabled.
+    pub webauthn: Option<WebauthnConfig>,
     /// `DATABASE_URL`.
     pub database_url: String,
     /// `CANDELA_JWT_SECRET`: HMAC key for access tokens.
@@ -215,6 +236,9 @@ impl fmt::Debug for Config {
         f.debug_struct("Config")
             .field("bind", &self.bind)
             .field("public_url", &self.public_url.as_str())
+            .field("web_url", &self.web_url.as_str())
+            .field("cors_origins", &self.cors_origins)
+            .field("webauthn", &self.webauthn)
             .field("database_url", &"<redacted>")
             .field("jwt_secret", &"<redacted>")
             .field("secret_key", &"<redacted>")
@@ -374,6 +398,9 @@ impl Config {
             })
         });
 
+        let cors_origins = parse_origin_list(&get, "CANDELA_CORS_ORIGINS", &mut errors);
+        let web_url = parse_web_url(&get, public_url.as_ref(), &cors_origins, &mut errors);
+        let webauthn = parse_webauthn(&get, public_url.as_ref(), &mut errors);
         let native_redirect_uris = parse_redirect_uris(&get, &mut errors);
         let allow_private_endpoints =
             parse_bool(&get, "CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", &mut errors);
@@ -409,6 +436,7 @@ impl Config {
             attachment_quota,
             allow_private_endpoints,
             vapid_subject,
+            web_url,
         ) {
             (
                 Some(bind),
@@ -422,9 +450,16 @@ impl Config {
                 Some(ByteSize(attachment_quota_bytes)),
                 Some(allow_private_endpoints),
                 Some(vapid_subject),
+                Some(web_url),
             ) if errors.is_empty() => Ok(Self {
                 bind,
                 public_url,
+                web_url,
+                cors_origins: cors_origins
+                    .iter()
+                    .map(url::Origin::ascii_serialization)
+                    .collect(),
+                webauthn,
                 database_url,
                 jwt_secret,
                 secret_key,
@@ -446,10 +481,214 @@ impl Config {
         }
     }
 
-    /// Absolute URL of a web-app route, e.g. `link("/reset-password")`.
+    /// Absolute URL of a web-app route, e.g. `link("/reset-password")`, below
+    /// `CANDELA_WEB_URL`. Every link the server hands out (emails, push
+    /// notifications, alerts) is built here or with [`web_link`].
     pub fn link(&self, path: &str) -> String {
-        format!("{}{path}", self.public_url.as_str().trim_end_matches('/'))
+        web_link(&self.web_url, path)
     }
+
+    /// Whether a browser page on `origin` (an `Origin` header value) may use
+    /// the API: the origin of `CANDELA_PUBLIC_URL` or one of
+    /// `CANDELA_CORS_ORIGINS`. Opaque origins (`null`) never match.
+    pub fn is_allowed_origin(&self, origin: &str) -> bool {
+        let Ok(url) = Url::parse(origin.trim()) else {
+            return false;
+        };
+        let origin = url.origin();
+        if !origin.is_tuple() {
+            return false;
+        }
+        origin == self.public_url.origin()
+            || self
+                .cors_origins
+                .iter()
+                .any(|o| *o == origin.ascii_serialization())
+    }
+}
+
+/// `path` (a web-app route such as `/verify-email#token=…` or `/?symbol=…`)
+/// appended to the web app's base URL. Unlike [`Url::join`], an absolute path
+/// stays below the base, so a web app served from a subpath
+/// (`https://user.github.io/candela/`) keeps its prefix.
+pub fn web_link(base: &Url, path: &str) -> String {
+    let base = base.as_str().trim_end_matches('/');
+    if path.starts_with('/') {
+        format!("{base}{path}")
+    } else {
+        format!("{base}/{path}")
+    }
+}
+
+/// An origin from the environment: `scheme://host[:port]`, http(s), nothing else.
+fn parse_origin(raw: &str) -> Result<url::Origin, String> {
+    let url = Url::parse(raw).map_err(|err| format!("`{raw}` is not a valid URL: {err}"))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+        return Err(format!("`{raw}` must be an http(s) origin with a host"));
+    }
+    if url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(format!(
+            "`{raw}` must be an origin like `https://example.com`, without a path"
+        ));
+    }
+    Ok(url.origin())
+}
+
+/// A comma-separated list of origins; unset = empty. `*` is refused: only
+/// exact origins are allowed.
+fn parse_origin_list(
+    get: &impl Fn(&str) -> Option<String>,
+    key: &str,
+    errors: &mut Vec<String>,
+) -> Vec<url::Origin> {
+    let Some(raw) = get(key) else {
+        return Vec::new();
+    };
+    let mut origins = Vec::new();
+    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        if item == "*" {
+            errors.push(format!("{key}: `*` is not allowed; list exact origins"));
+            continue;
+        }
+        match parse_origin(item) {
+            Ok(o) if !origins.contains(&o) => origins.push(o),
+            Ok(_) => {}
+            Err(err) => errors.push(format!("{key}: {err}")),
+        }
+    }
+    origins
+}
+
+/// `CANDELA_WEB_URL`, default `CANDELA_PUBLIC_URL`. The web app's origin must
+/// be allowed to call the API: the public URL's origin or a CORS origin.
+fn parse_web_url(
+    get: &impl Fn(&str) -> Option<String>,
+    public_url: Option<&Url>,
+    cors_origins: &[url::Origin],
+    errors: &mut Vec<String>,
+) -> Option<Url> {
+    const KEY: &str = "CANDELA_WEB_URL";
+    let Some(raw) = get(KEY) else {
+        return public_url.cloned();
+    };
+    let url = match parse_http_url(&raw) {
+        Ok(url) if url.query().is_none() && url.fragment().is_none() => url,
+        Ok(_) => {
+            errors.push(format!("{KEY} must not have a query or fragment"));
+            return None;
+        }
+        Err(err) => {
+            errors.push(format!("{KEY} {err}"));
+            return None;
+        }
+    };
+    let origin = url.origin();
+    if let Some(public_url) = public_url
+        && origin != public_url.origin()
+        && !cors_origins.contains(&origin)
+    {
+        errors.push(format!(
+            "{KEY}: add `{}` to CANDELA_CORS_ORIGINS, or the web app cannot call this server",
+            origin.ascii_serialization()
+        ));
+        return None;
+    }
+    Some(url)
+}
+
+/// `CANDELA_WEBAUTHN_RP_ID` and `CANDELA_WEBAUTHN_ORIGINS`, defaulting to the
+/// host and origin of `CANDELA_PUBLIC_URL`. Every origin must be on the RP ID
+/// or a subdomain of it, as WebAuthn requires. Whether the RP ID is a public
+/// suffix (`github.io`) is not checked: browsers refuse such RP IDs.
+fn parse_webauthn(
+    get: &impl Fn(&str) -> Option<String>,
+    public_url: Option<&Url>,
+    errors: &mut Vec<String>,
+) -> Option<WebauthnConfig> {
+    const RP_KEY: &str = "CANDELA_WEBAUTHN_RP_ID";
+    const ORIGINS_KEY: &str = "CANDELA_WEBAUTHN_ORIGINS";
+    let explicit_rp = get(RP_KEY).map(|s| s.trim().to_ascii_lowercase());
+    let explicit_origins = get(ORIGINS_KEY).is_some();
+    let before = errors.len();
+    let origins = parse_origin_list(get, ORIGINS_KEY, errors);
+
+    let rp_id = match explicit_rp {
+        Some(rp) => match Url::parse(&format!("https://{rp}/")) {
+            Ok(u) if u.domain() == Some(rp.as_str()) && u.port().is_none() => rp,
+            _ => {
+                errors.push(format!(
+                    "{RP_KEY} must be a domain name like `candela.example.com` (no scheme, port, path or IP address), got `{rp}`"
+                ));
+                return None;
+            }
+        },
+        // Neither set: today's behaviour. An IP address cannot be an RP ID,
+        // so passkeys are disabled (`relying_party` logs why).
+        None if !explicit_origins => {
+            let url = public_url?;
+            let rp_id = url.domain()?.to_owned();
+            let origin = Url::parse(&url.origin().ascii_serialization()).ok()?;
+            return Some(WebauthnConfig {
+                rp_id,
+                origins: vec![origin],
+            });
+        }
+        None => match public_url?.domain() {
+            Some(domain) => domain.to_owned(),
+            None => {
+                errors.push(format!(
+                    "{ORIGINS_KEY} needs {RP_KEY}: the host of CANDELA_PUBLIC_URL is not a domain name"
+                ));
+                return None;
+            }
+        },
+    };
+    if errors.len() > before {
+        return None;
+    }
+    let origins = match (explicit_origins, origins.is_empty()) {
+        (true, true) => {
+            errors.push(format!("{ORIGINS_KEY} must list at least one origin"));
+            return None;
+        }
+        (true, false) => origins,
+        (false, _) => vec![public_url?.origin()],
+    };
+
+    let mut urls = Vec::with_capacity(origins.len());
+    for origin in origins {
+        let serialized = origin.ascii_serialization();
+        let on_rp = match &origin {
+            url::Origin::Tuple(_, url::Host::Domain(host), _) => {
+                *host == rp_id || host.ends_with(&format!(".{rp_id}"))
+            }
+            _ => false,
+        };
+        if !on_rp {
+            let hint = if explicit_origins {
+                ""
+            } else {
+                " (it defaults to the origin of CANDELA_PUBLIC_URL; set it to the web app's origin)"
+            };
+            errors.push(format!(
+                "{ORIGINS_KEY}: `{serialized}` is not on {RP_KEY} `{rp_id}` or a subdomain of it{hint}"
+            ));
+            continue;
+        }
+        match Url::parse(&serialized) {
+            Ok(u) => urls.push(u),
+            Err(err) => errors.push(format!("{ORIGINS_KEY}: `{serialized}`: {err}")),
+        }
+    }
+    (errors.len() == before).then_some(WebauthnConfig {
+        rp_id,
+        origins: urls,
+    })
 }
 
 fn parse_http_url(raw: &str) -> Result<Url, String> {
@@ -821,6 +1060,160 @@ mod tests {
             assert_eq!(err.0.len(), 1, "{bad}: {err}");
             assert!(err.0[0].contains("CANDELA_NATIVE_REDIRECT_URIS"), "{err}");
         }
+    }
+
+    #[test]
+    fn cross_origin_defaults_are_same_origin() {
+        let cfg = load(MINIMAL).unwrap();
+        assert!(cfg.cors_origins.is_empty());
+        assert_eq!(cfg.web_url, cfg.public_url);
+        assert_eq!(
+            cfg.webauthn,
+            Some(WebauthnConfig {
+                rp_id: "candela.example.com".into(),
+                origins: vec!["https://candela.example.com".parse().unwrap()],
+            })
+        );
+        assert!(cfg.is_allowed_origin("https://candela.example.com"));
+        assert!(cfg.is_allowed_origin("https://CANDELA.example.com:443"));
+        assert!(!cfg.is_allowed_origin("https://lofismusk.github.io"));
+        assert!(!cfg.is_allowed_origin("http://candela.example.com"));
+        assert!(!cfg.is_allowed_origin("null"));
+        assert!(!cfg.is_allowed_origin(""));
+
+        // An IP address cannot be an RP ID: passkeys off, not an error.
+        let mut vars = MINIMAL.to_vec();
+        vars.push(("CANDELA_PUBLIC_URL", "http://192.168.1.10:8080"));
+        assert_eq!(load(&vars).unwrap().webauthn, None);
+    }
+
+    /// The GitHub Pages setup from docs/self-hosting.md.
+    #[test]
+    fn pages_setup() {
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_PUBLIC_URL", "https://candela-demo.duckdns.org"),
+            (
+                "CANDELA_CORS_ORIGINS",
+                " https://lofismusk.github.io , http://localhost:5173,https://lofismusk.github.io/",
+            ),
+            ("CANDELA_WEB_URL", "https://lofismusk.github.io/candela/"),
+            ("CANDELA_WEBAUTHN_RP_ID", "LofisMusk.github.io"),
+            ("CANDELA_WEBAUTHN_ORIGINS", "https://lofismusk.github.io"),
+        ]);
+        let cfg = load(&vars).unwrap();
+        assert_eq!(
+            cfg.cors_origins,
+            ["https://lofismusk.github.io", "http://localhost:5173"]
+        );
+        assert!(cfg.is_allowed_origin("https://lofismusk.github.io"));
+        assert!(cfg.is_allowed_origin("http://localhost:5173"));
+        assert!(cfg.is_allowed_origin("https://candela-demo.duckdns.org"));
+        assert!(!cfg.is_allowed_origin("https://evil.github.io"));
+        assert!(!cfg.is_allowed_origin("http://localhost:5174"));
+        let webauthn = cfg.webauthn.clone().unwrap();
+        assert_eq!(webauthn.rp_id, "lofismusk.github.io");
+        assert_eq!(
+            webauthn.origins,
+            [Url::parse("https://lofismusk.github.io").unwrap()]
+        );
+        let dbg = format!("{cfg:?}");
+        assert!(dbg.contains("lofismusk.github.io"), "{dbg}");
+    }
+
+    #[test]
+    fn web_links() {
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_CORS_ORIGINS", "https://lofismusk.github.io"),
+            ("CANDELA_WEB_URL", "https://lofismusk.github.io/candela"),
+        ]);
+        let cfg = load(&vars).unwrap();
+        assert_eq!(
+            cfg.link("/verify-email#token=abc"),
+            "https://lofismusk.github.io/candela/verify-email#token=abc"
+        );
+        let base = Url::parse("https://lofismusk.github.io/candela/").unwrap();
+        assert_eq!(
+            web_link(&base, "/?symbol=BINANCE:BTCUSDT"),
+            "https://lofismusk.github.io/candela/?symbol=BINANCE:BTCUSDT"
+        );
+        assert_eq!(
+            web_link(&base, "reset-password"),
+            "https://lofismusk.github.io/candela/reset-password"
+        );
+        let root = Url::parse("https://candela.example.com").unwrap();
+        assert_eq!(web_link(&root, "/"), "https://candela.example.com/");
+        assert_eq!(
+            web_link(&root, "/login"),
+            "https://candela.example.com/login"
+        );
+
+        // Without CANDELA_WEB_URL links stay on CANDELA_PUBLIC_URL, even a subpath one.
+        let mut vars = MINIMAL.to_vec();
+        vars.push(("CANDELA_PUBLIC_URL", "https://example.com/candela/"));
+        assert_eq!(
+            load(&vars).unwrap().link("/login"),
+            "https://example.com/candela/login"
+        );
+    }
+
+    #[test]
+    fn rejects_bad_cross_origin_settings() {
+        for (key, value) in [
+            ("CANDELA_CORS_ORIGINS", "*"),
+            (
+                "CANDELA_CORS_ORIGINS",
+                "https://lofismusk.github.io/candela/",
+            ),
+            ("CANDELA_CORS_ORIGINS", "lofismusk.github.io"),
+            ("CANDELA_CORS_ORIGINS", "ftp://example.com"),
+            ("CANDELA_CORS_ORIGINS", "https://user@example.com"),
+            ("CANDELA_WEB_URL", "lofismusk.github.io/candela"),
+            ("CANDELA_WEB_URL", "https://candela.example.com/#x"),
+            // Another origin that is not in CANDELA_CORS_ORIGINS.
+            ("CANDELA_WEB_URL", "https://lofismusk.github.io/candela/"),
+            ("CANDELA_WEBAUTHN_RP_ID", "https://candela.example.com"),
+            ("CANDELA_WEBAUTHN_RP_ID", "candela.example.com:443"),
+            ("CANDELA_WEBAUTHN_RP_ID", "192.168.1.10"),
+            // The default origin (CANDELA_PUBLIC_URL) is not on this RP ID.
+            ("CANDELA_WEBAUTHN_RP_ID", "lofismusk.github.io"),
+            ("CANDELA_WEBAUTHN_ORIGINS", "https://lofismusk.github.io"),
+            ("CANDELA_WEBAUTHN_ORIGINS", "https://notexample.com"),
+            ("CANDELA_WEBAUTHN_ORIGINS", ","),
+            (
+                "CANDELA_WEBAUTHN_ORIGINS",
+                "https://candela.example.com/path",
+            ),
+        ] {
+            let mut vars = MINIMAL.to_vec();
+            vars.push((key, value));
+            let err = load(&vars).unwrap_err();
+            assert_eq!(err.0.len(), 1, "{key}={value}: {err}");
+            assert!(err.0[0].contains(key), "{key}={value}: {err}");
+        }
+
+        // A subdomain of the RP ID is a valid origin.
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_WEBAUTHN_RP_ID", "example.com"),
+            (
+                "CANDELA_WEBAUTHN_ORIGINS",
+                "https://candela.example.com,https://app.example.com",
+            ),
+        ]);
+        let webauthn = load(&vars).unwrap().webauthn.unwrap();
+        assert_eq!(webauthn.rp_id, "example.com");
+        assert_eq!(webauthn.origins.len(), 2);
+
+        // Origins without an RP ID need a public URL with a domain name.
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_PUBLIC_URL", "http://192.168.1.10:8080"),
+            ("CANDELA_WEBAUTHN_ORIGINS", "https://lofismusk.github.io"),
+        ]);
+        let err = load(&vars).unwrap_err();
+        assert_eq!(err.0.len(), 1, "{err}");
     }
 
     #[test]
