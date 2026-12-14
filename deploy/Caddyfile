@@ -1,0 +1,10 @@
+# Reverse proxy with automatic HTTPS (Let's Encrypt) for `docker compose --profile caddy`.
+# CANDELA_HOST comes from .env, e.g. candela-demo.duckdns.org. Ports 80 and 443 of this
+# machine must be reachable from the internet (see docs/self-hosting.md).
+
+{$CANDELA_HOST} {
+	# WebSocket upgrades (/api/v1/ws) are proxied as-is. Caddy replaces any
+	# X-Forwarded-For a client sends with the address it saw, which the server
+	# uses for rate limiting (CANDELA_TRUST_PROXY=true).
+	reverse_proxy server:8080
+}

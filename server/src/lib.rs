@@ -9,6 +9,7 @@
 pub mod alerts;
 pub mod auth;
 pub mod config;
+pub mod cors;
 pub mod db;
 pub mod drawings;
 pub mod email;
@@ -59,7 +60,7 @@ pub struct AppStateInner {
     pub attachments: journal::storage::Store,
     /// `drawings_changed` fan-out to WebSocket connections.
     pub drawings: drawings::Notifier,
-    /// WebAuthn relying party for `CANDELA_PUBLIC_URL`; `None` disables passkeys.
+    /// WebAuthn relying party (`CANDELA_WEBAUTHN_*`); `None` disables passkeys.
     pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     /// Passkey ceremonies in flight.
     pub challenges: auth::challenges::Challenges,
@@ -117,7 +118,16 @@ impl AppState {
         let paper = paper::Paper::new(db.clone(), market.clone());
         paper.start();
         let attachments = journal::storage::Store::open(&config.data_dir)?;
-        let webauthn = auth::passkeys::relying_party(&config.public_url).map(Arc::new);
+        let webauthn = auth::passkeys::relying_party(config.webauthn.as_ref()).map(Arc::new);
+        if let Some(rp) = &config.webauthn
+            && webauthn.is_some()
+            && !config.native_passkey_page_works()
+        {
+            tracing::warn!(
+                rp_id = %rp.rp_id,
+                "CANDELA_WEBAUTHN_ORIGINS does not include CANDELA_PUBLIC_URL: the native apps' passkey sign-in page (/api/v1/auth/native/passkey) cannot work on this server"
+            );
+        }
         let push = push::Notifier::new(
             db.clone(),
             mailer.clone(),
@@ -175,9 +185,15 @@ pub fn router(state: AppState) -> Router {
         .merge(alerts::router())
         .route("/ws", get(ws::handler))
         .route("/openapi.json", get(openapi::serve));
-    Router::new()
+    let cors = cors::layer(&state.config);
+    let app = Router::new()
         .route("/healthz", get(healthz))
-        .nest("/api/v1", api)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .nest("/api/v1", api);
+    // CORS wraps every route (errors and the 404 fallback too, so browsers can
+    // read problem documents); tracing wraps CORS so preflights are logged.
+    let app = match cors {
+        Some(cors) => app.layer(cors),
+        None => app,
+    };
+    app.layer(TraceLayer::new_for_http()).with_state(state)
 }
