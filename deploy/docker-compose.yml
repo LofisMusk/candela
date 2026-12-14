@@ -2,6 +2,8 @@
 name: candela
 
 services:
+  # The server also serves the web app at / (the image sets CANDELA_WEB_DIR), so the
+  # app, the API and the WebSocket share one origin.
   server:
     image: ghcr.io/lofismusk/candela-server:${CANDELA_VERSION:-latest}
     restart: unless-stopped
@@ -50,7 +52,8 @@ services:
     volumes:
       - ntfy:/var/cache/ntfy
 
-  # Optional reverse proxy with automatic HTTPS (Let's Encrypt) for CANDELA_HOST:
+  # Optional reverse proxy with automatic HTTPS (Let's Encrypt) for CANDELA_HOST
+  # (and CANDELA_REDIRECT_HOST, e.g. www, redirected to it):
   #   docker compose --profile caddy up -d
   # Needs ports 80 and 443 forwarded to this machine; see docs/self-hosting.md.
   caddy:
@@ -59,6 +62,7 @@ services:
     restart: unless-stopped
     environment:
       CANDELA_HOST: ${CANDELA_HOST:-}
+      CANDELA_REDIRECT_HOST: ${CANDELA_REDIRECT_HOST:-}
     ports:
       - "80:80"
       - "443:443"
@@ -70,25 +74,30 @@ services:
     depends_on:
       - server
 
-  # Optional DuckDNS updater: points CANDELA_HOST (<name>.duckdns.org) at this
-  # network's public IP every 5 minutes. Plain alpine + busybox wget, no
-  # third-party image.  docker compose --profile caddy --profile duckdns up -d
+  # Optional DuckDNS updater, only for a dynamic IP: points CANDELA_HOST
+  # (<name>.duckdns.org) at this network's public IP every 5 minutes. With a static
+  # IP, point your domain's A record at it and leave this profile off. Plain alpine +
+  # busybox wget, no third-party image.
+  #   docker compose --profile caddy --profile duckdns up -d
   duckdns:
     image: alpine:3
     profiles: ["duckdns"]
     restart: unless-stopped
     environment:
       CANDELA_HOST: ${CANDELA_HOST:-}
+      # The DuckDNS name to update when CANDELA_HOST is your own domain (CNAMEd to it).
+      DUCKDNS_HOST: ${DUCKDNS_HOST:-}
       DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
     command:
       - /bin/sh
       - -c
       - |
         set -eu
-        : "$${CANDELA_HOST:?set CANDELA_HOST (<name>.duckdns.org) in .env}"
+        host="$${DUCKDNS_HOST:-$${CANDELA_HOST:-}}"
+        : "$${host:?set CANDELA_HOST (or DUCKDNS_HOST) to <name>.duckdns.org in .env}"
         : "$${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in .env}"
-        name="$${CANDELA_HOST%.duckdns.org}"
-        case "$$name" in *.*|"") echo "CANDELA_HOST must be <name>.duckdns.org" >&2; exit 1;; esac
+        name="$${host%.duckdns.org}"
+        case "$$name" in *.*|"") echo "DUCKDNS_HOST (default CANDELA_HOST) must be <name>.duckdns.org" >&2; exit 1;; esac
         last=""
         while true; do
           # An empty ip= makes DuckDNS use the address the request came from.

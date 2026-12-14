@@ -1,9 +1,92 @@
 # syntax=docker/dockerfile:1
 # Build context: repository root.  docker build -f server/Dockerfile .
+#
+# The image holds the server and the web app it serves at / (CANDELA_WEB_DIR):
+#
+#   wasm-bindgen  version of the wasm-bindgen crate in Cargo.lock (its own stage,
+#                 so the CLI below is only rebuilt when that version changes)
+#   wasm          chart engine: candela-wasm → wasm-bindgen --target web
+#   web           apps/web: pnpm build (base "/", same-origin API), then .br/.gz
+#                 twins of the text files for the server to send as they are
+#   build         candela-server
+#   runtime       debian slim + binary + web build
+#
+# `wasm` and `web` run on the build machine's own platform ($BUILDPLATFORM):
+# their output does not depend on the architecture, so a multi-arch build
+# (linux/amd64 + linux/arm64) makes them once and natively instead of under
+# emulation. Only the server is compiled per target platform.
+
+FROM --platform=$BUILDPLATFORM debian:trixie-slim AS wasm-bindgen
+COPY Cargo.lock /tmp/Cargo.lock
+RUN sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' /tmp/Cargo.lock > /wasm-bindgen.version \
+ && test -s /wasm-bindgen.version
+
+FROM --platform=$BUILDPLATFORM rust:1.98-slim-trixie AS wasm
+WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN (rustup show active-toolchain || rustup toolchain install) \
+ && rustup target add wasm32-unknown-unknown
+# The CLI must match the wasm-bindgen crate (apps/web/scripts/build-wasm.ts checks the same).
+COPY --from=wasm-bindgen /wasm-bindgen.version /tmp/wasm-bindgen.version
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    cargo install wasm-bindgen-cli --version "$(cat /tmp/wasm-bindgen.version)" --locked --root /usr/local
+# What `pnpm wasm` does (apps/web/scripts/build-wasm.ts), without needing Node here.
+# The workspace needs every member's manifest; the server's sources are not
+# compiled here, so stand-ins keep server changes from rebuilding the engine.
+COPY Cargo.toml Cargo.lock LICENSE.md ./
+COPY crates crates
+COPY server/Cargo.toml server/Cargo.toml
+RUN mkdir -p server/src && touch server/src/lib.rs server/src/main.rs
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked -p candela-wasm --target wasm32-unknown-unknown \
+ && wasm-bindgen --target web --out-dir /wasm-pkg --out-name candela_wasm \
+      target/wasm32-unknown-unknown/release/candela_wasm.wasm
+
+FROM --platform=$BUILDPLATFORM node:22-slim AS web
+# pnpm in the version of "packageManager" in apps/web/package.json.
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable
+WORKDIR /src/apps/web
+COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+RUN --mount=type=cache,id=candela-pnpm,target=/pnpm-store \
+    pnpm install --frozen-lockfile --store-dir /pnpm-store
+COPY docs/design-tokens.json /src/docs/design-tokens.json
+COPY apps/web ./
+COPY --from=wasm /wasm-pkg src/wasm-pkg
+# Served by candela-server at "/", talking to the API on the same origin.
+ENV VITE_DEFAULT_SERVER_URL=
+RUN pnpm build --base / \
+ && test -f dist/index.html \
+ && ls dist/assets/*.wasm >/dev/null
+# Brotli (q11) and gzip (-9) twins of every compressible file worth it: the
+# server picks them by Accept-Encoding, so nothing is compressed per request.
+RUN node <<'EOF'
+const fs = require("node:fs");
+const path = require("node:path");
+const zlib = require("node:zlib");
+const exts = new Set([".html", ".js", ".mjs", ".css", ".wasm", ".svg", ".json", ".webmanifest", ".txt", ".map"]);
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true })
+  .flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+for (const file of walk("dist")) {
+  if (!exts.has(path.extname(file))) continue;
+  const raw = fs.readFileSync(file);
+  if (raw.length < 1024) continue;
+  const br = zlib.brotliCompressSync(raw, { params: {
+    [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+    [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
+  } });
+  const gz = zlib.gzipSync(raw, { level: 9 });
+  if (br.length < raw.length * 0.9) fs.writeFileSync(file + ".br", br);
+  if (gz.length < raw.length * 0.9) fs.writeFileSync(file + ".gz", gz);
+}
+EOF
 
 FROM rust:1.98-slim-trixie AS build
 WORKDIR /src
-COPY . .
+COPY Cargo.toml Cargo.lock rust-toolchain.toml LICENSE.md ./
+COPY crates crates
+COPY server server
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p candela-server \
@@ -15,11 +98,13 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home /var/lib/candela --create-home candela
 COPY --from=build /candela-server /usr/local/bin/candela-server
+COPY --from=web /src/apps/web/dist /usr/share/candela/web
 USER candela
 WORKDIR /var/lib/candela
-ENV CANDELA_BIND=0.0.0.0:8080 RUST_LOG=info
+# CANDELA_WEB_DIR: unset it (e.g. `CANDELA_WEB_DIR=` in .env) to serve the API only.
+ENV CANDELA_BIND=0.0.0.0:8080 CANDELA_WEB_DIR=/usr/share/candela/web RUST_LOG=info
 EXPOSE 8080
 LABEL org.opencontainers.image.source="https://github.com/LofisMusk/candela" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
-      org.opencontainers.image.description="Candela server"
+      org.opencontainers.image.description="Candela server and web app"
 ENTRYPOINT ["/usr/local/bin/candela-server"]

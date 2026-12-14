@@ -1,13 +1,13 @@
 # Self-hosting
 
-Candela runs as one server binary plus PostgreSQL. Optional: an ntfy server for push and an SMTP account for emails.
+Candela runs as one server binary plus PostgreSQL. The server also serves the web app, so one HTTPS address gives you the app (installable as a PWA), the API and the real-time WebSocket. Optional: an ntfy server for push and an SMTP account for emails.
 
 > The server is in early development. This guide describes the target setup; options marked *(planned)* aren't implemented yet.
 
 ## Requirements
 
 - A Linux host (x86_64 or arm64) with 1 GB RAM or more.
-- A host name with HTTPS (needed for passkeys and by browsers for a web app on another HTTPS origin): your own domain, e.g. `candela.example.com` (see [Custom domain](#custom-domain-web-app-on-the-apex-server-on-api)), or a free DuckDNS subdomain with a Let's Encrypt certificate (see [Free subdomain](#free-subdomain-duckdns--lets-encrypt)).
+- A host name with HTTPS (needed for passkeys, Web Push and installing the PWA): your own domain, e.g. `example.com` (see [Own domain](#own-domain-web-app-and-api-on-one-origin)), or a free DuckDNS subdomain with a Let's Encrypt certificate (see [Free subdomain](#free-subdomain-duckdns--lets-encrypt)).
 - SMTP credentials for verification and password-reset emails.
 
 ## Option A: Docker Compose (recommended)
@@ -19,8 +19,9 @@ cp .env.example .env
 ```
 
 Edit `.env`:
-- `CANDELA_PUBLIC_URL`: the public HTTPS URL of this server.
-- `CANDELA_CORS_ORIGINS`, `CANDELA_WEB_URL`, `CANDELA_WEBAUTHN_RP_ID`, `CANDELA_WEBAUTHN_ORIGINS`: only when the web app runs on another origin; see [Web app on GitHub Pages](#web-app-on-github-pages).
+- `CANDELA_PUBLIC_URL`: the public HTTPS URL of this server, where users open the web app too.
+- `CANDELA_CORS_ORIGINS`, `CANDELA_WEB_URL`, `CANDELA_WEBAUTHN_RP_ID`, `CANDELA_WEBAUTHN_ORIGINS`: only when a web app on another origin should use this server; see [Web app on GitHub Pages](#web-app-on-github-pages).
+- `CANDELA_WEB_DIR`: the web app build the server serves at `/`. The Docker image sets it to the build it bundles; set it to empty to serve only the API.
 - `POSTGRES_PASSWORD`: a long random value.
 - `CANDELA_SECRET_KEY` (required): 32 random bytes as base64 (`openssl rand -base64 32`). It encrypts stored provider keys; **back it up**, because losing or changing it means users must re-enter their keys (the server then ignores the old ones and logs a warning).
 - `CANDELA_JWT_SECRET`: another random value, at least 32 characters (`openssl rand -base64 48`).
@@ -39,7 +40,7 @@ docker compose up -d
 docker compose logs -f server
 ```
 
-Put a reverse proxy with TLS in front. The compose file has one: `docker compose --profile caddy up -d` starts Caddy (official image) for `CANDELA_HOST` with automatic Let's Encrypt certificates (`deploy/Caddyfile`, certificates on the `caddy_data` volume). Or use your own proxy, e.g. Caddy on the host:
+Put a reverse proxy with TLS in front. The compose file has one: `docker compose --profile caddy up -d` starts Caddy (official image) for `CANDELA_HOST` with automatic Let's Encrypt certificates (`deploy/Caddyfile`, certificates on the `caddy_data` volume); the full walk-through is [Own domain](#own-domain-web-app-and-api-on-one-origin). Or use your own proxy, e.g. Caddy on the host; send everything to the server, not only `/api`:
 
 ```
 candela.example.com {
@@ -69,7 +70,7 @@ Database migrations run automatically on start.
    cargo build --release -p candela-server
    sudo install -m 755 target/release/candela-server /usr/local/bin/
    ```
-3. Create `/etc/candela/candela.env` with the same variables as `deploy/.env.example` (set `DATABASE_URL=postgres://candela:...@localhost/candela` and `CANDELA_DATA_DIR=/var/lib/candela/data`, which the unit below makes writable). Run `chmod 600` on it.
+3. Create `/etc/candela/candela.env` with the same variables as `deploy/.env.example` (set `DATABASE_URL=postgres://candela:...@localhost/candela` and `CANDELA_DATA_DIR=/var/lib/candela/data`, which the unit below makes writable). Run `chmod 600` on it. For the web app, build it (`cd apps/web && pnpm install && pnpm wasm && pnpm build`, see [apps/web/AGENTS.md](../apps/web/AGENTS.md)), copy `apps/web/dist` to e.g. `/usr/share/candela/web` and set `CANDELA_WEB_DIR=/usr/share/candela/web`. The Docker image does the same and also writes `.br`/`.gz` copies of the text files, which the server then sends to browsers that accept them.
 4. Create a system user and unit `/etc/systemd/system/candela.service`:
    ```ini
    [Unit]
@@ -97,9 +98,46 @@ Database migrations run automatically on start.
    ```
 5. Add a reverse proxy with TLS (Caddy/nginx) as in option A, and set `CANDELA_TRUST_PROXY=true` if port 8080 is not reachable from outside.
 
+## Own domain (web app and API on one origin)
+
+The recommended setup: everything on your own server at `https://example.com`. The server serves the web app at `/`, the API under `/api/v1` and the WebSocket, all on one origin, so no CORS is involved and passkeys belong to your domain. Caddy in front gets the certificate.
+
+1. **DNS** at your registrar:
+   - `example.com` → `A <your public IPv4>` (plus `AAAA <IPv6>` if the server is reachable over IPv6).
+   - Optional: `www.example.com` → `CNAME example.com`; Caddy then gets a certificate for it too and redirects it to `https://example.com` (`CANDELA_REDIRECT_HOST` below).
+   - **Dynamic IP?** The apex cannot be a `CNAME`. Use your DNS provider's own dynamic-DNS updates for the `A` record, or put Candela on a subdomain instead (`candela.example.com` → `CNAME <name>.duckdns.org`, with `CANDELA_HOST=candela.example.com`, `DUCKDNS_HOST=<name>.duckdns.org` and the `duckdns` profile; see [Free subdomain](#free-subdomain-duckdns--lets-encrypt)). With a static IP, skip DuckDNS entirely.
+2. **Router:** forward TCP ports **80 and 443** (and UDP 443 for HTTP/3, optional) to the server machine and give it a fixed LAN address (DHCP reservation). Port 80 must stay open: Let's Encrypt checks the name over it, and Caddy redirects it to HTTPS. Behind carrier-grade NAT port forwarding cannot work (see [Free subdomain](#free-subdomain-duckdns--lets-encrypt)).
+3. **`deploy/.env`** (the rest as in [Option A](#option-a-docker-compose-recommended)):
+   ```bash
+   CANDELA_HOST=example.com
+   CANDELA_PUBLIC_URL=https://example.com
+   # optional, with the www record above:
+   CANDELA_REDIRECT_HOST=www.example.com
+   CANDELA_TRUST_PROXY=true
+   # Leave CANDELA_WEB_URL, CANDELA_WEBAUTHN_RP_ID and CANDELA_WEBAUTHN_ORIGINS unset: they
+   # default to https://example.com and example.com.
+   # Only if the GitHub Pages copy of the app should reach this server too (spare client):
+   # CANDELA_CORS_ORIGINS=https://<user>.github.io
+   ```
+4. **Start:**
+   ```bash
+   docker compose --profile caddy up -d
+   docker compose logs -f caddy server
+   curl https://example.com/healthz
+   ```
+   Then open `https://example.com/` and create the first account. On a phone, add it to the home screen to install the app (Web Push works from the installed app on iOS).
+
+**Passkeys** use the RP ID `example.com`: they work in the web app on `https://example.com` and on the native apps' sign-in page (`https://example.com/api/v1/auth/native/passkey`). Decide on the domain before users create passkeys: moving to another domain later makes them unusable (passwords keep working).
+
+**The GitHub Pages copy as a spare client.** The same web app is also published at `https://<user>.github.io/candela/` (see [Using the hosted web app on GitHub Pages](#using-the-hosted-web-app-on-github-pages)). With `CANDELA_CORS_ORIGINS=https://<user>.github.io` it can reach this server: users enter `example.com` under **Server** on its sign-in screen. **Passwords work there, passkeys do not**: they belong to `example.com`, and browsers refuse them on `github.io`. Links in emails and notifications keep pointing at `https://example.com`. Without that variable the Pages copy cannot talk to this server, which is fine if you don't need it. The other way round does not work: the app served by this server only talks to this server (its Content Security Policy allows no other API origin), so use the Pages copy to reach a different Candela server.
+
+**When the server is down** (machine off, internet down, certificate problem), an app that was opened before still starts: its service worker keeps the app shell, the chart engine (WASM) and the icons in the browser's cache and answers page loads from there. The app then shows it is offline and the sign-in check says the server cannot be reached; charts, quotes, paper trading and alerts need the server and come back when it does (alerts are evaluated on the server, so none fire while it is down). A device that never opened the app cannot load it while the server is down. After an update the server sends the new `index.html` and `sw.js` uncached, so open apps show "New version available · Reload".
+
+**How the server serves the app:** files under `/assets/` (named by content hash) are cached by browsers for a year; `index.html`, `sw.js`, `manifest.webmanifest` and the icons are revalidated on every load, so an update is seen at once. Unknown paths that are pages (`/verify-email`, `/settings/security`, …) get `index.html`; `/api/…` and `/healthz` never do. The pages carry a Content Security Policy (scripts and WebAssembly from this origin only, `connect-src` this origin and its WebSocket) plus `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`; Caddy adds HSTS.
+
 ## Free subdomain (DuckDNS + Let's Encrypt)
 
-No domain? A DuckDNS subdomain works, with the server on a machine at home:
+No domain? A DuckDNS subdomain works, with the server (and the web app it serves) on a machine at home:
 
 1. Sign in at [duckdns.org](https://www.duckdns.org), create a subdomain (e.g. `candela-demo`) and copy your token.
 2. In the router, forward TCP ports **80 and 443** (and UDP 443 for HTTP/3, optional) to the machine running Docker, and give that machine a fixed LAN address (DHCP reservation). Port 80 must stay open: Let's Encrypt uses it to check the name and Caddy redirects it to HTTPS. If your ISP puts you behind carrier-grade NAT (the router's WAN address is not your public IP), port forwarding cannot work; you need a public IPv4 address from the ISP or a VPS.
@@ -115,16 +153,16 @@ No domain? A DuckDNS subdomain works, with the server on a machine at home:
    docker compose --profile caddy --profile duckdns up -d
    docker compose logs duckdns caddy
    ```
-   The `duckdns` container (plain `alpine`, a `wget` loop) sends the current public IP to DuckDNS every 5 minutes and logs DuckDNS's answer (`OK` or `KO`) when it changes, never the token. Caddy obtains the certificate on the first start; `curl https://candela-demo.duckdns.org/healthz` should answer.
+   The `duckdns` container (plain `alpine`, a `wget` loop) sends the current public IP to DuckDNS every 5 minutes and logs DuckDNS's answer (`OK` or `KO`) when it changes, never the token. It updates `CANDELA_HOST`, or `DUCKDNS_HOST` when that is set (your own name `CNAME`d to the DuckDNS one). Caddy obtains the certificate on the first start; `curl https://candela-demo.duckdns.org/healthz` should answer, and `https://candela-demo.duckdns.org/` opens the web app.
 
 Notes: some routers do not support "hairpin NAT", so the name may not work from inside your own network (use mobile data to test, or a local DNS override). Keep the `caddy_data` volume: it holds the certificates and the ACME account (Let's Encrypt limits how often a name may get new certificates). The DuckDNS token can change your subdomain's address: treat it like a password (it is in `.env`, which is never committed).
 
 ## Custom domain (web app on the apex, server on `api.`)
 
-With a domain of your own (`example.com` below), the cleanest setup is the web app on GitHub Pages at the apex `https://example.com` and the server at `https://api.example.com` through the Caddy profile. Passkeys then work everywhere, native apps included.
+An alternative to [Own domain](#own-domain-web-app-and-api-on-one-origin): the web app on GitHub Pages at the apex `https://example.com` and the server at `https://api.example.com` through the Caddy profile. Passkeys then work everywhere too, native apps included, but the app depends on GitHub Pages and the API needs CORS. Set `CANDELA_WEB_DIR=` (empty) so the server does not serve its own copy on `api.example.com`.
 
 1. **DNS records** at your registrar:
-   - `api` → `CNAME <name>.duckdns.org` when the server is at home on a dynamic IP: the DuckDNS updater from [Free subdomain](#free-subdomain-duckdns--lets-encrypt) keeps the address current and the CNAME follows it. With a static IP, use `api` → `A <your IP>` (plus `AAAA` for IPv6) and skip the `duckdns` profile.
+   - `api` → `CNAME <name>.duckdns.org` when the server is at home on a dynamic IP: the DuckDNS updater from [Free subdomain](#free-subdomain-duckdns--lets-encrypt) (with `DUCKDNS_HOST=<name>.duckdns.org`) keeps the address current and the CNAME follows it. With a static IP, use `api` → `A <your IP>` (plus `AAAA` for IPv6) and skip the `duckdns` profile.
    - The apex for GitHub Pages: the `A`/`AAAA` records (or `ALIAS`/`ANAME`) and the custom domain setting from GitHub's "Managing a custom domain for your GitHub Pages site" guide. That is configured on the web app's repository, not here.
 2. **Router:** forward TCP 80 and 443 to the server machine, as in [Free subdomain](#free-subdomain-duckdns--lets-encrypt). Caddy gets the Let's Encrypt certificate for `api.example.com` over port 80; the CNAME does not matter to it.
 3. **`deploy/.env`:**
@@ -136,7 +174,9 @@ With a domain of your own (`example.com` below), the cleanest setup is the web a
    CANDELA_WEBAUTHN_RP_ID=example.com
    CANDELA_WEBAUTHN_ORIGINS=https://example.com,https://api.example.com
    CANDELA_TRUST_PROXY=true
+   CANDELA_WEB_DIR=
    # only with the CNAME to DuckDNS:
+   DUCKDNS_HOST=<name>.duckdns.org
    DUCKDNS_TOKEN=<your token>
    ```
 4. **Start:** `docker compose --profile caddy --profile duckdns up -d` (drop `--profile duckdns` with a static IP), then `curl https://api.example.com/healthz`.
@@ -163,7 +203,7 @@ The server checks these values at startup like every other variable (e.g. an ori
 
 ## Web app routes used in emails
 
-Emails link to `<CANDELA_WEB_URL>/verify-email#token=…` and `<CANDELA_WEB_URL>/reset-password#token=…` (`CANDELA_WEB_URL` defaults to `CANDELA_PUBLIC_URL`; routes are appended to it, so a base with a path keeps it). The token sits in the URL fragment, so it never reaches the server or proxy access logs. Serve the web app on the same origin as the API, or set the variables in [Web app on GitHub Pages](#web-app-on-github-pages).
+Emails link to `<CANDELA_WEB_URL>/verify-email#token=…` and `<CANDELA_WEB_URL>/reset-password#token=…` (`CANDELA_WEB_URL` defaults to `CANDELA_PUBLIC_URL`; routes are appended to it, so a base with a path keeps it). The token sits in the URL fragment, so it never reaches the server or proxy access logs. The server answers these routes with the web app it serves (`CANDELA_WEB_DIR`); for a web app elsewhere, set the variables in [Web app on GitHub Pages](#web-app-on-github-pages).
 
 ## Backups
 
@@ -206,4 +246,4 @@ How it is published: `.github/workflows/pages.yml` builds the web app with the c
 
 A fork deploys to `https://<user>.github.io/<repo>/` the same way (the build takes the repository name as its path); use that origin in the server settings above.
 
-If you serve the web app yourself on the server's origin instead (e.g. `apps/web/dist` behind the same reverse proxy, API under `/api`), none of this is needed: a default build talks to its own origin, and the Server field shows that address.
+The server serves the web app itself (the Docker image bundles it, `CANDELA_WEB_DIR`), so none of this is needed for using your own server: open its address and sign in. The Pages copy is for reaching a server that is not on the page's origin; see [Own domain](#own-domain-web-app-and-api-on-one-origin) for using it as a spare client.

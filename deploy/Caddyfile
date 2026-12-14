@@ -1,10 +1,25 @@
 # Reverse proxy with automatic HTTPS (Let's Encrypt) for `docker compose --profile caddy`.
-# CANDELA_HOST comes from .env, e.g. candela-demo.duckdns.org. Ports 80 and 443 of this
-# machine must be reachable from the internet (see docs/self-hosting.md).
+# CANDELA_HOST comes from .env: your domain (example.com) or <name>.duckdns.org. Ports 80
+# and 443 of this machine must be reachable from the internet (see docs/self-hosting.md).
+#
+# Everything on CANDELA_HOST goes to the server, one origin: the web app at /, the API
+# under /api/v1 and the WebSocket (/api/v1/ws, proxied as-is).
+#
+# CANDELA_REDIRECT_HOST (optional, one name, e.g. www.example.com) gets its own
+# certificate and redirects to CANDELA_HOST; its DNS must point here too.
 
-{$CANDELA_HOST} {
-	# WebSocket upgrades (/api/v1/ws) are proxied as-is. Caddy replaces any
-	# X-Forwarded-For a client sends with the address it saw, which the server
-	# uses for rate limiting (CANDELA_TRUST_PROXY=true).
+{$CANDELA_HOST} {$CANDELA_REDIRECT_HOST} {
+	@other not host {$CANDELA_HOST}
+	redir @other https://{$CANDELA_HOST}{uri} permanent
+
+	# Browsers remember to use HTTPS for a year (the server sets the other
+	# security headers for the web app itself).
+	header Strict-Transport-Security "max-age=31536000"
+
+	# No `encode` here: the server sends the web app precompressed, and Caddy's
+	# encoder would change the API's ETags, which the drawings sync sends back
+	# in If-Match. Caddy replaces any X-Forwarded-For a client sends with the
+	# address it saw, which the server uses for rate limiting
+	# (CANDELA_TRUST_PROXY=true).
 	reverse_proxy server:8080
 }
