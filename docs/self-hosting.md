@@ -7,7 +7,7 @@ Candela runs as one server binary plus PostgreSQL. Optional: an ntfy server for 
 ## Requirements
 
 - A Linux host (x86_64 or arm64) with 1 GB RAM or more.
-- A domain name with HTTPS (needed for passkeys and secure cookies), e.g. `candela.example.com`.
+- A host name with HTTPS (needed for passkeys and by browsers for a web app on another HTTPS origin): your own domain, e.g. `candela.example.com`, or a free DuckDNS subdomain with a Let's Encrypt certificate (see [Free subdomain](#free-subdomain-duckdns--lets-encrypt)).
 - SMTP credentials for verification and password-reset emails.
 
 ## Option A: Docker Compose (recommended)
@@ -19,7 +19,8 @@ cp .env.example .env
 ```
 
 Edit `.env`:
-- `CANDELA_PUBLIC_URL`: the public HTTPS URL.
+- `CANDELA_PUBLIC_URL`: the public HTTPS URL of this server.
+- `CANDELA_CORS_ORIGINS`, `CANDELA_WEB_URL`, `CANDELA_WEBAUTHN_RP_ID`, `CANDELA_WEBAUTHN_ORIGINS`: only when the web app runs on another origin; see [Web app on GitHub Pages](#web-app-on-github-pages).
 - `POSTGRES_PASSWORD`: a long random value.
 - `CANDELA_SECRET_KEY` (required): 32 random bytes as base64 (`openssl rand -base64 32`). It encrypts stored provider keys; **back it up**, because losing or changing it means users must re-enter their keys (the server then ignores the old ones and logs a warning).
 - `CANDELA_JWT_SECRET`: another random value, at least 32 characters (`openssl rand -base64 48`).
@@ -38,7 +39,7 @@ docker compose up -d
 docker compose logs -f server
 ```
 
-Put a reverse proxy with TLS in front (Caddy example):
+Put a reverse proxy with TLS in front. The compose file has one: `docker compose --profile caddy up -d` starts Caddy (official image) for `CANDELA_HOST` with automatic Let's Encrypt certificates (`deploy/Caddyfile`, certificates on the `caddy_data` volume). Or use your own proxy, e.g. Caddy on the host:
 
 ```
 candela.example.com {
@@ -96,9 +97,49 @@ Database migrations run automatically on start.
    ```
 5. Add a reverse proxy with TLS (Caddy/nginx) as in option A, and set `CANDELA_TRUST_PROXY=true` if port 8080 is not reachable from outside.
 
+## Free subdomain (DuckDNS + Let's Encrypt)
+
+No domain? A DuckDNS subdomain works, with the server on a machine at home:
+
+1. Sign in at [duckdns.org](https://www.duckdns.org), create a subdomain (e.g. `candela-demo`) and copy your token.
+2. In the router, forward TCP ports **80 and 443** (and UDP 443 for HTTP/3, optional) to the machine running Docker, and give that machine a fixed LAN address (DHCP reservation). Port 80 must stay open: Let's Encrypt uses it to check the name and Caddy redirects it to HTTPS. If your ISP puts you behind carrier-grade NAT (the router's WAN address is not your public IP), port forwarding cannot work; you need a public IPv4 address from the ISP or a VPS.
+3. In `deploy/.env`:
+   ```bash
+   CANDELA_PUBLIC_URL=https://candela-demo.duckdns.org
+   CANDELA_HOST=candela-demo.duckdns.org
+   DUCKDNS_TOKEN=<your token>
+   CANDELA_TRUST_PROXY=true
+   ```
+4. Start everything with both profiles:
+   ```bash
+   docker compose --profile caddy --profile duckdns up -d
+   docker compose logs duckdns caddy
+   ```
+   The `duckdns` container (plain `alpine`, a `wget` loop) sends the current public IP to DuckDNS every 5 minutes and logs DuckDNS's answer (`OK` or `KO`) when it changes, never the token. Caddy obtains the certificate on the first start; `curl https://candela-demo.duckdns.org/healthz` should answer.
+
+Notes: some routers do not support "hairpin NAT", so the name may not work from inside your own network (use mobile data to test, or a local DNS override). Keep the `caddy_data` volume: it holds the certificates and the ACME account (Let's Encrypt limits how often a name may get new certificates). The DuckDNS token can change your subdomain's address: treat it like a password (it is in `.env`, which is never committed).
+
+## Web app on GitHub Pages
+
+The public Candela web app is published at `https://lofismusk.github.io/candela/`, and users enter their server's address at sign-in. To let it use your server, add to `.env`:
+
+```bash
+CANDELA_CORS_ORIGINS=https://lofismusk.github.io
+CANDELA_WEB_URL=https://lofismusk.github.io/candela/
+CANDELA_WEBAUTHN_RP_ID=lofismusk.github.io
+CANDELA_WEBAUTHN_ORIGINS=https://lofismusk.github.io
+```
+
+- `CANDELA_CORS_ORIGINS`: exact origins (`scheme://host[:port]`, no path, no `*`), comma-separated, whose pages may call the API and open the WebSocket. Default: none, only pages on `CANDELA_PUBLIC_URL` itself. CORS uses no cookies (clients send bearer tokens), so no credentials are allowed. Add `http://localhost:5173` only while developing the web app. The WebSocket is not covered by CORS, so the server checks its `Origin` header against the same list plus the server's own origin; clients without `Origin` (native apps) are accepted.
+- `CANDELA_WEB_URL`: base URL of the web app for every link the server generates (verification and reset emails, links in notifications); default `CANDELA_PUBLIC_URL`. Its origin must be the server's or one of `CANDELA_CORS_ORIGINS`.
+- `CANDELA_WEBAUTHN_RP_ID` and `CANDELA_WEBAUTHN_ORIGINS`: passkeys belong to an RP ID and only work on the listed origins, which must be the RP ID or its subdomains. Default: the host and origin of `CANDELA_PUBLIC_URL`. `github.io` is on the Public Suffix List, so the RP ID must be the full `lofismusk.github.io`. **Decide before users create passkeys:** changing the RP ID later makes every existing passkey unusable (passwords keep working).
+- **Known limitation:** with the Pages RP ID, passkey sign-in in the native apps does not work, because their sign-in page (`/api/v1/auth/native/passkey`) is served from your server's own origin, which is not on `lofismusk.github.io` (the server logs a warning at startup). Native apps can still sign in with a password. If you serve the web app yourself on your server's origin instead, leave the four variables empty and everything, native passkeys included, uses `CANDELA_PUBLIC_URL`.
+
+The server checks these values at startup like every other variable (e.g. an origin with a path, a `CANDELA_WEB_URL` whose origin is not allowed, or a WebAuthn origin outside the RP ID).
+
 ## Web app routes used in emails
 
-Emails link to `<CANDELA_PUBLIC_URL>/verify-email#token=…` and `<CANDELA_PUBLIC_URL>/reset-password#token=…`. The token sits in the URL fragment, so it never reaches the server or proxy access logs. Serve the web app on the same origin as the API.
+Emails link to `<CANDELA_WEB_URL>/verify-email#token=…` and `<CANDELA_WEB_URL>/reset-password#token=…` (`CANDELA_WEB_URL` defaults to `CANDELA_PUBLIC_URL`; routes are appended to it, so a base with a path keeps it). The token sits in the URL fragment, so it never reaches the server or proxy access logs. Serve the web app on the same origin as the API, or set the variables in [Web app on GitHub Pages](#web-app-on-github-pages).
 
 ## Backups
 

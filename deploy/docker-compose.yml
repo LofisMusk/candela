@@ -50,7 +50,60 @@ services:
     volumes:
       - ntfy:/var/cache/ntfy
 
+  # Optional reverse proxy with automatic HTTPS (Let's Encrypt) for CANDELA_HOST:
+  #   docker compose --profile caddy up -d
+  # Needs ports 80 and 443 forwarded to this machine; see docs/self-hosting.md.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    environment:
+      CANDELA_HOST: ${CANDELA_HOST:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificates and the ACME account: keep it
+      - caddy_config:/config
+    depends_on:
+      - server
+
+  # Optional DuckDNS updater: points CANDELA_HOST (<name>.duckdns.org) at this
+  # network's public IP every 5 minutes. Plain alpine + busybox wget, no
+  # third-party image.  docker compose --profile caddy --profile duckdns up -d
+  duckdns:
+    image: alpine:3
+    profiles: ["duckdns"]
+    restart: unless-stopped
+    environment:
+      CANDELA_HOST: ${CANDELA_HOST:-}
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:-}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        : "$${CANDELA_HOST:?set CANDELA_HOST (<name>.duckdns.org) in .env}"
+        : "$${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in .env}"
+        name="$${CANDELA_HOST%.duckdns.org}"
+        case "$$name" in *.*|"") echo "CANDELA_HOST must be <name>.duckdns.org" >&2; exit 1;; esac
+        last=""
+        while true; do
+          # An empty ip= makes DuckDNS use the address the request came from.
+          # The URL (it holds the token) is never printed.
+          r=$$(wget -qO- -T 30 "https://www.duckdns.org/update?domains=$$name&token=$$DUCKDNS_TOKEN&ip=" 2>/dev/null || true)
+          if [ "$$r" != "$$last" ]; then
+            echo "$$(date -u +%Y-%m-%dT%H:%M:%SZ) duckdns update for $$name: $${r:-no answer}"
+            last="$$r"
+          fi
+          sleep 300
+        done
+
 volumes:
   data:
   db:
   ntfy:
+  caddy_data:
+  caddy_config:
