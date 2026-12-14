@@ -121,10 +121,7 @@ impl AppState {
         let webauthn = auth::passkeys::relying_party(config.webauthn.as_ref()).map(Arc::new);
         if let Some(rp) = &config.webauthn
             && webauthn.is_some()
-            && !rp
-                .origins
-                .iter()
-                .any(|o| o.origin() == config.public_url.origin())
+            && !config.native_passkey_page_works()
         {
             tracing::warn!(
                 rp_id = %rp.rp_id,

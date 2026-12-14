@@ -7,7 +7,7 @@ Candela runs as one server binary plus PostgreSQL. Optional: an ntfy server for 
 ## Requirements
 
 - A Linux host (x86_64 or arm64) with 1 GB RAM or more.
-- A host name with HTTPS (needed for passkeys and by browsers for a web app on another HTTPS origin): your own domain, e.g. `candela.example.com`, or a free DuckDNS subdomain with a Let's Encrypt certificate (see [Free subdomain](#free-subdomain-duckdns--lets-encrypt)).
+- A host name with HTTPS (needed for passkeys and by browsers for a web app on another HTTPS origin): your own domain, e.g. `candela.example.com` (see [Custom domain](#custom-domain-web-app-on-the-apex-server-on-api)), or a free DuckDNS subdomain with a Let's Encrypt certificate (see [Free subdomain](#free-subdomain-duckdns--lets-encrypt)).
 - SMTP credentials for verification and password-reset emails.
 
 ## Option A: Docker Compose (recommended)
@@ -119,6 +119,30 @@ No domain? A DuckDNS subdomain works, with the server on a machine at home:
 
 Notes: some routers do not support "hairpin NAT", so the name may not work from inside your own network (use mobile data to test, or a local DNS override). Keep the `caddy_data` volume: it holds the certificates and the ACME account (Let's Encrypt limits how often a name may get new certificates). The DuckDNS token can change your subdomain's address: treat it like a password (it is in `.env`, which is never committed).
 
+## Custom domain (web app on the apex, server on `api.`)
+
+With a domain of your own (`example.com` below), the cleanest setup is the web app on GitHub Pages at the apex `https://example.com` and the server at `https://api.example.com` through the Caddy profile. Passkeys then work everywhere, native apps included.
+
+1. **DNS records** at your registrar:
+   - `api` → `CNAME <name>.duckdns.org` when the server is at home on a dynamic IP: the DuckDNS updater from [Free subdomain](#free-subdomain-duckdns--lets-encrypt) keeps the address current and the CNAME follows it. With a static IP, use `api` → `A <your IP>` (plus `AAAA` for IPv6) and skip the `duckdns` profile.
+   - The apex for GitHub Pages: the `A`/`AAAA` records (or `ALIAS`/`ANAME`) and the custom domain setting from GitHub's "Managing a custom domain for your GitHub Pages site" guide. That is configured on the web app's repository, not here.
+2. **Router:** forward TCP 80 and 443 to the server machine, as in [Free subdomain](#free-subdomain-duckdns--lets-encrypt). Caddy gets the Let's Encrypt certificate for `api.example.com` over port 80; the CNAME does not matter to it.
+3. **`deploy/.env`:**
+   ```bash
+   CANDELA_HOST=api.example.com
+   CANDELA_PUBLIC_URL=https://api.example.com
+   CANDELA_CORS_ORIGINS=https://example.com
+   CANDELA_WEB_URL=https://example.com
+   CANDELA_WEBAUTHN_RP_ID=example.com
+   CANDELA_WEBAUTHN_ORIGINS=https://example.com,https://api.example.com
+   CANDELA_TRUST_PROXY=true
+   # only with the CNAME to DuckDNS:
+   DUCKDNS_TOKEN=<your token>
+   ```
+4. **Start:** `docker compose --profile caddy --profile duckdns up -d` (drop `--profile duckdns` with a static IP), then `curl https://api.example.com/healthz`.
+
+Passkeys belong to `example.com` and work on both origins: in the web app on `https://example.com`, and on the native apps' sign-in page (`/api/v1/auth/native/passkey`), which runs on `https://api.example.com`, a subdomain of the RP ID that is listed in `CANDELA_WEBAUTHN_ORIGINS`. So the limitation described for `github.io` below does not apply. Pick the RP ID before users create passkeys: changing it later makes them unusable.
+
 ## Web app on GitHub Pages
 
 The public Candela web app is published at `https://lofismusk.github.io/candela/`, and users enter their server's address at sign-in. To let it use your server, add to `.env`:
@@ -133,7 +157,7 @@ CANDELA_WEBAUTHN_ORIGINS=https://lofismusk.github.io
 - `CANDELA_CORS_ORIGINS`: exact origins (`scheme://host[:port]`, no path, no `*`), comma-separated, whose pages may call the API and open the WebSocket. Default: none, only pages on `CANDELA_PUBLIC_URL` itself. CORS uses no cookies (clients send bearer tokens), so no credentials are allowed. Add `http://localhost:5173` only while developing the web app. The WebSocket is not covered by CORS, so the server checks its `Origin` header against the same list plus the server's own origin; clients without `Origin` (native apps) are accepted.
 - `CANDELA_WEB_URL`: base URL of the web app for every link the server generates (verification and reset emails, links in notifications); default `CANDELA_PUBLIC_URL`. Its origin must be the server's or one of `CANDELA_CORS_ORIGINS`.
 - `CANDELA_WEBAUTHN_RP_ID` and `CANDELA_WEBAUTHN_ORIGINS`: passkeys belong to an RP ID and only work on the listed origins, which must be the RP ID or its subdomains. Default: the host and origin of `CANDELA_PUBLIC_URL`. `github.io` is on the Public Suffix List, so the RP ID must be the full `lofismusk.github.io`. **Decide before users create passkeys:** changing the RP ID later makes every existing passkey unusable (passwords keep working).
-- **Known limitation:** with the Pages RP ID, passkey sign-in in the native apps does not work, because their sign-in page (`/api/v1/auth/native/passkey`) is served from your server's own origin, which is not on `lofismusk.github.io` (the server logs a warning at startup). Native apps can still sign in with a password. If you serve the web app yourself on your server's origin instead, leave the four variables empty and everything, native passkeys included, uses `CANDELA_PUBLIC_URL`.
+- **Known limitation:** with the Pages RP ID, passkey sign-in in the native apps does not work, because their sign-in page (`/api/v1/auth/native/passkey`) is served from your server's own origin, which is not on `lofismusk.github.io` (the server logs a warning at startup). Native apps can still sign in with a password. Two setups avoid this: a [custom domain](#custom-domain-web-app-on-the-apex-server-on-api) with the web app and the server under one domain, or the web app served on your server's origin (leave the four variables empty and everything uses `CANDELA_PUBLIC_URL`).
 
 The server checks these values at startup like every other variable (e.g. an origin with a path, a `CANDELA_WEB_URL` whose origin is not allowed, or a WebAuthn origin outside the RP ID).
 

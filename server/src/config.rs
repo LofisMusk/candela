@@ -488,6 +488,18 @@ impl Config {
         web_link(&self.web_url, path)
     }
 
+    /// Whether the native apps' passkey page (`/api/v1/auth/native/passkey`,
+    /// served on `CANDELA_PUBLIC_URL`) can run a ceremony: its origin must be
+    /// one of `CANDELA_WEBAUTHN_ORIGINS` (startup validation already put every
+    /// listed origin on the RP ID). False with passkeys disabled.
+    pub fn native_passkey_page_works(&self) -> bool {
+        self.webauthn.as_ref().is_some_and(|rp| {
+            rp.origins
+                .iter()
+                .any(|o| o.origin() == self.public_url.origin())
+        })
+    }
+
     /// Whether a browser page on `origin` (an `Origin` header value) may use
     /// the API: the origin of `CANDELA_PUBLIC_URL` or one of
     /// `CANDELA_CORS_ORIGINS`. Opaque origins (`null`) never match.
@@ -1119,6 +1131,45 @@ mod tests {
         );
         let dbg = format!("{cfg:?}");
         assert!(dbg.contains("lofismusk.github.io"), "{dbg}");
+        // The documented limitation: the native page's origin is not on the RP ID.
+        assert!(!cfg.native_passkey_page_works());
+    }
+
+    /// The custom-domain setup from docs/self-hosting.md: web app on the apex
+    /// (GitHub Pages), server on `api.`, RP ID = the apex.
+    #[test]
+    fn custom_domain_setup() {
+        let mut vars = MINIMAL.to_vec();
+        vars.extend([
+            ("CANDELA_PUBLIC_URL", "https://api.example.com"),
+            ("CANDELA_CORS_ORIGINS", "https://example.com"),
+            ("CANDELA_WEB_URL", "https://example.com"),
+            ("CANDELA_WEBAUTHN_RP_ID", "example.com"),
+            (
+                "CANDELA_WEBAUTHN_ORIGINS",
+                "https://example.com,https://api.example.com",
+            ),
+        ]);
+        let cfg = load(&vars).unwrap();
+        assert_eq!(cfg.cors_origins, ["https://example.com"]);
+        assert!(cfg.is_allowed_origin("https://example.com"));
+        assert!(cfg.is_allowed_origin("https://api.example.com"));
+        assert!(!cfg.is_allowed_origin("https://www.example.com"));
+        assert_eq!(
+            cfg.link("/verify-email#token=abc"),
+            "https://example.com/verify-email#token=abc"
+        );
+        let webauthn = cfg.webauthn.clone().unwrap();
+        assert_eq!(webauthn.rp_id, "example.com");
+        assert_eq!(webauthn.origins.len(), 2);
+        assert!(cfg.native_passkey_page_works());
+        assert!(crate::auth::passkeys::relying_party(cfg.webauthn.as_ref()).is_some());
+
+        // Without the api origin in the list, the native page cannot work.
+        vars.push(("CANDELA_WEBAUTHN_ORIGINS", "https://example.com"));
+        assert!(!load(&vars).unwrap().native_passkey_page_works());
+        // Same-origin defaults: it works.
+        assert!(load(MINIMAL).unwrap().native_passkey_page_works());
     }
 
     #[test]
