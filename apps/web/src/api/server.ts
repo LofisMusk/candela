@@ -1,17 +1,42 @@
-// The Candela server this device talks to (chosen on the sign-in screens).
+// The Candela server this device talks to.
 //
 // Every request goes through `apiBase()`: the ApiClient, the WebSocket URL,
 // attachment downloads and the passkey calls. "" means the page's own origin
 // (candela-server serving the web app itself, or the dev/preview proxy).
 //
-// - Stored per device in `candela.server.v1` as `{ version: 1, url }`.
-// - Default (nothing stored): `VITE_DEFAULT_SERVER_URL` from the build, else "".
+// - `SERVER_PICKER` (build flag `VITE_SERVER_PICKER`, off by default): only a
+//   multi-server build (the GitHub Pages copy) lets the user choose a server.
+//   Without it `apiBase()` is always "" and a stored choice is ignored (but
+//   kept, as is data stored per server), since the server that serves the app
+//   only allows its own origin (CSP `connect-src 'self'`).
+// - With it: stored per device in `candela.server.v1` as `{ version: 1, url }`;
+//   default (nothing stored) `VITE_DEFAULT_SERVER_URL` from the build, else "".
 // - Data that belongs to one server is kept under `scopedKey(key, apiBase())`.
 // - Switching is done by `auth/server.ts` (`switchServer`), which signs out first.
 import { createSignal } from "solid-js";
 import { normalizeServerUrl, scopedKey, serverLabel } from "./serverUrl";
 
 export const SERVER_KEY = "candela.server.v1";
+
+/** A build flag is on for "1", "true", "yes" or "on" (any case). */
+export function flagOn(raw: unknown): boolean {
+  return (
+    typeof raw === "string" &&
+    ["1", "true", "yes", "on"].includes(raw.trim().toLowerCase())
+  );
+}
+
+/**
+ * Whether this build lets the user pick a server (`VITE_SERVER_PICKER`, set by
+ * the GitHub Pages workflow). Off: the app talks to its own origin only.
+ */
+export const SERVER_PICKER: boolean = flagOn(import.meta.env.VITE_SERVER_PICKER);
+
+/** The sign-in screens' "Server" row: asked for by the screen and offered by this build. */
+export const showServerField = (
+  requested: boolean | undefined,
+  picker = SERVER_PICKER,
+): boolean => picker && requested === true;
 
 /** The build's default server ("" = same origin); an invalid value is ignored. */
 export function defaultServer(): string {
@@ -50,13 +75,18 @@ function readStored(): string | null {
   }
 }
 
-const [base, setBase] = createSignal(readStored() ?? defaultServer());
+/** The server to use now: always the page's origin unless this build has the picker. */
+const initialBase = (): string =>
+  SERVER_PICKER ? (readStored() ?? defaultServer()) : "";
+
+const [base, setBase] = createSignal(initialBase());
 
 /** The current server's base URL ("" = same origin). Reactive. */
 export const apiBase = base;
 
 /** Stores the server for this device. Use `switchServer` (auth/server.ts) from the UI. */
 export function setApiBase(url: string): void {
+  if (!SERVER_PICKER) return;
   setBase(url);
   try {
     storage()?.setItem(SERVER_KEY, JSON.stringify({ version: 1, url }));
@@ -66,9 +96,9 @@ export function setApiBase(url: string): void {
 }
 
 /** Another tab switched servers: follow it (that tab also signed out). */
-if (typeof window !== "undefined") {
+if (SERVER_PICKER && typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
-    if (e.key === SERVER_KEY || e.key === null) setBase(readStored() ?? defaultServer());
+    if (e.key === SERVER_KEY || e.key === null) setBase(initialBase());
   });
 }
 

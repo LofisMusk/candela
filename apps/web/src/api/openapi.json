@@ -583,6 +583,194 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/auth/native/passkey": {
+      "get": {
+        "tags": ["auth"],
+        "summary": "The sign-in page native apps open in a system web-auth session.",
+        "description": "Returns HTML. Invalid parameters give an HTML error page (`400`) that\nnever redirects. The page signs in or creates a passwordless account with\nthe passkey endpoints, and after a sign-in navigates to\n`redirect_uri?code=…&state=…`.",
+        "operationId": "native_passkey_page",
+        "parameters": [
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "description": "Where to send the code: exactly one of `CANDELA_NATIVE_REDIRECT_URIS`\n(default `candela://auth`).",
+            "required": false,
+            "schema": { "type": "string" },
+            "example": "candela://auth"
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Opaque value the app checks on the redirect (CSRF): 1–512 visible\nASCII characters.",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "description": "`BASE64URL(SHA-256(code_verifier))` without padding (43 characters).",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "description": "Must be `S256`.",
+            "required": false,
+            "schema": { "type": "string" },
+            "example": "S256"
+          },
+          {
+            "name": "screen",
+            "in": "query",
+            "description": "The form the page opens with: `signin` (default) or `signup`.",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sign-in page",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          },
+          "400": {
+            "description": "Invalid request (HTML page, no redirect)",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          },
+          "429": {
+            "description": "Rate limited (HTML page)",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          },
+          "503": {
+            "description": "Passkeys unavailable on this server (HTML page)",
+            "content": { "text/html": { "schema": { "type": "string" } } }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/native/passkey/login": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Finish a passkey sign-in for a native app: verifies the passkey like\n`POST /auth/passkeys/login`, but answers with a redirect carrying a\none-time code instead of tokens. Used by the native sign-in page.",
+        "operationId": "finish_native_passkey_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NativePasskeyLoginRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in; navigate to `redirect_url`",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/NativeRedirect" }
+              }
+            }
+          },
+          "400": {
+            "description": "`challenge_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_credentials`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`email_not_verified`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (redirect URI, state or PKCE parameters)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "503": {
+            "description": "`passkeys_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/native/token": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Exchange a native sign-in code and its PKCE verifier for a token pair\n(a new session, same body as `POST /auth/login`).",
+        "description": "A code works once: an exchange with a wrong verifier uses it up too.\nUnknown, used, expired codes and wrong verifiers all give\n`400 invalid_grant`; start the sign-in again.",
+        "operationId": "exchange_native_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/NativeTokenRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TokenResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_grant`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`email_not_verified`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/passkeys": {
       "get": {
         "tags": ["auth"],
@@ -3830,6 +4018,14 @@
         "responses": {
           "101": {
             "description": "Switching protocols; see docs/api-market.md for the message schema"
+          },
+          "403": {
+            "description": "`origin_not_allowed`: the `Origin` header is neither this server's origin nor in `CANDELA_CORS_ORIGINS`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
           }
         }
       }
@@ -4138,7 +4334,7 @@
           "channels": {
             "type": ["array", "null"],
             "items": { "$ref": "#/components/schemas/Channel" },
-            "description": "Default: `ntfy`, `web_push`, `unified_push` (email only when listed).\n`[]` = no notification, only the trigger log and the WebSocket."
+            "description": "Default: `ntfy`, `web_push`, `unified_push`, `email` (push and email).\n`[]` = no notification, only the trigger log and the WebSocket."
           },
           "condition": { "$ref": "#/components/schemas/AlertCondition" },
           "expires_at": {
@@ -4520,6 +4716,59 @@
             "example": "trader_1"
           },
           "password": { "type": "string" }
+        }
+      },
+      "NativePasskeyLoginRequest": {
+        "type": "object",
+        "description": "Finishes a passkey sign-in started on the native page.",
+        "required": [
+          "challenge_id",
+          "credential",
+          "redirect_uri",
+          "state",
+          "code_challenge",
+          "code_challenge_method"
+        ],
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "From `POST /auth/passkeys/login/options`."
+          },
+          "code_challenge": { "type": "string" },
+          "code_challenge_method": { "type": "string", "example": "S256" },
+          "credential": {
+            "type": "object",
+            "description": "`PublicKeyCredential.toJSON()` of the result of `navigator.credentials.get()`."
+          },
+          "redirect_uri": {
+            "type": "string",
+            "description": "The page's query parameters, unchanged."
+          },
+          "state": { "type": "string" }
+        }
+      },
+      "NativeRedirect": {
+        "type": "object",
+        "description": "Where the page sends the browser next.",
+        "required": ["redirect_url"],
+        "properties": {
+          "redirect_url": {
+            "type": "string",
+            "description": "`redirect_uri?code=…&state=…`; the code is single-use and expires\nafter 60 seconds.",
+            "example": "candela://auth?code=…&state=…"
+          }
+        }
+      },
+      "NativeTokenRequest": {
+        "type": "object",
+        "required": ["code", "code_verifier"],
+        "properties": {
+          "code": { "type": "string", "description": "The `code` from the redirect." },
+          "code_verifier": {
+            "type": "string",
+            "description": "The PKCE verifier the app generated: 43–128 characters of\n`A-Z a-z 0-9 - . _ ~`."
+          }
         }
       },
       "NotificationSettings": {

@@ -47,8 +47,8 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 ### M3: Alerts and push
 - [x] Price alerts, Pine `alertcondition()` / `alert()` on the server
   - [x] `server`: alerts engine (price conditions, Pine alertcondition/alert(), per-alert frequency, expiry, channels), trigger log, REST + WebSocket notices; client contract in [api-alerts.md](api-alerts.md)
-  - [x] `apps/web`: create alerts from the chart, Pine alerts, alert list and log (tested in Chrome desktop and mobile emulation against a local server with live Binance data; the defaults and chart-crate gaps listed in [apps/web/AGENTS.md](../apps/web/AGENTS.md#status) are provisional)
-- [ ] Push: ntfy, UnifiedPush, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), opt-in email
+  - [x] `apps/web`: create alerts from the chart, Pine alerts, alert list and log (tested in Chrome desktop and mobile emulation against a local server with live Binance data; the chart-crate gaps and the remaining provisional defaults are listed in [apps/web/AGENTS.md](../apps/web/AGENTS.md#status))
+- [x] Push: ntfy, UnifiedPush, **Web Push to the PWA** (VAPID; shares encryption code with UnifiedPush), opt-in email
   - [x] `server`: channels, subscriptions, VAPID keys, `Notifier` (retries, expired-subscription cleanup, per-user rate limit), test notification; client contract in [api-notifications.md](api-notifications.md)
   - [x] `apps/web`: notification settings, Web Push subscribe, service worker `push`/`notificationclick` (settings, ntfy QR and test report verified in Chrome against a local server; real Web Push delivery not yet tested on a device, see [apps/web/AGENTS.md](../apps/web/AGENTS.md#status))
 - [ ] Passkeys: server, web, then native flows
@@ -94,6 +94,7 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | Web UI framework | SolidJS + TypeScript + Vite (was open decision #1) |
 | PWA push | Web Push to the installed PWA (works on iOS 16.4+ without an Apple Developer account); ntfy stays available everywhere |
 | Alert trigger frequency | Chosen per alert: only once, once per bar, once per bar close, or at most once per minute (owner, Dec 2026) |
+| Alert defaults | A new alert triggers once, its expiry (when set) is 30 days ahead, and it notifies on every push channel and email (`ntfy`, `web_push`, `unified_push`, `email`; channels the user has not set up are skipped); "×" on an alert's chart line pauses it rather than deleting it (owner, Dec 2026) |
 | Alert limits | No per-user limit on the number of alerts (owner, Dec 2026); deliveries are rate-limited per user (30 burst, then 1 per 6 s) to stop floods |
 | Email notifications | An opt-in channel per user, off by default; never an automatic fallback for other channels (owner, Dec 2026) |
 | Push transport | ntfy (per-user secret topic, rotatable), Web Push and UnifiedPush (RFC 8291 + VAPID, one implementation on RustCrypto); VAPID keys from env or generated once and stored encrypted; endpoints must be public https (SSRF guard), the configured ntfy host exempt. Provisional, confirm with owner |

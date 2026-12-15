@@ -1,6 +1,6 @@
 import { useNavigate } from "@solidjs/router";
 import { Show } from "solid-js";
-import { currentServerLabel } from "../api/server";
+import { currentServerLabel, SERVER_PICKER } from "../api/server";
 import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { formatDate } from "./model";
@@ -27,12 +27,14 @@ export default function AccountSection(props: { touch: boolean }) {
             </Show>
           </span>
         </div>
-        <div class="st-row">
-          <span>Server</span>
-          <span class="st-value" title="Change it on the sign-in screen">
-            {currentServerLabel()}
-          </span>
-        </div>
+        <Show when={SERVER_PICKER}>
+          <div class="st-row">
+            <span>Server</span>
+            <span class="st-value" title="Change it on the sign-in screen">
+              {currentServerLabel()}
+            </span>
+          </div>
+        </Show>
         <Show when={currentUser()}>
           {(u) => (
             <div class="st-row">

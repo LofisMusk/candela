@@ -185,6 +185,73 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/auth/native/passkey": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The sign-in page native apps open in a system web-auth session.
+     * @description Returns HTML. Invalid parameters give an HTML error page (`400`) that
+     *     never redirects. The page signs in or creates a passwordless account with
+     *     the passkey endpoints, and after a sign-in navigates to
+     *     `redirect_uri?code=…&state=…`.
+     */
+    get: operations["native_passkey_page"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/native/passkey/login": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Finish a passkey sign-in for a native app: verifies the passkey like
+     *     `POST /auth/passkeys/login`, but answers with a redirect carrying a
+     *     one-time code instead of tokens. Used by the native sign-in page.
+     */
+    post: operations["finish_native_passkey_login"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/native/token": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Exchange a native sign-in code and its PKCE verifier for a token pair
+     *     (a new session, same body as `POST /auth/login`).
+     * @description A code works once: an exchange with a wrong verifier uses it up too.
+     *     Unknown, used, expired codes and wrong verifiers all give
+     *     `400 invalid_grant`; start the sign-in again.
+     */
+    post: operations["exchange_native_code"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/passkeys": {
     parameters: {
       query?: never;
@@ -1276,7 +1343,7 @@ export interface components {
     /** @description A new alert. */
     CreateAlert: {
       /**
-       * @description Default: `ntfy`, `web_push`, `unified_push` (email only when listed).
+       * @description Default: `ntfy`, `web_push`, `unified_push`, `email` (push and email).
        *     `[]` = no notification, only the trigger log and the WebSocket.
        */
       channels?: components["schemas"]["Channel"][] | null;
@@ -1562,6 +1629,40 @@ export interface components {
        */
       identifier: string;
       password: string;
+    };
+    /** @description Finishes a passkey sign-in started on the native page. */
+    NativePasskeyLoginRequest: {
+      /**
+       * Format: uuid
+       * @description From `POST /auth/passkeys/login/options`.
+       */
+      challenge_id: string;
+      code_challenge: string;
+      /** @example S256 */
+      code_challenge_method: string;
+      /** @description `PublicKeyCredential.toJSON()` of the result of `navigator.credentials.get()`. */
+      credential: Record<string, never>;
+      /** @description The page's query parameters, unchanged. */
+      redirect_uri: string;
+      state: string;
+    };
+    /** @description Where the page sends the browser next. */
+    NativeRedirect: {
+      /**
+       * @description `redirect_uri?code=…&state=…`; the code is single-use and expires
+       *     after 60 seconds.
+       * @example candela://auth?code=…&state=…
+       */
+      redirect_url: string;
+    };
+    NativeTokenRequest: {
+      /** @description The `code` from the redirect. */
+      code: string;
+      /**
+       * @description The PKCE verifier the app generated: 43–128 characters of
+       *     `A-Z a-z 0-9 - . _ ~`.
+       */
+      code_verifier: string;
     };
     /** @description The user's notification channels. */
     NotificationSettings: {
@@ -3087,6 +3188,203 @@ export interface operations {
       };
       /** @description `unauthorized` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  native_passkey_page: {
+    parameters: {
+      query?: {
+        /**
+         * @description Where to send the code: exactly one of `CANDELA_NATIVE_REDIRECT_URIS`
+         *     (default `candela://auth`).
+         * @example candela://auth
+         */
+        redirect_uri?: string;
+        /**
+         * @description Opaque value the app checks on the redirect (CSRF): 1–512 visible
+         *     ASCII characters.
+         */
+        state?: string;
+        /** @description `BASE64URL(SHA-256(code_verifier))` without padding (43 characters). */
+        code_challenge?: string;
+        /**
+         * @description Must be `S256`.
+         * @example S256
+         */
+        code_challenge_method?: string;
+        /** @description The form the page opens with: `signin` (default) or `signup`. */
+        screen?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sign-in page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/html": string;
+        };
+      };
+      /** @description Invalid request (HTML page, no redirect) */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/html": string;
+        };
+      };
+      /** @description Rate limited (HTML page) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/html": string;
+        };
+      };
+      /** @description Passkeys unavailable on this server (HTML page) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/html": string;
+        };
+      };
+    };
+  };
+  finish_native_passkey_login: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NativePasskeyLoginRequest"];
+      };
+    };
+    responses: {
+      /** @description Signed in; navigate to `redirect_url` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NativeRedirect"];
+        };
+      };
+      /** @description `challenge_expired` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `invalid_credentials` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `email_not_verified` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (redirect URI, state or PKCE parameters) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `passkeys_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  exchange_native_code: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NativeTokenRequest"];
+      };
+    };
+    responses: {
+      /** @description Signed in */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TokenResponse"];
+        };
+      };
+      /** @description `invalid_grant` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `email_not_verified` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -6293,6 +6591,15 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description `origin_not_allowed`: the `Origin` header is neither this server's origin nor in `CANDELA_CORS_ORIGINS` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
       };
     };
   };
