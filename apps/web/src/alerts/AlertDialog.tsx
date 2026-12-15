@@ -84,12 +84,8 @@ export default function AlertDialog(props: AlertDialogProps) {
   let channelsTouched = !!props.alert;
   const ready = createMemo(() => readyChannels(settings()));
   createEffect(() => {
-    // A new alert starts with the push channels that are set up (email is opt-in).
-    if (!channelsTouched && settings())
-      setForm(
-        "channels",
-        ready().filter((c) => c !== "email"),
-      );
+    // A new alert starts with every channel that is set up (push and email).
+    if (!channelsTouched && settings()) setForm("channels", [...ready()]);
   });
   const offered = createMemo<NotificationChannel[]>(() => {
     const set = new Set<NotificationChannel>([

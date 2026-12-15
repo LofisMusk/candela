@@ -99,7 +99,10 @@ async fn crud_and_validation(pool: PgPool) {
     assert_eq!(a["symbol"], "BINANCE:BTCUSDT");
     assert_eq!(a["frequency"], "once");
     assert_eq!(a["state"], "active");
-    assert_eq!(a["channels"], json!(["ntfy", "web_push", "unified_push"]));
+    assert_eq!(
+        a["channels"],
+        json!(["ntfy", "web_push", "unified_push", "email"])
+    );
     assert_eq!(a["error"], Value::Null);
     assert_eq!(a["trigger_count"], 0);
     let id = a["id"].as_str().unwrap().to_owned();

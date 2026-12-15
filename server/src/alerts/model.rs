@@ -423,8 +423,14 @@ pub fn normalize_channels(channels: &[Channel]) -> Vec<Channel> {
         .collect()
 }
 
-/// Default channels of a new alert: every push channel, no email.
-pub const DEFAULT_CHANNELS: [Channel; 3] = [Channel::Ntfy, Channel::WebPush, Channel::UnifiedPush];
+/// Default channels of a new alert: every push channel and email (owner, Dec 2026).
+/// Channels the user has not set up or turned off are skipped at delivery.
+pub const DEFAULT_CHANNELS: [Channel; 4] = [
+    Channel::Ntfy,
+    Channel::WebPush,
+    Channel::UnifiedPush,
+    Channel::Email,
+];
 
 // ---- Views ----
 
