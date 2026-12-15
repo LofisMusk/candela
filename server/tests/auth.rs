@@ -693,3 +693,212 @@ async fn openapi_and_healthz(pool: PgPool) {
         (StatusCode::OK, Some("ok"))
     );
 }
+
+// ---- Pending sign-ups (pre-registration takeover) ----
+
+async fn login_status(app: &TestApp, identifier: &str, password: &str) -> (StatusCode, String) {
+    let (status, body) = app
+        .post(
+            "/api/v1/auth/login",
+            json!({ "identifier": identifier, "password": password }),
+        )
+        .await;
+    (status, code(&body).to_owned())
+}
+
+async fn user_count(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn stranger_signup_first_is_dropped_when_the_owner_verifies(pool: PgPool) {
+    let app = TestApp::new(pool);
+    // A stranger signs up first with the owner's address and a password of theirs.
+    assert_eq!(
+        app.register("owner@example.com", "mallory", "stranger-pw")
+            .await,
+        StatusCode::ACCEPTED
+    );
+    // The owner signs up later: a pending sign-up of their own, not a resend
+    // of the stranger's link.
+    assert_eq!(
+        app.register("owner@example.com", "owner", "owner-password")
+            .await,
+        StatusCode::ACCEPTED
+    );
+    let strangers = app.email("owner@example.com", 1).await;
+    let owners = app.email("owner@example.com", 2).await;
+    assert!(strangers.body.starts_with("Hi mallory,"));
+    assert!(owners.body.starts_with("Hi owner,"));
+    assert_eq!(user_count(&app).await, 2);
+
+    let (status, _) = app
+        .post(
+            "/api/v1/auth/verify-email",
+            json!({ "token": link_token(&owners) }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // The stranger's account, password and link are gone.
+    assert_eq!(user_count(&app).await, 1);
+    for identifier in ["mallory", "owner@example.com", "owner"] {
+        assert_eq!(
+            login_status(&app, identifier, "stranger-pw").await,
+            (StatusCode::UNAUTHORIZED, "invalid_credentials".into()),
+            "{identifier}"
+        );
+    }
+    let (status, body) = app
+        .post(
+            "/api/v1/auth/verify-email",
+            json!({ "token": link_token(&strangers) }),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNAUTHORIZED, "invalid_token")
+    );
+    let tokens = app.login("owner@example.com", "owner-password").await;
+    assert_eq!(tokens["user"]["username"], "owner");
+    // The stranger's username is free again.
+    assert_eq!(
+        app.register("other@example.com", "mallory", "password-3")
+            .await,
+        StatusCode::ACCEPTED
+    );
+}
+
+#[sqlx::test]
+async fn owner_signup_first_survives_a_later_stranger(pool: PgPool) {
+    let app = TestApp::new(pool);
+    app.register("first@example.com", "owner", "owner-password")
+        .await;
+    app.register("first@example.com", "mallory", "stranger-pw")
+        .await;
+    let owners = link_token(&app.email("first@example.com", 1).await);
+    let strangers = link_token(&app.email("first@example.com", 2).await);
+
+    // Before verification each sign-up answers for its own password; by
+    // email the newest pending sign-up is checked.
+    assert_eq!(
+        login_status(&app, "owner", "owner-password").await,
+        (StatusCode::FORBIDDEN, "email_not_verified".into())
+    );
+    assert_eq!(
+        login_status(&app, "first@example.com", "stranger-pw").await,
+        (StatusCode::FORBIDDEN, "email_not_verified".into())
+    );
+
+    // The stranger's sign-up did not replace the owner's link.
+    let (status, _) = app
+        .post("/api/v1/auth/verify-email", json!({ "token": owners }))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = app
+        .post("/api/v1/auth/verify-email", json!({ "token": strangers }))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_status(&app, "mallory", "stranger-pw").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    app.login("first@example.com", "owner-password").await;
+
+    // Once verified, the address takes no more pending sign-ups.
+    app.register("first@example.com", "late", "password-3")
+        .await;
+    let notice = app.email("first@example.com", 3).await;
+    assert!(notice.body.contains("already have one (username: owner)"));
+    assert_eq!(user_count(&app).await, 1);
+}
+
+#[sqlx::test]
+async fn resend_and_forgot_cover_every_pending_signup(pool: PgPool) {
+    let app = TestApp::new(pool);
+    app.register("both@example.com", "owner", "owner-password")
+        .await;
+    app.register("both@example.com", "mallory", "stranger-pw")
+        .await;
+    app.email("both@example.com", 2).await;
+
+    // One fresh link per pending sign-up, each naming its username.
+    let (status, _) = app
+        .post(
+            "/api/v1/auth/resend-verification",
+            json!({ "email": "both@example.com" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let a = app.email("both@example.com", 3).await;
+    let b = app.email("both@example.com", 4).await;
+    let mut greetings = [a.body.lines().next(), b.body.lines().next()];
+    greetings.sort_unstable();
+    assert_eq!(greetings, [Some("Hi mallory,"), Some("Hi owner,")]);
+
+    // Forgot-password before verifying: a reset link per pending sign-up.
+    app.post(
+        "/api/v1/auth/forgot-password",
+        json!({ "email": "both@example.com" }),
+    )
+    .await;
+    let resets = [
+        app.email("both@example.com", 5).await,
+        app.email("both@example.com", 6).await,
+    ];
+    let owners = resets
+        .iter()
+        .find(|e| e.body.starts_with("Hi owner,"))
+        .unwrap();
+    assert!(owners.body.contains("/reset-password#token="));
+    let (status, _) = app
+        .post(
+            "/api/v1/auth/reset-password",
+            json!({ "token": link_token(owners), "password": "brand-new-pw" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(user_count(&app).await, 1);
+    app.login("both@example.com", "brand-new-pw").await;
+
+    // Verified: forgot-password goes to the one account only.
+    app.post(
+        "/api/v1/auth/forgot-password",
+        json!({ "email": "both@example.com" }),
+    )
+    .await;
+    let last = app.email("both@example.com", 7).await;
+    assert!(last.body.starts_with("Hi owner,"));
+    assert_eq!(app.emails_to("both@example.com").await, 7);
+}
+
+#[sqlx::test]
+async fn concurrent_verifications_of_one_address_leave_one_account(pool: PgPool) {
+    let app = TestApp::new(pool);
+    app.register("race@example.com", "one", "password-1").await;
+    app.register("race@example.com", "two", "password-2").await;
+    let first = link_token(&app.email("race@example.com", 1).await);
+    let second = link_token(&app.email("race@example.com", 2).await);
+
+    let (a, b) = tokio::join!(
+        app.post("/api/v1/auth/verify-email", json!({ "token": first })),
+        app.post("/api/v1/auth/verify-email", json!({ "token": second })),
+    );
+    let mut statuses = [a.0, b.0];
+    statuses.sort_unstable();
+    assert_eq!(
+        statuses,
+        [StatusCode::NO_CONTENT, StatusCode::UNAUTHORIZED],
+        "{a:?} {b:?}"
+    );
+    let verified: Vec<String> =
+        sqlx::query_scalar("SELECT username FROM users WHERE email_verified_at IS NOT NULL")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(verified.len(), 1);
+    assert_eq!(user_count(&app).await, 1);
+}

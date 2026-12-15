@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, email_verified_at FROM users WHERE email = $1",
+  "query": "SELECT id, username, email_verified_at IS NOT NULL AS \"verified!\" FROM users\n         WHERE email = $1 ORDER BY email_verified_at IS NULL, created_at DESC LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -27,26 +27,22 @@
       },
       {
         "ordinal": 2,
-        "name": "email_verified_at",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "email_verified_at"
-          }
-        }
+        "name": "verified!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
       false,
       false,
-      true
+      null
     ]
   },
-  "hash": "d28292ba96c960a8a0061213c8453c5b5ebaf75e712ac4bbb0c9dcc17082a470"
+  "hash": "c48771f777122440bf588cf98cd29eb4d9cbc9e9109c223155030d2388691e66"
 }

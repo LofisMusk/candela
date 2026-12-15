@@ -32,9 +32,21 @@ Branch on `code`, never on `title`. Codes: `validation_failed` (422, with `error
 | Reset password | `POST /reset-password` `{ token, password }` | `204` |
 
 - Username: 3–32 characters of `A-Z a-z 0-9 _ . -`, starting with a letter or digit; unique ignoring case, shown as typed. Password: 8–256 characters. Emails are stored lower-cased.
-- `register`, `resend-verification` and `forgot-password` answer `202` whether or not the address has an account (no account enumeration). Show "check your inbox" in every case. If the address already has an account, its owner gets a notice email instead of a new account.
-- Emails link to web-app routes with the token in the URL **fragment**: `/verify-email#token=…` and `/reset-password#token=…`. The web app reads `location.hash` and posts the token. Verification links are valid 24 h, reset links 1 h; each is single-use, and requesting a new one invalidates the previous one.
-- A successful reset signs out every session of the account and also marks the email as verified.
+- `register`, `resend-verification` and `forgot-password` answer `202` whether or not the address has an account (no account enumeration). Show "check your inbox" in every case. If the address already has a verified account, its owner gets a notice email instead of a new account. Otherwise every sign-up is a new pending account, also when the address has others; see [Pending sign-ups](#pending-sign-ups).
+- Emails link to web-app routes with the token in the URL **fragment**: `/verify-email#token=…` and `/reset-password#token=…`. The web app reads `location.hash` and posts the token. Verification links are valid 24 h, reset links 1 h; each is single-use, and requesting a new one invalidates the previous one of the same account.
+- A successful reset signs out every session of the account. On a pending sign-up it also verifies the email (see below).
+
+### Pending sign-ups
+
+An email address belongs to an account only once it is **verified**. Until then, each sign-up with it (password or passkey) is a separate pending account with its own username, credentials and verification link. This closes a takeover: someone who signs up first with another person's address cannot have their password or passkey end up on that person's account.
+
+- **Verifying claims the address.** Opening a verification link verifies that sign-up and deletes every other pending sign-up of the address, with its password, passkeys and links (their links then give `401 invalid_token`, their usernames are free again). After that, new sign-ups with the address only send the owner the notice email.
+- **Order does not matter.** A later sign-up never replaces an earlier one's link, and an earlier one never takes a later one's credentials: whoever opens the link of *their own* sign-up gets an account with exactly what they signed up with.
+- **Resend and forgot-password** send one email per pending sign-up of the address (the newest 5), each greeting its username, so the owner can pick theirs. Once verified, they concern the one account.
+- **A reset link on a pending sign-up** verifies the address too, but it was not part of the sign-up, so nothing shows that the sign-up's passkeys belong to the owner of the address: the account keeps only the password set through the link, and its passkeys are deleted. Reset on a verified account keeps its passkeys, as before.
+- **Signing in before verifying** gives `403 email_not_verified` for the right password or passkey of a pending sign-up. By username that is that sign-up; by email it is the verified account if there is one, else the newest pending sign-up.
+- **Enumeration:** none of this changes a response. Sign-up, resend and forgot-password still answer `202` in every case; the only signal is the one every sign-up flow has (sign up, then try to sign in with what you chose: `403` means the address had no verified account).
+- **What it does not cover:** opening a verification link of a sign-up you did not make (the email greets the username chosen in that sign-up and says to ignore it if you did not create an account). That verifies the stranger's account with your address. The web app should show which username a link verified.
 
 ## Sign-in and tokens
 
@@ -102,7 +114,7 @@ Deleting the account's last passkey while it has no password gives `409 last_cre
 | Start | `POST /passkeys/signup/options` `{ email, username }` | `200 { challenge_id, options }` |
 | Finish | `POST /passkeys/signup` `{ challenge_id, name?, credential }` | `202 { message }` |
 
-- The start validates like `register` (`422 validation_failed`, `409 username_taken`, `403 registration_closed`) but never looks at the email. The finish answers `202` whether or not the address already has an account; if it does, the owner gets the same notice (or a new verification link) as with `register`, and the new passkey is **not** stored. The user's device keeps an unusable passkey in that case; there is no way to avoid this without revealing the account.
+- The start validates like `register` (`422 validation_failed`, `409 username_taken`, `403 registration_closed`) but never looks at the email. The finish answers `202` whether or not the address already has an account; if it has a verified one, the owner gets the same notice as with `register`, and the new passkey is **not** stored. Otherwise it is a [pending sign-up](#pending-sign-ups) like `register`'s. The user's device keeps an unusable passkey in that case; there is no way to avoid this without revealing the account.
 - Then the email-verification flow is the same as for `register`: sign-in works once the link was opened.
 - Such an account has no password (`has_password: false`). The user can set one any time through `forgot-password` / `reset-password`, which keeps the passkeys (and, as always, signs out every session).
 

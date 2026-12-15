@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM users WHERE email = $1 AND email_verified_at IS NULL AND id <> $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b5d8fee7a98dedcfd2ff8790ae333eadc73248937e1cac892dd672f68a789d74"
+}
