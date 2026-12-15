@@ -41,7 +41,7 @@ jobs:
     name: Build web app
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install toolchain from rust-toolchain.toml
         run: |
           rustup show active-toolchain || rustup toolchain install
