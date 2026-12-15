@@ -6,13 +6,15 @@ import {
   type JSX,
   type ParentProps,
 } from "solid-js";
+import { showServerField } from "../api/server";
 import { useIsMobile } from "../layout/useIsMobile";
 import { ServerField } from "./ServerField";
 import "./auth.css";
 
 /**
  * Page frame for every auth screen; independent of the app shells. `server`
- * shows the server row (sign-in, register and the password screens).
+ * shows the server row (sign-in, register and the password screens) in builds
+ * with the server picker (`showServerField`, the GitHub Pages copy) only.
  */
 export function AuthLayout(
   props: ParentProps<{ title: string; footer?: JSX.Element; server?: boolean }>,
@@ -26,7 +28,7 @@ export function AuthLayout(
       <main class="auth-panel" aria-labelledby="auth-title">
         <div class="auth-brand">Candela</div>
         <h1 id="auth-title">{props.title}</h1>
-        <Show when={props.server}>
+        <Show when={showServerField(props.server)}>
           <ServerField />
         </Show>
         {props.children}

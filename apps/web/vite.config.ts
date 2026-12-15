@@ -6,8 +6,9 @@ import pwa from "./scripts/pwa-plugin";
 // The API (candela-server) listens on :8080; /api and /healthz are proxied so
 // the browser sees a single origin in dev and preview, like a same-origin
 // deployment. CANDELA_API_PROXY points it at another server (e.g. a second
-// local server on another port). To try a cross-origin server instead, pick it
-// in the "Server" field of the sign-in screen (or set VITE_DEFAULT_SERVER_URL).
+// local server on another port). To try a cross-origin server instead, run with
+// VITE_SERVER_PICKER=1 and pick it in the "Server" field of the sign-in screen
+// (or also set VITE_DEFAULT_SERVER_URL).
 //
 // GitHub Pages serves the app under /candela/: `pnpm build --base /candela/`
 // (and `pnpm preview --base /candela/` to try it). Everything that knows paths
