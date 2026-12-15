@@ -74,7 +74,7 @@ pub struct CreateAlert {
     /// `{{plot_N}}` for Pine); empty = generated. At most 2000 characters.
     #[serde(default)]
     pub message: String,
-    /// Default: `ntfy`, `web_push`, `unified_push` (email only when listed).
+    /// Default: `ntfy`, `web_push`, `unified_push`, `email` (push and email).
     /// `[]` = no notification, only the trigger log and the WebSocket.
     pub channels: Option<Vec<Channel>>,
     /// UTC ms; the alert expires then. Must be in the future.

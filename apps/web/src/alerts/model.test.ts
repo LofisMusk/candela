@@ -62,10 +62,10 @@ const trigger = (over: Partial<AlertTrigger> = {}): AlertTrigger => ({
 const seed = { symbol: "BINANCE:BTCUSDT", timeframe: "60" };
 
 describe("form → CreateAlert", () => {
-  it("maps a price alert and keeps only the set-up channels (never email by default)", () => {
+  it("maps a price alert and starts with every set-up channel, email included", () => {
     const f = newForm({ ...seed, price: 100000.5 }, ["ntfy", "email"], NOW);
     expect(f.value).toBe("100000.5");
-    expect(f.channels).toEqual(["ntfy"]);
+    expect(f.channels).toEqual(["ntfy", "email"]);
     f.op = "crossing_down";
     f.frequency = "once_per_bar_close";
     f.name = "  BTC dip  ";
@@ -78,7 +78,7 @@ describe("form → CreateAlert", () => {
       frequency: "once_per_bar_close",
       name: "BTC dip",
       message: "",
-      channels: ["ntfy"],
+      channels: ["ntfy", "email"],
       expires_at: null,
     });
   });

@@ -200,7 +200,7 @@ export function newForm(
     expiresAt: toLocalInput(now + DEFAULT_EXPIRY_MS),
     name: "",
     message: "",
-    channels: channels.filter((c) => c !== "email"),
+    channels: [...channels],
   };
 }
 

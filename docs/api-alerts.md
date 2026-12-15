@@ -41,7 +41,7 @@ Another user's alert is `404 not_found`. `limit` defaults to 50 (1–500); pass 
 - `frequency` (default `once`): see [Frequency](#frequency).
 - `name` (≤ 100 characters, trimmed): the notification title. Empty = `SYMBOL: condition` (e.g. `BINANCE:BTCUSDT: Crossing Up 100000`) or, for Pine, `SYMBOL: <alertcondition title or script short title>`.
 - `message` (≤ 2000 characters): the notification body, with [placeholders](pine.md#message-placeholders). Empty = generated: `Crossing Up 100000 at 100012.5` for price alerts, the `alertcondition()` message (or its title) for Pine conditions, the `alert()` messages for Pine calls. Pine `alert()` messages are always sent as the script made them.
-- `channels`: any of `ntfy`, `web_push`, `unified_push`, `email`. Default: the three push channels (email only if listed). `[]` = no notification; the trigger is still logged and sent over the WebSocket. A channel the user turned off in their notification settings is skipped.
+- `channels`: any of `ntfy`, `web_push`, `unified_push`, `email`. Default: all four, the three push channels and email (owner, Dec 2026). `[]` = no notification; the trigger is still logged and sent over the WebSocket. A channel the user turned off in their notification settings is skipped.
 - `expires_at` (UTC ms, in the future): the alert becomes `expired` then.
 
 `UpdateAlert` takes the same fields, all optional; missing fields keep their value, `expires_at: null` removes the expiry. The state does not change (resume a triggered alert explicitly). Every change restarts an active alert: a Pine alert warms up again.
