@@ -583,3 +583,160 @@ async fn passkeys_need_a_domain(pool: PgPool) {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["code"], "passkeys_unavailable");
 }
+
+// ---- Pending sign-ups (pre-registration takeover) ----
+
+async fn passkey_count(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM passkeys")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn stranger_passkey_signup_is_dropped_when_the_owner_verifies(pool: PgPool) {
+    let app = TestApp::new(pool);
+    // A stranger signs up first with the owner's address and their own passkey.
+    let mut stranger = Authenticator::new();
+    let status = signup(&app, &mut stranger, "owner@example.com", "mallory").await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    // The owner signs up later with a passkey of their own.
+    let mut owner = Authenticator::new();
+    let status = signup(&app, &mut owner, "owner@example.com", "owner").await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let strangers = link_token(&email(&app, "owner@example.com", 1).await);
+    let owners = email(&app, "owner@example.com", 2).await;
+    assert!(owners.body.starts_with("Hi owner,"));
+    assert_eq!(passkey_count(&app).await, 2);
+
+    let (status, _) = app
+        .call(
+            "POST",
+            "/api/v1/auth/verify-email",
+            None,
+            Some(json!({ "token": link_token(&owners) })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(passkey_count(&app).await, 1);
+
+    // The stranger's passkey signs in nowhere: not usernameless, not by the
+    // address or their username.
+    for identifier in [None, Some("owner@example.com"), Some("mallory")] {
+        let (status, body) = login(&app, &mut stranger, identifier).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{identifier:?}: {body}");
+        assert_eq!(body["code"], "invalid_credentials");
+    }
+    let (status, _) = app
+        .call(
+            "POST",
+            "/api/v1/auth/verify-email",
+            None,
+            Some(json!({ "token": strangers })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, tokens) = login(&app, &mut owner, Some("owner@example.com")).await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    assert_eq!(tokens["user"]["username"], "owner");
+    let access = tokens["access_token"].as_str().unwrap();
+    let (_, list) = app.get("/api/v1/auth/passkeys", access).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn stranger_passkey_signup_then_owner_password_signup(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let mut stranger = Authenticator::new();
+    signup(&app, &mut stranger, "owner@example.com", "mallory").await;
+    let (status, _) = app
+        .call(
+            "POST",
+            "/api/v1/auth/register",
+            None,
+            Some(json!({
+                "email": "owner@example.com", "username": "owner", "password": "owner-password"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let owners = email(&app, "owner@example.com", 2).await;
+    assert!(owners.body.starts_with("Hi owner,"));
+    let (status, _) = app
+        .call(
+            "POST",
+            "/api/v1/auth/verify-email",
+            None,
+            Some(json!({ "token": link_token(&owners) })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    assert_eq!(passkey_count(&app).await, 0);
+    let (status, _) = login(&app, &mut stranger, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, tokens) = app
+        .call(
+            "POST",
+            "/api/v1/auth/login",
+            None,
+            Some(json!({ "identifier": "owner@example.com", "password": "owner-password" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    assert_eq!(tokens["user"]["username"], "owner");
+    assert_eq!(tokens["user"]["has_password"], true);
+}
+
+#[sqlx::test]
+async fn reset_link_on_a_pending_signup_drops_its_passkeys(pool: PgPool) {
+    let app = TestApp::new(pool);
+    // Only a stranger signed up; the owner never did and uses forgot-password.
+    let mut stranger = Authenticator::new();
+    signup(&app, &mut stranger, "owner@example.com", "mallory").await;
+    app.call(
+        "POST",
+        "/api/v1/auth/forgot-password",
+        None,
+        Some(json!({ "email": "owner@example.com" })),
+    )
+    .await;
+    let reset = link_token(&email(&app, "owner@example.com", 2).await);
+    let (status, _) = app
+        .call(
+            "POST",
+            "/api/v1/auth/reset-password",
+            None,
+            Some(json!({ "token": reset, "password": "owner-password" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Verified with only the password set through the link.
+    assert_eq!(passkey_count(&app).await, 0);
+    let (status, _) = login(&app, &mut stranger, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, tokens) = app
+        .call(
+            "POST",
+            "/api/v1/auth/login",
+            None,
+            Some(json!({ "identifier": "owner@example.com", "password": "owner-password" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    assert_eq!(tokens["user"]["email_verified"], true);
+    // The sign-up's verification link no longer brings anything back.
+    let signup_link = link_token(&email(&app, "owner@example.com", 1).await);
+    let (status, _) = app
+        .call(
+            "POST",
+            "/api/v1/auth/verify-email",
+            None,
+            Some(json!({ "token": signup_link })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(passkey_count(&app).await, 0);
+}

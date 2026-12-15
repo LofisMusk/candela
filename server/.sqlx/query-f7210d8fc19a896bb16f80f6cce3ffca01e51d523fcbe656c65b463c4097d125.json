@@ -1,40 +1,40 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username FROM users WHERE email = $1",
+  "query": "SELECT email, email_verified_at FROM users WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
-        "type_info": "Uuid",
+        "name": "email",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "users",
-            "name": "id"
+            "name": "email"
           }
         }
       },
       {
         "ordinal": 1,
-        "name": "username",
-        "type_info": "Text",
+        "name": "email_verified_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "users",
-            "name": "username"
+            "name": "email_verified_at"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
       false,
-      false
+      true
     ]
   },
-  "hash": "7402d33f72961f0c3be38570dd0fda91c4a8d419828d703a1fcdeb8b9f5803e0"
+  "hash": "f7210d8fc19a896bb16f80f6cce3ffca01e51d523fcbe656c65b463c4097d125"
 }

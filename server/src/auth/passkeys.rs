@@ -29,8 +29,8 @@ use super::{
     challenges::{Ceremony, Challenges},
     epoch_millis,
     handlers::{
-        PURPOSE_VERIFY, UserRow, existing_account, issue_email_token, send_verification,
-        start_session,
+        PURPOSE_VERIFY, UserRow, issue_email_token, lock_email, send_account_notice,
+        send_verification, start_session, verified_account,
     },
     tokens::VERIFY_EMAIL_TTL,
     validate,
@@ -397,9 +397,14 @@ pub async fn start_login(
         .limiter
         .check("login_account", &identifier, state.quotas.login_account)?;
     let user_id = if identifier.contains('@') {
-        sqlx::query_scalar!("SELECT id FROM users WHERE email = $1", identifier)
-            .fetch_optional(&state.db)
-            .await?
+        // Like password login: the verified account, else the newest pending sign-up.
+        sqlx::query_scalar!(
+            "SELECT id FROM users WHERE email = $1
+             ORDER BY email_verified_at IS NULL, created_at DESC LIMIT 1",
+            identifier
+        )
+        .fetch_optional(&state.db)
+        .await?
     } else {
         sqlx::query_scalar!(
             "SELECT id FROM users WHERE lower(username) = $1",
@@ -596,8 +601,9 @@ pub async fn start_signup(
 /// Finish a passwordless sign-up and email a verification link.
 ///
 /// Answers `202` like `register`, whether or not the email address already
-/// has an account (its owner then gets a notice email, and the new passkey is
-/// not stored). Sign-in works once the email is verified.
+/// has a verified account (its owner then gets a notice email, and the new
+/// passkey is not stored). Otherwise it is a pending sign-up like `register`'s.
+/// Sign-in works once the email is verified.
 #[utoipa::path(post, path = "/api/v1/auth/passkeys/signup", tag = "auth",
     operation_id = "finish_passkey_signup",
     request_body = PasskeyRegistrationRequest,
@@ -639,9 +645,10 @@ pub async fn finish_signup(
     if username_taken(&mut *tx, &username).await? {
         return Err(ApiError::UsernameTaken);
     }
-    if let Some(existing) = existing_account(&mut tx, &email).await? {
+    lock_email(&mut tx, &email).await?;
+    if let Some(owner) = verified_account(&mut tx, &email).await? {
         tx.commit().await?;
-        existing.notify(&state, email);
+        send_account_notice(&state, email, &owner);
         return Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())));
     }
     let inserted = sqlx::query!(
@@ -656,10 +663,6 @@ pub async fn finish_signup(
         Ok(_) => {}
         Err(sqlx::Error::Database(db)) if db.constraint() == Some("users_username_key") => {
             return Err(ApiError::UsernameTaken);
-        }
-        // Lost a race with a concurrent registration of the same email.
-        Err(sqlx::Error::Database(db)) if db.constraint() == Some("users_email_key") => {
-            return Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())));
         }
         Err(err) => return Err(err.into()),
     }

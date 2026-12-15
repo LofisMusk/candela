@@ -5,6 +5,12 @@
 //! `202`, emails are sent in the background). Usernames are public, so a taken
 //! username is reported, and it is checked *before* the email so that the
 //! answer never depends on the email.
+//!
+//! Pending sign-ups: an address belongs to an account only once verified.
+//! Before that, each sign-up with it is its own unverified account with its
+//! own credentials and link; verifying one deletes the others
+//! (`confirm_email`), so a stranger who signed up first with someone else's
+//! address keeps nothing once the owner verifies their own sign-up.
 
 use axum::{
     Json,
@@ -34,11 +40,16 @@ use crate::{
 pub(super) const PURPOSE_VERIFY: &str = "verify_email";
 const PURPOSE_RESET: &str = "reset_password";
 const USER_AGENT_MAX: usize = 256;
+/// Pending sign-ups of one address that resend-verification and
+/// forgot-password send a link to (the newest).
+const MAX_PENDING_LINKS: i64 = 5;
 
 /// Create an account and email a verification link.
 ///
-/// Answers `202` whether or not the email address already has an account; an
-/// existing account owner gets a notice email instead.
+/// Answers `202` whether or not the email address already has an account; the
+/// owner of a verified one gets a notice email instead. Otherwise this is a
+/// new pending sign-up, even if the address has others: the first one whose
+/// link is opened gets the address, the rest are deleted (`confirm_email`).
 #[utoipa::path(post, path = "/api/v1/auth/register", tag = "auth", operation_id = "register",
     request_body = RegisterRequest,
     responses(
@@ -84,12 +95,15 @@ pub async fn register(
         return Err(ApiError::UsernameTaken);
     }
 
-    if let Some(existing) = existing_account(&mut tx, &email).await? {
+    lock_email(&mut tx, &email).await?;
+    if let Some(owner) = verified_account(&mut tx, &email).await? {
         tx.commit().await?;
-        existing.notify(&state, email);
+        send_account_notice(&state, email, &owner);
         return Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())));
     }
 
+    // A pending sign-up of its own, even when the address has others: see
+    // `confirm_email`.
     let inserted = sqlx::query_scalar!(
         "INSERT INTO users (email, username, password_hash) VALUES ($1, $2, $3) RETURNING id",
         email,
@@ -102,10 +116,6 @@ pub async fn register(
         Ok(id) => id,
         Err(sqlx::Error::Database(db)) if db.constraint() == Some("users_username_key") => {
             return Err(ApiError::UsernameTaken);
-        }
-        // Lost a race with a concurrent registration of the same email: same answer as above.
-        Err(sqlx::Error::Database(db)) if db.constraint() == Some("users_email_key") => {
-            return Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())));
         }
         Err(err) => return Err(err.into()),
     };
@@ -134,16 +144,12 @@ pub async fn verify_email(
         .limiter
         .check("token_ip", &ip, state.quotas.token_ip)?;
     let mut tx = state.db.begin().await?;
+    lock_token_email(&mut tx, &req.token).await?;
     let user_id = consume_email_token(&mut tx, &req.token, PURPOSE_VERIFY).await?;
-    sqlx::query!(
-        "UPDATE users SET email_verified_at = coalesce(email_verified_at, now()), updated_at = now()
-         WHERE id = $1",
-        user_id
-    )
-    .execute(&mut *tx)
-    .await?;
+    // The link came from this account's own sign-up (or a resend of it), so
+    // the credentials given with that sign-up stay.
+    confirm_email(&mut tx, user_id, Credentials::Keep).await?;
     tx.commit().await?;
-    tracing::info!(%user_id, "email verified");
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -168,16 +174,26 @@ pub async fn resend_verification(
         .check("email_account", &email, state.quotas.email_account)?;
 
     let mut tx = state.db.begin().await?;
-    let user = sqlx::query!(
-        "SELECT id, username FROM users WHERE email = $1 AND email_verified_at IS NULL",
-        email
+    lock_email(&mut tx, &email).await?;
+    // Every pending sign-up of the address gets its own link (each email
+    // names its username), so a stranger's sign-up cannot take the place of
+    // the owner's. A verified address has none left.
+    let pending = sqlx::query!(
+        "SELECT id, username FROM users WHERE email = $1 AND email_verified_at IS NULL
+         ORDER BY created_at DESC LIMIT $2",
+        email,
+        MAX_PENDING_LINKS
     )
-    .fetch_optional(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
-    if let Some(user) = user {
+    let mut links = Vec::with_capacity(pending.len());
+    for user in pending {
         let token = issue_email_token(&mut tx, user.id, PURPOSE_VERIFY, VERIFY_EMAIL_TTL).await?;
-        tx.commit().await?;
-        send_verification(&state, &email, &user.username, &token);
+        links.push((user.username, token));
+    }
+    tx.commit().await?;
+    for (username, token) in links {
+        send_verification(&state, &email, &username, &token);
     }
     Ok((StatusCode::ACCEPTED, Json(Accepted::email_sent())))
 }
@@ -210,10 +226,12 @@ pub async fn login(
         .check("login_account", &identifier, state.quotas.login_account)?;
 
     let user = if identifier.contains('@') {
+        // The verified account if there is one, else the newest pending sign-up.
         sqlx::query_as!(
             UserRow,
             "SELECT id, email, username, password_hash, email_verified_at, created_at
-             FROM users WHERE email = $1",
+             FROM users WHERE email = $1
+             ORDER BY email_verified_at IS NULL, created_at DESC LIMIT 1",
             identifier
         )
         .fetch_optional(&state.db)
@@ -384,19 +402,31 @@ pub async fn forgot_password(
         .check("email_account", &email, state.quotas.email_account)?;
 
     let mut tx = state.db.begin().await?;
-    let user = sqlx::query!("SELECT id, username FROM users WHERE email = $1", email)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if let Some(user) = user {
+    lock_email(&mut tx, &email).await?;
+    // The verified account, or else every pending sign-up of the address (a
+    // reset link verifies it, keeping only the new password).
+    let accounts = sqlx::query!(
+        "SELECT id, username, email_verified_at IS NOT NULL AS \"verified!\" FROM users
+         WHERE email = $1 ORDER BY email_verified_at IS NULL, created_at DESC LIMIT $2",
+        email,
+        MAX_PENDING_LINKS
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let verified = accounts.first().is_some_and(|a| a.verified);
+    let mut links = Vec::with_capacity(accounts.len());
+    for user in accounts.into_iter().filter(|a| a.verified == verified) {
         let token = issue_email_token(&mut tx, user.id, PURPOSE_RESET, RESET_PASSWORD_TTL).await?;
-        tx.commit().await?;
+        links.push((user.username, token));
+    }
+    tx.commit().await?;
+    for (username, token) in links {
         state.mailer.send_in_background(Email {
-            to: email,
+            to: email.clone(),
             subject: "Candela: reset your password".into(),
             body: format!(
-                "Hi {},\n\nUse this link to choose a new password (valid for 1 hour):\n{}\n\n\
+                "Hi {username},\n\nUse this link to choose a new password (valid for 1 hour):\n{}\n\n\
                  If you didn't ask for this, you can ignore this email; your password stays the same.",
-                user.username,
                 state.config.link(&format!("/reset-password#token={}", token.encode())),
             ),
         });
@@ -406,8 +436,9 @@ pub async fn forgot_password(
 
 /// Set a new password with the token from the reset link.
 ///
-/// Signs out every session of the account and marks the email as verified
-/// (the link proved ownership of the address).
+/// Signs out every session of the account. On a pending sign-up it also
+/// verifies the email (the link proved ownership of the address), deleting
+/// the sign-up's passkeys and the address's other pending sign-ups.
 #[utoipa::path(post, path = "/api/v1/auth/reset-password", tag = "auth", operation_id = "reset_password",
     request_body = ResetPasswordRequest,
     responses(
@@ -432,11 +463,13 @@ pub async fn reset_password(
     let password_hash = password::hash(req.password).await?;
 
     let mut tx = state.db.begin().await?;
+    lock_token_email(&mut tx, &req.token).await?;
     let user_id = consume_email_token(&mut tx, &req.token, PURPOSE_RESET).await?;
+    // On a pending sign-up the link verifies the address, but the reset was
+    // not part of the sign-up: only the password set here is trusted.
+    confirm_email(&mut tx, user_id, Credentials::Drop).await?;
     sqlx::query!(
-        "UPDATE users
-         SET password_hash = $2, email_verified_at = coalesce(email_verified_at, now()), updated_at = now()
-         WHERE id = $1",
+        "UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1",
         user_id,
         password_hash
     )
@@ -555,67 +588,144 @@ fn token_response(
     })
 }
 
-/// An account that already uses the email address a sign-up asked for.
-pub(super) enum ExistingAccount {
-    /// Probably the owner retrying: a fresh verification link was issued.
-    Unverified {
-        username: String,
-        token: OpaqueToken,
-    },
-    /// The owner gets a notice instead of a second account.
-    Verified { username: String },
-}
-
-/// Looks up the account for `email` during a sign-up; for an unverified one
-/// a new verification token is issued in `tx`. Send the email with
-/// [`ExistingAccount::notify`] after committing.
-pub(super) async fn existing_account(
+/// The username of the verified account that owns `email`, if any. Pending
+/// (unverified) sign-ups do not own an address.
+pub(super) async fn verified_account(
     tx: &mut Transaction<'_, Postgres>,
     email: &str,
-) -> ApiResult<Option<ExistingAccount>> {
-    let existing = sqlx::query!(
-        "SELECT id, username, email_verified_at FROM users WHERE email = $1",
+) -> ApiResult<Option<String>> {
+    Ok(sqlx::query_scalar!(
+        "SELECT username FROM users WHERE email = $1 AND email_verified_at IS NOT NULL",
         email
     )
     .fetch_optional(&mut **tx)
-    .await?;
-    let Some(user) = existing else {
-        return Ok(None);
-    };
-    Ok(Some(if user.email_verified_at.is_none() {
-        let token = issue_email_token(tx, user.id, PURPOSE_VERIFY, VERIFY_EMAIL_TTL).await?;
-        ExistingAccount::Unverified {
-            username: user.username,
-            token,
-        }
-    } else {
-        ExistingAccount::Verified {
-            username: user.username,
-        }
-    }))
+    .await?)
 }
 
-impl ExistingAccount {
-    pub(super) fn notify(self, state: &AppState, email: String) {
-        match self {
-            Self::Unverified { username, token } => {
-                send_verification(state, &email, &username, &token);
-            }
-            Self::Verified { username } => state.mailer.send_in_background(Email {
-                to: email,
-                subject: "Candela: sign-up attempt".into(),
-                body: format!(
-                    "Someone tried to create a Candela account with this email address, \
-                     but you already have one (username: {username}).\n\n\
-                     Sign in: {}\n\
-                     Forgot your password? {}\n\n\
-                     If this wasn't you, you can ignore this email.",
-                    state.config.link("/login"),
-                    state.config.link("/forgot-password"),
-                ),
-            }),
-        }
+/// Tells the owner of `email` that someone tried to sign up with it.
+pub(super) fn send_account_notice(state: &AppState, email: String, username: &str) {
+    state.mailer.send_in_background(Email {
+        to: email,
+        subject: "Candela: sign-up attempt".into(),
+        body: format!(
+            "Someone tried to create a Candela account with this email address, \
+             but you already have one (username: {username}).\n\n\
+             Sign in: {}\n\
+             Forgot your password? {}\n\n\
+             If this wasn't you, you can ignore this email.",
+            state.config.link("/login"),
+            state.config.link("/forgot-password"),
+        ),
+    });
+}
+
+/// Serialises everything that creates, verifies or emails the accounts of
+/// one address until the transaction ends: sign-ups, verification, resend
+/// and forgot-password.
+pub(super) async fn lock_email(tx: &mut Transaction<'_, Postgres>, email: &str) -> ApiResult<()> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended('candela/email/' || $1, 0))",
+        email
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// [`lock_email`] for the address of the account an email token belongs to.
+/// Taken before the token row is locked, so that two links of one address
+/// never wait on each other in opposite order. An unknown token takes no
+/// lock (consuming it fails anyway).
+async fn lock_token_email(tx: &mut Transaction<'_, Postgres>, raw: &str) -> ApiResult<()> {
+    let Some(presented) = OpaqueToken::parse(raw) else {
+        return Ok(());
+    };
+    let email = sqlx::query_scalar!(
+        "SELECT u.email FROM email_tokens t JOIN users u ON u.id = t.user_id WHERE t.id = $1",
+        presented.id
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(email) = email {
+        lock_email(tx, &email).await?;
     }
+    Ok(())
+}
+
+/// What [`confirm_email`] does with the credentials a pending sign-up has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Credentials {
+    /// The link was issued for this sign-up (verify-email): its password
+    /// and passkey were given together with the address it proved.
+    Keep,
+    /// The link was issued later (reset-password): nothing shows that the
+    /// sign-up's passkeys came from the owner of the address. The caller
+    /// replaces the password.
+    Drop,
+}
+
+/// Marks `user_id`'s email address as verified, the moment it becomes the
+/// account's: every other pending sign-up of the address is deleted (with
+/// its credentials and links), so whatever a stranger set up before the
+/// owner proved the address is gone. A no-op when already verified. Call
+/// with the address locked ([`lock_token_email`]).
+async fn confirm_email(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    credentials: Credentials,
+) -> ApiResult<()> {
+    let user = sqlx::query!(
+        "SELECT email, email_verified_at FROM users WHERE id = $1 FOR UPDATE",
+        user_id
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if user.email_verified_at.is_some() {
+        return Ok(());
+    }
+    let updated = sqlx::query!(
+        "UPDATE users SET email_verified_at = now(), updated_at = now() WHERE id = $1",
+        user_id
+    )
+    .execute(&mut **tx)
+    .await;
+    match updated {
+        Ok(_) => {}
+        // Another account verified the address first (only without the
+        // address lock; this pending sign-up is then stale).
+        Err(sqlx::Error::Database(db)) if db.constraint() == Some("users_verified_email_key") => {
+            return Err(ApiError::InvalidToken);
+        }
+        Err(err) => return Err(err.into()),
+    }
+    let dropped = sqlx::query!(
+        "DELETE FROM users WHERE email = $1 AND email_verified_at IS NULL AND id <> $2",
+        user.email,
+        user_id
+    )
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    let passkeys = if credentials == Credentials::Drop {
+        sqlx::query!("DELETE FROM passkeys WHERE user_id = $1", user_id)
+            .execute(&mut **tx)
+            .await?
+            .rows_affected()
+    } else {
+        0
+    };
+    // Resent links of this account are no longer needed.
+    sqlx::query!(
+        "UPDATE email_tokens SET used_at = now()
+         WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL",
+        user_id,
+        PURPOSE_VERIFY
+    )
+    .execute(&mut **tx)
+    .await?;
+    tracing::info!(%user_id, other_signups_dropped = dropped, passkeys_dropped = passkeys,
+        "email verified");
+    Ok(())
 }
 
 /// Replaces any unused token of `purpose` for the user with a new one.
