@@ -390,6 +390,13 @@ pub(crate) fn to_string(v: &Value) -> String {
         Value::Void => String::new(),
         Value::Ref(id) => format!("<object {id}>"),
         Value::Enum(_, t) => t.to_string(),
+        Value::Obj(h) => format!("{}#{}", h.kind, h.id),
+        Value::Point(p) => format!(
+            "chart.point(index={}, time={}, price={})",
+            p.index.map_or("NaN".to_owned(), |i| i.to_string()),
+            p.time.map_or("NaN".to_owned(), |t| t.to_string()),
+            fmt_num(p.price)
+        ),
     }
 }
 

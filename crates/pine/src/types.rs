@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::ast::Qualifier;
+use crate::drawing::{ChartPoint, Handle, ObjKind};
 
 /// A Pine type as seen by the type checker.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -39,6 +40,9 @@ pub enum Ty {
     Udt(Arc<str>),
     /// A user-defined enum, by name.
     Enum(Arc<str>),
+    /// A drawing object handle (`line`, `label`, `box`, `table`, `polyline`,
+    /// `linefill`) or a `chart.point`.
+    Obj(ObjKind),
 }
 
 impl Ty {
@@ -64,6 +68,7 @@ impl Ty {
             Ty::Matrix(_) => "matrix",
             Ty::Map(..) => "map",
             Ty::Str => "str",
+            Ty::Obj(k) => k.name(),
             _ => return None,
         })
     }
@@ -76,7 +81,7 @@ impl Ty {
             "bool" => Ty::Bool,
             "string" => Ty::Str,
             "color" => Ty::Color,
-            _ => return None,
+            w => Ty::Obj(ObjKind::from_name(w)?),
         })
     }
 
@@ -119,6 +124,7 @@ impl fmt::Display for Ty {
             Ty::Matrix(t) => write!(f, "matrix<{t}>"),
             Ty::Map(k, v) => write!(f, "map<{k}, {v}>"),
             Ty::Udt(n) | Ty::Enum(n) => f.write_str(n),
+            Ty::Obj(k) => write!(f, "{k}"),
             Ty::Tuple(items) => {
                 f.write_str("[")?;
                 for (i, t) in items.iter().enumerate() {
@@ -229,6 +235,10 @@ pub(crate) enum Value {
     Ref(u32),
     /// An enum member: ordinal in its enum and title.
     Enum(u32, Arc<str>),
+    /// A drawing object handle.
+    Obj(Handle),
+    /// A `chart.point` (immutable).
+    Point(Arc<ChartPoint>),
 }
 
 impl Value {
@@ -268,7 +278,8 @@ impl Value {
 
     pub fn to_lit(&self) -> Lit {
         match self {
-            Value::Na | Value::Void | Value::Tuple(_) => Lit::Na,
+            Value::Na | Value::Void | Value::Tuple(_) | Value::Point(_) => Lit::Na,
+            Value::Obj(h) => Lit::Int(i64::from(h.id)),
             Value::Bool(b) => Lit::Bool(*b),
             Value::Int(i) => Lit::Int(*i),
             Value::Float(f) if f.is_nan() => Lit::Na,

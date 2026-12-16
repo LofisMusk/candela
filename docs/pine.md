@@ -13,7 +13,7 @@ Candela implements a **Pine Script v6 compatible** interpreter from scratch (`cr
 
 Older versions: `//@version=4` and `//@version=5` scripts are upgraded to v6 automatically when they are loaded (see [v4 and v5 scripts](#v4-and-v5-scripts)). v3 and older get an error asking to convert the script to v4 or newer. A script without `//@version` is v6.
 
-Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (drawing objects, collections, `request.security`, or "no data source" for fundamental and economic data), at its location in the script.
+Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (`request.security`, libraries, or "no data source" for fundamental and economic data), at its location in the script.
 
 ## v4 and v5 scripts
 
@@ -56,7 +56,7 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 - Output: `indicator()`, `plot`, `plotshape`, `plotchar`, `plotarrow`, `plotcandle`, `plotbar`, `hline`, `fill`, `bgcolor`, `barcolor`.
 
 **Phase 2: drawings and strategies** (M2)
-- `line.*`, `label.*`, `box.*`, `table.*`, `polyline.*`, `linefill.*`, with `max_*_count` limits.
+- **Done:** drawing objects `line.*`, `label.*`, `box.*`, `table.*`, `linefill.*`, `chart.point.*` and `polyline.delete`, with `max_*_count` limits, rendered by the chart. `polyline.new` and `*.all` wait for arrays. See [Drawing objects](#drawing-objects).
 - **Done:** `strategy()` and `strategy.*` (entries, exits, orders, `strategy.position_*`, `strategy.opentrades.*`, commission and slippage settings) executed through `candela-paper`'s simulator; strategy tester report (performance summary, list of trades, equity curve). See [Strategies](#strategies).
 - **Done:** `alert()` and `alertcondition()` in the runtime (delivery is the server's alerts engine, M3). See [Alerts](#alerts).
 
@@ -65,6 +65,35 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 - **Done:** collections and types: `array.*`, `matrix.*`, `map.*`, user-defined types (`type`), methods, enums, `str.split`, `export` inside `library()` declarations. See [Collections, types, methods and enums](#collections-types-methods-and-enums).
 - Drawing objects: their own M3.5 session.
 - Wave 2: `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `ticker.*`, `import` of libraries (from the user's script library), real-time rollback on the server's live feed. `request.financial/economic/earnings/dividends/splits/quandl` stay a "no data source" error.
+
+## Drawing objects
+
+Scripts create objects with `line.new`, `label.new`, `box.new`, `table.new`, `linefill.new` (and `chart.point.*` for coordinates); the chart draws the objects that exist after the latest update. Runtime: `crates/pine/src/drawing/`; rendering: `crates/chart/src/pine_objects/`.
+
+### Supported
+
+- **Types and calls:** `line`, `label`, `box`, `table`, `linefill`, `polyline` and `chart.point` as types (`var line l = na`, `line(na)`); every `*.new`, `*.set_*`, `*.get_*`, `*.copy` and `*.delete`; `table.cell`, `table.cell_set_*`, `table.clear`, `table.merge_cells`, `table.set_*`; `linefill.get_line1/2`; `polyline.new(points)` from an `array<chart.point>` (`na` elements are skipped); `chart.point.new/from_index/from_time/now/copy` and the fields `p.index`, `p.time`, `p.price`. Method syntax works too (`l.set_x2(bar_index)` is `line.set_x2(l, bar_index)`).
+- **Arrays of objects:** `line.all`, `label.all`, `box.all`, `table.all`, `linefill.all` and `polyline.all` return a new array of the objects that exist now, oldest first (changing that array does not create or delete objects). `array.new_line()`, `array.new_box()`, `array.new<chart.point>()` and the like hold handles like any other value.
+- **Constants:** `xloc.*`, `yloc.*`, `extend.*`, `line.style_*` (solid, dotted, dashed, arrow_left/right/both), all 21 `label.style_*`, `size.*`, `text.align_*`, `text.wrap_*`, `text.format_*`, `font.family_*`, `position.*`.
+- **Handles:** every object gets an id that is never reused. An `na` handle is a valid argument: setters do nothing, getters return `na`. A deleted object behaves the same way (it is not `na`, but it is gone).
+- **Limits and garbage collection:** `max_lines_count`, `max_labels_count`, `max_boxes_count` (default 50, at most 500) and `max_polylines_count` (default 50, at most 100) from `indicator()`/`strategy()`. When a script creates one object too many, the oldest of that kind is deleted. Deleting a line also deletes its linefills; `linefill.new` on a pair that already has one replaces its colour.
+- **Realtime bars:** objects follow the same rollback as `var` state. On an unconfirmed (tick) update the script works on a copy, so objects created or moved by a tick are dropped or moved back at the next tick, and only a confirmed bar keeps them. `var` objects persist and are usually moved with `set_*`.
+- **x coordinates:** `xloc.bar_index` values are bar indices (the chart runs scripts from the first loaded bar, so `bar_index` is the chart's bar index) and may be at most 500 bars past the current bar (runtime error otherwise, as in Pine). `xloc.bar_time` values are UTC ms mapped onto the time axis; times between bars are interpolated and times past either end extrapolate with the bar interval.
+- **Panes:** objects go to their indicator's pane, or to the price pane with `force_overlay = true`; everything is clipped to its pane. Tables are anchored to the pane by `position.*` (8 px from the edges), cell `width`/`height` are percent of the pane (0 = fit the text).
+- **Tooltips:** `label.new(tooltip = ...)` and `table.cell(tooltip = ...)` show on mouse hover and after a tap on touch screens.
+- **Output for hosts:** `Runtime::drawings()` returns a `Drawings` snapshot (serde, camelCase JSON, colours `"#RRGGBBAA"`, enum strings are the Pine constant values such as `"bar_time"` or `"triangleup"`), `Runtime::drawings_revision()` changes only when the objects changed. Web: `chart.indicatorDrawings(id)`, `chart.pineTooltipAt(x, y)` (contract in `crates/AGENTS.md`).
+
+### Differences from TradingView (known)
+
+- One font: `font.family_monospace` and `text.format_bold/italic` are accepted and kept in the output, but text is drawn in the chart's regular font. `label.style_text_outline` draws plain text.
+- Objects do not extend the price scale's auto-scale; an object far outside the visible prices is simply clipped.
+- Objects of all indicators are drawn above all plots (z-order between two indicators' plots and objects is not interleaved). Within one indicator: linefills, boxes, lines, polylines, labels, then tables on top.
+- Text sizes are fixed pixel sizes (`size.tiny` 8, `small` 10, `normal` 12, `large` 16, `huge` 22); `size.auto` fits the text into a box and is `normal` elsewhere.
+
+### Not supported yet
+
+- Assigning to `chart.point` fields (`p.price := 1`): compile error `Only fields of user-defined types can be assigned; 'p' has type 'chart.point'`. A `chart.point` is an immutable value here; build a new one with `chart.point.new(...)` or `chart.point.from_index(...)` instead.
+- Integer text sizes (`size = 14`, Pine v6): only the `size.*` constants are accepted (overload error otherwise).
 
 ## Strategies
 
@@ -199,7 +228,6 @@ Implemented in `crates/pine/src/collections/` (heap, operation table, execution,
 | Sorting arrays of objects (no sort field in v6 either) | `'array.sort' needs elements of type int, float or string, but the array holds 'P'` |
 | Complex eigenvalues | none: the real part is returned |
 | `ta.pivot_point_levels` (returns an array) | `'ta.pivot_point_levels' is not supported yet: it needs anchor-timeframe state …` |
-| `chart.point` and drawing objects in collections | handled by the drawing objects work (`line`, `label`, `box`, `table`, `polyline`) |
 
 ## Non-goals
 

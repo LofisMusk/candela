@@ -21,6 +21,7 @@ mod builtins_ext;
 mod check;
 mod collections;
 
+pub mod drawing;
 mod dump;
 mod hostfns;
 mod ir;

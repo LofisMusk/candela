@@ -1,0 +1,16 @@
+//@version=6
+// Tables: created once, cells rewritten every bar, merges, clear and cell setters.
+indicator("Table", overlay = true)
+var table t = table.new(position.top_right, 3, 3, bgcolor = color.new(color.black, 20), frame_color = color.gray, frame_width = 1, border_color = color.gray, border_width = 1)
+table.cell(t, 0, 0, "Close", text_color = color.white)
+table.cell(t, 1, 0, str.tostring(close), text_color = close > open ? color.green : color.red, text_size = size.large)
+table.cell(t, 0, 1, "Bars", text_halign = text.align_left)
+t.cell(1, 1, str.tostring(bar_index), tooltip = "bar index")
+table.merge_cells(t, 0, 2, 2, 2)
+table.cell(t, 0, 2, "merged", bgcolor = color.blue, width = 20)
+table.cell_set_text_color(t, 0, 2, color.yellow)
+table.cell_set_text_font_family(t, 0, 2, font.family_monospace)
+if bar_index == 70
+    table.clear(t, 2, 0, 2, 1)
+    t.set_position(position.bottom_center)
+plot(close)

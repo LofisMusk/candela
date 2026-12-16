@@ -1,0 +1,13 @@
+//@version=6
+// Boxes: chart.point and x/y overloads, GC (max_boxes_count = 2), setters, text.
+indicator("Boxes", overlay = true, max_boxes_count = 2)
+var box range = box.new(chart.point.from_index(0, high), chart.point.from_index(0, low), border_color = color.gray, bgcolor = color.new(color.blue, 80), text = "range", text_color = color.white, text_halign = text.align_left, text_valign = text.align_top, text_wrap = text.wrap_auto)
+range.set_right(bar_index)
+range.set_top(math.max(range.get_top(), high))
+box.set_bottom(range, math.min(box.get_bottom(range), low))
+if bar_index % 30 == 15
+    b = box.new(bar_index - 3, high, bar_index, low, extend = extend.both, border_style = line.style_dotted, border_width = 2)
+    box.set_bgcolor(b, color.new(color.red, 90))
+plot(range.get_left(), "left")
+plot(range.get_right(), "right")
+plot(box.get_top(range), "top")

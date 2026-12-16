@@ -1,0 +1,18 @@
+//@version=6
+// Linefills: between two var lines, replaced when created again for the same
+// pair, deleted together with one of its lines.
+indicator("Linefills", overlay = true)
+var line up = line.new(0, high, 1, high, color = color.green)
+var line dn = line.new(0, low, 1, low, color = color.red)
+up.set_xy2(bar_index, high)
+dn.set_xy2(bar_index, low)
+var linefill f = linefill.new(up, dn, color.new(color.blue, 90))
+if bar_index == 50
+    f := linefill.new(dn, up, color.new(color.purple, 80))
+var line a = line.new(0, open, 5, open)
+var line b = line.new(0, close, 5, close)
+var linefill g = linefill.new(a, b, color.yellow)
+if bar_index == 60
+    line.delete(b)
+plot(na(linefill.get_line1(g)) ? 0 : 1, "g line1 exists")
+plot(line.get_x1(linefill.get_line2(f)), "f line2 x1")

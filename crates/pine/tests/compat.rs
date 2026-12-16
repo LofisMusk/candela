@@ -3,7 +3,7 @@
 //! each script says what is expected:
 //!
 //! * `// compat: runs`: compiles and runs over `tests/data/bars.csv` without a
-//!   runtime error, and plots something;
+//!   runtime error, and plots or draws something (a drawing object at the end);
 //! * `// compat: same-as <name>`: a v4/v5 variant; after the automatic upgrade
 //!   it must plot exactly what `<name>.pine` plots (values and colours), and a
 //!   strategy must make the same trades;
@@ -85,6 +85,8 @@ fn corpus() -> Vec<(String, String, Expect)> {
 struct Run {
     outputs: Vec<ScriptOutput>,
     trades: Option<(usize, f64)>,
+    /// Drawing objects that exist after the last bar.
+    objects: usize,
 }
 
 fn run(name: &str, src: &str) -> Run {
@@ -96,17 +98,31 @@ fn run(name: &str, src: &str) -> Run {
     let trades = rt
         .strategy_report()
         .map(|r| (r.trades.len(), r.performance.all.net_profit));
-    Run { outputs, trades }
+    let d = rt.drawings();
+    let objects = d.lines.len()
+        + d.labels.len()
+        + d.boxes.len()
+        + d.tables.len()
+        + d.polylines.len()
+        + d.linefills.len();
+    Run {
+        outputs,
+        trades,
+        objects,
+    }
 }
 
-fn plots_something(name: &str, r: &Run) {
+fn shows_something(name: &str, r: &Run) {
     let any = r
         .outputs
         .iter()
         .flat_map(|o| &o.plots)
         .flat_map(|p| &p.values)
         .any(|v| v.is_finite());
-    assert!(any, "{name}: no plot ever had a value");
+    assert!(
+        any || r.objects > 0,
+        "{name}: no plot ever had a value and nothing is drawn"
+    );
 }
 
 fn same(a: f64, b: f64) -> bool {
@@ -119,7 +135,7 @@ fn corpus_scripts_behave_as_marked() {
     let mut pending = Vec::new();
     for (name, src, expect) in &all {
         match expect {
-            Expect::Runs => plots_something(name, &run(name, src)),
+            Expect::Runs => shows_something(name, &run(name, src)),
             Expect::SameAs(other) => {
                 let (_, v6, _) = all
                     .iter()
@@ -149,7 +165,7 @@ fn corpus_scripts_behave_as_marked() {
                     parsed.diagnostics
                 );
                 match compile(src) {
-                    Ok(_) => plots_something(name, &run(name, src)),
+                    Ok(_) => shows_something(name, &run(name, src)),
                     Err(d) => {
                         let named = d.iter().any(|d| {
                             d.message.contains("not supported yet")

@@ -5,6 +5,7 @@ use crate::Span;
 use crate::ast::BinaryOp;
 use crate::builtins::{BarVar, HostVar, PureFn, Spec};
 use crate::collections::Op;
+use crate::drawing::DrawFn;
 use crate::output::OutputKind;
 use crate::state::StateKind;
 use crate::strategy::{StratCmd, StratVar, TradeField};
@@ -222,6 +223,13 @@ pub(crate) enum Expr {
     AlertCondition {
         id: u32,
         cond: Box<Expr>,
+    },
+    /// A drawing-object function (reads and writes the object store).
+    Draw {
+        f: DrawFn,
+        name: &'static str,
+        args: Vec<Expr>,
+        span: Span,
     },
     Output {
         id: u32,

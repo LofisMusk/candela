@@ -532,26 +532,9 @@ pub const DISPLAY_ALL: i64 = 31;
 
 /// A precise message for Pine v6 variables and constants that belong to
 /// features not available yet, or `None` when the name is simply unknown.
-pub(crate) fn unsupported_var(name: &str) -> Option<String> {
-    let drawing = [
-        "line.",
-        "label.",
-        "box.",
-        "table.",
-        "polyline.",
-        "linefill.",
-        "extend.",
-        "xloc.",
-        "yloc.",
-        "font.",
-        "text.",
-        "position.",
-    ];
-    if drawing.iter().any(|p| name.starts_with(p)) {
-        return Some(format!(
-            "'{name}' is not supported yet: drawing objects are in progress"
-        ));
-    }
+/// Every variable family is supported at the moment; add prefixes here when a
+/// new namespace is only partly there.
+pub(crate) fn unsupported_var(_name: &str) -> Option<String> {
     None
 }
 
@@ -581,20 +564,6 @@ pub(crate) fn unsupported(name: &str) -> Option<String> {
         "ta.pivot_point_levels" => format!(
             "'{name}' is not supported yet: it needs anchor-timeframe state (see docs/pine-coverage.md)"
         ),
-        n if [
-            "line.",
-            "label.",
-            "box.",
-            "table.",
-            "polyline.",
-            "linefill.",
-            "chart.point.",
-        ]
-        .iter()
-        .any(|p| n.starts_with(p)) =>
-        {
-            format!("'{name}' is not supported yet: drawing objects are in progress")
-        }
         _ => return None,
     };
     Some(msg)
@@ -624,7 +593,8 @@ mod tests {
         assert!(
             unsupported("ta.pivot_point_levels").is_some_and(|m| m.contains("not supported yet"))
         );
-        assert!(unsupported("label.new").is_some_and(|m| m.contains("drawing")));
+        assert!(unsupported("label.new").is_none());
+        assert!(unsupported_var("line.style_dashed").is_none());
         assert!(unsupported("nope").is_none());
     }
 }

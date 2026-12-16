@@ -1,12 +1,12 @@
 //@version=6
-// compat: pending drawing objects
+// compat: runs
 // Simplified fixed-range volume profile over the last N bars.
 indicator("Volume Profile", overlay = true)
 rows = input.int(12, "Rows")
 n = input.int(50, "Bars")
+top = ta.highest(high, n)
+bottom = ta.lowest(low, n)
 if barstate.islast
-    top = ta.highest(high, n)
-    bottom = ta.lowest(low, n)
     step = (top - bottom) / rows
     vols = array.new_float(rows, 0.0)
     for i = 0 to n - 1

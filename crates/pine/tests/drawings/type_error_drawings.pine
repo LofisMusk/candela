@@ -1,0 +1,11 @@
+//@version=6
+indicator("Errors")
+line l = 5
+label.new(1)
+x = polyline.new(array.from(1, 2))
+p = chart.point.now()
+y = p.foo
+z = line.new(0, 1, 2, 3)
+z.nosuch()
+b = box.new(0, 1, 2, "3")
+p.price := 1

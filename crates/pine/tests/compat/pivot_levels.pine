@@ -1,5 +1,5 @@
 //@version=6
-// compat: pending drawing objects
+// compat: runs
 // Support/resistance lines from confirmed pivots, with labels.
 indicator("Pivot Levels", overlay = true)
 lb = input.int(5, "Lookback")

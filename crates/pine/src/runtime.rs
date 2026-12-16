@@ -27,6 +27,7 @@ use crate::builtins::{BarVar, HostVar, Spec};
 use crate::check::Program;
 use crate::collections::exec::exec as coll_exec;
 use crate::collections::{Heap, Obj, Udt};
+use crate::drawing::{DrawEnv, Drawings, Store};
 use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt};
 use crate::output::{
     ChartContext, HostContext, InputKind, Limits, LogEvent, OutputKind, PlotInfo, PlotPoint, Prop,
@@ -120,6 +121,13 @@ pub struct Runtime {
     fired: Vec<Vec<u32>>,
     /// Arrays, matrices, maps and objects as of the last confirmed bar.
     heap: Heap,
+    /// Drawing objects as of the last confirmed bar.
+    objects: Store,
+    /// Drawing objects after the last unconfirmed update (dropped by the
+    /// next confirmed one).
+    preview_objects: Option<Store>,
+    /// Changes whenever [`Runtime::drawings`] may have changed.
+    drawings_rev: u64,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -150,6 +158,7 @@ impl Runtime {
             .collect();
         let main = Frame::new(&program.main);
         let strategy = program.info.strategy.clone().map(|p| Broker::new(p, &host));
+        let objects = Store::new(&program.info.props);
         Self {
             prog: program,
             host,
@@ -167,7 +176,28 @@ impl Runtime {
             fired_time: None,
             fired: Vec::new(),
             heap: Heap::default(),
+            objects,
+            preview_objects: None,
+            drawings_rev: 0,
         }
+    }
+
+    /// The drawing objects (`line`, `label`, `box`, `table`, `polyline`,
+    /// `linefill`) that exist after the last update, including objects of an
+    /// unconfirmed (realtime) update. A snapshot, not a per-bar series: call
+    /// it after updates, when [`Runtime::drawings_revision`] changed.
+    pub fn drawings(&self) -> Drawings {
+        self.preview_objects
+            .as_ref()
+            .unwrap_or(&self.objects)
+            .snapshot()
+    }
+
+    /// A counter that changes whenever [`Runtime::drawings`] may return
+    /// something different (an update created, changed or deleted an object,
+    /// or rolled back the objects of a realtime tick).
+    pub fn drawings_revision(&self) -> u64 {
+        self.drawings_rev
     }
 
     /// Replaces the strategy settings from `strategy()` (the strategy
@@ -380,6 +410,9 @@ impl Runtime {
             fired_time,
             fired,
             heap,
+            objects,
+            preview_objects,
+            drawings_rev,
             ..
         } = self;
         // Like the broker: an unconfirmed update works on a copy of the heap.
@@ -389,6 +422,13 @@ impl Runtime {
         } else {
             preview_heap.insert(heap.clone())
         };
+        let had_preview = preview_objects.is_some();
+        let mut preview_store = (!confirmed).then(|| objects.clone());
+        let store = match preview_store.as_mut() {
+            Some(p) => p,
+            None => &mut *objects,
+        };
+        store.changed = false;
         if *fired_time != Some(bar.time) {
             fired.clear();
             *fired_time = Some(bar.time);
@@ -450,6 +490,7 @@ impl Runtime {
             alerts: Vec::new(),
             conds: vec![false; prog.info.alert_conditions.len()],
             heap: vm_heap,
+            store,
         };
         main.epoch = *epoch;
         let res = vm.block(main, None, &prog.main.body);
@@ -460,6 +501,7 @@ impl Runtime {
         let fired_now = std::mem::take(&mut vm.fired_now);
         let conds = std::mem::take(&mut vm.conds);
         let logs = std::mem::take(&mut vm.logs);
+        let objects_changed = vm.store.changed;
         match res {
             Ok(_) => {}
             Err(Ctl::Err(message, span)) => {
@@ -478,6 +520,10 @@ impl Runtime {
             *run_props = props;
         }
         fired.extend(fired_now);
+        if objects_changed || had_preview || preview_store.is_some() {
+            *drawings_rev += 1;
+        }
+        *preview_objects = preview_store;
         commit(
             main,
             &prog.main,
@@ -689,6 +735,8 @@ struct Vm<'p> {
     conds: Vec<bool>,
     /// Reference-type objects (a preview copy on unconfirmed updates).
     heap: &'p mut Heap,
+    /// Drawing objects (a clone on unconfirmed updates).
+    store: &'p mut Store,
 }
 
 fn bar_value(v: BarVar, b: &Bar, index: i64, confirmed: bool) -> Value {
@@ -960,6 +1008,20 @@ impl<'p> Vm<'p> {
             } => {
                 let vals = self.args(fr, g, args)?;
                 f(&vals).or_else(|m| fail(format!("{name}: {m}"), *span))
+            }
+            Expr::Draw {
+                f,
+                name,
+                args,
+                span,
+            } => {
+                let vals = self.args(fr, g, args)?;
+                let mut env = DrawEnv {
+                    bar_index: self.bar_index,
+                    time: self.bar.time,
+                    heap: &mut *self.heap,
+                };
+                f(self.store, &mut env, &vals).or_else(|m| fail(format!("{name}: {m}"), *span))
             }
             Expr::Spec { kind, args, span } => {
                 let vals = self.args(fr, g, args)?;

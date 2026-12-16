@@ -60,7 +60,7 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 
 ### M3.5: Pine compatibility
 Community indicators run natively (no translation step for the user); coverage per built-in in [pine-coverage.md](pine-coverage.md).
-- [ ] Drawing objects: `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point`
+- [x] Drawing objects: `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point`
 - [x] Collections and types: arrays, matrices, maps, user-defined types, methods, enums
 - [x] Built-in gaps + coverage matrix ([pine-coverage.md](pine-coverage.md)): time/date functions, `timestamp`, timezones, `str.format`/`format_time`/`match`, `display.*` flags, `chart.*`, `session.*`, `barstate.*`, more `syminfo.*`, `ta.*` and inputs, `log.*`, precise errors for everything not done
 - [x] v4/v5 → v6 auto-upgrade on load ("Show upgraded code" in the web editor), plus a compatibility corpus (`crates/pine/tests/compat/`)
