@@ -27,8 +27,8 @@ use crate::builtins::{BarVar, HostVar, Spec};
 use crate::check::Program;
 use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, Stmt};
 use crate::output::{
-    HostContext, InputKind, Limits, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError,
-    ScriptInfo, ScriptOutput,
+    ChartContext, HostContext, InputKind, Limits, LogEvent, OutputKind, PlotInfo, PlotPoint, Prop,
+    RuntimeError, ScriptInfo, ScriptOutput,
 };
 use crate::state::BState;
 use crate::stdlib;
@@ -97,6 +97,8 @@ pub type Clock = Box<dyn FnMut() -> f64 + Send>;
 pub struct Runtime {
     prog: Program,
     host: HostContext,
+    /// Dataset and chart facts (`last_bar_index`, `chart.*`, …).
+    chart: ChartContext,
     limits: Limits,
     clock: Option<Clock>,
     inputs: Vec<Value>,
@@ -147,6 +149,7 @@ impl Runtime {
         Self {
             prog: program,
             host,
+            chart: ChartContext::default(),
             limits,
             clock: None,
             inputs,
@@ -171,6 +174,19 @@ impl Runtime {
         }
         self.strategy = Some(Broker::new(props, &self.host));
         true
+    }
+
+    /// Sets what the script sees of the chart and the dataset
+    /// (`last_bar_index`, `last_bar_time`, `timenow`, `chart.*`). May be
+    /// called at any time, e.g. before stepping a new realtime bar; it applies
+    /// from the next update.
+    pub fn set_chart_context(&mut self, chart: ChartContext) {
+        self.chart = chart;
+    }
+
+    /// The chart context set with [`Runtime::set_chart_context`].
+    pub fn chart_context(&self) -> &ChartContext {
+        &self.chart
     }
 
     /// Effective strategy settings (`None` for indicators).
@@ -233,9 +249,10 @@ impl Runtime {
     /// `alert.freq_once_per_bar_close` events (or the closing values of
     /// `alertcondition()`) confirms every bar explicitly.
     pub fn update(&mut self, bar: &Bar, confirmed: bool) -> Result<ScriptOutput, RuntimeError> {
+        let is_new = self.pending.is_none_or(|p| p.time != bar.time);
         if let Some(prev) = self.pending.take() {
             if bar.time > prev.time {
-                self.run(&prev, true)?;
+                self.run(&prev, true, false).map_err(|e| self.map_err(e))?;
             } else if bar.time < prev.time {
                 self.pending = Some(prev);
                 return Err(self.order_error());
@@ -244,11 +261,27 @@ impl Runtime {
         if self.bars.back().is_some_and(|b| bar.time <= b.time) {
             return Err(self.order_error());
         }
-        let out = self.run(bar, confirmed)?;
+        let mut out = self
+            .run(bar, confirmed, is_new)
+            .map_err(|e| self.map_err(e))?;
         if !confirmed {
             self.pending = Some(*bar);
         }
+        if self.prog.map.is_some() {
+            for a in &mut out.alerts {
+                a.span = self.prog.orig(a.span);
+            }
+            for l in &mut out.logs {
+                l.span = self.prog.orig(l.span);
+            }
+        }
         Ok(out)
+    }
+
+    /// Points a runtime error at the original source of an upgraded script.
+    fn map_err(&self, mut e: RuntimeError) -> RuntimeError {
+        e.span = self.prog.orig(e.span);
+        e
     }
 
     /// Placeholder values for [`crate::format_alert_message`] on `bar` (the bar
@@ -297,7 +330,17 @@ impl Runtime {
     }
 
     /// Runs all bars as confirmed history and returns one output per bar.
+    /// Unless the chart context says otherwise, `last_bar_index` and
+    /// `last_bar_time` are the last of `bars`.
     pub fn run_history(&mut self, bars: &[Bar]) -> Result<Vec<ScriptOutput>, RuntimeError> {
+        if let Some(last) = bars.last() {
+            if self.chart.last_bar_index.is_none() {
+                self.chart.last_bar_index = Some(self.bar_count + bars.len() as i64 - 1);
+            }
+            if self.chart.last_bar_time.is_none() {
+                self.chart.last_bar_time = Some(last.time);
+            }
+        }
         bars.iter().map(|b| self.update(b, true)).collect()
     }
 
@@ -309,11 +352,17 @@ impl Runtime {
         }
     }
 
-    fn run(&mut self, bar: &Bar, confirmed: bool) -> Result<ScriptOutput, RuntimeError> {
+    fn run(
+        &mut self,
+        bar: &Bar,
+        confirmed: bool,
+        is_new: bool,
+    ) -> Result<ScriptOutput, RuntimeError> {
         self.epoch += 1;
         let Runtime {
             prog,
             host,
+            chart,
             limits,
             clock,
             inputs,
@@ -365,12 +414,15 @@ impl Runtime {
         let mut vm = Vm {
             prog,
             host,
+            chart,
             limits,
             inputs,
             bars,
             bar: *bar,
             bar_index: *bar_count,
             confirmed,
+            is_new,
+            logs: Vec::new(),
             epoch: *epoch,
             steps: 0,
             next_check: 1024,
@@ -393,6 +445,7 @@ impl Runtime {
         let alerts = std::mem::take(&mut vm.alerts);
         let fired_now = std::mem::take(&mut vm.fired_now);
         let conds = std::mem::take(&mut vm.conds);
+        let logs = std::mem::take(&mut vm.logs);
         match res {
             Ok(_) => {}
             Err(Ctl::Err(message, span)) => {
@@ -426,6 +479,7 @@ impl Runtime {
             plots: points,
             alert_conditions: conds,
             alerts,
+            logs,
         };
         if confirmed {
             bars.push_back(*bar);
@@ -451,12 +505,19 @@ fn point_shape(kind: OutputKind) -> (usize, usize) {
 
 fn coerce_input(kind: InputKind, l: &Lit) -> Option<Value> {
     Some(match (kind, l) {
-        (InputKind::Int, Lit::Int(i)) => Value::Int(*i),
-        (InputKind::Int, Lit::Float(f)) if f.is_finite() => Value::Int(*f as i64),
-        (InputKind::Float, Lit::Int(i)) => Value::Float(*i as f64),
-        (InputKind::Float, Lit::Float(f)) => Value::float(*f),
+        (InputKind::Int | InputKind::Time, Lit::Int(i)) => Value::Int(*i),
+        (InputKind::Int | InputKind::Time, Lit::Float(f)) if f.is_finite() => Value::Int(*f as i64),
+        (InputKind::Float | InputKind::Price, Lit::Int(i)) => Value::Float(*i as f64),
+        (InputKind::Float | InputKind::Price, Lit::Float(f)) => Value::float(*f),
         (InputKind::Bool, Lit::Bool(b)) => Value::Bool(*b),
-        (InputKind::Str | InputKind::Timeframe, Lit::Str(s)) => Value::str(s),
+        (
+            InputKind::Str
+            | InputKind::Timeframe
+            | InputKind::Session
+            | InputKind::Symbol
+            | InputKind::TextArea,
+            Lit::Str(s),
+        ) => Value::str(s),
         (InputKind::Color, Lit::Color(c)) => Value::Color(*c),
         (InputKind::Source, Lit::Str(s)) if BarVar::from_source_name(s).is_some() => Value::str(s),
         _ => return None,
@@ -500,12 +561,17 @@ fn set(slot: &mut Slot, v: Value, epoch: u64) {
 struct Vm<'p> {
     prog: &'p Program,
     host: &'p HostContext,
+    chart: &'p ChartContext,
     limits: &'p Limits,
     inputs: &'p [Value],
     bars: &'p VecDeque<Bar>,
     bar: Bar,
     bar_index: i64,
     confirmed: bool,
+    /// First update of this bar (`barstate.isnew`).
+    is_new: bool,
+    /// `log.*()` messages of this update.
+    logs: Vec<LogEvent>,
     epoch: u64,
     steps: u64,
     next_check: u64,
@@ -781,13 +847,27 @@ impl<'p> Vm<'p> {
                 let vals = self.args(fr, g, args)?;
                 f(&vals).or_else(|m| fail(format!("{name}: {m}"), *span))
             }
-            Expr::Spec { kind, args } => {
+            Expr::Spec { kind, args, span } => {
                 let vals = self.args(fr, g, args)?;
                 match kind {
                     Spec::RoundToMintick => Ok(stdlib::round_to(
                         vals.first().map_or(f64::NAN, Value::f64),
                         self.host.syminfo.mintick,
                     )),
+                    Spec::Ext(x) => {
+                        let mut cx = crate::hostfns::SpecCtx {
+                            host: self.host,
+                            chart: self.chart,
+                            bar: &self.bar,
+                            prev: self.bars.back(),
+                            bar_index: self.bar_index,
+                            confirmed: self.confirmed,
+                            is_new: self.is_new,
+                            logs: &mut self.logs,
+                            span: *span,
+                        };
+                        crate::hostfns::eval(*x, &vals, &mut cx).or_else(|m| fail(m, *span))
+                    }
                 }
             }
             Expr::State {
@@ -1126,7 +1206,7 @@ impl<'p> Vm<'p> {
             HostVar::PointValue => Value::float(si.pointvalue),
             HostVar::Timezone => s(&si.timezone),
             HostVar::Session => s(&si.session),
-            HostVar::Period => s(tf),
+            HostVar::Period => s(&crate::hostfns::period(self.host)),
             HostVar::Multiplier => Value::Int(mult),
             HostVar::IsIntraday => Value::Bool(matches!(unit, 'm' | 'S')),
             HostVar::IsDaily => Value::Bool(unit == 'D'),

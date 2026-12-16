@@ -1,0 +1,6 @@
+//@version=4
+// compat: pending request.security (wave 2)
+study("MTF Trend", overlay=true)
+tf = input("D", "Timeframe", type=input.resolution)
+htf = security(syminfo.tickerid, tf, ema(close, 20))
+plot(htf, "HTF EMA", color=close > htf ? color.green : color.red, linewidth=2)

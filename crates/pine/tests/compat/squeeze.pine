@@ -1,0 +1,17 @@
+//@version=6
+// compat: runs
+// Volatility squeeze: Bollinger Bands inside Keltner Channels, with a
+// linear-regression momentum histogram.
+indicator("Squeeze")
+len = input.int(20, "Length")
+bbMult = input.float(2.0, "BB multiplier")
+kcMult = input.float(1.5, "KC multiplier")
+basis = ta.sma(close, len)
+dev = bbMult * ta.stdev(close, len)
+rangeMa = ta.sma(ta.tr, len)
+sqzOn = basis - dev > basis - rangeMa * kcMult and basis + dev < basis + rangeMa * kcMult
+mid = math.avg(math.avg(ta.highest(high, len), ta.lowest(low, len)), ta.sma(close, len))
+val = ta.linreg(close - mid, len, 0)
+rising = val > nz(val[1])
+plot(val, "Momentum", style = plot.style_columns, color = val > 0 ? (rising ? color.lime : color.green) : (rising ? color.maroon : color.red))
+plot(0, "Squeeze", style = plot.style_cross, color = sqzOn ? color.black : color.gray, linewidth = 2)

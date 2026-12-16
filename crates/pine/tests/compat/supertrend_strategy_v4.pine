@@ -1,0 +1,9 @@
+//@version=4
+// compat: same-as supertrend_strategy
+strategy("Supertrend Strategy", overlay=true, margin_long=0, margin_short=0)
+atrLen = input(10, "ATR length", type=input.integer)
+factor = input(3.0, "Factor", type=input.float)
+[st, dir] = supertrend(factor, atrLen)
+strategy.entry("Long", true, when=change(dir) < 0)
+strategy.close("Long", change(dir) > 0)
+plot(st, "Supertrend", color=dir < 0 ? color.green : color.red)

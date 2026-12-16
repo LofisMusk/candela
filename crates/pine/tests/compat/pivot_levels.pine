@@ -1,0 +1,12 @@
+//@version=6
+// compat: pending drawing objects
+// Support/resistance lines from confirmed pivots, with labels.
+indicator("Pivot Levels", overlay = true)
+lb = input.int(5, "Lookback")
+ph = ta.pivothigh(high, lb, lb)
+pl = ta.pivotlow(low, lb, lb)
+if not na(ph)
+    line.new(bar_index - lb, ph, bar_index + 10, ph, color = color.red, extend = extend.right)
+    label.new(bar_index - lb, ph, str.tostring(ph, format.mintick), style = label.style_label_down)
+if not na(pl)
+    line.new(bar_index - lb, pl, bar_index + 10, pl, color = color.green, extend = extend.right)

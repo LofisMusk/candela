@@ -1,0 +1,17 @@
+//@version=6
+// compat: runs
+// Moving average ribbon: four EMAs, a fill between the outer ones, trend colouring.
+indicator("MA Ribbon", overlay = true)
+base = input.int(8, "Fastest length", minval = 2)
+step = input.int(5, "Step", minval = 1)
+src = input.source(close, "Source")
+e1 = ta.ema(src, base)
+e2 = ta.ema(src, base + step)
+e3 = ta.ema(src, base + 2 * step)
+e4 = ta.ema(src, base + 3 * step)
+up = e1 > e4
+p1 = plot(e1, "EMA 1", color = up ? color.teal : color.red)
+p2 = plot(e2, "EMA 2", color = color.new(color.gray, 30))
+p3 = plot(e3, "EMA 3", color = color.new(color.gray, 30))
+p4 = plot(e4, "EMA 4", color = up ? color.teal : color.red, linewidth = 2)
+fill(p1, p4, color = up ? color.new(color.teal, 85) : color.new(color.red, 85))

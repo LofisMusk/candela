@@ -1,0 +1,16 @@
+//@version=4
+// compat: same-as ma_ribbon
+study("MA Ribbon", overlay=true)
+base = input(8, "Fastest length", type=input.integer, minval=2)
+step = input(5, "Step", input.integer, 1)
+src = input(close, "Source", type=input.source)
+e1 = ema(src, base)
+e2 = ema(src, base + step)
+e3 = ema(src, base + 2 * step)
+e4 = ema(src, base + 3 * step)
+up = e1 > e4
+p1 = plot(e1, "EMA 1", color=up ? color.teal : color.red)
+p2 = plot(e2, "EMA 2", color=color.gray, transp=30)
+p3 = plot(e3, "EMA 3", color.gray, transp=30)
+p4 = plot(e4, "EMA 4", color=up ? color.teal : color.red, linewidth=2)
+fill(p1, p4, color=up ? color.teal : color.red, transp=85)

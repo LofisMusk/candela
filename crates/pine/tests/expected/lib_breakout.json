@@ -4,12 +4,12 @@
   "overlay": true,
   "precision": null,
   "inputs": [
-    {"id": 0, "kind": "Int", "defval": 20, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+    {"id": 0, "kind": "Int", "defval": 20, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": 31, "active": true}}
   ],
   "plots": [
     {
       "id": 0, "kind": "plot",
-      "props": {"title": "Upper", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "props": {"title": "Upper", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": 31, "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
       "values": [
         [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 101.69, 101.69, 101.69, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.84, 101.18, 101.98, 102.82, 102.82, 102.82, 102.82, 102.82, 102.82, 102.82, 102.82, 103.03, 103.57, 103.57, 103.57, 104.0, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 104.74, 102.97, 102.97, 102.95]
       ],
@@ -19,7 +19,7 @@
     },
     {
       "id": 1, "kind": "plot",
-      "props": {"title": "Lower", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "props": {"title": "Lower", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": 31, "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
       "values": [
         [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 95.95, 96.29, 96.11, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 95.8, 96.56, 96.56, 96.56, 96.56, 96.94, 96.94, 96.94, 96.94, 96.94, 97.13, 97.13, 97.13, 97.13, 97.13, 95.41, 94.49, 94.25, 94.25, 93.45, 92.81, 92.81, 92.81, 92.81, 92.81, 92.69, 90.08, 89.95, 89.95]
       ],

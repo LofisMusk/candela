@@ -38,7 +38,7 @@ impl Script {
             };
             match &callee.kind {
                 ExprKind::Ident(name) => match name.as_str() {
-                    "indicator" => Some(ScriptKind::Indicator),
+                    "indicator" | "study" => Some(ScriptKind::Indicator),
                     "strategy" => Some(ScriptKind::Strategy),
                     "library" => Some(ScriptKind::Library),
                     _ => None,

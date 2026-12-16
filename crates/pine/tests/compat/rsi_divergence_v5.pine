@@ -1,0 +1,22 @@
+//@version=5
+// compat: same-as rsi_divergence
+indicator("RSI Divergence")
+len = input.int(14, "RSI length")
+lb = input.int(3, "Pivot lookback")
+r = ta.rsi(close, len)
+pl = ta.pivotlow(r, lb, lb)
+ph = ta.pivothigh(r, lb, lb)
+plFound = na(pl) ? false : true
+phFound = na(ph) ? false : true
+rLow = ta.valuewhen(plFound, r[lb], 1)
+pLow = ta.valuewhen(plFound, low[lb], 1)
+rHigh = ta.valuewhen(phFound, r[lb], 1)
+pHigh = ta.valuewhen(phFound, high[lb], 1)
+bull = plFound and r[lb] > rLow and low[lb] < pLow
+bear = phFound and r[lb] < rHigh and high[lb] > pHigh
+plot(r, "RSI", color = color.purple)
+hline(70, "Upper")
+hline(30, "Lower")
+plotshape(bull ? r[lb] : na, "Bullish", shape.labelup, location.absolute, color.green, offset = -lb)
+plotshape(bear ? r[lb] : na, "Bearish", shape.labeldown, location.absolute, color.red, offset = -lb)
+alertcondition(bull, "Bullish divergence", "Bullish RSI divergence on {{ticker}}")

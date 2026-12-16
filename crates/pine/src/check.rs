@@ -26,12 +26,24 @@ pub struct Program {
     pub(crate) fns: Vec<FnIr>,
     pub(crate) info: ScriptInfo,
     pub(crate) inputs: Vec<InputDef>,
+    /// Maps spans back to the original source of an upgraded v4/v5 script.
+    pub(crate) map: Option<crate::upgrade::SourceMap>,
 }
 
 impl Program {
     /// Script metadata: `indicator()` arguments, inputs and outputs.
     pub fn info(&self) -> &ScriptInfo {
         &self.info
+    }
+
+    /// Whether the script was upgraded from Pine v4/v5 (see [`crate::upgrade`]).
+    pub fn upgraded(&self) -> bool {
+        self.map.is_some()
+    }
+
+    /// Maps a span of the compiled (upgraded) source to the original one.
+    pub(crate) fn orig(&self, s: crate::Span) -> crate::Span {
+        self.map.as_ref().map_or(s, |m| m.span(s))
     }
 }
 
@@ -142,6 +154,7 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
         fns,
         info: c.info,
         inputs: c.inputs,
+        map: None,
     };
     (Some(prog), diags)
 }
@@ -748,7 +761,9 @@ impl<'a> Checker<'a> {
                                 .to_owned(),
                         );
                     } else {
-                        self.err(e.span, format!("Unknown built-in variable '{path}'"));
+                        let msg = crate::builtins_ext::unsupported_var(&path)
+                            .unwrap_or_else(|| format!("Unknown built-in variable '{path}'"));
+                        self.err(e.span, msg);
                     }
                     None
                 }
@@ -1226,6 +1241,11 @@ impl<'a> Checker<'a> {
             VarImpl::Bar(b) => Expr::Bar(*b),
             VarImpl::Host(h) => Expr::Host(*h),
             VarImpl::Strat(v) => Expr::StratVar(*v),
+            VarImpl::Spec(kind) => Expr::Spec {
+                kind: *kind,
+                args: Vec::new(),
+                span: Span::default(),
+            },
             VarImpl::State(kind, bars) => {
                 let site = self.alloc_site(SiteKind::State);
                 Expr::State {
@@ -1347,7 +1367,9 @@ impl<'a> Checker<'a> {
                  in this version"
                     .to_owned(),
             );
-        } else if let Some(what) = unsupported_strategy_fn(&name) {
+        } else if let Some(what) =
+            unsupported_strategy_fn(&name).or_else(|| crate::builtins_ext::unsupported(&name))
+        {
             self.err(span, what);
         } else {
             self.err(
@@ -1432,7 +1454,14 @@ impl<'a> Checker<'a> {
                     ret,
                 ))
             }
-            Impl::Spec(kind) => Some((Expr::Spec { kind, args: exprs }, ret)),
+            Impl::Spec(kind) => Some((
+                Expr::Spec {
+                    kind,
+                    args: exprs,
+                    span,
+                },
+                ret,
+            )),
             Impl::State(kind) => {
                 let site = self.alloc_site(SiteKind::State);
                 Some((
@@ -1881,7 +1910,7 @@ impl<'a> Checker<'a> {
                 }
             }
         };
-        let defval = if kind == InputKind::Float {
+        let defval = if matches!(kind, InputKind::Float | InputKind::Price) {
             Value::float(defval.f64())
         } else {
             defval
@@ -1933,7 +1962,13 @@ impl<'a> Checker<'a> {
             InputKind::Float => (Expr::Input(id), Ty::Float, Qual::Input),
             InputKind::Bool => (Expr::Input(id), Ty::Bool, Qual::Input),
             InputKind::Color => (Expr::Input(id), Ty::Color, Qual::Input),
-            InputKind::Str | InputKind::Timeframe => (Expr::Input(id), Ty::Str, Qual::Input),
+            InputKind::Time => (Expr::Input(id), Ty::Int, Qual::Input),
+            InputKind::Price => (Expr::Input(id), Ty::Float, Qual::Input),
+            InputKind::Str
+            | InputKind::Timeframe
+            | InputKind::Session
+            | InputKind::Symbol
+            | InputKind::TextArea => (Expr::Input(id), Ty::Str, Qual::Input),
         };
         Some((e, QType::new(qual, ty)))
     }

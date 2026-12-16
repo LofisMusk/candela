@@ -1,0 +1,15 @@
+//@version=6
+// compat: pending drawing objects, collections
+// Fair value gaps kept in an array of boxes and removed once filled.
+indicator("Fair Value Gaps", overlay = true)
+var gaps = array.new<box>()
+if low > high[2]
+    gaps.push(box.new(bar_index - 2, low, bar_index, high[2], bgcolor = color.new(color.teal, 80)))
+if high < low[2]
+    gaps.push(box.new(bar_index - 2, low[2], bar_index, high, bgcolor = color.new(color.red, 80)))
+if gaps.size() > 0
+    for i = gaps.size() - 1 to 0
+        b = gaps.get(i)
+        if low < b.get_bottom() and high > b.get_top()
+            b.delete()
+            gaps.remove(i)

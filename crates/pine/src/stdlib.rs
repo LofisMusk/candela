@@ -510,40 +510,6 @@ pub(crate) fn str_repeat(a: &[Value]) -> R {
     Ok(Value::str(&vec![src; n as usize].join(sep)))
 }
 
-/// `str.format`: `{0}` placeholders, optionally `{0,number,#.##}`.
-pub(crate) fn str_format(a: &[Value]) -> R {
-    let Some(fmt) = s(arg(a, 0)) else {
-        return Ok(Value::Na);
-    };
-    let mut out = String::new();
-    let mut rest = fmt;
-    while let Some(open) = rest.find('{') {
-        out.push_str(&rest[..open]);
-        let Some(close) = rest[open..].find('}') else {
-            out.push_str(&rest[open..]);
-            rest = "";
-            break;
-        };
-        let spec = &rest[open + 1..open + close];
-        let mut parts = spec.splitn(3, ',');
-        let idx = parts.next().and_then(|i| i.trim().parse::<usize>().ok());
-        let kind = parts.next().map(str::trim);
-        let pat = parts.next().map(str::trim);
-        match idx.and_then(|i| a.get(i + 1)) {
-            Some(v) => match (kind, v) {
-                (Some("number"), Value::Int(_) | Value::Float(_)) => {
-                    out.push_str(&fmt_pattern(num(v), pat.unwrap_or("#.###")));
-                }
-                _ => out.push_str(&to_string(v)),
-            },
-            None => out.push_str(&rest[open..=open + close]),
-        }
-        rest = &rest[open + close + 1..];
-    }
-    out.push_str(rest);
-    Ok(Value::str(&out))
-}
-
 // ---------- color ----------
 
 fn alpha_from_transp(t: f64) -> u32 {
@@ -652,15 +618,5 @@ mod tests {
         assert_eq!(color_t(&[c]).unwrap_or(Value::Na), Value::Float(50.0));
         let rgb = color_rgb(&[Value::Int(1), Value::Int(2), Value::Int(3)]).unwrap_or(Value::Na);
         assert_eq!(rgb, Value::Color(0x0102_03FF));
-    }
-
-    #[test]
-    fn str_format_placeholders() {
-        let r = str_format(&[
-            Value::str("{0} is {1,number,#.#}"),
-            Value::str("x"),
-            Value::Float(1.26),
-        ]);
-        assert_eq!(r, Ok(Value::str("x is 1.3")));
     }
 }
