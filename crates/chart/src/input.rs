@@ -354,6 +354,7 @@ impl Chart {
                 self.input.gesture = Gesture::Idle;
                 self.trading_touch_cleared();
                 self.drawing_tap();
+                self.pine_tap(ev.x, ev.y);
                 if self.input.touch_crosshair {
                     self.hide_crosshair();
                 }

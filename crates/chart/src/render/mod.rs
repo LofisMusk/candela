@@ -363,7 +363,7 @@ impl Renderer {
             ));
         }
         for (layer, renderer) in scene.layers.iter().zip(&mut self.text_renderers) {
-            let buffers: Vec<(Buffer, f32, f32, glyphon::Color)> = layer
+            let buffers: Vec<(Buffer, f32, f32, glyphon::Color, TextBounds)> = layer
                 .texts
                 .iter()
                 .map(|t| {
@@ -385,28 +385,40 @@ impl Renderer {
                     };
                     let top = t.y - t.size * LINE_HEIGHT / 2.0;
                     let [r, g, b, a] = t.color.to_rgba8();
+                    let bounds = match t.clip {
+                        Some([x0, y0, x1, y1]) => TextBounds {
+                            left: x0.floor() as i32,
+                            top: y0.floor() as i32,
+                            right: x1.ceil() as i32,
+                            bottom: y1.ceil() as i32,
+                        },
+                        None => TextBounds {
+                            left: 0,
+                            top: 0,
+                            right: w as i32,
+                            bottom: h as i32,
+                        },
+                    };
                     (
                         buffer,
                         left.round(),
                         top.round(),
                         glyphon::Color::rgba(r, g, b, a),
+                        bounds,
                     )
                 })
                 .collect();
-            let areas = buffers.iter().map(|(buffer, left, top, color)| TextArea {
-                buffer,
-                left: *left,
-                top: *top,
-                scale: 1.0,
-                bounds: TextBounds {
-                    left: 0,
-                    top: 0,
-                    right: w as i32,
-                    bottom: h as i32,
-                },
-                default_color: *color,
-                custom_glyphs: &[],
-            });
+            let areas = buffers
+                .iter()
+                .map(|(buffer, left, top, color, bounds)| TextArea {
+                    buffer,
+                    left: *left,
+                    top: *top,
+                    scale: 1.0,
+                    bounds: *bounds,
+                    default_color: *color,
+                    custom_glyphs: &[],
+                });
             renderer
                 .prepare(
                     &self.device,
@@ -663,6 +675,13 @@ mod tests {
             // A solid horizontal plot line through the middle of its own pane.
             c.add_indicator(
                 "//@version=6\nindicator(\"Line\")\nplot(50, color = #FF0000, linewidth = 3)\nplot(0, color = na)\nplot(100, color = na)\n",
+                Default::default(),
+            )
+            .unwrap();
+            // Pine drawing objects: line, labels (bubble and shape), box with text, linefill
+            // and a table with a merged cell.
+            c.add_indicator(
+                "//@version=6\nindicator(\"Objects\", overlay = true)\nif bar_index == 299\n    a = line.new(bar_index - 40, high, bar_index - 2, high + 4, color = #2962FF, width = 2, style = line.style_arrow_right)\n    b = line.new(bar_index - 40, low, bar_index - 2, low - 4, color = #2962FF, style = line.style_dashed)\n    linefill.new(a, b, color = #2962FF20)\n    label.new(bar_index - 20, high + 6, \"Pivot\\nhigh\", color = #F23645, textcolor = #FFFFFF, tooltip = \"tip\")\n    label.new(bar_index - 10, low, \"B\", yloc = yloc.belowbar, style = label.style_triangleup, color = #089981)\n    box.new(bar_index - 35, high + 2, bar_index - 25, low - 2, border_color = #FF9800, bgcolor = #FF980030, text = \"Range\", text_color = #FF9800)\n    t = table.new(position.top_right, 2, 2, bgcolor = #1E222D, border_color = #434651, border_width = 1)\n    table.cell(t, 0, 0, \"Close\", text_color = #FFFFFF)\n    table.cell(t, 1, 0, str.tostring(close), text_color = #FFFFFF)\n    table.cell(t, 0, 1, \"merged\", text_color = #FFFFFF)\n    table.merge_cells(t, 0, 1, 1, 1)\n",
                 Default::default(),
             )
             .unwrap();

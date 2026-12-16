@@ -24,6 +24,7 @@ pub mod input;
 pub mod keymap;
 pub mod layout;
 pub mod legend;
+mod pine_objects;
 mod plots;
 pub mod price_scale;
 pub mod render;

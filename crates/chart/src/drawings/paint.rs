@@ -171,7 +171,7 @@ fn emit(mesh: &mut Mesh, clip: &Rect, g: &Geom, s: f64, labels: &mut Vec<Label>)
 
 /// One drawing line in physical px: clipped first (so dashes never iterate off-screen),
 /// horizontal and vertical lines snapped to the pixel grid.
-fn line(mesh: &mut Mesh, clip: &Rect, seg: &Seg, s: f64) {
+pub(crate) fn line(mesh: &mut Mesh, clip: &Rect, seg: &Seg, s: f64) {
     let w = (seg.width * s).round().max(1.0);
     let margin = w + 2.0;
     let wide = Rect::new(

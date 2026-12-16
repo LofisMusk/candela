@@ -119,6 +119,8 @@ pub struct Chart {
     pub(crate) apple_keys: bool,
     /// Pointer position driving the crosshair; `None` hides it.
     pub(crate) pointer: Option<(f64, f64)>,
+    /// Last tap on a Pine label or table cell with a tooltip (logical px).
+    pub(crate) pine_tap: Option<(f64, f64)>,
     pub(crate) crosshair: Option<Crosshair>,
     pub(crate) input: InputState,
     pub(crate) dirty: bool,
@@ -157,6 +159,7 @@ impl Chart {
             title: String::new(),
             apple_keys: false,
             pointer: None,
+            pine_tap: None,
             crosshair: None,
             input: InputState::default(),
             dirty: true,

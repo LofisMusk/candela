@@ -24,10 +24,10 @@
 //! Changes made by the user (not by API calls) are reported through
 //! [`Chart::take_drawing_changes`] so the host can persist them.
 
-mod geom;
+pub(crate) mod geom;
 mod interact;
 pub mod model;
-mod paint;
+pub(crate) mod paint;
 
 use std::collections::BTreeMap;
 

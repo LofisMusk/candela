@@ -19,6 +19,7 @@
 use std::collections::BTreeMap;
 
 use candela_model::Bar;
+use candela_pine::drawing::Drawings;
 use candela_pine::{
     ChartContext, Diagnostic, HostContext, InputKind, Limits, LineIndex, Lit, LogEvent, OutputKind,
     PlotInfo, Program, Runtime, ScriptInfo, ScriptOutput, compile,
@@ -522,6 +523,10 @@ pub struct Indicator {
     logs: std::collections::VecDeque<LogEvent>,
     /// `log.*()` messages of the latest unconfirmed update (replaced on every tick).
     live_logs: Vec<LogEvent>,
+    /// Pine drawing objects after the last update (`line.new`, `label.new`, ...).
+    drawings: Drawings,
+    /// [`Runtime::drawings_revision`] that `drawings` was taken at.
+    drawings_rev: Option<u64>,
 }
 
 /// Most `log.*()` messages kept per indicator.
@@ -578,6 +583,8 @@ impl Indicator {
             error: None,
             logs: std::collections::VecDeque::new(),
             live_logs: Vec::new(),
+            drawings: Drawings::default(),
+            drawings_rev: None,
         }
     }
 
@@ -757,8 +764,38 @@ impl Indicator {
         Some(j)
     }
 
+    /// Pine drawing objects (`line`, `label`, `box`, `table`, `polyline`, `linefill`) that
+    /// exist after the last update. After a runtime error: the objects up to that bar.
+    pub fn drawings(&self) -> &Drawings {
+        &self.drawings
+    }
+
     /// Brings the results in line with `bars` after `change`.
     pub(crate) fn sync(
+        &mut self,
+        bars: &[Bar],
+        change: BarsChange,
+        host: &HostContext,
+        chart: &ChartContext,
+        clock: Option<IndicatorClock>,
+    ) {
+        self.sync_bars(bars, change, host, chart, clock);
+        self.refresh_drawings();
+    }
+
+    /// Takes a new snapshot of the drawing objects if the runtime changed them. Snapshots
+    /// are taken once per sync, not per bar, so a full recompute copies them only once.
+    fn refresh_drawings(&mut self) {
+        if let Some(rt) = &self.runtime {
+            let rev = rt.drawings_revision();
+            if self.drawings_rev != Some(rev) {
+                self.drawings = rt.drawings();
+                self.drawings_rev = Some(rev);
+            }
+        }
+    }
+
+    fn sync_bars(
         &mut self,
         bars: &[Bar],
         change: BarsChange,
@@ -825,6 +862,8 @@ impl Indicator {
         }
         self.input_values = rt.input_values();
         self.runtime = Some(rt);
+        self.drawings = Drawings::default();
+        self.drawings_rev = None;
         self.error = None;
         self.len = 0;
         self.data.iter_mut().for_each(OutputData::clear);
@@ -890,6 +929,7 @@ impl Indicator {
                     &d,
                     Some(e.bar_index),
                 ));
+                self.refresh_drawings();
                 self.runtime = None;
                 false
             }
@@ -905,6 +945,7 @@ impl Indicator {
             end: 0,
             bar_index: None,
         });
+        self.refresh_drawings();
         self.runtime = None;
     }
 
