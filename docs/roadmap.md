@@ -58,6 +58,18 @@ M1 ships **one web client that works well on desktop and on phones**: an install
     - [x] `server`: `GET /api/v1/auth/native/passkey` page, `POST /api/v1/auth/native/token` exchange (client contract in [api-auth.md](api-auth.md#native-apps), notes in [server/AGENTS.md](../server/AGENTS.md#passkey-notes))
     - [ ] apps: open the page in the platform's web-auth session and exchange the code (each native app's workstream, when it exists)
 
+### M3.5: Pine compatibility
+Community indicators run natively (no translation step for the user); coverage per built-in in [pine-coverage.md](pine-coverage.md).
+- [ ] Drawing objects: `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point`
+- [ ] Collections and types: arrays, matrices, maps, user-defined types, methods, enums
+- [x] Built-in gaps + coverage matrix ([pine-coverage.md](pine-coverage.md)): time/date functions, `timestamp`, timezones, `str.format`/`format_time`/`match`, `display.*` flags, `chart.*`, `session.*`, `barstate.*`, more `syminfo.*`, `ta.*` and inputs, `log.*`, precise errors for everything not done
+- [x] v4/v5 → v6 auto-upgrade on load ("Show upgraded code" in the web editor), plus a compatibility corpus (`crates/pine/tests/compat/`)
+- [ ] Wave 2
+  - [ ] `request.security` / `request.security_lower_tf` (other symbols and timeframes) and `ticker.*`
+  - [ ] `request.financial` / `economic` / `earnings` / `dividends` / `splits` / `quandl`: a clear "no data source" compile error (done); real data only if a source is added later
+  - [ ] Libraries: `library()`, `import`, `export`
+  - [ ] Realtime `barstate.*` / `varip` rollback on the server's live feed
+
 ### M4: Native apps (can start after M1's API stabilises; can run in parallel)
 - [ ] `ffi` + `client` crates exposed to Swift/Kotlin/C#
 - [ ] `apps/apple` (iOS + macOS)
@@ -112,6 +124,9 @@ M1 ships **one web client that works well on desktop and on phones**: an install
 | Pine: loops | `for i = a to b by s`: `s` is a magnitude, direction comes from `a`/`b`, `b` is re-evaluated each iteration; `for…in` iterates tuples until arrays land. Provisional (overnight), confirm with owner |
 | Pine: limits | Defaults: 100 000 iterations per loop, 5 000 000 evaluation steps per bar, 500 ms per bar when the host sets a clock, `max_bars_back` 5000. Provisional (overnight), confirm with owner |
 | Pine: inputs and colours | Host input values are keyed by input index in source order; named colours use the public reference palette (`color.red` = `#FF5252`, …); `ta.vwap` anchors at the UTC day. Provisional (overnight), confirm with owner |
+| Pine compatibility | Run TradingView-style community scripts natively, with full v6 compatibility as the goal; Pine v4 and v5 scripts are upgraded to v6 automatically on load (source-to-source, errors mapped to the original lines), v3 and older are refused (owner, Dec 2026) |
+| Pine `request.*` scope | `request.security` / `security_lower_tf` for any symbol and timeframe come in M3.5 wave 2; `request.financial`, `economic`, `earnings`, `dividends`, `splits`, `quandl` (and `currency_rate`, `seed`, `footprint`) are a compile error saying Candela has no data source for them, and fundamental `syminfo.*` variables are `na` (owner, Dec 2026) |
+| Pine: `display.*` | Integer bit flags (`none` 0, `pane` 1, `data_window` 2, `status_line` 4, `price_scale` 8, `pine_screener` 16, `all` 31) so `display.all - display.status_line` works; the chart honours `pane`, `data_window`, `status_line` and `price_scale`. Provisional, confirm with owner |
 | Chart text rendering | glyphon with an embedded proportional font, Inter Regular (OFL 1.1, `crates/chart/fonts/`), instead of the system UI font, so the web (where wasm has no system fonts) and native look the same. Digits use OpenType tabular figures (`tnum`) so prices line up; the model measures labels with the font's real advance widths (`ttf-parser`). Owner rejected the earlier monospace font (Hack) |
 | Chart defaults | Bar spacing 6 px, right offset 5 bars, price margins 10% top / 20% bottom, volume overlay in the bottom 20%, price axis at least 56 px; axis and crosshair times in UTC until exchange time zones are wired in. Provisional (overnight), confirm with owner |
 | Chart touch gestures | One finger pans, two fingers pinch-zoom; long press (500 ms within 8 px) shows the crosshair, which follows the finger and stays until a tap. Provisional (overnight), confirm with owner |
