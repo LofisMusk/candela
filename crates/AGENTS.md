@@ -58,10 +58,12 @@ interface PineDiagnostic {
 type PineValue = number | boolean | string | null;   // null = na
 interface PineInput {
   id: number;
-  kind: "int" | "float" | "bool" | "string" | "color" | "source" | "timeframe";
+  kind: "int" | "float" | "bool" | "string" | "color" | "source" | "timeframe"
+      | "time" | "price" | "session" | "symbol" | "text_area";   // time: UTC ms, price: number, the rest: string
   title: string; defval: PineValue; options: PineValue[];
   min?: number | null; max?: number | null; step?: number | null;   // unset: null
   group?: string; tooltip?: string; inline?: string; confirm?: boolean; // unset: ""
+  display?: number;                      // display.* bit flags: pane 1, data_window 2, status_line 4, price_scale 8, pine_screener 16, all 31
 }
 type PineScriptKind = "indicator" | "strategy" | "library";   // the declaration statement
 interface PineScriptInfo {
@@ -75,7 +77,7 @@ interface PineScriptInfo {
 }
 interface PineAlertCondition { id: number; title: string; message: string }   // message: template with {{...}} placeholders
 type PineCompileResult =
-  | ({ ok: true; diagnostics: [] } & PineScriptInfo)
+  | ({ ok: true; diagnostics: []; upgraded: boolean } & PineScriptInfo)   // upgraded: a v4/v5 script ran through upgradePine
   | { ok: false; kind: PineScriptKind | null; diagnostics: PineDiagnostic[] };
                                         // kind still read from the declaration; null if none parsed
 interface IndicatorState extends PineScriptInfo {
@@ -85,10 +87,15 @@ interface IndicatorState extends PineScriptInfo {
   inputValues: Record<string, PineValue>; // effective values (overrides or defaults)
   inputsSummary: string;                  // as shown in the status line
   error: PineDiagnostic | null;           // runtime error: the script stopped at error.barIndex
+  logCount: number;                       // log.* messages kept for indicatorLogs()
 }
 
 // free functions
-compilePine(source: string): PineCompileResult;
+compilePine(source: string): PineCompileResult;   // v4/v5 are upgraded first; positions refer to the original source
+// v4/v5 → v6 source upgrade ("Show upgraded code"); a v6 script comes back unchanged (changed: false)
+upgradePine(source: string): { ok: true; fromVersion: number; changed: boolean; source: string;
+                               changes: { message: string; line: number; column: number; from: number; to: number }[] }
+                           | { ok: false; diagnostics: PineDiagnostic[] };   // change positions: the original source
 listBuiltinIndicators(): { id: string; title: string; shortTitle: string; category: string }[];
                                         // also lists the example strategies (category "Strategies"):
                                         // filter them out of the indicators dialog, run them with runStrategy
@@ -113,6 +120,13 @@ addIndicator(source: string, inputsJson: string): { ok: true; id: number } | { o
 removeIndicator(id: number): boolean;
 setIndicatorInputs(id: number, inputsJson: string): boolean;   // replaces all overrides
 setIndicatorVisible(id: number, visible: boolean): boolean;
+indicatorLogs(id: number): PineLog[] | null;                   // null = unknown id; oldest first
+interface PineLog {
+  level: "info" | "warning" | "error"; message: string;
+  barIndex: number; time: number;
+  confirmed: boolean;                   // false: from the latest unconfirmed tick (replaced on the next one)
+  line: number; column: number; from: number; to: number;      // the log.* call
+}
 indicators(): IndicatorState[];
 indicatorAt(x: number, y: number): number | undefined;         // status line hit (CSS px)
 cursorAt(x: number, y: number): string;                        // CSS cursor value
@@ -127,6 +141,8 @@ showSince(fromMs: number): void;                    // range buttons: bars from 
 Alerts (semantics in [docs/pine.md](../docs/pine.md#alerts)): `runPineAlerts` runs every bar as confirmed, so each `alert()` fires at most once per bar and call instance there, and `once_per_bar_close` events show up too. Placeholders (`{{ticker}}`, `{{exchange}}`, `{{interval}}`, `{{open}}`…`{{volume}}`, `{{time}}`, `{{timenow}}`, `{{plot_N}}`, `{{plot("title")}}`) are expanded in `alertcondition` messages only; unknown ones stay verbatim. Rust: `candela_pine::format_alert_message`, `Runtime::alert_placeholders`.
 
 `kind` comes from the first top-level `indicator()` / `strategy()` / `library()` call (comments, `//@` annotations and `strategy.*` calls are ignored), so hosts tell strategies from indicators with `compilePine(source).kind === "strategy"` instead of reading the source; it is set on failed compiles too (a strategy with a typo is still a strategy). Rust: `candela_pine::script_kind(src)` and `ScriptInfo::kind()`.
+
+Scripts see the chart through `ChartContext`: `last_bar_index`/`last_bar_time` are the last loaded bar (a new bar updates them), `chart.bg_color`/`chart.fg_color` follow the theme (a theme change recomputes indicators whose colours differ), `chart.left/right_visible_bar_time` are taken at the last full recalculation, `timenow` is the chart clock. The chart keeps the last 1000 confirmed `log.*` messages per indicator plus those of the latest tick; a recalculation clears them.
 
 Indicators recompute on `setBars`, `updateLastBar` (the last bar runs unconfirmed, so ticks never commit state; a newer bar confirms it), `prependBars` and `setScriptContext`. The chart draws status lines, panes and axis labels itself; the host only needs the dialog, the editor and the settings form.
 

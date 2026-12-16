@@ -45,6 +45,14 @@ pub fn compile_pine_js(source: &str) -> JsValue {
     to_js(&crate::api::compile_pine(source))
 }
 
+/// Upgrades a Pine v4/v5 source to v6 (what `compilePine` and `addIndicator` do
+/// implicitly): `{ ok: true, fromVersion, changed, source, changes }` or
+/// `{ ok: false, diagnostics }`. Never throws.
+#[wasm_bindgen(js_name = upgradePine)]
+pub fn upgrade_pine_js(source: &str) -> JsValue {
+    to_js(&crate::api::upgrade_pine(source))
+}
+
 /// The built-in indicators: `{ id, title, shortTitle, category }[]`.
 #[wasm_bindgen(js_name = listBuiltinIndicators)]
 pub fn list_builtin_indicators() -> JsValue {
@@ -225,6 +233,12 @@ impl CandelaChart {
     /// `inputValues`, `inputsSummary`, `error`).
     pub fn indicators(&self) -> JsValue {
         to_js(&crate::api::indicators(&self.chart))
+    }
+
+    /// `log.*()` messages of an indicator: `PineLog[]`, oldest first (`null` if unknown).
+    #[wasm_bindgen(js_name = indicatorLogs)]
+    pub fn indicator_logs(&self, id: u32) -> JsValue {
+        to_js(&crate::api::indicator_logs(&self.chart, id))
     }
 
     /// The indicator whose status line is at (x, y), e.g. to open its menu on click.
