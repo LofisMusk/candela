@@ -23,7 +23,7 @@ import {
   type PineData,
   type UserScript,
 } from "./storage";
-import type { IndicatorState, PineDiagnostic, PineValue } from "./types";
+import type { IndicatorState, PineDiagnostic, PineLog, PineValue } from "./types";
 
 const storage = (() => {
   try {
@@ -186,6 +186,18 @@ const [indicatorViews, setIndicatorViews] = createSignal<Record<string, Indicato
   {},
 );
 export { indicatorViews, setIndicatorViews };
+
+const [logReader, setLogReader] = createSignal<(uid: string) => PineLog[]>(() => []);
+export { setLogReader };
+
+/**
+ * `log.*()` messages of a chart indicator. Re-read when the chart reports new
+ * views (a new bar, a recompute, a changed `logCount`).
+ */
+export function indicatorLogs(uid: string): PineLog[] {
+  indicatorViews();
+  return logReader()(uid);
+}
 
 /** Display name of a chart indicator. */
 export function indicatorTitle(ind: ChartIndicator): string {

@@ -23,7 +23,7 @@ describe("scriptKindCache", () => {
       calls.push(source);
       const kind = kinds[source] ?? null;
       return kind === "indicator" || kind === "strategy"
-        ? { ok: true, diagnostics: [], kind, ...info }
+        ? { ok: true, diagnostics: [], upgraded: false, kind, ...info }
         : { ok: false, kind, diagnostics: [] };
     };
     return { calls, compile };

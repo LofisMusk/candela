@@ -42,7 +42,9 @@ import { pine } from "./language";
 import {
   addChartIndicator,
   builtinIndicators,
+  chartIndicators,
   deleteScript,
+  indicatorLogs,
   pineEngine,
   renameScript,
   saveScript,
@@ -52,7 +54,8 @@ import {
   updateScriptOnChart,
   userScripts,
 } from "./store";
-import type { PineCompileResult, PineDiagnostic } from "./types";
+import type { PineCompileResult, PineDiagnostic, PineUpgradeResult } from "./types";
+import { isUpgradable, logTime, mergeLogs } from "./upgrade";
 import "./editor.css";
 
 const DRAFT_KEY = "candela.pine-editor.v1";
@@ -143,6 +146,10 @@ export default function PineEditor() {
   const [importUrl, setImportUrl] = createSignal("");
   const [importing, setImporting] = createSignal(false);
   const [renaming, setRenaming] = createSignal(false);
+  /** The source declares v4/v5 (upgraded automatically before it compiles). */
+  const [upgradable, setUpgradable] = createSignal(false);
+  const [upgraded, setUpgraded] = createSignal<PineUpgradeResult>();
+  const [consoleOpen, setConsoleOpen] = createSignal(false);
 
   const source = () => view?.state.doc.toString() ?? "";
   const onChart = () => {
@@ -178,8 +185,10 @@ export default function PineEditor() {
   const lint = (v: EditorView): Diagnostic[] => {
     const engine = pineEngine();
     if (!engine) return [];
-    const r = engine.compilePine(v.state.doc.toString());
+    const doc = v.state.doc.toString();
+    const r = engine.compilePine(doc);
     setResult(r);
+    setUpgradable(isUpgradable(doc));
     if (r.ok) return [];
     const len = v.state.doc.length;
     return r.diagnostics.map((d) => {
@@ -235,6 +244,8 @@ export default function PineEditor() {
     setScriptId(d.scriptId);
     setName(d.name);
     setResult(undefined);
+    setUpgradable(isUpgradable(d.source));
+    setUpgraded(undefined);
     setRenaming(false);
     view?.setState(EditorState.create({ doc: d.source, extensions }));
     setDirty(d.dirty ?? false);
@@ -314,7 +325,7 @@ export default function PineEditor() {
     return s.id;
   };
 
-  const jumpTo = (d: PineDiagnostic) => {
+  const jumpTo = (d: Pick<PineDiagnostic, "from">) => {
     if (!view) return;
     const pos = Math.min(d.from, view.state.doc.length);
     view.dispatch({ selection: EditorSelection.cursor(pos), scrollIntoView: true });
@@ -406,6 +417,40 @@ export default function PineEditor() {
     } finally {
       setImporting(false);
     }
+  };
+
+  const showUpgraded = () => {
+    const engine = pineEngine();
+    if (engine) setUpgraded(engine.upgradePine(source()));
+  };
+
+  /** The upgrade result when it succeeded. */
+  const upgradedOk = () => {
+    const r = upgraded();
+    return r?.ok ? r : undefined;
+  };
+
+  const replaceWithUpgraded = () => {
+    const r = upgradedOk();
+    if (!view || !r) return;
+    if (
+      !confirm("Replace the editor contents with the upgraded v6 code? Undo restores it.")
+    )
+      return;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: r.source } });
+    setUpgraded(undefined);
+    view.focus();
+  };
+
+  /** `log.*()` messages of the chart indicators made from this script. */
+  const logs = () => {
+    const id = scriptId();
+    if (id === undefined) return [];
+    return mergeLogs(
+      chartIndicators()
+        .filter((i) => i.ref.kind === "script" && i.ref.scriptId === id)
+        .map((i) => indicatorLogs(i.uid)),
+    );
   };
 
   const errors = () => {
@@ -561,6 +606,29 @@ export default function PineEditor() {
         >
           Export
         </button>
+        <Show when={upgradable()}>
+          <button
+            type="button"
+            class="pe-btn"
+            aria-pressed={upgraded() !== undefined}
+            title="This script is Pine v4/v5; Candela upgrades it to v6 before running it"
+            onClick={() => (upgraded() ? setUpgraded(undefined) : showUpgraded())}
+          >
+            Show upgraded code
+          </button>
+        </Show>
+        <button
+          type="button"
+          class="pe-btn"
+          aria-pressed={consoleOpen()}
+          title="log.info / log.warning / log.error output of this script on the chart"
+          onClick={() => setConsoleOpen(!consoleOpen())}
+        >
+          Console
+          <Show when={logs().length}>
+            <span class="pe-count">{logs().length}</span>
+          </Show>
+        </button>
         <span class="pe-spacer" />
         <Show
           when={status()}
@@ -599,7 +667,92 @@ export default function PineEditor() {
           {onChart() ? "Update on chart" : "Add to chart"}
         </button>
       </div>
+      <Show when={upgraded()}>
+        {(r) => (
+          <div class="pe-upgrade" role="region" aria-label="Upgraded code">
+            <div class="pe-upgrade-head">
+              <Show
+                when={upgradedOk()}
+                fallback={
+                  <span class="pe-status error">The script cannot be upgraded</span>
+                }
+              >
+                {(ok) => (
+                  <span>
+                    {ok().changed
+                      ? `Upgraded from v${ok().fromVersion} to v6 · ${ok().changes.length} changes (read-only)`
+                      : "Already Pine v6"}
+                  </span>
+                )}
+              </Show>
+              <span class="pe-spacer" />
+              <Show when={r().ok}>
+                <button type="button" class="pe-btn" onClick={replaceWithUpgraded}>
+                  Replace editor contents
+                </button>
+              </Show>
+              <button type="button" class="pe-btn" onClick={() => setUpgraded(undefined)}>
+                Close
+              </button>
+            </div>
+            <div class="pe-upgrade-body">
+              <ul class="pe-changes">
+                <For
+                  each={(() => {
+                    const x = r();
+                    return x.ok ? x.changes : x.diagnostics;
+                  })()}
+                >
+                  {(c) => (
+                    <li>
+                      <button type="button" onClick={() => jumpTo(c)}>
+                        <span class="pe-line">{c.line}</span>
+                        {c.message}
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={upgradedOk()}>
+                {(ok) => <pre class="pe-upgraded">{ok().source}</pre>}
+              </Show>
+            </div>
+          </div>
+        )}
+      </Show>
       <div class="pe-code" ref={host} />
+      <Show when={consoleOpen()}>
+        <div class="pe-console" role="log" aria-label="Script console">
+          <Show
+            when={logs().length}
+            fallback={
+              <span class="pe-console-empty">
+                {scriptId() !== undefined
+                  ? "No messages. Add the script to the chart and call log.info() to print here."
+                  : "Save the script and add it to the chart to see its log.info() output."}
+              </span>
+            }
+          >
+            <For each={logs()}>
+              {(l) => (
+                <div class={`pe-log ${l.level}`}>
+                  <span class="pe-log-time">{logTime(l.time)}</span>
+                  <span class="pe-log-level">{l.level}</span>
+                  <span class="pe-log-msg">{l.message}</span>
+                  <button
+                    type="button"
+                    class="pe-log-line"
+                    title={`bar ${l.barIndex}${l.confirmed ? "" : " (live tick)"}`}
+                    onClick={() => jumpTo(l)}
+                  >
+                    line {l.line}
+                  </button>
+                </div>
+              )}
+            </For>
+          </Show>
+        </div>
+      </Show>
     </div>
   );
 }

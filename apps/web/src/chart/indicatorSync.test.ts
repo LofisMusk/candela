@@ -38,6 +38,9 @@ class FakeChart implements IndicatorTarget {
     this.live.get(id)!.visible = visible;
     return true;
   }
+  indicatorLogs(): null {
+    return null;
+  }
   indicators(): IndicatorState[] {
     return [...this.live].map(([id, l]) => ({
       id,
@@ -54,6 +57,7 @@ class FakeChart implements IndicatorTarget {
       visible: l.visible,
       inputValues: {},
       inputsSummary: "",
+      logCount: 0,
       error: null,
     }));
   }

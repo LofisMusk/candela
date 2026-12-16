@@ -206,3 +206,152 @@ button.pe-status:hover {
   flex: 1;
   min-height: 0;
 }
+
+.pe-count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-control);
+  background: var(--c-bg-hover);
+  color: var(--c-text-secondary);
+  font-size: 11px;
+  text-align: center;
+}
+
+.pe-btn[aria-pressed="true"] {
+  background: var(--c-bg-hover);
+}
+
+/* "Show upgraded code": change list + read-only v6 source above the editor. */
+.pe-upgrade {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 45%;
+  min-height: 0;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.pe-upgrade-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  color: var(--c-text-secondary);
+}
+
+.pe-upgrade-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.pe-changes {
+  flex: 0 0 280px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border-right: 1px solid var(--c-border);
+  list-style: none;
+}
+
+.pe-changes button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 10px;
+  border: 0;
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pe-changes button:hover {
+  background: var(--c-bg-hover);
+}
+
+.pe-line {
+  flex: none;
+  min-width: 28px;
+  color: var(--c-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pe-upgraded {
+  flex: 1;
+  margin: 0;
+  padding: 6px 10px;
+  overflow: auto;
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--c-text-primary);
+}
+
+/* log.* output of the script on the chart. */
+.pe-console {
+  flex: 0 0 120px;
+  overflow: auto;
+  padding: 4px 0;
+  border-top: 1px solid var(--c-border);
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+.pe-console-empty {
+  padding: 0 10px;
+  color: var(--c-text-secondary);
+}
+
+.pe-log {
+  display: flex;
+  gap: 10px;
+  padding: 0 10px;
+}
+
+.pe-log-time {
+  flex: none;
+  color: var(--c-text-secondary);
+}
+
+.pe-log-level {
+  flex: none;
+  width: 56px;
+  color: var(--c-text-secondary);
+  text-transform: uppercase;
+}
+
+.pe-log.warning .pe-log-level {
+  color: var(--c-text-primary);
+}
+
+.pe-log.error .pe-log-level {
+  color: var(--c-down);
+}
+
+.pe-log-msg {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pe-log-line {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--c-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pe-log-line:hover {
+  color: var(--c-accent);
+}

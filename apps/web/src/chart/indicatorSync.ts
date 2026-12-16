@@ -5,7 +5,7 @@
 import { inputsJson, validOverrides } from "../pine/inputs";
 import type { ChartIndicator, IndicatorRef } from "../pine/storage";
 import type { IndicatorView } from "../pine/store";
-import type { IndicatorState, PineDiagnostic } from "../pine/types";
+import type { IndicatorState, PineDiagnostic, PineLog } from "../pine/types";
 
 /** The part of CandelaChart this needs. */
 export interface IndicatorTarget {
@@ -17,6 +17,7 @@ export interface IndicatorTarget {
   setIndicatorInputs(id: number, inputsJson: string): boolean;
   setIndicatorVisible(id: number, visible: boolean): boolean;
   indicators(): IndicatorState[];
+  indicatorLogs(id: number): PineLog[] | null;
 }
 
 interface Applied {
@@ -144,6 +145,12 @@ export class IndicatorSync {
       else out[uid] = { state: states.find((s) => s.id === a.engineId) };
     }
     return out;
+  }
+
+  /** `log.*()` messages of the indicator `uid` (`[]` when it is not on the chart). */
+  logs(uid: string): PineLog[] {
+    const id = this.applied.get(uid)?.engineId;
+    return id === undefined ? [] : (this.chart.indicatorLogs(id) ?? []);
   }
 
   /** The uid of an engine id (status line hits). */

@@ -15,6 +15,8 @@ import type {
   BuiltinIndicator,
   IndicatorState,
   PineCompileResult,
+  PineLog,
+  PineUpgradeResult,
 } from "../pine/types";
 
 export interface CandelaChart extends DrawingApi {
@@ -24,6 +26,8 @@ export interface CandelaChart extends DrawingApi {
   setIndicatorInputs(id: number, inputsJson: string): boolean;
   setIndicatorVisible(id: number, visible: boolean): boolean;
   indicators(): IndicatorState[];
+  /** `log.*()` messages of an indicator, oldest first; `null` for an unknown id. */
+  indicatorLogs(id: number): PineLog[] | null;
   /** Status line hit (CSS px). */
   indicatorAt(x: number, y: number): number | undefined;
   /** CSS cursor for the pointer at (x, y). */
@@ -122,6 +126,7 @@ interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
   createChart: (canvas: HTMLCanvasElement) => Promise<CandelaChart>;
   compilePine: (source: string) => PineCompileResult;
+  upgradePine: (source: string) => PineUpgradeResult;
   listBuiltinIndicators: () => BuiltinIndicator[];
   builtinIndicatorSource: (id: string) => string | undefined;
   runStrategy: (
@@ -138,6 +143,8 @@ interface WasmModule {
 /** Pine functions that need no chart (editor diagnostics, the built-in library). */
 export interface PineEngine {
   compilePine(source: string): PineCompileResult;
+  /** The automatic v4/v5 → v6 upgrade that compilePine applies, as source. */
+  upgradePine(source: string): PineUpgradeResult;
   listBuiltinIndicators(): BuiltinIndicator[];
   builtinIndicatorSource(id: string): string | undefined;
   /** Backtest; throws only for malformed JSON or a bar array not a multiple of 6. */
@@ -182,6 +189,7 @@ export async function loadPine(): Promise<PineEngine> {
   const mod = await loadModule();
   return {
     compilePine: (source) => mod.compilePine(source),
+    upgradePine: (source) => mod.upgradePine(source),
     listBuiltinIndicators: () => mod.listBuiltinIndicators(),
     builtinIndicatorSource: (id) => mod.builtinIndicatorSource(id),
     runStrategy: (source, inputs, bars, ctx) =>
