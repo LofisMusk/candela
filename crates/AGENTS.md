@@ -174,6 +174,37 @@ canvas.addEventListener("click", e => {
 });
 ```
 
+### TypeScript contract: Pine drawing objects
+
+The chart draws the objects of every visible indicator itself (and shows label/table-cell tooltips on hover and tap), so hosts need nothing to see them. For listing or export (`src/api.rs`, unit-tested natively):
+
+```ts
+// CandelaChart
+indicatorDrawings(id: number): PineDrawings | null;   // after the last update; null = unknown id
+pineTooltipAt(x: number, y: number): string | undefined;   // CSS px; e.g. an accessible description
+```
+
+`PineDrawings` is the camelCase JSON of `candela_pine::drawing::Drawings`; full types in `apps/web/src/pine/types.ts`. Each list is in creation order; draw order back to front is linefills, boxes, lines, polylines, labels, tables. Colours are `"#RRGGBBAA"` or `null` (`na`, not drawn), `na` coordinates are `null`, x values are bar indices or UTC ms depending on `xloc`, and enum strings are the Pine constant values (`"bar_time"`, `"abovebar"`, `"triangleup"`, `"top_right"`).
+
+```ts
+interface PineDrawings { lines: PineLine[]; labels: PineLabel[]; boxes: PineBox[];
+  polylines: PinePolyline[]; linefills: PineLinefill[]; tables: PineTable[] }
+interface PineLine { id: number; x1: number | null; y1: number | null; x2: number | null; y2: number | null;
+  xloc: "bar_index" | "bar_time"; extend: "none" | "left" | "right" | "both"; color: string | null;
+  style: "solid" | "dotted" | "dashed" | "arrow_left" | "arrow_right" | "arrow_both"; width: number; forceOverlay: boolean }
+interface PineLabel { id: number; x: number | null; y: number | null; xloc: ...; yloc: "price" | "abovebar" | "belowbar";
+  style: PineLabelStyle; color: string | null; text: PineTextStyle; tooltip: string; forceOverlay: boolean }
+interface PineTextStyle { text: string; color: string | null; size: "auto" | "tiny" | "small" | "normal" | "large" | "huge";
+  halign: "left" | "center" | "right"; valign: "top" | "center" | "bottom"; wrap: "none" | "auto";
+  font: "default" | "monospace"; format: { bold: boolean; italic: boolean } }
+// PineBox { left, top, right, bottom, xloc, extend, borderColor, borderWidth, borderStyle, bgcolor, text, forceOverlay }
+// PinePolyline { points: { x, y }[], curved, closed, xloc, lineColor, fillColor, lineStyle, lineWidth, forceOverlay }
+// PineLinefill { line1, line2, color }   (line ids)
+// PineTable { position, columns, rows, bgcolor, frameColor, frameWidth, borderColor, borderWidth,
+//             cells: { column, row, text, width, height, bgcolor, tooltip }[],   // width/height: % of the pane, 0 = fit
+//             merges: { startColumn, startRow, endColumn, endRow }[], forceOverlay }
+```
+
 ### TypeScript contract: drawings
 
 Bindings in `src/drawings.rs` (JSON conversions unit-tested natively). Coordinates are CSS pixels, times UTC milliseconds, colours `"#RRGGBBAA"`. One drawing is one self-contained JSON object; store it as-is (localStorage now; a later server endpoint can keep it as an opaque JSON column keyed by user, symbol and `id`). Drawings belong to a **symbol**: call `setDrawings` with that symbol's list after switching symbols (timeframe changes keep them).
