@@ -6,7 +6,6 @@ Every built-in variable, constant, function and keyword of the public Pine Scrip
 |---|---|
 | done | Implemented before M3.5. |
 | this PR | Added by the M3.5 built-in gaps work (`pine/builtins-upgrade`). |
-| drawings | M3.5 drawing objects session: `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point`. |
 | wave 2 | Pine compatibility wave 2: `request.security*`, `ticker.*`, libraries (`import`/`export`), realtime rollback of `varip`/`barstate` on the live server feed. |
 | follow-up | Not owned by a session yet. |
 | no data | Not possible: Candela has no data source for it (fundamentals, economic and alternative data). Variables are `na`; functions are a compile error that says so. |
@@ -30,7 +29,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `and`, `or`, `not` | done | numbers are not conditions in v6; upgraded v4/v5 code gets `bool()` |
 | `const`, `input`, `simple`, `series` | done |  |
 | `int`, `float`, `bool`, `color`, `string` and their casts | done |  |
-| `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point` types | drawings |  |
+| `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point` types | done | `max_*_count` limits with oldest-first deletion; see [pine.md](pine.md#drawing-objects) |
 | `array<T>`, `matrix<T>`, `map<K, V>`, `T[]` | done | element types may be user-defined types and other collections; see [pine.md](pine.md#collections-types-methods-and-enums) |
 | `type`, `method`, `enum` | done | methods and functions can be overloaded |
 | `na`, `true`, `false`, `#RRGGBB[AA]` | done |  |
@@ -768,114 +767,117 @@ Anything not done is a compile error that names the missing feature, at its loca
 
 ## Drawing objects
 
+Semantics, rendering and the differences from TradingView (one font, integer text sizes, auto-scale) are in [pine.md](pine.md#drawing-objects).
+
 | Name | Kind | Status |
 |---|---|---|
-| `line.new` | function | drawings |
-| `line.copy` | function | drawings |
-| `line.delete` | function | drawings |
-| `line.get_price` | function | drawings |
-| `line.get_x1` | function | drawings |
-| `line.get_x2` | function | drawings |
-| `line.get_y1` | function | drawings |
-| `line.get_y2` | function | drawings |
-| `line.set_color` | function | drawings |
-| `line.set_extend` | function | drawings |
-| `line.set_first_point` | function | drawings |
-| `line.set_second_point` | function | drawings |
-| `line.set_style` | function | drawings |
-| `line.set_width` | function | drawings |
-| `line.set_x1` | function | drawings |
-| `line.set_x2` | function | drawings |
-| `line.set_xloc` | function | drawings |
-| `line.set_xy1` | function | drawings |
-| `line.set_xy2` | function | drawings |
-| `line.set_y1` | function | drawings |
-| `line.set_y2` | function | drawings |
-| `label.new` | function | drawings |
-| `label.copy` | function | drawings |
-| `label.delete` | function | drawings |
-| `label.get_text` | function | drawings |
-| `label.get_x` | function | drawings |
-| `label.get_y` | function | drawings |
-| `label.set_color` | function | drawings |
-| `label.set_point` | function | drawings |
-| `label.set_size` | function | drawings |
-| `label.set_style` | function | drawings |
-| `label.set_text` | function | drawings |
-| `label.set_text_font_family` | function | drawings |
-| `label.set_text_formatting` | function | drawings |
-| `label.set_textalign` | function | drawings |
-| `label.set_textcolor` | function | drawings |
-| `label.set_tooltip` | function | drawings |
-| `label.set_x` | function | drawings |
-| `label.set_xloc` | function | drawings |
-| `label.set_xy` | function | drawings |
-| `label.set_y` | function | drawings |
-| `label.set_yloc` | function | drawings |
-| `box.new` | function | drawings |
-| `box.copy` | function | drawings |
-| `box.delete` | function | drawings |
-| `box.get_bottom` | function | drawings |
-| `box.get_left` | function | drawings |
-| `box.get_right` | function | drawings |
-| `box.get_top` | function | drawings |
-| `box.set_bgcolor` | function | drawings |
-| `box.set_border_color` | function | drawings |
-| `box.set_border_style` | function | drawings |
-| `box.set_border_width` | function | drawings |
-| `box.set_bottom` | function | drawings |
-| `box.set_bottom_right_point` | function | drawings |
-| `box.set_extend` | function | drawings |
-| `box.set_left` | function | drawings |
-| `box.set_lefttop` | function | drawings |
-| `box.set_right` | function | drawings |
-| `box.set_rightbottom` | function | drawings |
-| `box.set_text` | function | drawings |
-| `box.set_text_color` | function | drawings |
-| `box.set_text_font_family` | function | drawings |
-| `box.set_text_formatting` | function | drawings |
-| `box.set_text_halign` | function | drawings |
-| `box.set_text_size` | function | drawings |
-| `box.set_text_valign` | function | drawings |
-| `box.set_text_wrap` | function | drawings |
-| `box.set_top` | function | drawings |
-| `box.set_top_left_point` | function | drawings |
-| `box.set_xloc` | function | drawings |
-| `table.new` | function | drawings |
-| `table.cell` | function | drawings |
-| `table.cell_set_bgcolor` | function | drawings |
-| `table.cell_set_height` | function | drawings |
-| `table.cell_set_text` | function | drawings |
-| `table.cell_set_text_color` | function | drawings |
-| `table.cell_set_text_font_family` | function | drawings |
-| `table.cell_set_text_formatting` | function | drawings |
-| `table.cell_set_text_halign` | function | drawings |
-| `table.cell_set_text_size` | function | drawings |
-| `table.cell_set_text_valign` | function | drawings |
-| `table.cell_set_tooltip` | function | drawings |
-| `table.cell_set_width` | function | drawings |
-| `table.clear` | function | drawings |
-| `table.delete` | function | drawings |
-| `table.merge_cells` | function | drawings |
-| `table.set_bgcolor` | function | drawings |
-| `table.set_border_color` | function | drawings |
-| `table.set_border_width` | function | drawings |
-| `table.set_frame_color` | function | drawings |
-| `table.set_frame_width` | function | drawings |
-| `table.set_position` | function | drawings |
-| `polyline.new` | function | drawings |
-| `polyline.delete` | function | drawings |
-| `linefill.new` | function | drawings |
-| `linefill.delete` | function | drawings |
-| `linefill.get_line1` | function | drawings |
-| `linefill.get_line2` | function | drawings |
-| `linefill.set_color` | function | drawings |
-| `chart.point.new` | function | drawings |
-| `chart.point.from_index` | function | drawings |
-| `chart.point.from_time` | function | drawings |
-| `chart.point.now` | function | drawings |
-| `chart.point.copy` | function | drawings |
-| `line.all`, `label.all`, `box.all`, `table.all`, `polyline.all`, `linefill.all`, `line.style_*`, `label.style_*`, `extend.*`, `xloc.*`, `yloc.*`, `font.family_*`, `text.align_*`, `text.wrap_*`, `text.format_*`, `position.*` | constants | drawings |
+| `line.new` | function | done |
+| `line.copy` | function | done |
+| `line.delete` | function | done |
+| `line.get_price` | function | done |
+| `line.get_x1` | function | done |
+| `line.get_x2` | function | done |
+| `line.get_y1` | function | done |
+| `line.get_y2` | function | done |
+| `line.set_color` | function | done |
+| `line.set_extend` | function | done |
+| `line.set_first_point` | function | done |
+| `line.set_second_point` | function | done |
+| `line.set_style` | function | done |
+| `line.set_width` | function | done |
+| `line.set_x1` | function | done |
+| `line.set_x2` | function | done |
+| `line.set_xloc` | function | done |
+| `line.set_xy1` | function | done |
+| `line.set_xy2` | function | done |
+| `line.set_y1` | function | done |
+| `line.set_y2` | function | done |
+| `label.new` | function | done |
+| `label.copy` | function | done |
+| `label.delete` | function | done |
+| `label.get_text` | function | done |
+| `label.get_x` | function | done |
+| `label.get_y` | function | done |
+| `label.set_color` | function | done |
+| `label.set_point` | function | done |
+| `label.set_size` | function | done |
+| `label.set_style` | function | done |
+| `label.set_text` | function | done |
+| `label.set_text_font_family` | function | done |
+| `label.set_text_formatting` | function | done |
+| `label.set_textalign` | function | done |
+| `label.set_textcolor` | function | done |
+| `label.set_tooltip` | function | done |
+| `label.set_x` | function | done |
+| `label.set_xloc` | function | done |
+| `label.set_xy` | function | done |
+| `label.set_y` | function | done |
+| `label.set_yloc` | function | done |
+| `box.new` | function | done |
+| `box.copy` | function | done |
+| `box.delete` | function | done |
+| `box.get_bottom` | function | done |
+| `box.get_left` | function | done |
+| `box.get_right` | function | done |
+| `box.get_top` | function | done |
+| `box.set_bgcolor` | function | done |
+| `box.set_border_color` | function | done |
+| `box.set_border_style` | function | done |
+| `box.set_border_width` | function | done |
+| `box.set_bottom` | function | done |
+| `box.set_bottom_right_point` | function | done |
+| `box.set_extend` | function | done |
+| `box.set_left` | function | done |
+| `box.set_lefttop` | function | done |
+| `box.set_right` | function | done |
+| `box.set_rightbottom` | function | done |
+| `box.set_text` | function | done |
+| `box.set_text_color` | function | done |
+| `box.set_text_font_family` | function | done |
+| `box.set_text_formatting` | function | done |
+| `box.set_text_halign` | function | done |
+| `box.set_text_size` | function | done |
+| `box.set_text_valign` | function | done |
+| `box.set_text_wrap` | function | done |
+| `box.set_top` | function | done |
+| `box.set_top_left_point` | function | done |
+| `box.set_xloc` | function | done |
+| `table.new` | function | done |
+| `table.cell` | function | done |
+| `table.cell_set_bgcolor` | function | done |
+| `table.cell_set_height` | function | done |
+| `table.cell_set_text` | function | done |
+| `table.cell_set_text_color` | function | done |
+| `table.cell_set_text_font_family` | function | done |
+| `table.cell_set_text_formatting` | function | done |
+| `table.cell_set_text_halign` | function | done |
+| `table.cell_set_text_size` | function | done |
+| `table.cell_set_text_valign` | function | done |
+| `table.cell_set_tooltip` | function | done |
+| `table.cell_set_width` | function | done |
+| `table.clear` | function | done |
+| `table.delete` | function | done |
+| `table.merge_cells` | function | done |
+| `table.set_bgcolor` | function | done |
+| `table.set_border_color` | function | done |
+| `table.set_border_width` | function | done |
+| `table.set_frame_color` | function | done |
+| `table.set_frame_width` | function | done |
+| `table.set_position` | function | done |
+| `polyline.new` | function | done |
+| `polyline.delete` | function | done |
+| `linefill.new` | function | done |
+| `linefill.delete` | function | done |
+| `linefill.get_line1` | function | done |
+| `linefill.get_line2` | function | done |
+| `linefill.set_color` | function | done |
+| `chart.point.new` | function | done |
+| `chart.point.from_index` | function | done |
+| `chart.point.from_time` | function | done |
+| `chart.point.now` | function | done |
+| `chart.point.copy` | function | done |
+| `line.all`, `label.all`, `box.all`, `table.all`, `polyline.all`, `linefill.all` | variables | done |
+| `line.style_*`, `label.style_*`, `extend.*`, `xloc.*`, `yloc.*`, `font.family_*`, `text.align_*`, `text.wrap_*`, `text.format_*`, `position.*` | constants | done |
 
 ## Collections
 
@@ -883,15 +885,15 @@ Anything not done is a compile error that names the missing feature, at its loca
 |---|---|---|
 | `array.new<type>` | function | done |
 | `array.new_bool` | function | done |
-| `array.new_box` | function | drawings |
+| `array.new_box` | function | done |
 | `array.new_color` | function | done |
 | `array.new_float` | function | done |
 | `array.new_int` | function | done |
-| `array.new_label` | function | drawings |
-| `array.new_line` | function | drawings |
-| `array.new_linefill` | function | drawings |
+| `array.new_label` | function | done |
+| `array.new_line` | function | done |
+| `array.new_linefill` | function | done |
 | `array.new_string` | function | done |
-| `array.new_table` | function | drawings |
+| `array.new_table` | function | done |
 | `array.from` | function | done |
 | `array.abs` | function | done |
 | `array.avg` | function | done |

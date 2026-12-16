@@ -1,0 +1,37 @@
+[
+  {
+    "column": 10,
+    "line": 3,
+    "message": "Cannot assign a value of type 'const int' to variable 'l' declared as 'line'"
+  },
+  {
+    "column": 1,
+    "line": 4,
+    "message": "No overload of 'label.new' accepts the arguments (const int)"
+  },
+  {
+    "column": 18,
+    "line": 5,
+    "message": "Cannot call 'polyline.new' with argument 'points'='array.from(1, 2)'. An argument of 'array<int>' type was used but a 'series array<chart.point>' is expected"
+  },
+  {
+    "column": 7,
+    "line": 7,
+    "message": "'chart.point' has no field 'foo'; use index, time or price"
+  },
+  {
+    "column": 3,
+    "line": 9,
+    "message": "Could not find method 'nosuch' for a value of type 'line'"
+  },
+  {
+    "column": 5,
+    "line": 10,
+    "message": "No overload of 'box.new' accepts the arguments (const int, const int, const int, const string)"
+  },
+  {
+    "column": 1,
+    "line": 11,
+    "message": "Only fields of user-defined types can be assigned; 'p' has type 'chart.point'"
+  }
+]

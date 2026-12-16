@@ -1,0 +1,141 @@
+{
+  "plots": [
+    {"title":"","values":[100.7,100.85,99.96,99.23,100.51,99.59,98.99,97.76,98.23,97.9,97.2,98.1,98.98,99.53,99.85,98.22,98.5,98.39,100.25,98.41,99.48,100.35,99.07,98.12,97.96,99.16,97.76,98.81,99.58,98.19,97.78,96.75,97.98,98.34,98.04,97.94,99.18,99.9,98.2,98.88,99.82,98.32,100.03,101.48,99.62,98.14,98.74,97.84,99.63,100.76,100.33,101.13,102.62,102.33,100.94,102.45,103.44,101.58,100.17,101.62,101.31,101.67,100.48,100.07,98.21,98.01,96.46,95.68,95.21,96.13,94.22,95.6,94.8,95.52,96.73,95.1,93.25,91.47,91.15,90.44]}
+  ],
+  "drawings": {
+    "boxes": [],
+    "labels": [],
+    "linefills": [],
+    "lines": [],
+    "polylines": [],
+    "tables": [
+      {
+        "bgcolor": "#363A45CC",
+        "borderColor": "#787B86FF",
+        "borderWidth": 1,
+        "cells": [
+          {
+            "bgcolor": null,
+            "column": 0,
+            "height": 0.0,
+            "row": 0,
+            "text": {
+              "color": "#FFFFFFFF",
+              "font": "default",
+              "format": {
+                "bold": false,
+                "italic": false
+              },
+              "halign": "center",
+              "size": "normal",
+              "text": "Close",
+              "valign": "center",
+              "wrap": "none"
+            },
+            "tooltip": "",
+            "width": 0.0
+          },
+          {
+            "bgcolor": null,
+            "column": 1,
+            "height": 0.0,
+            "row": 0,
+            "text": {
+              "color": "#FF5252FF",
+              "font": "default",
+              "format": {
+                "bold": false,
+                "italic": false
+              },
+              "halign": "center",
+              "size": "large",
+              "text": "90.44",
+              "valign": "center",
+              "wrap": "none"
+            },
+            "tooltip": "",
+            "width": 0.0
+          },
+          {
+            "bgcolor": null,
+            "column": 0,
+            "height": 0.0,
+            "row": 1,
+            "text": {
+              "color": "#363A45FF",
+              "font": "default",
+              "format": {
+                "bold": false,
+                "italic": false
+              },
+              "halign": "left",
+              "size": "normal",
+              "text": "Bars",
+              "valign": "center",
+              "wrap": "none"
+            },
+            "tooltip": "",
+            "width": 0.0
+          },
+          {
+            "bgcolor": null,
+            "column": 1,
+            "height": 0.0,
+            "row": 1,
+            "text": {
+              "color": "#363A45FF",
+              "font": "default",
+              "format": {
+                "bold": false,
+                "italic": false
+              },
+              "halign": "center",
+              "size": "normal",
+              "text": "79",
+              "valign": "center",
+              "wrap": "none"
+            },
+            "tooltip": "bar index",
+            "width": 0.0
+          },
+          {
+            "bgcolor": "#2196F3FF",
+            "column": 0,
+            "height": 0.0,
+            "row": 2,
+            "text": {
+              "color": "#FFEB3BFF",
+              "font": "monospace",
+              "format": {
+                "bold": false,
+                "italic": false
+              },
+              "halign": "center",
+              "size": "normal",
+              "text": "merged",
+              "valign": "center",
+              "wrap": "none"
+            },
+            "tooltip": "",
+            "width": 20.0
+          }
+        ],
+        "columns": 3,
+        "forceOverlay": false,
+        "frameColor": "#787B86FF",
+        "frameWidth": 1,
+        "id": 1,
+        "merges": [
+          {
+            "endColumn": 2,
+            "endRow": 2,
+            "startColumn": 0,
+            "startRow": 2
+          }
+        ],
+        "position": "bottom_center",
+        "rows": 3
+      }
+    ]
+  }
+}

@@ -16,6 +16,7 @@ use crate::alert::{AlertConditionInfo, AlertFreq};
 use crate::ast::{self, BinaryOp, ExprKind, StmtKind, UnaryOp};
 use crate::builtins::{BVar, Builtin, Impl, PSpec, RPat, TPat, VarImpl, registry};
 use crate::collections::ops;
+use crate::drawing::{self, ObjKind};
 use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt, UdtInfo};
 use crate::output::{InputInfo, InputKind, OutputKind, PlotInfo, Prop, ScriptInfo};
 use crate::span::Diagnostic;
@@ -253,6 +254,16 @@ fn tpat_name(p: TPat) -> &'static str {
         TPat::Color => "color",
         TPat::Plot => "plot",
         TPat::Hline => "hline",
+        TPat::Obj(k) => k.name(),
+        TPat::ObjArray(k) => match k {
+            ObjKind::Line => "array<line>",
+            ObjKind::Label => "array<label>",
+            ObjKind::Box => "array<box>",
+            ObjKind::Table => "array<table>",
+            ObjKind::Polyline => "array<polyline>",
+            ObjKind::Linefill => "array<linefill>",
+            ObjKind::ChartPoint => "array<chart.point>",
+        },
         TPat::T | TPat::Any => "any",
     }
 }
@@ -266,6 +277,8 @@ fn tpat_ty(p: TPat, t: &Option<Ty>) -> Ty {
         TPat::Color => Ty::Color,
         TPat::Plot => Ty::Plot,
         TPat::Hline => Ty::Hline,
+        TPat::Obj(k) => Ty::Obj(k),
+        TPat::ObjArray(k) => Ty::Array(Box::new(Ty::Obj(k))),
         TPat::T => t.clone().unwrap_or(Ty::Float),
         TPat::Any => Ty::Na,
     }
@@ -1279,6 +1292,27 @@ impl<'a> Checker<'a> {
         None
     }
 
+    /// `p.index`, `p.time`, `p.price` on a `chart.point` (`b` is the lowered point).
+    pub(super) fn point_field(&mut self, b: Expr, bq: QType, field: &ast::Ident) -> Option<Typed> {
+        let Some((f, ty)) = drawing::point_field(&field.name) else {
+            let msg = format!(
+                "'chart.point' has no field '{}'; use index, time or price",
+                field.name
+            );
+            self.err(field.span, msg);
+            return None;
+        };
+        Some((
+            Expr::Call {
+                f,
+                name: "chart.point",
+                args: vec![b],
+                span: field.span,
+            },
+            QType::new(bq.qual, ty),
+        ))
+    }
+
     fn builtin_var(&mut self, v: &BVar) -> Typed {
         let e = match &v.imp {
             VarImpl::Lit(x) => Expr::Lit(x.clone()),
@@ -1287,6 +1321,12 @@ impl<'a> Checker<'a> {
             VarImpl::Strat(v) => Expr::StratVar(*v),
             VarImpl::Spec(kind) => Expr::Spec {
                 kind: *kind,
+                args: Vec::new(),
+                span: Span::default(),
+            },
+            VarImpl::Draw(name, f) => Expr::Draw {
+                f: *f,
+                name,
                 args: Vec::new(),
                 span: Span::default(),
             },
@@ -1573,6 +1613,15 @@ impl<'a> Checker<'a> {
             Impl::Spec(kind) => Some((
                 Expr::Spec {
                     kind,
+                    args: exprs,
+                    span,
+                },
+                ret,
+            )),
+            Impl::Draw(f) => Some((
+                Expr::Draw {
+                    f,
+                    name: sig.name,
                     args: exprs,
                     span,
                 },

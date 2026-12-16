@@ -17,6 +17,7 @@ import type {
   PineCompileResult,
   PineLog,
   PineUpgradeResult,
+  PineDrawings,
 } from "../pine/types";
 
 export interface CandelaChart extends DrawingApi {
@@ -28,6 +29,10 @@ export interface CandelaChart extends DrawingApi {
   indicators(): IndicatorState[];
   /** `log.*()` messages of an indicator, oldest first; `null` for an unknown id. */
   indicatorLogs(id: number): PineLog[] | null;
+  /** Pine drawing objects after the indicator's last update; null for an unknown id. */
+  indicatorDrawings(id: number): PineDrawings | null;
+  /** Tooltip of the Pine label or table cell at (x, y) (CSS px); the chart shows it itself. */
+  pineTooltipAt(x: number, y: number): string | undefined;
   /** Status line hit (CSS px). */
   indicatorAt(x: number, y: number): number | undefined;
   /** CSS cursor for the pointer at (x, y). */

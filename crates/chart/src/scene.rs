@@ -82,6 +82,8 @@ pub struct TextPrim {
     pub color: Color,
     /// Alignment relative to `x`.
     pub align: TextAlign,
+    /// Glyphs outside `[x0, y0, x1, y1]` are cut off; `None` = the whole target.
+    pub clip: Option<[f32; 4]>,
 }
 
 /// One drawing layer: its rectangles are drawn first, then its triangles, then its text.
@@ -234,6 +236,7 @@ impl Painter {
             size: (size * self.s) as f32,
             color: c,
             align,
+            clip: None,
         });
     }
 }
@@ -326,6 +329,8 @@ impl Chart {
 
         // Indicator plots, fills and shapes.
         self.draw_indicators(&p, &mut indicators);
+        // Pine drawing objects (lines, labels, boxes, tables, ...) above the plots.
+        self.draw_pine_objects(&p, &mut indicators);
         // Strategy trade markers on top of the indicators.
         self.draw_trade_markers(&p, &mut indicators);
 
@@ -520,6 +525,9 @@ impl Chart {
                 );
             }
         }
+
+        // Tooltip of a hovered or tapped Pine label / table cell.
+        self.draw_pine_tooltip(&p, &mut cross);
 
         Scene {
             width: full.w.max(0.0) as u32,

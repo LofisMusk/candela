@@ -241,6 +241,20 @@ impl CandelaChart {
         to_js(&crate::api::indicator_logs(&self.chart, id))
     }
 
+    /// The Pine drawing objects of an indicator after its last update (`PineDrawings`,
+    /// `null` for an unknown id). The chart draws them itself; this is for listing/export.
+    #[wasm_bindgen(js_name = indicatorDrawings)]
+    pub fn indicator_drawings(&self, id: u32) -> JsValue {
+        to_js(&crate::api::indicator_drawings(&self.chart, id))
+    }
+
+    /// Tooltip of the Pine label or table cell at (x, y) (CSS px), if any. The chart shows
+    /// it itself on hover and tap; hosts can use this for an accessible description.
+    #[wasm_bindgen(js_name = pineTooltipAt)]
+    pub fn pine_tooltip_at(&self, x: f64, y: f64) -> Option<String> {
+        self.chart.pine_tooltip_at(x, y)
+    }
+
     /// The indicator whose status line is at (x, y), e.g. to open its menu on click.
     #[wasm_bindgen(js_name = indicatorAt)]
     pub fn indicator_at(&self, x: f64, y: f64) -> Option<u32> {

@@ -315,6 +315,9 @@ impl<'a> Checker<'a> {
             ));
         }
         let (obj, oq) = self.expr(base)?;
+        if oq.ty == Ty::Obj(crate::drawing::ObjKind::ChartPoint) {
+            return self.point_field(obj, oq, field);
+        }
         let Some((_, udt)) = self.udt_of(&oq.ty) else {
             let msg = if oq.ty == Ty::Na {
                 "Cannot access a field of 'na'".to_owned()

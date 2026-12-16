@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+use crate::drawing::{self, DrawFn, ObjKind};
 use crate::output::{InputKind, OutputKind};
 use crate::state::StateKind as S;
 use crate::stdlib as f;
@@ -48,6 +49,8 @@ pub(crate) enum Impl {
     Alert,
     /// `alertcondition()`.
     AlertCondition,
+    /// A drawing-object function (`line.new`, `label.set_text`, …).
+    Draw(DrawFn),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +62,10 @@ pub(crate) enum TPat {
     Color,
     Plot,
     Hline,
+    /// A drawing object type or `chart.point`.
+    Obj(ObjKind),
+    /// `array<line>`, `array<chart.point>`, ...
+    ObjArray(ObjKind),
     T,
     Any,
 }
@@ -174,6 +181,8 @@ pub(crate) enum VarImpl {
     Strat(StratVar),
     /// Evaluated by the runtime with the host context (`src/hostfns.rs`).
     Spec(Spec),
+    /// Reads the drawing objects (`line.all`, ...).
+    Draw(&'static str, DrawFn),
 }
 
 #[derive(Clone, Debug)]
@@ -210,7 +219,20 @@ fn parse_ty(word: &str) -> TPat {
         "hline" => TPat::Hline,
         "T" => TPat::T,
         "any" => TPat::Any,
-        _ => unreachable!("bad registry type {word}"),
+        _ => {
+            let (inner, array) = match word
+                .strip_prefix("array<")
+                .and_then(|w| w.strip_suffix('>'))
+            {
+                Some(inner) => (inner, true),
+                None => (word, false),
+            };
+            match ObjKind::from_name(inner) {
+                Some(k) if array => TPat::ObjArray(k),
+                Some(k) => TPat::Obj(k),
+                None => unreachable!("bad registry type {word}"),
+            }
+        }
     }
 }
 
@@ -1103,6 +1125,7 @@ fn build() -> Registry {
         ),
     ];
     rows.extend(crate::builtins_ext::rows());
+    rows.extend(drawing::rows());
     let mut fns: HashMap<&'static str, Vec<Builtin>> = HashMap::new();
     for (name, params, ret, imp) in rows {
         let (params, variadic) = parse_params(params);
@@ -1427,6 +1450,18 @@ fn build() -> Registry {
             lit(full, Value::str(n));
         }
     }
+    for (name, v) in drawing::constants() {
+        lit(name, v);
+    }
+    for (name, kind, f) in drawing::all_vars() {
+        vars.insert(
+            name,
+            BVar {
+                qt: QType::new(Qual::Series, Ty::Array(Box::new(Ty::Obj(kind)))),
+                imp: VarImpl::Draw(name, f),
+            },
+        );
+    }
     let extra_namespaces = crate::builtins_ext::extend_vars(&mut vars);
     let mut registry = Registry {
         fns,
@@ -1458,6 +1493,7 @@ fn build() -> Registry {
         ],
     };
     registry.namespaces.extend(extra_namespaces);
+    registry.namespaces.extend(drawing::NAMESPACES);
     registry
 }
 

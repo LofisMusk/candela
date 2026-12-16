@@ -43,6 +43,25 @@ const HOUR: i64 = 3_600_000;
 const LIVE_INTERVAL: Duration = Duration::from_secs(1);
 /// Built-in indicators added at start-up.
 const INDICATORS: [&str; 5] = ["bb", "ema", "rsi", "macd", "volume"];
+/// Our own script showing Pine drawing objects: pivot labels (hover for a tooltip), a
+/// box that moves with every bar and a table.
+const OBJECTS_DEMO: &str = r##"//@version=6
+indicator("Pine objects", overlay = true, max_labels_count = 100)
+ph = ta.pivothigh(high, 5, 5)
+pl = ta.pivotlow(low, 5, 5)
+if not na(ph)
+    label.new(bar_index - 5, ph, str.tostring(ph, "#.##"), color = #F23645, textcolor = #FFFFFF, size = size.small, tooltip = "Pivot high")
+if not na(pl)
+    label.new(bar_index - 5, pl, str.tostring(pl, "#.##"), style = label.style_label_up, color = #089981, textcolor = #FFFFFF, size = size.small, tooltip = "Pivot low")
+var rng = box.new(bar_index, high, bar_index, low, border_color = #2962FF, bgcolor = #2962FF1A, text = "30-bar range", text_size = size.small, text_color = #2962FF, text_halign = text.align_right, text_valign = text.align_top)
+box.set_lefttop(rng, bar_index - 30, ta.highest(high, 30))
+box.set_rightbottom(rng, bar_index, ta.lowest(low, 30))
+var t = table.new(position.bottom_right, 2, 2, bgcolor = #1E222DCC, border_width = 1, border_color = #434651)
+table.cell(t, 0, 0, "Close", text_color = #B2B5BE)
+table.cell(t, 1, 0, str.tostring(close, "#.##"), text_color = close >= open ? #089981 : #F23645)
+table.cell(t, 0, 1, "RSI 14", text_color = #B2B5BE)
+table.cell(t, 1, 1, str.tostring(ta.rsi(close, 14), "#.0"), text_color = #D1D4DC, tooltip = "Relative strength index")
+"##;
 /// Older bars generated per history request, and the total available.
 const HISTORY_PAGE: usize = 1000;
 const HISTORY_LIMIT: usize = 20_000;
@@ -451,6 +470,9 @@ impl ApplicationHandler for App {
             if let Err(errors) = chart.add_indicator(script.source, BTreeMap::new()) {
                 eprintln!("{id}: {errors:?}");
             }
+        }
+        if let Err(errors) = chart.add_indicator(OBJECTS_DEMO, BTreeMap::new()) {
+            eprintln!("objects demo: {errors:?}");
         }
         chart.set_tick_size(Some(0.01));
         chart.set_trade_markers(demo_markers(chart.bars()));

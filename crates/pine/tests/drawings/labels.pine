@@ -1,0 +1,20 @@
+//@version=6
+// Labels: the "delete the previous one" pattern through history (lbl[1]),
+// chart.point positions, xloc.bar_time, yloc, styles, tooltips, text setters.
+indicator("Labels", overlay = true)
+lbl = label.new(bar_index, high, str.tostring(close, "#.00"), style = label.style_label_down, textcolor = color.white, size = size.small)
+label.delete(lbl[1])
+var label first = label.new(chart.point.from_index(0, low), "first", yloc = yloc.belowbar, style = label.style_label_up, tooltip = "the first bar")
+p = chart.point.now(low)
+var label t = label.new(p, "time", xloc = xloc.bar_time, style = label.style_circle, color = color.orange)
+t.set_point(p)
+t.set_text("time " + str.tostring(p.index))
+if bar_index == 40
+    c = label.copy(first)
+    c.set_xy(bar_index, p.price)
+    label.set_style(c, label.style_text_outline)
+    label.set_text_formatting(c, text.format_bold + text.format_italic)
+    label.set_textalign(c, text.align_left)
+plot(label.get_x(lbl), "x")
+plot(label.get_y(first), "first y")
+plot(p.time, "point time")

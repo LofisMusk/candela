@@ -1,0 +1,56 @@
+{
+  "plots": [
+    {"title":"price at bar","values":[100.0,100.85,99.96,99.23,100.51,99.59,98.99,97.76,98.23,97.9,97.2,98.1,98.98,99.53,99.85,98.22,98.5,98.39,100.25,98.41,99.48,100.35,99.07,98.12,97.96,99.16,97.76,98.81,99.58,98.19,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},
+    {"title":"x2","values":[0.0,1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0,10.0,11.0,12.0,13.0,14.0,15.0,16.0,17.0,18.0,19.0,20.0,21.0,22.0,23.0,24.0,25.0,26.0,27.0,28.0,29.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},
+    {"title":"y1","values":[100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,100.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},
+    {"title":"na handle","values":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}
+  ],
+  "drawings": {
+    "boxes": [],
+    "labels": [],
+    "linefills": [],
+    "lines": [
+      {
+        "color": "#4CAF5080",
+        "extend": "right",
+        "forceOverlay": false,
+        "id": 7,
+        "style": "dashed",
+        "width": 3,
+        "x1": 48,
+        "x2": 55,
+        "xloc": "bar_index",
+        "y1": 101.87,
+        "y2": 101.87
+      },
+      {
+        "color": "#4CAF5080",
+        "extend": "right",
+        "forceOverlay": false,
+        "id": 8,
+        "style": "dashed",
+        "width": 1,
+        "x1": 70,
+        "x2": 75,
+        "xloc": "bar_index",
+        "y1": 93.45,
+        "y2": 96.57
+      },
+      {
+        "color": "#4CAF5080",
+        "extend": "right",
+        "forceOverlay": false,
+        "id": 9,
+        "style": "dashed",
+        "width": 3,
+        "x1": 68,
+        "x2": 75,
+        "xloc": "bar_index",
+        "y1": 96.57,
+        "y2": 96.57
+      }
+    ],
+    "polylines": [],
+    "tables": []
+  }
+}

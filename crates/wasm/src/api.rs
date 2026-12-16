@@ -403,6 +403,17 @@ pub fn indicators(chart: &Chart) -> Value {
     )
 }
 
+/// `chart.indicatorDrawings(id)`: the Pine drawing objects (`line`, `label`, `box`,
+/// `table`, `polyline`, `linefill`) that exist after the indicator's last update, as the
+/// camelCase JSON of `candela_pine::drawing::Drawings`; `null` for an unknown id. The chart
+/// draws them itself; this is for hosts that list or export them.
+pub fn indicator_drawings(chart: &Chart, id: u32) -> Value {
+    chart
+        .indicator(candela_chart::IndicatorId(id))
+        .and_then(|ind| serde_json::to_value(ind.drawings()).ok())
+        .unwrap_or(Value::Null)
+}
+
 /// Parses `setScriptContext` JSON: `SymInfo` fields in camelCase (all optional) plus
 /// `timeframe`. Returns the context and the timeframe string.
 pub fn script_context(json: &str) -> Result<(SymInfo, String), String> {
@@ -674,6 +685,42 @@ mod tests {
         assert!(!e["message"].as_str().unwrap().is_empty());
         assert_eq!(e["barIndex"], 5);
         assert_eq!(e["line"], 4);
+    }
+
+    #[test]
+    fn indicator_drawings_json() {
+        let mut chart = Chart::new(800.0, 600.0, 1.0);
+        chart.set_bars(
+            (0..50)
+                .map(|i| Bar {
+                    time: i * 60_000,
+                    open: 10.0,
+                    high: 11.0,
+                    low: 9.0,
+                    close: 10.0,
+                    volume: 1.0,
+                })
+                .collect(),
+        );
+        let src = "//@version=6\nindicator(\"d\", overlay = true)\nif bar_index == 49\n    line.new(bar_index - 5, low, bar_index, high, color = #FF000080, extend = extend.right)\n    label.new(bar_index, high, \"hi\", yloc = yloc.abovebar, tooltip = \"tip\")\n    t = table.new(position.bottom_left, 1, 1)\n    table.cell(t, 0, 0, \"c\")\n";
+        let r = add_indicator(&mut chart, src, "").unwrap();
+        let id = r["id"].as_u64().unwrap() as u32;
+        let d = indicator_drawings(&chart, id);
+        let line = &d["lines"][0];
+        assert_eq!(line["x1"], 44);
+        assert_eq!(line["y2"], 11.0);
+        assert_eq!(line["color"], "#FF000080");
+        assert_eq!(line["extend"], "right");
+        assert_eq!(line["xloc"], "bar_index");
+        let label = &d["labels"][0];
+        assert_eq!(label["yloc"], "abovebar");
+        assert_eq!(label["style"], "label_down");
+        assert_eq!(label["text"]["text"], "hi");
+        assert_eq!(label["tooltip"], "tip");
+        assert_eq!(d["tables"][0]["position"], "bottom_left");
+        assert_eq!(d["tables"][0]["cells"][0]["text"]["text"], "c");
+        assert_eq!(d["boxes"], json!([]));
+        assert!(indicator_drawings(&chart, 999).is_null());
     }
 
     #[test]

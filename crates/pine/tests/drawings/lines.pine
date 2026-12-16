@@ -1,0 +1,18 @@
+//@version=6
+// Lines: var persistence, method syntax, setters/getters, GC of the oldest
+// line (max_lines_count = 3 also deletes the var line once 3 newer exist).
+indicator("Lines", overlay = true, max_lines_count = 3)
+var line keep = line.new(0, open, 1, close, color = color.red, width = 2)
+keep.set_x2(bar_index)
+keep.set_y2(close)
+line.set_style(keep, line.style_arrow_right)
+if bar_index % 20 == 10
+    l = line.new(bar_index, low, bar_index + 5, high, extend = extend.right, style = line.style_dashed)
+    l.set_color(color.new(color.green, 50))
+    c = line.copy(l)
+    c.set_xy1(bar_index - 2, high)
+    line.set_width(c, 3)
+plot(line.get_price(keep, bar_index), "price at bar")
+plot(keep.get_x2(), "x2")
+plot(line.get_y1(keep), "y1")
+plot(na(keep) ? 1 : 0, "na handle")
