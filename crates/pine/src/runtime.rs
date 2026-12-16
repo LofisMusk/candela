@@ -25,7 +25,9 @@ use crate::alert::{AlertEvent, AlertFreq, AlertPlaceholders, AlertPlotValue};
 use crate::ast::BinaryOp;
 use crate::builtins::{BarVar, HostVar, Spec};
 use crate::check::Program;
-use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, Stmt};
+use crate::collections::exec::exec as coll_exec;
+use crate::collections::{Heap, Obj, Udt};
+use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt};
 use crate::output::{
     ChartContext, HostContext, InputKind, Limits, LogEvent, OutputKind, PlotInfo, PlotPoint, Prop,
     RuntimeError, ScriptInfo, ScriptOutput,
@@ -116,6 +118,8 @@ pub struct Runtime {
     /// `alert()` call instances (see [`Vm::call_path`]) with
     /// `freq_once_per_bar` that already fired on the bar at `fired_time`.
     fired: Vec<Vec<u32>>,
+    /// Arrays, matrices, maps and objects as of the last confirmed bar.
+    heap: Heap,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -162,6 +166,7 @@ impl Runtime {
             strategy,
             fired_time: None,
             fired: Vec::new(),
+            heap: Heap::default(),
         }
     }
 
@@ -374,8 +379,16 @@ impl Runtime {
             strategy,
             fired_time,
             fired,
+            heap,
             ..
         } = self;
+        // Like the broker: an unconfirmed update works on a copy of the heap.
+        let mut preview_heap: Option<Heap> = None;
+        let vm_heap: &mut Heap = if confirmed {
+            &mut *heap
+        } else {
+            preview_heap.insert(heap.clone())
+        };
         if *fired_time != Some(bar.time) {
             fired.clear();
             *fired_time = Some(bar.time);
@@ -436,6 +449,7 @@ impl Runtime {
             call_path: Vec::new(),
             alerts: Vec::new(),
             conds: vec![false; prog.info.alert_conditions.len()],
+            heap: vm_heap,
         };
         main.epoch = *epoch;
         let res = vm.block(main, None, &prog.main.body);
@@ -472,6 +486,17 @@ impl Runtime {
             confirmed,
             limits.max_bars_back,
         );
+        if confirmed {
+            if heap.wants_collect() {
+                let mut roots = Vec::new();
+                walk_slots(main, &prog.main, &prog.fns, &mut |slot, _| {
+                    slot_values(slot, &mut roots);
+                });
+                heap.collect(roots.iter());
+            }
+        } else if let Some(preview) = &preview_heap {
+            keep_varip(heap, preview, main, prog);
+        }
         let out = ScriptOutput {
             bar_index: *bar_count,
             time: bar.time,
@@ -553,6 +578,73 @@ fn commit(fr: &mut Frame, f: &FnIr, fns: &[FnIr], epoch: u64, confirmed: bool, c
     }
 }
 
+/// Calls `f` for every slot of a frame and of its child frames.
+fn walk_slots(fr: &Frame, f: &FnIr, fns: &[FnIr], cb: &mut dyn FnMut(&Slot, &SlotInfo)) {
+    for (slot, info) in fr.slots.iter().zip(&f.slots) {
+        cb(slot, info);
+    }
+    for (site, kind) in fr.sites.iter().zip(&f.sites) {
+        if let (Site::Frame(child), SiteKind::User(id)) = (site, kind)
+            && let Some(cf) = fns.get(*id as usize)
+        {
+            walk_slots(child, cf, fns, cb);
+        }
+    }
+}
+
+/// Every value a slot holds (current, committed and history): GC roots.
+fn slot_values(slot: &Slot, out: &mut Vec<Value>) {
+    let refs = |v: &Value| matches!(v, Value::Ref(_));
+    out.extend(std::iter::once(&slot.cur).filter(|v| refs(v)).cloned());
+    out.extend(slot.committed.iter().filter(|v| refs(v)).cloned());
+    if let Some(h) = &slot.hist {
+        out.extend(h.iter().filter(|v| refs(v)).cloned());
+    }
+}
+
+/// After an unconfirmed update: keeps what `varip` keeps. Objects reachable
+/// from `varip` variables, and the `varip` fields of objects that existed
+/// before the update (with what they reference), are copied from the
+/// preview heap into the committed one; everything else rolls back.
+fn keep_varip(committed: &mut Heap, preview: &Heap, main: &Frame, prog: &Program) {
+    let mut roots = Vec::new();
+    walk_slots(main, &prog.main, &prog.fns, &mut |slot, info| {
+        if info.mode == Mode::Varip && matches!(slot.cur, Value::Ref(_)) {
+            roots.push(slot.cur.clone());
+        }
+    });
+    if prog.udts.iter().any(|u| u.varip.contains(&true)) {
+        for (id, obj) in preview.objects() {
+            let Obj::Udt(Udt { ty, fields }) = obj else {
+                continue;
+            };
+            let Some(info) = prog.udts.get(*ty as usize) else {
+                continue;
+            };
+            if !info.varip.contains(&true) {
+                continue;
+            }
+            let Some(target) = committed.udt_mut(&Value::Ref(id)) else {
+                continue;
+            };
+            if target.ty != *ty {
+                continue;
+            }
+            for (i, keep) in info.varip.iter().enumerate() {
+                if *keep && let (Some(dst), Some(src)) = (target.fields.get_mut(i), fields.get(i)) {
+                    *dst = src.clone();
+                    if matches!(src, Value::Ref(_)) {
+                        roots.push(src.clone());
+                    }
+                }
+            }
+        }
+    }
+    if !roots.is_empty() {
+        committed.adopt_from(preview, roots.iter());
+    }
+}
+
 fn set(slot: &mut Slot, v: Value, epoch: u64) {
     slot.cur = v;
     slot.epoch = epoch;
@@ -595,6 +687,8 @@ struct Vm<'p> {
     alerts: Vec<AlertEvent>,
     /// `alertcondition()` values of this update.
     conds: Vec<bool>,
+    /// Reference-type objects (a preview copy on unconfirmed updates).
+    heap: &'p mut Heap,
 }
 
 fn bar_value(v: BarVar, b: &Bar, index: i64, confirmed: bool) -> Value {
@@ -745,6 +839,26 @@ impl<'p> Vm<'p> {
             }
             Stmt::Expr(e) => {
                 self.eval(fr, g, e)?;
+            }
+            Stmt::SetField {
+                obj,
+                field,
+                op,
+                value,
+                span,
+            } => {
+                let o = self.eval(fr, g, obj)?;
+                let v = self.eval(fr, g, value)?;
+                let Some(u) = self.heap.udt_mut(&o) else {
+                    return fail("Cannot assign to a field of an na object", *span);
+                };
+                let Some(dst) = u.fields.get_mut(*field as usize) else {
+                    return Ok(());
+                };
+                *dst = match op {
+                    Some(op) => stdlib::binary(*op, dst, &v).or_else(|m| fail(m, *span))?,
+                    None => v,
+                };
             }
             Stmt::Break => return Err(Ctl::Break),
             Stmt::Continue => return Err(Ctl::Continue),
@@ -1016,14 +1130,21 @@ impl<'p> Vm<'p> {
                 iter,
                 body,
             } => {
-                let items = match self.eval(fr, g, iter)? {
-                    Value::Tuple(items) => items,
+                let items: Vec<(Value, Value)> = match self.eval(fr, g, iter)? {
+                    Value::Tuple(items) => items
+                        .iter()
+                        .enumerate()
+                        .map(|(k, v)| (Value::Int(k as i64), v.clone()))
+                        .collect(),
+                    r @ Value::Ref(_) => {
+                        self.ref_items(&r).or_else(|m| fail(m, Span::default()))?
+                    }
                     _ => return Ok(Value::Na),
                 };
                 let mut last = Value::Na;
-                for (k, v) in items.iter().enumerate() {
+                for (k, v) in items.iter() {
                     if let Some(ix) = index {
-                        set(&mut fr.slots[*ix as usize], Value::Int(k as i64), epoch);
+                        set(&mut fr.slots[*ix as usize], k.clone(), epoch);
                     }
                     set(&mut fr.slots[*var as usize], v.clone(), epoch);
                     match self.block(fr, g, body) {
@@ -1125,6 +1246,46 @@ impl<'p> Vm<'p> {
                 }
                 Ok(Value::Void)
             }
+            Expr::Coll {
+                op,
+                int_elem,
+                args,
+                span,
+            } => {
+                let vals = self.args(fr, g, args)?;
+                coll_exec(*op, *int_elem, self.heap, vals).or_else(|m| fail(m, *span))
+            }
+            Expr::New { ty, args } => {
+                let fields = self.args(fr, g, args)?;
+                Ok(self.heap.alloc(Obj::Udt(Udt { ty: *ty, fields })))
+            }
+            Expr::GetField {
+                obj,
+                field,
+                name,
+                span,
+            } => {
+                let o = self.eval(fr, g, obj)?;
+                match self.heap.udt_fields(&o) {
+                    Some(f) => Ok(f.get(*field as usize).cloned().unwrap_or(Value::Na)),
+                    None => fail(
+                        format!("Cannot access field '{name}' of an na object"),
+                        *span,
+                    ),
+                }
+            }
+            Expr::EnumOf { enum_id, inner } => {
+                let v = self.eval(fr, g, inner)?;
+                let titles = self.prog.enums.get(*enum_id as usize);
+                let found = titles.and_then(|ts| {
+                    let i = match &v {
+                        Value::Str(s) => ts.iter().position(|t| t == s).unwrap_or(0),
+                        _ => 0,
+                    };
+                    ts.get(i).map(|t| Value::Enum(i as u32, t.clone()))
+                });
+                Ok(found.unwrap_or(Value::Na))
+            }
             Expr::Input(id) => Ok(self.inputs.get(*id as usize).cloned().unwrap_or(Value::Na)),
             Expr::InputSource(id) => {
                 let var = match self.inputs.get(*id as usize) {
@@ -1181,6 +1342,38 @@ impl<'p> Vm<'p> {
                 })
             }
         }
+    }
+
+    /// `for … in` over an array (index, element), a map (key, value) or a
+    /// matrix (row index, row as a new array). Iterates over a snapshot taken
+    /// when the loop starts.
+    fn ref_items(&mut self, r: &Value) -> Result<Vec<(Value, Value)>, String> {
+        let rows = match self.heap.get(r) {
+            Some(Obj::Map(m)) => {
+                return Ok(m.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+            }
+            Some(Obj::Matrix(m)) => {
+                let cols = m.cols.max(1);
+                m.data
+                    .chunks(cols)
+                    .take(m.rows)
+                    .map(|c| c.iter().cloned().collect())
+                    .collect::<Vec<std::collections::VecDeque<Value>>>()
+            }
+            _ => {
+                return Ok(self
+                    .heap
+                    .array(r)?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| (Value::Int(i as i64), v.clone()))
+                    .collect());
+            }
+        };
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, row)| Ok((Value::Int(i as i64), self.heap.new_array(row)?)))
+            .collect()
     }
 
     fn host_value(&self, h: HostVar) -> Value {

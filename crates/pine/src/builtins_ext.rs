@@ -552,11 +552,6 @@ pub(crate) fn unsupported_var(name: &str) -> Option<String> {
             "'{name}' is not supported yet: drawing objects are in progress"
         ));
     }
-    if name.starts_with("order.") {
-        return Some(format!(
-            "'{name}' is not supported yet: it needs arrays (collections, in progress)"
-        ));
-    }
     None
 }
 
@@ -583,18 +578,9 @@ pub(crate) fn unsupported(name: &str) -> Option<String> {
         n if n.starts_with("ticker.") => {
             format!("'{name}' is not supported yet: tickers for request.* {wave2}")
         }
-        n if n.starts_with("array.")
-            || n.starts_with("matrix.")
-            || n.starts_with("map.")
-            || n == "str.split"
-            || n == "ta.pivot_point_levels"
-            || n == "input.enum" =>
-        {
-            format!(
-                "'{name}' is not supported yet: it needs arrays, maps, matrices or enums \
-                 (collections, in progress)"
-            )
-        }
+        "ta.pivot_point_levels" => format!(
+            "'{name}' is not supported yet: it needs anchor-timeframe state (see docs/pine-coverage.md)"
+        ),
         n if [
             "line.",
             "label.",
@@ -634,7 +620,10 @@ mod tests {
     fn unsupported_messages() {
         assert!(unsupported("request.security").is_some_and(|m| m.contains("wave 2")));
         assert!(unsupported("request.financial").is_some_and(|m| m.contains("no data source")));
-        assert!(unsupported("array.new_float").is_some_and(|m| m.contains("collections")));
+        assert!(unsupported("array.new_float").is_none());
+        assert!(
+            unsupported("ta.pivot_point_levels").is_some_and(|m| m.contains("not supported yet"))
+        );
         assert!(unsupported("label.new").is_some_and(|m| m.contains("drawing")));
         assert!(unsupported("nope").is_none());
     }

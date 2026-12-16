@@ -388,6 +388,8 @@ pub(crate) fn to_string(v: &Value) -> String {
             format!("[{}]", parts.join(", "))
         }
         Value::Void => String::new(),
+        Value::Ref(id) => format!("<object {id}>"),
+        Value::Enum(_, t) => t.to_string(),
     }
 }
 

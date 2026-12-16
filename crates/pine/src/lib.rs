@@ -19,6 +19,8 @@ pub mod ast;
 mod builtins;
 mod builtins_ext;
 mod check;
+mod collections;
+
 mod dump;
 mod hostfns;
 mod ir;

@@ -28,12 +28,44 @@ pub enum Ty {
     Void,
     /// A tuple `[a, b, ...]` returned by functions.
     Tuple(Vec<Ty>),
+    /// `array<T>` (reference type).
+    Array(Box<Ty>),
+    /// `matrix<T>` (reference type).
+    Matrix(Box<Ty>),
+    /// `map<K, V>` (reference type).
+    Map(Box<Ty>, Box<Ty>),
+    /// A user-defined type (or a built-in object type such as `chart.point`),
+    /// by name (reference type).
+    Udt(Arc<str>),
+    /// A user-defined enum, by name.
+    Enum(Arc<str>),
 }
 
 impl Ty {
     /// `int` or `float`.
     pub fn is_numeric(&self) -> bool {
         matches!(self, Ty::Int | Ty::Float)
+    }
+
+    /// Reference types: the value is an id of an object in the runtime heap,
+    /// assignment shares the object.
+    pub fn is_ref(&self) -> bool {
+        matches!(
+            self,
+            Ty::Array(_) | Ty::Matrix(_) | Ty::Map(..) | Ty::Udt(_)
+        )
+    }
+
+    /// The built-in namespace whose functions can be called with method
+    /// syntax on a value of this type (`arr.push(x)` is `array.push(arr, x)`).
+    pub fn method_namespace(&self) -> Option<&'static str> {
+        Some(match self {
+            Ty::Array(_) => "array",
+            Ty::Matrix(_) => "matrix",
+            Ty::Map(..) => "map",
+            Ty::Str => "str",
+            _ => return None,
+        })
     }
 
     /// Parses a Pine type keyword supported in phase 1.
@@ -83,6 +115,10 @@ impl fmt::Display for Ty {
             Ty::Plot => f.write_str("plot"),
             Ty::Hline => f.write_str("hline"),
             Ty::Void => f.write_str("void"),
+            Ty::Array(t) => write!(f, "array<{t}>"),
+            Ty::Matrix(t) => write!(f, "matrix<{t}>"),
+            Ty::Map(k, v) => write!(f, "map<{k}, {v}>"),
+            Ty::Udt(n) | Ty::Enum(n) => f.write_str(n),
             Ty::Tuple(items) => {
                 f.write_str("[")?;
                 for (i, t) in items.iter().enumerate() {
@@ -152,6 +188,7 @@ impl fmt::Display for QType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.ty {
             Ty::Tuple(_) | Ty::Void | Ty::Na => write!(f, "{}", self.ty),
+            _ if self.ty.is_ref() => write!(f, "{}", self.ty),
             _ => write!(f, "{} {}", self.qual, self.ty),
         }
     }
@@ -187,6 +224,11 @@ pub(crate) enum Value {
     Id(u32),
     Tuple(Arc<[Value]>),
     Void,
+    /// A reference-type object (array, matrix, map, UDT instance): its id
+    /// in the runtime heap (`crate::collections::Heap`). `na` objects are `Na`.
+    Ref(u32),
+    /// An enum member: ordinal in its enum and title.
+    Enum(u32, Arc<str>),
 }
 
 impl Value {
@@ -234,6 +276,8 @@ impl Value {
             Value::Str(s) => Lit::Str(s.to_string()),
             Value::Color(c) => Lit::Color(*c),
             Value::Id(i) => Lit::Int(i64::from(*i)),
+            Value::Ref(_) => Lit::Na,
+            Value::Enum(_, t) => Lit::Str(t.to_string()),
         }
     }
 }
