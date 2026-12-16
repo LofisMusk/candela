@@ -7,7 +7,6 @@ Every built-in variable, constant, function and keyword of the public Pine Scrip
 | done | Implemented before M3.5. |
 | this PR | Added by the M3.5 built-in gaps work (`pine/builtins-upgrade`). |
 | drawings | M3.5 drawing objects session: `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point`. |
-| collections | M3.5 collections session: arrays, matrices, maps, user-defined types, methods, enums. |
 | wave 2 | Pine compatibility wave 2: `request.security*`, `ticker.*`, libraries (`import`/`export`), realtime rollback of `varip`/`barstate` on the live server feed. |
 | follow-up | Not owned by a session yet. |
 | no data | Not possible: Candela has no data source for it (fundamentals, economic and alternative data). Variables are `na`; functions are a compile error that says so. |
@@ -22,18 +21,18 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `//@version=4`, `//@version=5` | this PR | upgraded to v6 on load; v3 and older are an error |
 | `indicator()`, `strategy()` | done |  |
 | `study()` (v4) | this PR | upgraded to `indicator()` |
-| `library()`, `import`, `export` | wave 2 |  |
+| `library()`, `import`, `export` | wave 2 | `export` is already accepted in a `library()` declaration |
 | `var`, `varip` | done |  |
 | `if`/`else`, `switch`, `?:` | done |  |
 | `for … to … by`, `while`, `break`, `continue` | done |  |
 | `for … in` over tuples | done |  |
-| `for … in` over arrays and maps | collections |  |
+| `for … in` over arrays and maps | done | also `for [i, x] in array`, `for [k, v] in map` and `for row in matrix` |
 | `and`, `or`, `not` | done | numbers are not conditions in v6; upgraded v4/v5 code gets `bool()` |
 | `const`, `input`, `simple`, `series` | done |  |
 | `int`, `float`, `bool`, `color`, `string` and their casts | done |  |
 | `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point` types | drawings |  |
-| `array<T>`, `matrix<T>`, `map<K, V>`, `T[]` | collections |  |
-| `type`, `method`, `enum` | collections |  |
+| `array<T>`, `matrix<T>`, `map<K, V>`, `T[]` | done | element types may be user-defined types and other collections; see [pine.md](pine.md#collections-types-methods-and-enums) |
+| `type`, `method`, `enum` | done | methods and functions can be overloaded |
 | `na`, `true`, `false`, `#RRGGBB[AA]` | done |  |
 | History `x[n]`, tuples, user functions | done |  |
 
@@ -174,7 +173,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `ta.wma` | function | done |  |
 | `ta.wpr` | function | done |  |
 | `ta.wvad` | variable | this PR |  |
-| `ta.pivot_point_levels` | function | collections | returns an array |
+| `ta.pivot_point_levels` | function | follow-up | returns an array; needs anchor-timeframe state |
 
 ## `math`
 
@@ -230,7 +229,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `str.tostring` | function | done |  |
 | `str.trim` | function | done |  |
 | `str.upper` | function | done |  |
-| `str.split` | function | collections | returns an array |
+| `str.split` | function | done | an empty separator splits into characters |
 
 ## `color`
 
@@ -277,7 +276,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `input.text_area` | function | this PR | multi-line field |
 | `input.time` | function | this PR | datetime field (UTC) |
 | `input.timeframe` | function | done |  |
-| `input.enum` | function | collections | needs enums |
+| `input.enum` | function | done | hosts see a string input whose options are the member titles |
 
 ## `timeframe`
 
@@ -882,119 +881,119 @@ Anything not done is a compile error that names the missing feature, at its loca
 
 | Name | Kind | Status |
 |---|---|---|
-| `array.new<type>` | function | collections |
-| `array.new_bool` | function | collections |
-| `array.new_box` | function | collections |
-| `array.new_color` | function | collections |
-| `array.new_float` | function | collections |
-| `array.new_int` | function | collections |
-| `array.new_label` | function | collections |
-| `array.new_line` | function | collections |
-| `array.new_linefill` | function | collections |
-| `array.new_string` | function | collections |
-| `array.new_table` | function | collections |
-| `array.from` | function | collections |
-| `array.abs` | function | collections |
-| `array.avg` | function | collections |
-| `array.binary_search` | function | collections |
-| `array.binary_search_leftmost` | function | collections |
-| `array.binary_search_rightmost` | function | collections |
-| `array.clear` | function | collections |
-| `array.concat` | function | collections |
-| `array.copy` | function | collections |
-| `array.covariance` | function | collections |
-| `array.every` | function | collections |
-| `array.fill` | function | collections |
-| `array.first` | function | collections |
-| `array.get` | function | collections |
-| `array.includes` | function | collections |
-| `array.indexof` | function | collections |
-| `array.insert` | function | collections |
-| `array.join` | function | collections |
-| `array.last` | function | collections |
-| `array.lastindexof` | function | collections |
-| `array.max` | function | collections |
-| `array.median` | function | collections |
-| `array.min` | function | collections |
-| `array.mode` | function | collections |
-| `array.percentile_linear_interpolation` | function | collections |
-| `array.percentile_nearest_rank` | function | collections |
-| `array.percentrank` | function | collections |
-| `array.pop` | function | collections |
-| `array.push` | function | collections |
-| `array.range` | function | collections |
-| `array.remove` | function | collections |
-| `array.reverse` | function | collections |
-| `array.set` | function | collections |
-| `array.shift` | function | collections |
-| `array.size` | function | collections |
-| `array.slice` | function | collections |
-| `array.some` | function | collections |
-| `array.sort` | function | collections |
-| `array.sort_indices` | function | collections |
-| `array.standardize` | function | collections |
-| `array.stdev` | function | collections |
-| `array.sum` | function | collections |
-| `array.unshift` | function | collections |
-| `array.variance` | function | collections |
-| `matrix.new<type>` | function | collections |
-| `matrix.add_col` | function | collections |
-| `matrix.add_row` | function | collections |
-| `matrix.avg` | function | collections |
-| `matrix.col` | function | collections |
-| `matrix.columns` | function | collections |
-| `matrix.concat` | function | collections |
-| `matrix.copy` | function | collections |
-| `matrix.det` | function | collections |
-| `matrix.diff` | function | collections |
-| `matrix.eigenvalues` | function | collections |
-| `matrix.eigenvectors` | function | collections |
-| `matrix.elements_count` | function | collections |
-| `matrix.fill` | function | collections |
-| `matrix.get` | function | collections |
-| `matrix.inv` | function | collections |
-| `matrix.is_antidiagonal` | function | collections |
-| `matrix.is_antisymmetric` | function | collections |
-| `matrix.is_binary` | function | collections |
-| `matrix.is_diagonal` | function | collections |
-| `matrix.is_identity` | function | collections |
-| `matrix.is_square` | function | collections |
-| `matrix.is_stochastic` | function | collections |
-| `matrix.is_symmetric` | function | collections |
-| `matrix.is_triangular` | function | collections |
-| `matrix.is_zero` | function | collections |
-| `matrix.kron` | function | collections |
-| `matrix.max` | function | collections |
-| `matrix.median` | function | collections |
-| `matrix.min` | function | collections |
-| `matrix.mode` | function | collections |
-| `matrix.mult` | function | collections |
-| `matrix.pinv` | function | collections |
-| `matrix.pow` | function | collections |
-| `matrix.rank` | function | collections |
-| `matrix.remove_col` | function | collections |
-| `matrix.remove_row` | function | collections |
-| `matrix.reshape` | function | collections |
-| `matrix.reverse` | function | collections |
-| `matrix.row` | function | collections |
-| `matrix.rows` | function | collections |
-| `matrix.set` | function | collections |
-| `matrix.sort` | function | collections |
-| `matrix.submatrix` | function | collections |
-| `matrix.sum` | function | collections |
-| `matrix.swap_columns` | function | collections |
-| `matrix.swap_rows` | function | collections |
-| `matrix.trace` | function | collections |
-| `matrix.transpose` | function | collections |
-| `map.new<key, value>` | function | collections |
-| `map.clear` | function | collections |
-| `map.contains` | function | collections |
-| `map.copy` | function | collections |
-| `map.get` | function | collections |
-| `map.keys` | function | collections |
-| `map.put` | function | collections |
-| `map.put_all` | function | collections |
-| `map.remove` | function | collections |
-| `map.size` | function | collections |
-| `map.values` | function | collections |
-| `order.ascending`, `order.descending` | constants | collections |
+| `array.new<type>` | function | done |
+| `array.new_bool` | function | done |
+| `array.new_box` | function | drawings |
+| `array.new_color` | function | done |
+| `array.new_float` | function | done |
+| `array.new_int` | function | done |
+| `array.new_label` | function | drawings |
+| `array.new_line` | function | drawings |
+| `array.new_linefill` | function | drawings |
+| `array.new_string` | function | done |
+| `array.new_table` | function | drawings |
+| `array.from` | function | done |
+| `array.abs` | function | done |
+| `array.avg` | function | done |
+| `array.binary_search` | function | done |
+| `array.binary_search_leftmost` | function | done |
+| `array.binary_search_rightmost` | function | done |
+| `array.clear` | function | done |
+| `array.concat` | function | done |
+| `array.copy` | function | done |
+| `array.covariance` | function | done |
+| `array.every` | function | done |
+| `array.fill` | function | done |
+| `array.first` | function | done |
+| `array.get` | function | done |
+| `array.includes` | function | done |
+| `array.indexof` | function | done |
+| `array.insert` | function | done |
+| `array.join` | function | done |
+| `array.last` | function | done |
+| `array.lastindexof` | function | done |
+| `array.max` | function | done |
+| `array.median` | function | done |
+| `array.min` | function | done |
+| `array.mode` | function | done |
+| `array.percentile_linear_interpolation` | function | done |
+| `array.percentile_nearest_rank` | function | done |
+| `array.percentrank` | function | done |
+| `array.pop` | function | done |
+| `array.push` | function | done |
+| `array.range` | function | done |
+| `array.remove` | function | done |
+| `array.reverse` | function | done |
+| `array.set` | function | done |
+| `array.shift` | function | done |
+| `array.size` | function | done |
+| `array.slice` | function | done |
+| `array.some` | function | done |
+| `array.sort` | function | done |
+| `array.sort_indices` | function | done |
+| `array.standardize` | function | done |
+| `array.stdev` | function | done |
+| `array.sum` | function | done |
+| `array.unshift` | function | done |
+| `array.variance` | function | done |
+| `matrix.new<type>` | function | done |
+| `matrix.add_col` | function | done |
+| `matrix.add_row` | function | done |
+| `matrix.avg` | function | done |
+| `matrix.col` | function | done |
+| `matrix.columns` | function | done |
+| `matrix.concat` | function | done |
+| `matrix.copy` | function | done |
+| `matrix.det` | function | done |
+| `matrix.diff` | function | done |
+| `matrix.eigenvalues` | function | done |
+| `matrix.eigenvectors` | function | done |
+| `matrix.elements_count` | function | done |
+| `matrix.fill` | function | done |
+| `matrix.get` | function | done |
+| `matrix.inv` | function | done |
+| `matrix.is_antidiagonal` | function | done |
+| `matrix.is_antisymmetric` | function | done |
+| `matrix.is_binary` | function | done |
+| `matrix.is_diagonal` | function | done |
+| `matrix.is_identity` | function | done |
+| `matrix.is_square` | function | done |
+| `matrix.is_stochastic` | function | done |
+| `matrix.is_symmetric` | function | done |
+| `matrix.is_triangular` | function | done |
+| `matrix.is_zero` | function | done |
+| `matrix.kron` | function | done |
+| `matrix.max` | function | done |
+| `matrix.median` | function | done |
+| `matrix.min` | function | done |
+| `matrix.mode` | function | done |
+| `matrix.mult` | function | done |
+| `matrix.pinv` | function | done |
+| `matrix.pow` | function | done |
+| `matrix.rank` | function | done |
+| `matrix.remove_col` | function | done |
+| `matrix.remove_row` | function | done |
+| `matrix.reshape` | function | done |
+| `matrix.reverse` | function | done |
+| `matrix.row` | function | done |
+| `matrix.rows` | function | done |
+| `matrix.set` | function | done |
+| `matrix.sort` | function | done |
+| `matrix.submatrix` | function | done |
+| `matrix.sum` | function | done |
+| `matrix.swap_columns` | function | done |
+| `matrix.swap_rows` | function | done |
+| `matrix.trace` | function | done |
+| `matrix.transpose` | function | done |
+| `map.new<key, value>` | function | done |
+| `map.clear` | function | done |
+| `map.contains` | function | done |
+| `map.copy` | function | done |
+| `map.get` | function | done |
+| `map.keys` | function | done |
+| `map.put` | function | done |
+| `map.put_all` | function | done |
+| `map.remove` | function | done |
+| `map.size` | function | done |
+| `map.values` | function | done |
+| `order.ascending`, `order.descending` | constants | done |
