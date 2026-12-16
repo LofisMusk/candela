@@ -1,5 +1,5 @@
 //@version=6
-// compat: pending drawing objects, collections
+// compat: pending drawing objects
 // Fair value gaps kept in an array of boxes and removed once filled.
 indicator("Fair Value Gaps", overlay = true)
 var gaps = array.new<box>()

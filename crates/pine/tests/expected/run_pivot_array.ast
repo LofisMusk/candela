@@ -1,0 +1,159 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:41
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Pivot array" @2:11..2:24
+  arg overlay: Bool true @2:36..2:40
+VarDecl left @4:1..4:9
+  init: Int 2 @4:8..4:9
+VarDecl right @5:1..5:10
+  init: Int 2 @5:9..5:10
+VarDecl ph @6:1..6:37
+  init: Call @6:6..6:37
+    callee: Field pivothigh @6:6..6:18
+      base: Ident ta @6:6..6:8
+    arg: Ident high @6:19..6:23
+    arg: Ident left @6:25..6:29
+    arg: Ident right @6:31..6:36
+VarDecl pl @7:1..7:35
+  init: Call @7:6..7:35
+    callee: Field pivotlow @7:6..7:17
+      base: Ident ta @7:6..7:8
+    arg: Ident low @7:18..7:21
+    arg: Ident left @7:23..7:27
+    arg: Ident right @7:29..7:34
+VarDecl var highs @8:1..8:31
+  init: Call<float> @8:13..8:31
+    callee: Field new @8:13..8:22
+      base: Ident array @8:13..8:18
+VarDecl var lows @9:1..9:30
+  init: Call<float> @9:12..9:30
+    callee: Field new @9:12..9:21
+      base: Ident array @9:12..9:17
+If @10:1..13:20
+  cond: Unary not @10:4..10:14
+    operand: Call @10:8..10:14
+      callee: Ident na @10:8..10:10
+      arg: Ident ph @10:11..10:13
+  then: Block @11:5..13:20
+    Call @11:5..11:22
+      callee: Field unshift @11:5..11:18
+        base: Ident highs @11:5..11:10
+      arg: Ident ph @11:19..11:21
+    If @12:5..13:20
+      cond: Binary > @12:8..12:24
+        lhs: Call @12:8..12:20
+          callee: Field size @12:8..12:18
+            base: Ident highs @12:8..12:13
+        rhs: Int 5 @12:23..12:24
+      then: Block @13:9..13:20
+        Call @13:9..13:20
+          callee: Field pop @13:9..13:18
+            base: Ident highs @13:9..13:14
+If @14:1..17:19
+  cond: Unary not @14:4..14:14
+    operand: Call @14:8..14:14
+      callee: Ident na @14:8..14:10
+      arg: Ident pl @14:11..14:13
+  then: Block @15:5..17:19
+    Call @15:5..15:21
+      callee: Field unshift @15:5..15:17
+        base: Ident lows @15:5..15:9
+      arg: Ident pl @15:18..15:20
+    If @16:5..17:19
+      cond: Binary > @16:8..16:23
+        lhs: Call @16:8..16:19
+          callee: Field size @16:8..16:17
+            base: Ident lows @16:8..16:12
+        rhs: Int 5 @16:22..16:23
+      then: Block @17:9..17:19
+        Call @17:9..17:19
+          callee: Field pop @17:9..17:17
+            base: Ident lows @17:9..17:13
+VarDecl float resistance @18:1..18:22
+  init: Na @18:20..18:22
+ForIn h @19:1..21:24
+  in: Ident highs @19:10..19:15
+  body: Block @20:5..21:24
+    If @20:5..21:24
+      cond: Binary and @20:8..20:56
+        lhs: Binary > @20:8..20:17
+          lhs: Ident h @20:8..20:9
+          rhs: Ident close @20:12..20:17
+        rhs: Binary or @20:22..20:56
+          lhs: Call @20:23..20:37
+            callee: Ident na @20:23..20:25
+            arg: Ident resistance @20:26..20:36
+          rhs: Binary < @20:41..20:55
+            lhs: Ident h @20:41..20:42
+            rhs: Ident resistance @20:45..20:55
+      then: Block @21:9..21:24
+        Assign := @21:9..21:24
+          target: Ident resistance @21:9..21:19
+          value: Ident h @21:23..21:24
+VarDecl float support @22:1..22:19
+  init: Na @22:17..22:19
+ForIn l @23:1..25:21
+  in: Ident lows @23:10..23:14
+  body: Block @24:5..25:21
+    If @24:5..25:21
+      cond: Binary and @24:8..24:50
+        lhs: Binary < @24:8..24:17
+          lhs: Ident l @24:8..24:9
+          rhs: Ident close @24:12..24:17
+        rhs: Binary or @24:22..24:50
+          lhs: Call @24:23..24:34
+            callee: Ident na @24:23..24:25
+            arg: Ident support @24:26..24:33
+          rhs: Binary > @24:38..24:49
+            lhs: Ident l @24:38..24:39
+            rhs: Ident support @24:42..24:49
+      then: Block @25:9..25:21
+        Assign := @25:9..25:21
+          target: Ident support @25:9..25:16
+          value: Ident l @25:20..25:21
+Call @26:1..26:31
+  callee: Ident plot @26:1..26:5
+  arg: Ident resistance @26:6..26:16
+  arg: Str "resistance" @26:18..26:30
+Call @27:1..27:25
+  callee: Ident plot @27:1..27:5
+  arg: Ident support @27:6..27:13
+  arg: Str "support" @27:15..27:24
+Call @28:1..28:34
+  callee: Ident plot @28:1..28:5
+  arg: Call @28:6..28:18
+    callee: Field size @28:6..28:16
+      base: Ident highs @28:6..28:11
+  arg: Str "pivot highs" @28:20..28:33
+Call @29:1..29:62
+  callee: Ident plot @29:1..29:5
+  arg: Ternary @29:6..29:41
+    cond: Binary > @29:6..29:21
+      lhs: Call @29:6..29:17
+        callee: Field size @29:6..29:15
+          base: Ident lows @29:6..29:10
+      rhs: Int 0 @29:20..29:21
+    then: Call @29:24..29:36
+      callee: Field first @29:24..29:34
+        base: Ident lows @29:24..29:28
+    else: Na @29:39..29:41
+  arg: Str "latest pivot low" @29:43..29:61
+Call @30:1..30:79
+  callee: Ident plot @30:1..30:5
+  arg: Ternary @30:6..30:57
+    cond: Binary > @30:6..30:22
+      lhs: Call @30:6..30:18
+        callee: Field size @30:6..30:16
+          base: Ident highs @30:6..30:11
+      rhs: Int 1 @30:21..30:22
+    then: Binary - @30:25..30:52
+      lhs: Call @30:25..30:37
+        callee: Field get @30:25..30:34
+          base: Ident highs @30:25..30:30
+        arg: Int 0 @30:35..30:36
+      rhs: Call @30:40..30:52
+        callee: Field get @30:40..30:49
+          base: Ident highs @30:40..30:45
+        arg: Int 1 @30:50..30:51
+    else: Na @30:55..30:57
+  arg: Str "pivot high change" @30:59..30:78

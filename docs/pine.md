@@ -62,7 +62,8 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 
 **Phase 3: compatibility** (M3.5, see the [roadmap](roadmap.md))
 - **Done:** built-in gaps (above), v4/v5 auto-upgrade, the compatibility corpus in `crates/pine/tests/compat/`.
-- Drawing objects and collections (`array.*`, `matrix.*`, `map.*`, user-defined types, methods, enums): their own M3.5 sessions.
+- **Done:** collections and types: `array.*`, `matrix.*`, `map.*`, user-defined types (`type`), methods, enums, `str.split`, `export` inside `library()` declarations. See [Collections, types, methods and enums](#collections-types-methods-and-enums).
+- Drawing objects: their own M3.5 session.
 - Wave 2: `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `ticker.*`, `import` of libraries (from the user's script library), real-time rollback on the server's live feed. `request.financial/economic/earnings/dividends/splits/quandl` stay a "no data source" error.
 
 ## Strategies
@@ -158,6 +159,47 @@ Numbers use the shortest form that reads back exactly (`100.7`, `1961`, `0.33333
 
 - **Strategy order-fill alerts.** `strategy.*` fills produce no alert events. `alert_message` and `disable_alert` are accepted and ignored, and the `{{strategy.order.*}}` / `{{strategy.position_size}}` placeholders stay verbatim. This needs fill events from the broker with per-order messages.
 - `alert()` and `alertcondition()` calls inside `request.security` contexts (no `request.*` yet).
+
+## Collections, types, methods and enums
+
+Implemented in `crates/pine/src/collections/` (heap, operation table, execution, linear algebra) and `crates/pine/src/check/coll.rs` (type checking). Tests: `tests/collections.rs` (exact values) and the runtime goldens `run_arrays`, `run_matrix`, `run_maps`, `run_udt`, `run_enums_methods`, `run_pivot_array`, `run_rolling_window`, `run_zone_tracker`, `type_error_collections`.
+
+### Supported
+
+- **`array.*`:** every function of the v6 reference, including `new<T>()`, `new_*`, `from`, the statistics (`avg`, `median`, `mode`, `stdev`, `variance`, `covariance`, `percentile_*`, `percentrank`, `standardize`, …), search (`indexof`, `binary_search*`, …), `sort`/`sort_indices` with `order.ascending`/`order.descending`, `slice`, `every`/`some`. Elements may be any type, including UDTs and other collections.
+- **`matrix.*`:** the whole namespace, including `mult` (by a matrix, an array or a scalar), `inv`, `pinv`, `det`, `rank`, `eigenvalues`, `eigenvectors`, `transpose`, `kron`, `pow`, `trace` and the `is_*` predicates.
+- **`map.*`:** `new<K, V>`, `put`, `get`, `contains`, `remove`, `keys`, `values`, `size`, `clear`, `copy`, `put_all`. Keys are `int`, `float`, `bool`, `string`, `color` or an enum.
+- **`str.split(string, separator)`** returns an `array<string>`; an empty separator splits into characters, and an `na` string gives an `na` array.
+- **Method syntax** for every collection function (`a.push(x)`), for built-in namespaces with a receiver type (`s.length()` on strings), and on built-in variables (`close.f()`).
+- **`for x in arr`**, **`for [i, x] in arr`**, **`for [k, v] in m`** (maps) and **`for row in mat`** (rows as new arrays). The loop walks a snapshot taken when it starts.
+- **User-defined types:** `type` with field types and constant defaults, `T.new(...)` (positional or named arguments; missing fields take their default or `na`), field access and assignment (`p.x := 1`, `p.x += 1`), nested and self-referential types, `na` objects, `obj.copy()` / `T.copy(obj)` (shallow), objects in collections, `varip` fields.
+- **Methods:** `method` on user and built-in types, overloads selected by the parameter types (exact match first, then `int`→`float` promotion), user methods that override a built-in method name. User functions can be overloaded the same way.
+- **Enums:** `enum` with optional titles, `Enum.member`, comparison, `switch`, enum map keys, `str.tostring(member)` (the title, or the member name if none), `input.enum(Enum.member, ...)` (shown to hosts as a string input whose options are the member titles).
+- **`export`** in a `library()` declaration is accepted by the checker.
+
+### Semantics
+
+- **Reference semantics.** Collections and objects are references: assigning one to another variable or passing it to a function shares it. `a[1]` on a collection variable is the reference the variable held on the previous bar, so for a `var` collection it is the same object.
+- **Rollback.** Collections and objects created or changed during an unconfirmed (realtime) update are discarded when the next tick arrives, like `var` variables. `varip` collections, and `varip` fields of objects, keep their tick updates.
+- **Indices.** Negative indices count from the end (`a.get(-1)` is the last element). Out-of-range access is a runtime error: `Index 5 is out of bounds. Array size is 3`. Using an `na` collection is a runtime error (`Cannot call array methods when the ID of array is 'na'`), and so is reading a field of an `na` object.
+- **Limits.** 100 000 elements per array or matrix and 50 000 pairs per map, with Pine's error messages.
+- **`slice`** returns a view: writes to it change the original array, and `to` is exclusive (as in `fill`, `submatrix` and `remove` ranges).
+- **Statistics** skip `na` elements. `median`, `avg`, `stdev`, `variance` and `percentile_linear_interpolation` return `float`. `mode` returns the smallest of equally frequent values. `percentile_nearest_rank` uses rank `ceil(p/100·n)`; `percentile_linear_interpolation` interpolates at position `p/100·(n−1)`. `percentrank(id, i)` is the share of the other elements that are less than or equal to element `i`, in percent.
+- **Sorting** puts `na` last when ascending and first when descending. `binary_search_leftmost` returns the index of the last element below the value when it is not found (−1 if none); `binary_search_rightmost` returns the index of the first element above it.
+- **Maps** keep insertion order; `put` on an existing key keeps its position and returns the previous value (`na` for a new key); `remove` returns the removed value or `na`.
+- **Linear algebra.** `inv` of a singular matrix returns a matrix of `na`. `eigenvalues` are sorted in descending order and `eigenvectors` are unit-length columns in the same order, each with its largest component positive. Symmetric matrices use the Jacobi method; other matrices use shifted QR, and only real eigenvalues are reported exactly (a complex pair gives its real part).
+- **Memory.** Unreachable collections and objects are freed after confirmed bars, so per-bar allocations do not grow memory.
+
+### Not supported yet
+
+| Feature | Error |
+|---|---|
+| `import` of libraries | `Importing libraries is not supported yet` |
+| Running `library()` scripts | `'library()' scripts are not supported yet; only indicators and strategies run …` |
+| Sorting arrays of objects (no sort field in v6 either) | `'array.sort' needs elements of type int, float or string, but the array holds 'P'` |
+| Complex eigenvalues | none: the real part is returned |
+| `ta.pivot_point_levels` (returns an array) | `'ta.pivot_point_levels' is not supported yet: it needs anchor-timeframe state …` |
+| `chart.point` and drawing objects in collections | handled by the drawing objects work (`line`, `label`, `box`, `table`, `polyline`) |
 
 ## Non-goals
 

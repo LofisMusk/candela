@@ -1,0 +1,10 @@
+{
+  "diagnostics": [
+    {"line": 4, "col": 1, "message": "Cannot call 'array.push' with argument 'value' of type 'string'; 'float' is expected"},
+    {"line": 5, "col": 5, "message": "'array<float>' cannot be a map key; keys must be int, float, bool, string, color or an enum"},
+    {"line": 9, "col": 3, "message": "The type 'P' has no field 'y'"},
+    {"line": 10, "col": 7, "message": "Could not find method 'nosuch' for a value of type 'array<float>'"},
+    {"line": 11, "col": 10, "message": "Iterate over a map with 'for [key, value] in m'"},
+    {"line": 17, "col": 6, "message": "Cannot apply operator '==' to operands of type 'E' and 'F'"}
+  ]
+}

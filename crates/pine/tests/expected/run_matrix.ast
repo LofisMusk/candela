@@ -1,0 +1,268 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:20
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Matrix" @2:11..2:19
+VarDecl n @4:1..4:6
+  init: Int 8 @4:5..4:6
+VarDecl var y @5:1..5:27
+  init: Call<float> @5:9..5:27
+    callee: Field new @5:9..5:18
+      base: Ident array @5:9..5:14
+Call @6:1..6:14
+  callee: Field push @6:1..6:7
+    base: Ident y @6:1..6:2
+  arg: Ident close @6:8..6:13
+If @7:1..8:14
+  cond: Binary > @7:4..7:16
+    lhs: Call @7:4..7:12
+      callee: Field size @7:4..7:10
+        base: Ident y @7:4..7:5
+    rhs: Ident n @7:15..7:16
+  then: Block @8:5..8:14
+    Call @8:5..8:14
+      callee: Field shift @8:5..8:12
+        base: Ident y @8:5..8:6
+VarDecl float slope @9:1..9:17
+  init: Na @9:15..9:17
+VarDecl float intercept @10:1..10:21
+  init: Na @10:19..10:21
+VarDecl float det @11:1..11:15
+  init: Na @11:13..11:15
+VarDecl int rank @12:1..12:14
+  init: Na @12:12..12:14
+If @13:1..26:28
+  cond: Binary == @13:4..13:17
+    lhs: Call @13:4..13:12
+      callee: Field size @13:4..13:10
+        base: Ident y @13:4..13:5
+    rhs: Ident n @13:16..13:17
+  then: Block @14:5..26:28
+    VarDecl X @14:5..14:37
+      init: Call<float> @14:9..14:37
+        callee: Field new @14:9..14:19
+          base: Ident matrix @14:9..14:15
+        arg: Ident n @14:27..14:28
+        arg: Int 2 @14:30..14:31
+        arg: Float 1.0 @14:33..14:36
+    For i @15:5..16:23
+      from: Int 0 @15:13..15:14
+      to: Binary - @15:18..15:23
+        lhs: Ident n @15:18..15:19
+        rhs: Int 1 @15:22..15:23
+      body: Block @16:9..16:23
+        Call @16:9..16:23
+          callee: Field set @16:9..16:14
+            base: Ident X @16:9..16:10
+          arg: Ident i @16:15..16:16
+          arg: Int 1 @16:18..16:19
+          arg: Ident i @16:21..16:22
+    VarDecl Y @17:5..17:32
+      init: Call<float> @17:9..17:32
+        callee: Field new @17:9..17:19
+          base: Ident matrix @17:9..17:15
+        arg: Ident n @17:27..17:28
+        arg: Int 1 @17:30..17:31
+    For i @18:5..19:30
+      from: Int 0 @18:13..18:14
+      to: Binary - @18:18..18:23
+        lhs: Ident n @18:18..18:19
+        rhs: Int 1 @18:22..18:23
+      body: Block @19:9..19:30
+        Call @19:9..19:30
+          callee: Field set @19:9..19:14
+            base: Ident Y @19:9..19:10
+          arg: Ident i @19:15..19:16
+          arg: Int 0 @19:18..19:19
+          arg: Call @19:21..19:29
+            callee: Field get @19:21..19:26
+              base: Ident y @19:21..19:22
+            arg: Ident i @19:27..19:28
+    VarDecl Xt @20:5..20:23
+      init: Call @20:10..20:23
+        callee: Field transpose @20:10..20:21
+          base: Ident X @20:10..20:11
+    VarDecl XtX @21:5..21:21
+      init: Call @21:11..21:21
+        callee: Field mult @21:11..21:18
+          base: Ident Xt @21:11..21:13
+        arg: Ident X @21:19..21:20
+    Assign := @22:5..22:21
+      target: Ident det @22:5..22:8
+      value: Call @22:12..22:21
+        callee: Field det @22:12..22:19
+          base: Ident XtX @22:12..22:15
+    Assign := @23:5..23:21
+      target: Ident rank @23:5..23:9
+      value: Call @23:13..23:21
+        callee: Field rank @23:13..23:19
+          base: Ident X @23:13..23:14
+    VarDecl beta @24:5..24:38
+      init: Call @24:12..24:38
+        callee: Field mult @24:12..24:35
+          base: Call @24:12..24:30
+            callee: Field mult @24:12..24:26
+              base: Call @24:12..24:21
+                callee: Field inv @24:12..24:19
+                  base: Ident XtX @24:12..24:15
+            arg: Ident Xt @24:27..24:29
+        arg: Ident Y @24:36..24:37
+    Assign := @25:5..25:32
+      target: Ident intercept @25:5..25:14
+      value: Call @25:18..25:32
+        callee: Field get @25:18..25:26
+          base: Ident beta @25:18..25:22
+        arg: Int 0 @25:27..25:28
+        arg: Int 0 @25:30..25:31
+    Assign := @26:5..26:28
+      target: Ident slope @26:5..26:10
+      value: Call @26:14..26:28
+        callee: Field get @26:14..26:22
+          base: Ident beta @26:14..26:18
+        arg: Int 1 @26:23..26:24
+        arg: Int 0 @26:26..26:27
+Call @27:1..27:21
+  callee: Ident plot @27:1..27:5
+  arg: Ident slope @27:6..27:11
+  arg: Str "slope" @27:13..27:20
+Call @28:1..28:29
+  callee: Ident plot @28:1..28:5
+  arg: Ident intercept @28:6..28:15
+  arg: Str "intercept" @28:17..28:28
+Call @29:1..29:17
+  callee: Ident plot @29:1..29:5
+  arg: Ident det @29:6..29:9
+  arg: Str "det" @29:11..29:16
+Call @30:1..30:19
+  callee: Ident plot @30:1..30:5
+  arg: Ident rank @30:6..30:10
+  arg: Str "rank" @30:12..30:18
+VarDecl S @32:1..32:28
+  init: Call<float> @32:5..32:28
+    callee: Field new @32:5..32:15
+      base: Ident matrix @32:5..32:11
+    arg: Int 2 @32:23..32:24
+    arg: Int 2 @32:26..32:27
+Call @33:1..33:17
+  callee: Field set @33:1..33:6
+    base: Ident S @33:1..33:2
+  arg: Int 0 @33:7..33:8
+  arg: Int 0 @33:10..33:11
+  arg: Float 2.0 @33:13..33:16
+Call @34:1..34:17
+  callee: Field set @34:1..34:6
+    base: Ident S @34:1..34:2
+  arg: Int 0 @34:7..34:8
+  arg: Int 1 @34:10..34:11
+  arg: Float 1.0 @34:13..34:16
+Call @35:1..35:17
+  callee: Field set @35:1..35:6
+    base: Ident S @35:1..35:2
+  arg: Int 1 @35:7..35:8
+  arg: Int 0 @35:10..35:11
+  arg: Float 1.0 @35:13..35:16
+Call @36:1..36:17
+  callee: Field set @36:1..36:6
+    base: Ident S @36:1..36:2
+  arg: Int 1 @36:7..36:8
+  arg: Int 1 @36:10..36:11
+  arg: Float 2.0 @36:13..36:16
+VarDecl ev @37:1..37:21
+  init: Call @37:6..37:21
+    callee: Field eigenvalues @37:6..37:19
+      base: Ident S @37:6..37:7
+Call @38:1..38:27
+  callee: Ident plot @38:1..38:5
+  arg: Call @38:6..38:15
+    callee: Field get @38:6..38:12
+      base: Ident ev @38:6..38:8
+    arg: Int 0 @38:13..38:14
+  arg: Str "eig max" @38:17..38:26
+Call @39:1..39:27
+  callee: Ident plot @39:1..39:5
+  arg: Call @39:6..39:15
+    callee: Field get @39:6..39:12
+      base: Ident ev @39:6..39:8
+    arg: Int 1 @39:13..39:14
+  arg: Str "eig min" @39:17..39:26
+Call @40:1..40:25
+  callee: Ident plot @40:1..40:5
+  arg: Call @40:6..40:15
+    callee: Field trace @40:6..40:13
+      base: Ident S @40:6..40:7
+  arg: Str "trace" @40:17..40:24
+VarDecl P @41:1..41:13
+  init: Call @41:5..41:13
+    callee: Field pinv @41:5..41:11
+      base: Ident S @41:5..41:6
+Call @42:1..42:29
+  callee: Ident plot @42:1..42:5
+  arg: Call @42:6..42:17
+    callee: Field get @42:6..42:11
+      base: Ident P @42:6..42:7
+    arg: Int 0 @42:12..42:13
+    arg: Int 0 @42:15..42:16
+  arg: Str "pinv 00" @42:19..42:28
+Call @43:1..43:44
+  callee: Ident plot @43:1..43:5
+  arg: Ternary @43:6..43:30
+    cond: Call @43:6..43:22
+      callee: Field is_symmetric @43:6..43:20
+        base: Ident S @43:6..43:7
+    then: Int 1 @43:25..43:26
+    else: Int 0 @43:29..43:30
+  arg: Str "symmetric" @43:32..43:43
+VarDecl M @45:1..45:28
+  init: Call<float> @45:5..45:28
+    callee: Field new @45:5..45:15
+      base: Ident matrix @45:5..45:11
+    arg: Int 2 @45:23..45:24
+    arg: Int 2 @45:26..45:27
+Call @46:1..46:18
+  callee: Field set @46:1..46:6
+    base: Ident M @46:1..46:2
+  arg: Int 0 @46:7..46:8
+  arg: Int 0 @46:10..46:11
+  arg: Ident open @46:13..46:17
+Call @47:1..47:18
+  callee: Field set @47:1..47:6
+    base: Ident M @47:1..47:2
+  arg: Int 0 @47:7..47:8
+  arg: Int 1 @47:10..47:11
+  arg: Ident high @47:13..47:17
+Call @48:1..48:17
+  callee: Field set @48:1..48:6
+    base: Ident M @48:1..48:2
+  arg: Int 1 @48:7..48:8
+  arg: Int 0 @48:10..48:11
+  arg: Ident low @48:13..48:16
+Call @49:1..49:19
+  callee: Field set @49:1..49:6
+    base: Ident M @49:1..49:2
+  arg: Int 1 @49:7..49:8
+  arg: Int 1 @49:10..49:11
+  arg: Ident close @49:13..49:18
+Call @50:1..50:26
+  callee: Ident plot @50:1..50:5
+  arg: Call @50:6..50:13
+    callee: Field det @50:6..50:11
+      base: Ident M @50:6..50:7
+  arg: Str "ohlc det" @50:15..50:25
+Call @51:1..51:38
+  callee: Ident plot @51:1..51:5
+  arg: Binary - @51:6..51:23
+    lhs: Call @51:6..51:13
+      callee: Field max @51:6..51:11
+        base: Ident M @51:6..51:7
+    rhs: Call @51:16..51:23
+      callee: Field min @51:16..51:21
+        base: Ident M @51:16..51:17
+  arg: Str "ohlc range" @51:25..51:37
+Call @52:1..52:39
+  callee: Ident plot @52:1..52:5
+  arg: Call @52:6..52:20
+    callee: Field sum @52:6..52:18
+      base: Call @52:6..52:14
+        callee: Field row @52:6..52:11
+          base: Ident M @52:6..52:7
+        arg: Int 1 @52:12..52:13
+  arg: Str "low plus close" @52:22..52:38

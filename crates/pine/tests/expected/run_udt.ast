@@ -1,0 +1,208 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:32
+  callee: Ident indicator @2:1..2:10
+  arg: Str "User-defined types" @2:11..2:31
+TypeDef Stats @3:1..6:18
+  field: Field float sum @4:5..4:20
+    default: Float 0.0 @4:17..4:20
+  field: Field int count @5:5..5:18
+    default: Int 0 @5:17..5:18
+  field: Field float hi @6:5..6:18
+    default: Na @6:16..6:18
+TypeDef Tracker @7:1..10:23
+  field: Field Stats all @8:5..8:14
+  field: Field Stats up @9:5..9:13
+  field: Field array<float> last3 @10:5..10:23
+FnDef method add @11:1..15:6
+  param: Param Stats s @11:12..11:19
+  param: Param float x @11:21..11:28
+  body: Block @12:5..15:6
+    Assign += @12:5..12:15
+      target: Field sum @12:5..12:10
+        base: Ident s @12:5..12:6
+      value: Ident x @12:14..12:15
+    Assign += @13:5..13:17
+      target: Field count @13:5..13:12
+        base: Ident s @13:5..13:6
+      value: Int 1 @13:16..13:17
+    Assign := @14:5..14:45
+      target: Field hi @14:5..14:9
+        base: Ident s @14:5..14:6
+      value: Ternary @14:13..14:45
+        cond: Call @14:13..14:21
+          callee: Ident na @14:13..14:15
+          arg: Field hi @14:16..14:20
+            base: Ident s @14:16..14:17
+        then: Ident x @14:24..14:25
+        else: Call @14:28..14:45
+          callee: Field max @14:28..14:36
+            base: Ident math @14:28..14:32
+          arg: Field hi @14:37..14:41
+            base: Ident s @14:37..14:38
+          arg: Ident x @14:43..14:44
+    Ident s @15:5..15:6
+FnDef method mean @16:1..16:59
+  param: Param Stats s @16:13..16:20
+  body: Block @16:25..16:59
+    Ternary @16:25..16:59
+      cond: Binary > @16:25..16:36
+        lhs: Field count @16:25..16:32
+          base: Ident s @16:25..16:26
+        rhs: Int 0 @16:35..16:36
+      then: Binary / @16:39..16:54
+        lhs: Field sum @16:39..16:44
+          base: Ident s @16:39..16:40
+        rhs: Field count @16:47..16:54
+          base: Ident s @16:47..16:48
+      else: Na @16:57..16:59
+VarDecl var t @17:1..17:66
+  init: Call @17:9..17:66
+    callee: Field new @17:9..17:20
+      base: Ident Tracker @17:9..17:16
+    arg: Call @17:21..17:32
+      callee: Field new @17:21..17:30
+        base: Ident Stats @17:21..17:26
+    arg: Call @17:34..17:45
+      callee: Field new @17:34..17:43
+        base: Ident Stats @17:34..17:39
+    arg: Call<float> @17:47..17:65
+      callee: Field new @17:47..17:56
+        base: Ident array @17:47..17:52
+Call @18:1..18:17
+  callee: Field add @18:1..18:10
+    base: Field all @18:1..18:6
+      base: Ident t @18:1..18:2
+  arg: Ident close @18:11..18:16
+If @19:1..20:20
+  cond: Binary > @19:4..19:16
+    lhs: Ident close @19:4..19:9
+    rhs: Ident open @19:12..19:16
+  then: Block @20:5..20:20
+    Call @20:5..20:20
+      callee: Field add @20:5..20:13
+        base: Field up @20:5..20:9
+          base: Ident t @20:5..20:6
+      arg: Ident close @20:14..20:19
+Call @21:1..21:20
+  callee: Field push @21:1..21:13
+    base: Field last3 @21:1..21:8
+      base: Ident t @21:1..21:2
+  arg: Ident close @21:14..21:19
+If @22:1..23:20
+  cond: Binary > @22:4..22:22
+    lhs: Call @22:4..22:18
+      callee: Field size @22:4..22:16
+        base: Field last3 @22:4..22:11
+          base: Ident t @22:4..22:5
+    rhs: Int 3 @22:21..22:22
+  then: Block @23:5..23:20
+    Call @23:5..23:20
+      callee: Field shift @23:5..23:18
+        base: Field last3 @23:5..23:12
+          base: Ident t @23:5..23:6
+Call @24:1..24:27
+  callee: Ident plot @24:1..24:5
+  arg: Call @24:6..24:18
+    callee: Field mean @24:6..24:16
+      base: Field all @24:6..24:11
+        base: Ident t @24:6..24:7
+  arg: Str "mean" @24:20..24:26
+Call @25:1..25:28
+  callee: Ident plot @25:1..25:5
+  arg: Field count @25:6..25:16
+    base: Field up @25:6..25:10
+      base: Ident t @25:6..25:7
+  arg: Str "up bars" @25:18..25:27
+Call @26:1..26:25
+  callee: Ident plot @26:1..26:5
+  arg: Field hi @26:6..26:13
+    base: Field up @26:6..26:10
+      base: Ident t @26:6..26:7
+  arg: Str "up high" @26:15..26:24
+Call @27:1..27:29
+  callee: Ident plot @27:1..27:5
+  arg: Call @27:6..27:19
+    callee: Field avg @27:6..27:17
+      base: Field last3 @27:6..27:13
+        base: Ident t @27:6..27:7
+  arg: Str "avg 3" @27:21..27:28
+VarDecl s1 @29:1..29:23
+  init: Call @29:6..29:23
+    callee: Field new @29:6..29:15
+      base: Ident Stats @29:6..29:11
+    arg: Float 1.0 @29:16..29:19
+    arg: Int 1 @29:21..29:22
+VarDecl alias @30:1..30:11
+  init: Ident s1 @30:9..30:11
+Assign := @31:1..31:17
+  target: Field sum @31:1..31:10
+    base: Ident alias @31:1..31:6
+  value: Float 5.0 @31:14..31:17
+VarDecl c @32:1..32:14
+  init: Call @32:5..32:14
+    callee: Field copy @32:5..32:12
+      base: Ident s1 @32:5..32:7
+Assign := @33:1..33:13
+  target: Field sum @33:1..33:6
+    base: Ident c @33:1..33:2
+  value: Float 9.0 @33:10..33:13
+Call @34:1..34:28
+  callee: Ident plot @34:1..34:5
+  arg: Field sum @34:6..34:12
+    base: Ident s1 @34:6..34:8
+  arg: Str "aliased sum" @34:14..34:27
+Call @35:1..35:26
+  callee: Ident plot @35:1..35:5
+  arg: Field sum @35:6..35:11
+    base: Ident c @35:6..35:7
+  arg: Str "copied sum" @35:13..35:25
+VarDecl Stats none @37:1..37:16
+  init: Na @37:14..37:16
+Call @38:1..38:37
+  callee: Ident plot @38:1..38:5
+  arg: Ternary @38:6..38:22
+    cond: Call @38:6..38:14
+      callee: Ident na @38:6..38:8
+      arg: Ident none @38:9..38:13
+    then: Int 1 @38:17..38:18
+    else: Int 0 @38:21..38:22
+  arg: Str "none is na" @38:24..38:36
+VarDecl var swings @40:1..40:32
+  init: Call<Stats> @40:14..40:32
+    callee: Field new @40:14..40:23
+      base: Ident array @40:14..40:19
+If @41:1..42:43
+  cond: Binary == @41:4..41:23
+    lhs: Binary % @41:4..41:18
+      lhs: Ident bar_index @41:4..41:13
+      rhs: Int 10 @41:16..41:18
+    rhs: Int 0 @41:22..41:23
+  then: Block @42:5..42:43
+    Call @42:5..42:43
+      callee: Field push @42:5..42:16
+        base: Ident swings @42:5..42:11
+      arg: Call @42:17..42:42
+        callee: Field new @42:17..42:26
+          base: Ident Stats @42:17..42:22
+        arg: Ident close @42:27..42:32
+        arg: Int 1 @42:34..42:35
+        arg: Ident high @42:37..42:41
+VarDecl float hiSum @43:1..43:18
+  init: Float 0.0 @43:15..43:18
+ForIn s @44:1..45:18
+  in: Ident swings @44:10..44:16
+  body: Block @45:5..45:18
+    Assign += @45:5..45:18
+      target: Ident hiSum @45:5..45:10
+      value: Field hi @45:14..45:18
+        base: Ident s @45:14..45:15
+Call @46:1..46:30
+  callee: Ident plot @46:1..46:5
+  arg: Call @46:6..46:19
+    callee: Field size @46:6..46:17
+      base: Ident swings @46:6..46:12
+  arg: Str "swings" @46:21..46:29
+Call @47:1..47:34
+  callee: Ident plot @47:1..47:5
+  arg: Ident hiSum @47:6..47:11
+  arg: Str "sum of swing highs" @47:13..47:33

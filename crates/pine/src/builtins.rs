@@ -1398,6 +1398,7 @@ fn build() -> Registry {
             &["inherit", "price", "volume", "percent", "mintick"][..],
         ),
         ("scale.", &["right", "left", "none"][..]),
+        ("order.", &["ascending", "descending"][..]),
         (
             "alert.freq_",
             &["all", "once_per_bar", "once_per_bar_close"][..],
@@ -1450,6 +1451,10 @@ fn build() -> Registry {
             "strategy",
             "currency",
             "alert",
+            "order",
+            "array",
+            "matrix",
+            "map",
         ],
     };
     registry.namespaces.extend(extra_namespaces);

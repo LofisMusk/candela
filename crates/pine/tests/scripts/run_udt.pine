@@ -1,0 +1,47 @@
+//@version=6
+indicator("User-defined types")
+type Stats
+    float sum = 0.0
+    int count = 0
+    float hi = na
+type Tracker
+    Stats all
+    Stats up
+    array<float> last3
+method add(Stats s, float x) =>
+    s.sum += x
+    s.count += 1
+    s.hi := na(s.hi) ? x : math.max(s.hi, x)
+    s
+method mean(Stats s) => s.count > 0 ? s.sum / s.count : na
+var t = Tracker.new(Stats.new(), Stats.new(), array.new<float>())
+t.all.add(close)
+if close > open
+    t.up.add(close)
+t.last3.push(close)
+if t.last3.size() > 3
+    t.last3.shift()
+plot(t.all.mean(), "mean")
+plot(t.up.count, "up bars")
+plot(t.up.hi, "up high")
+plot(t.last3.avg(), "avg 3")
+// Reference semantics: an alias changes the same object, copy does not.
+s1 = Stats.new(1.0, 1)
+alias = s1
+alias.sum := 5.0
+c = s1.copy()
+c.sum := 9.0
+plot(s1.sum, "aliased sum")
+plot(c.sum, "copied sum")
+// na objects.
+Stats none = na
+plot(na(none) ? 1 : 0, "none is na")
+// Objects in arrays.
+var swings = array.new<Stats>()
+if bar_index % 10 == 0
+    swings.push(Stats.new(close, 1, high))
+float hiSum = 0.0
+for s in swings
+    hiSum += s.hi
+plot(swings.size(), "swings")
+plot(hiSum, "sum of swing highs")

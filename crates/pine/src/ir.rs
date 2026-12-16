@@ -4,10 +4,18 @@
 use crate::Span;
 use crate::ast::BinaryOp;
 use crate::builtins::{BarVar, HostVar, PureFn, Spec};
+use crate::collections::Op;
 use crate::output::OutputKind;
 use crate::state::StateKind;
 use crate::strategy::{StratCmd, StratVar, TradeField};
 use crate::types::Value;
+
+/// Runtime facts about a user-defined type.
+#[derive(Clone, Debug)]
+pub(crate) struct UdtInfo {
+    /// `varip` fields (kept across realtime updates).
+    pub varip: Vec<bool>,
+}
 
 /// How a variable keeps its value between bars.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +72,14 @@ pub(crate) enum Stmt {
         span: Span,
     },
     Expr(Expr),
+    /// `obj.field := value` (and `+=`, …) on a user-defined type instance.
+    SetField {
+        obj: Expr,
+        field: u32,
+        op: Option<BinaryOp>,
+        value: Expr,
+        span: Span,
+    },
     Break,
     Continue,
 }
@@ -169,6 +185,32 @@ pub(crate) enum Expr {
         open: bool,
         field: TradeField,
         index: Box<Expr>,
+    },
+    /// An `array.*` / `matrix.*` / `map.*` function (or `obj.copy()`).
+    Coll {
+        op: Op,
+        /// The element type is `int`.
+        int_elem: bool,
+        args: Vec<Expr>,
+        span: Span,
+    },
+    /// `Type.new(...)`: field values in declaration order.
+    New {
+        ty: u32,
+        args: Vec<Expr>,
+    },
+    /// `obj.field`.
+    GetField {
+        obj: Box<Expr>,
+        field: u32,
+        name: std::sync::Arc<str>,
+        span: Span,
+    },
+    /// The member of enum `enum_id` whose title is the string `inner`
+    /// (`input.enum`).
+    EnumOf {
+        enum_id: u32,
+        inner: Box<Expr>,
     },
     /// `alert(message, freq)`.
     Alert {

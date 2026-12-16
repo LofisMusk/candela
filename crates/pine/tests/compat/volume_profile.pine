@@ -1,5 +1,5 @@
 //@version=6
-// compat: pending collections, drawing objects
+// compat: pending drawing objects
 // Simplified fixed-range volume profile over the last N bars.
 indicator("Volume Profile", overlay = true)
 rows = input.int(12, "Rows")

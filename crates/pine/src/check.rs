@@ -6,13 +6,17 @@
 //! types and qualifiers gets its own checked instance (cached), while every
 //! call site gets its own runtime state.
 
+mod coll;
+
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::Span;
 use crate::alert::{AlertConditionInfo, AlertFreq};
 use crate::ast::{self, BinaryOp, ExprKind, StmtKind, UnaryOp};
 use crate::builtins::{BVar, Builtin, Impl, PSpec, RPat, TPat, VarImpl, registry};
-use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt};
+use crate::collections::ops;
+use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt, UdtInfo};
 use crate::output::{InputInfo, InputKind, OutputKind, PlotInfo, Prop, ScriptInfo};
 use crate::span::Diagnostic;
 use crate::stdlib;
@@ -28,6 +32,10 @@ pub struct Program {
     pub(crate) inputs: Vec<InputDef>,
     /// Maps spans back to the original source of an upgraded v4/v5 script.
     pub(crate) map: Option<crate::upgrade::SourceMap>,
+    /// User-defined types, by type id.
+    pub(crate) udts: Vec<UdtInfo>,
+    /// Member titles of each enum, by enum id.
+    pub(crate) enums: Vec<Vec<Arc<str>>>,
 }
 
 impl Program {
@@ -79,8 +87,11 @@ type Arg = (Option<String>, Expr, QType, Span);
 pub(crate) struct Checker<'a> {
     src: &'a str,
     diags: Vec<Diagnostic>,
-    user_fns: HashMap<String, &'a ast::FnDef>,
-    instances: HashMap<(String, Vec<QType>), (u32, QType)>,
+    /// User functions and methods by name (several = overloads).
+    user_fns: HashMap<String, Vec<&'a ast::FnDef>>,
+    types: coll::Types,
+    is_library: bool,
+    instances: HashMap<(String, usize, Vec<QType>), (u32, QType)>,
     fns: Vec<Option<FnIr>>,
     ctxs: Vec<FnCtx>,
     in_progress: Vec<String>,
@@ -98,6 +109,8 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
         src,
         diags: Vec::new(),
         user_fns: HashMap::new(),
+        types: coll::Types::default(),
+        is_library: script.kind() == Some(ast::ScriptKind::Library),
         instances: HashMap::new(),
         fns: Vec::new(),
         ctxs: vec![FnCtx {
@@ -113,6 +126,7 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
         strategy_used: None,
     };
     collect_reassigned(&script.stmts, &mut c.reassigned);
+    c.register_types(&script.stmts);
     let mut stmts = Vec::new();
     for s in &script.stmts {
         if let Some((st, _)) = c.stmt(s) {
@@ -155,6 +169,8 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
         info: c.info,
         inputs: c.inputs,
         map: None,
+        udts: c.types.udt_infos(),
+        enums: c.types.enum_titles(),
     };
     (Some(prog), diags)
 }
@@ -393,15 +409,13 @@ impl<'a> Checker<'a> {
     }
 
     fn type_ref(&mut self, t: &ast::TypeRef) -> Option<Ty> {
-        let ty = if t.path.len() == 1 && t.args.is_empty() && !t.array {
-            Ty::from_word(&t.path[0].name)
-        } else {
-            None
-        };
-        if ty.is_none() {
-            self.err(t.span, format!("Type '{t}' is not supported yet"));
+        match self.resolve_type(t) {
+            Ok(ty) => Some(ty),
+            Err(m) => {
+                self.err(t.span, m);
+                None
+            }
         }
-        ty
     }
 
     // ---------- statements ----------
@@ -417,23 +431,37 @@ impl<'a> Checker<'a> {
                         f.name.span,
                         "Functions can only be declared in the global scope".to_owned(),
                     );
-                } else if f.method || f.export {
+                } else if f.export && !self.is_library {
                     self.err(
                         f.name.span,
-                        "Methods and exported functions are not supported yet".to_owned(),
+                        "'export' is only allowed in libraries".to_owned(),
                     );
-                } else if self.user_fns.contains_key(&f.name.name) {
-                    let msg = format!("Function '{}' is already defined", f.name.name);
+                } else if f.method && f.params.first().is_none_or(|p| p.ty.is_none()) {
+                    let msg = format!(
+                        "The first parameter of method '{}' must have a type, e.g. 'method {}(array<float> this)'",
+                        f.name.name, f.name.name
+                    );
+                    self.err(f.name.span, msg);
+                } else if self.same_signature_defined(f) {
+                    let msg = format!(
+                        "Function '{}' is already defined with the same parameters",
+                        f.name.name
+                    );
                     self.err(f.name.span, msg);
                 } else {
-                    self.user_fns.insert(f.name.name.clone(), f);
+                    self.user_fns
+                        .entry(f.name.name.clone())
+                        .or_default()
+                        .push(f);
                 }
                 None
             }
-            StmtKind::TypeDef(_) | StmtKind::EnumDef(_) | StmtKind::Import(_) => {
+            // Registered before the statements (`register_types`).
+            StmtKind::TypeDef(_) | StmtKind::EnumDef(_) => None,
+            StmtKind::Import(_) => {
                 self.err(
                     s.span,
-                    "User-defined types, enums and imports are not supported yet".to_owned(),
+                    "Importing libraries is not supported yet".to_owned(),
                 );
                 None
             }
@@ -462,7 +490,7 @@ impl<'a> Checker<'a> {
     }
 
     fn var_decl(&mut self, d: &'a ast::VarDecl) -> Option<(Stmt, Option<QType>)> {
-        if d.export {
+        if d.export && !self.is_library {
             self.err(
                 d.name.span,
                 "'export' is only allowed in libraries".to_owned(),
@@ -602,12 +630,16 @@ impl<'a> Checker<'a> {
     }
 
     fn assign(&mut self, a: &'a ast::Assign, span: Span) -> Option<(Stmt, Option<QType>)> {
-        let ExprKind::Ident(name) = &a.target.kind else {
-            self.err(
-                a.target.span,
-                "Only variables can be reassigned (fields are not supported yet)".to_owned(),
-            );
-            return None;
+        let name = match &a.target.kind {
+            ExprKind::Ident(name) => name,
+            ExprKind::Field { base, field } => return self.set_field(base, field, a, span),
+            _ => {
+                self.err(
+                    a.target.span,
+                    "Only variables and object fields can be reassigned".to_owned(),
+                );
+                return None;
+            }
         };
         let Some((sym, global)) = self.lookup(name) else {
             self.err(a.target.span, format!("Undeclared identifier '{name}'"));
@@ -745,48 +777,34 @@ impl<'a> Checker<'a> {
             ExprKind::Str(s) => c(Value::str(s)),
             ExprKind::Color(col) => c(Value::Color(*col)),
             ExprKind::Ident(name) => self.ident(name, e.span),
-            ExprKind::Field { base, .. } => match dotted(e) {
-                Some(path) => {
-                    if let Some(v) = registry().vars.get(path.as_str()) {
+            ExprKind::Field { base, field } => {
+                if let Some(path) = dotted(e) {
+                    let head = path.split('.').next().unwrap_or("");
+                    if let Some(v) = registry().vars.get(path.as_str())
+                        && self.lookup(head).is_none()
+                    {
                         if matches!(v.imp, VarImpl::Strat(_)) {
                             self.strategy_used.get_or_insert(e.span);
                         }
                         return Some(self.builtin_var(v));
                     }
-                    let head = path.split('.').next().unwrap_or("");
-                    if self.lookup(head).is_some() {
-                        self.err(
-                            e.span,
-                            "Field access is not supported yet (user-defined types come later)"
-                                .to_owned(),
-                        );
-                    } else {
+                    let is_value = self.lookup(head).is_some()
+                        || self.types.enum_ids.contains_key(head)
+                        || !matches!(base.kind, ExprKind::Ident(_));
+                    if !is_value {
                         let msg = crate::builtins_ext::unsupported_var(&path)
                             .unwrap_or_else(|| format!("Unknown built-in variable '{path}'"));
                         self.err(e.span, msg);
+                        return None;
                     }
-                    None
                 }
-                None => {
-                    self.expr(base)?;
-                    self.err(e.span, "Field access is not supported yet".to_owned());
-                    None
-                }
-            },
+                self.field_expr(base, field, e.span)
+            }
             ExprKind::Call {
                 callee,
                 type_args,
                 args,
-            } => {
-                if !type_args.is_empty() {
-                    self.err(
-                        e.span,
-                        "Generic calls (arrays, maps, matrices) are not supported yet".to_owned(),
-                    );
-                    return None;
-                }
-                self.call(callee, args, e.span)
-            }
+            } => self.call(callee, type_args, args, e.span),
             ExprKind::Index { base, offset } => self.index(base, offset, e.span),
             ExprKind::Unary { op, operand } => {
                 let (x, qt) = self.expr(operand)?;
@@ -1041,14 +1059,40 @@ impl<'a> Checker<'a> {
                 body,
             } => {
                 let (it, iq) = self.expr(iterable)?;
+                if iq.ty.is_ref() {
+                    let pair = matches!(pattern, ast::ForInPattern::Pair(..));
+                    let (ity, ety) = self.for_in_types(&iq.ty, pair, iterable.span)?;
+                    self.ctx().scopes.push(HashMap::new());
+                    let index = match pattern {
+                        ast::ForInPattern::Single(_) => None,
+                        ast::ForInPattern::Pair(i, _) => Some(self.declare_loop_var(i, ity)),
+                    };
+                    let var_name = match pattern {
+                        ast::ForInPattern::Single(x) | ast::ForInPattern::Pair(_, x) => x,
+                    };
+                    let slot = self.declare_loop_var(var_name, ety);
+                    self.ctx().loops += 1;
+                    let (b, bq) = self.block(body);
+                    self.ctx().loops -= 1;
+                    self.ctx().scopes.pop();
+                    return Some((
+                        Expr::ForIn {
+                            index,
+                            var: slot,
+                            iter: Box::new(it),
+                            body: b,
+                        },
+                        self.loop_qt(bq, want),
+                    ));
+                }
                 let elem = match &iq.ty {
                     Ty::Tuple(items) => items.iter().try_fold(Ty::Na, |acc, t| Ty::unify(&acc, t)),
                     _ => None,
                 };
                 let Some(elem) = elem else {
                     let msg = format!(
-                        "Cannot iterate over a value of type '{}'; 'for…in' needs an array \
-                         (arrays are not supported yet; tuples of one type are)",
+                        "Cannot iterate over a value of type '{}'; 'for…in' needs an array, \
+                         a matrix, a map or a tuple of one type",
                         iq.ty
                     );
                     self.err(iterable.span, msg);
@@ -1336,11 +1380,71 @@ impl<'a> Checker<'a> {
 
     // ---------- calls ----------
 
-    fn call(&mut self, callee: &'a ast::Expr, args: &'a [ast::Arg], span: Span) -> Option<Typed> {
+    fn call(
+        &mut self,
+        callee: &'a ast::Expr,
+        type_args: &'a [ast::TypeRef],
+        args: &'a [ast::Arg],
+        span: Span,
+    ) -> Option<Typed> {
+        // `recv.f(...)` where `recv` is a value: a method call.
+        if let ExprKind::Field { base, field } = &callee.kind {
+            let head_is_value = match dotted(base) {
+                Some(p) => {
+                    let head = p.split('.').next().unwrap_or("");
+                    let local = self.lookup(head).is_some();
+                    // `close.f()`, `syminfo.mintick.f()`: a built-in variable as the receiver,
+                    // unless `<path>.f` is itself a built-in function.
+                    let builtin_value = !local
+                        && registry().vars.contains_key(p.as_str())
+                        && !registry()
+                            .fns
+                            .contains_key(format!("{p}.{}", field.name).as_str());
+                    (local && !self.types.udt_ids.contains_key(&p)) || builtin_value
+                }
+                None => true,
+            };
+            if head_is_value && type_args.is_empty() {
+                let lowered = self.lower_args(args)?;
+                return self.method_call(base, field, lowered, span);
+            }
+        }
         let Some(name) = dotted(callee) else {
             self.err(callee.span, "This expression cannot be called".to_owned());
             return None;
         };
+        if !type_args.is_empty() || ops::is_collection_fn(&name) {
+            let lowered = self.lower_args(args)?;
+            return self.coll_call(&name, type_args, lowered, span);
+        }
+        let lowered = self.lower_args(args)?;
+        if let Some((ty_name, func)) = name.rsplit_once('.')
+            && let Some(res) = self.udt_static(ty_name, func, lowered.clone(), span)
+        {
+            return res;
+        }
+        if name == "str.tostring"
+            && let Some(t) = self.array_tostring(&lowered, span)
+        {
+            return Some(t);
+        }
+        if name == "str.split" {
+            return self.str_split(lowered, span);
+        }
+        if name == "input.enum" {
+            return self.input_enum(lowered, span);
+        }
+        if let Some((idx, def)) = self.pick_user_fn(&name, &lowered) {
+            return self.user_call(&name, idx, def, lowered, span);
+        }
+        if let Some(overloads) = registry().fns.get(name.as_str()) {
+            return self.builtin_call(&name, overloads, lowered, span);
+        }
+        self.unknown_fn(&name, callee.span, span);
+        None
+    }
+
+    fn lower_args(&mut self, args: &'a [ast::Arg]) -> Option<Vec<Arg>> {
         let mut lowered: Vec<Arg> = Vec::new();
         let mut failed = false;
         for a in args {
@@ -1354,12 +1458,10 @@ impl<'a> Checker<'a> {
         if failed {
             return None;
         }
-        if let Some(def) = self.user_fns.get(&name).copied() {
-            return self.user_call(&name, def, lowered, span);
-        }
-        if let Some(overloads) = registry().fns.get(name.as_str()) {
-            return self.builtin_call(&name, overloads, lowered, span);
-        }
+        Some(lowered)
+    }
+
+    fn unknown_fn(&mut self, name: &str, callee_span: Span, span: Span) {
         if name == "library" {
             self.err(
                 span,
@@ -1368,16 +1470,30 @@ impl<'a> Checker<'a> {
                     .to_owned(),
             );
         } else if let Some(what) =
-            unsupported_strategy_fn(&name).or_else(|| crate::builtins_ext::unsupported(&name))
+            unsupported_strategy_fn(name).or_else(|| crate::builtins_ext::unsupported(name))
         {
             self.err(span, what);
         } else {
             self.err(
-                callee.span,
+                callee_span,
                 format!("Could not find function or function reference '{name}'"),
             );
         }
-        None
+    }
+
+    /// Whether a function with the same name and the same declared
+    /// parameter types was already defined (overloads must differ).
+    fn same_signature_defined(&self, f: &ast::FnDef) -> bool {
+        let sig = |d: &ast::FnDef| -> Vec<Option<Ty>> {
+            d.params
+                .iter()
+                .map(|p| p.ty.as_ref().and_then(|t| self.resolve_type(t).ok()))
+                .collect()
+        };
+        let mine = sig(f);
+        self.user_fns
+            .get(&f.name.name)
+            .is_some_and(|defs| defs.iter().any(|d| sig(d) == mine))
     }
 
     fn builtin_call(
@@ -2003,6 +2119,7 @@ impl<'a> Checker<'a> {
     fn user_call(
         &mut self,
         name: &str,
+        overload: usize,
         def: &'a ast::FnDef,
         args: Vec<Arg>,
         span: Span,
@@ -2093,7 +2210,7 @@ impl<'a> Checker<'a> {
             exprs.push(coerce(e, &q.ty, &ty));
             key.push(QType::new(qual, ty));
         }
-        let cache_key = (name.to_owned(), key.clone());
+        let cache_key = (name.to_owned(), overload, key.clone());
         let (func, ret) = match self.instances.get(&cache_key) {
             Some(x) => x.clone(),
             None => {

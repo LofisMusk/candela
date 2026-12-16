@@ -1,0 +1,30 @@
+//@version=6
+indicator("Rolling window")
+len = input.int(14, "Length")
+// Z-score of volume over a rolling window maintained with shift.
+var vols = array.new<float>()
+vols.push(volume)
+if vols.size() > len
+    vols.shift()
+z = vols.size() > 1 ? (volume - vols.avg()) / vols.stdev() : na
+plot(z, "volume z")
+st = vols.standardize()
+plot(st.size() > 0 ? st.last() : na, "standardized last")
+// Rolling returns and their covariance with volume changes.
+var rets = array.new<float>()
+var dv = array.new<float>()
+if bar_index > 0
+    rets.push(close / close[1] - 1)
+    dv.push(volume - volume[1])
+    if rets.size() > len
+        rets.shift()
+        dv.shift()
+plot(rets.size() > 1 ? rets.covariance(dv) : na, "cov")
+plot(rets.size() > 1 ? rets.variance() : na, "variance")
+plot(rets.size() > 0 ? rets.abs().max() : na, "max abs return")
+var ups = array.new<bool>()
+ups.push(close > open)
+if ups.size() > 3
+    ups.shift()
+plot(ups.every() ? 1 : 0, "three up bars")
+plot(ups.some() ? 1 : 0, "any up bar")

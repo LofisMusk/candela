@@ -1,0 +1,190 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:28
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Rolling window" @2:11..2:27
+VarDecl len @3:1..3:30
+  init: Call @3:7..3:30
+    callee: Field int @3:7..3:16
+      base: Ident input @3:7..3:12
+    arg: Int 14 @3:17..3:19
+    arg: Str "Length" @3:21..3:29
+VarDecl var vols @5:1..5:30
+  init: Call<float> @5:12..5:30
+    callee: Field new @5:12..5:21
+      base: Ident array @5:12..5:17
+Call @6:1..6:18
+  callee: Field push @6:1..6:10
+    base: Ident vols @6:1..6:5
+  arg: Ident volume @6:11..6:17
+If @7:1..8:17
+  cond: Binary > @7:4..7:21
+    lhs: Call @7:4..7:15
+      callee: Field size @7:4..7:13
+        base: Ident vols @7:4..7:8
+    rhs: Ident len @7:18..7:21
+  then: Block @8:5..8:17
+    Call @8:5..8:17
+      callee: Field shift @8:5..8:15
+        base: Ident vols @8:5..8:9
+VarDecl z @9:1..9:64
+  init: Ternary @9:5..9:64
+    cond: Binary > @9:5..9:20
+      lhs: Call @9:5..9:16
+        callee: Field size @9:5..9:14
+          base: Ident vols @9:5..9:9
+      rhs: Int 1 @9:19..9:20
+    then: Binary / @9:23..9:59
+      lhs: Binary - @9:23..9:44
+        lhs: Ident volume @9:24..9:30
+        rhs: Call @9:33..9:43
+          callee: Field avg @9:33..9:41
+            base: Ident vols @9:33..9:37
+      rhs: Call @9:47..9:59
+        callee: Field stdev @9:47..9:57
+          base: Ident vols @9:47..9:51
+    else: Na @9:62..9:64
+Call @10:1..10:20
+  callee: Ident plot @10:1..10:5
+  arg: Ident z @10:6..10:7
+  arg: Str "volume z" @10:9..10:19
+VarDecl st @11:1..11:24
+  init: Call @11:6..11:24
+    callee: Field standardize @11:6..11:22
+      base: Ident vols @11:6..11:10
+Call @12:1..12:58
+  callee: Ident plot @12:1..12:5
+  arg: Ternary @12:6..12:36
+    cond: Binary > @12:6..12:19
+      lhs: Call @12:6..12:15
+        callee: Field size @12:6..12:13
+          base: Ident st @12:6..12:8
+      rhs: Int 0 @12:18..12:19
+    then: Call @12:22..12:31
+      callee: Field last @12:22..12:29
+        base: Ident st @12:22..12:24
+    else: Na @12:34..12:36
+  arg: Str "standardized last" @12:38..12:57
+VarDecl var rets @14:1..14:30
+  init: Call<float> @14:12..14:30
+    callee: Field new @14:12..14:21
+      base: Ident array @14:12..14:17
+VarDecl var dv @15:1..15:28
+  init: Call<float> @15:10..15:28
+    callee: Field new @15:10..15:19
+      base: Ident array @15:10..15:15
+If @16:1..21:19
+  cond: Binary > @16:4..16:17
+    lhs: Ident bar_index @16:4..16:13
+    rhs: Int 0 @16:16..16:17
+  then: Block @17:5..21:19
+    Call @17:5..17:36
+      callee: Field push @17:5..17:14
+        base: Ident rets @17:5..17:9
+      arg: Binary - @17:15..17:35
+        lhs: Binary / @17:15..17:31
+          lhs: Ident close @17:15..17:20
+          rhs: Index @17:23..17:31
+            base: Ident close @17:23..17:28
+            offset: Int 1 @17:29..17:30
+        rhs: Int 1 @17:34..17:35
+    Call @18:5..18:32
+      callee: Field push @18:5..18:12
+        base: Ident dv @18:5..18:7
+      arg: Binary - @18:13..18:31
+        lhs: Ident volume @18:13..18:19
+        rhs: Index @18:22..18:31
+          base: Ident volume @18:22..18:28
+          offset: Int 1 @18:29..18:30
+    If @19:5..21:19
+      cond: Binary > @19:8..19:25
+        lhs: Call @19:8..19:19
+          callee: Field size @19:8..19:17
+            base: Ident rets @19:8..19:12
+        rhs: Ident len @19:22..19:25
+      then: Block @20:9..21:19
+        Call @20:9..20:21
+          callee: Field shift @20:9..20:19
+            base: Ident rets @20:9..20:13
+        Call @21:9..21:19
+          callee: Field shift @21:9..21:17
+            base: Ident dv @21:9..21:11
+Call @22:1..22:56
+  callee: Ident plot @22:1..22:5
+  arg: Ternary @22:6..22:48
+    cond: Binary > @22:6..22:21
+      lhs: Call @22:6..22:17
+        callee: Field size @22:6..22:15
+          base: Ident rets @22:6..22:10
+      rhs: Int 1 @22:20..22:21
+    then: Call @22:24..22:43
+      callee: Field covariance @22:24..22:39
+        base: Ident rets @22:24..22:28
+      arg: Ident dv @22:40..22:42
+    else: Na @22:46..22:48
+  arg: Str "cov" @22:50..22:55
+Call @23:1..23:57
+  callee: Ident plot @23:1..23:5
+  arg: Ternary @23:6..23:44
+    cond: Binary > @23:6..23:21
+      lhs: Call @23:6..23:17
+        callee: Field size @23:6..23:15
+          base: Ident rets @23:6..23:10
+      rhs: Int 1 @23:20..23:21
+    then: Call @23:24..23:39
+      callee: Field variance @23:24..23:37
+        base: Ident rets @23:24..23:28
+    else: Na @23:42..23:44
+  arg: Str "variance" @23:46..23:56
+Call @24:1..24:64
+  callee: Ident plot @24:1..24:5
+  arg: Ternary @24:6..24:45
+    cond: Binary > @24:6..24:21
+      lhs: Call @24:6..24:17
+        callee: Field size @24:6..24:15
+          base: Ident rets @24:6..24:10
+      rhs: Int 0 @24:20..24:21
+    then: Call @24:24..24:40
+      callee: Field max @24:24..24:38
+        base: Call @24:24..24:34
+          callee: Field abs @24:24..24:32
+            base: Ident rets @24:24..24:28
+    else: Na @24:43..24:45
+  arg: Str "max abs return" @24:47..24:63
+VarDecl var ups @25:1..25:28
+  init: Call<bool> @25:11..25:28
+    callee: Field new @25:11..25:20
+      base: Ident array @25:11..25:16
+Call @26:1..26:23
+  callee: Field push @26:1..26:9
+    base: Ident ups @26:1..26:4
+  arg: Binary > @26:10..26:22
+    lhs: Ident close @26:10..26:15
+    rhs: Ident open @26:18..26:22
+If @27:1..28:16
+  cond: Binary > @27:4..27:18
+    lhs: Call @27:4..27:14
+      callee: Field size @27:4..27:12
+        base: Ident ups @27:4..27:7
+    rhs: Int 3 @27:17..27:18
+  then: Block @28:5..28:16
+    Call @28:5..28:16
+      callee: Field shift @28:5..28:14
+        base: Ident ups @28:5..28:8
+Call @29:1..29:43
+  callee: Ident plot @29:1..29:5
+  arg: Ternary @29:6..29:25
+    cond: Call @29:6..29:17
+      callee: Field every @29:6..29:15
+        base: Ident ups @29:6..29:9
+    then: Int 1 @29:20..29:21
+    else: Int 0 @29:24..29:25
+  arg: Str "three up bars" @29:27..29:42
+Call @30:1..30:39
+  callee: Ident plot @30:1..30:5
+  arg: Ternary @30:6..30:24
+    cond: Call @30:6..30:16
+      callee: Field some @30:6..30:14
+        base: Ident ups @30:6..30:9
+    then: Int 1 @30:19..30:20
+    else: Int 0 @30:23..30:24
+  arg: Str "any up bar" @30:26..30:38

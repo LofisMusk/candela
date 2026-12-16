@@ -1,0 +1,29 @@
+//@version=6
+indicator("Maps")
+// Count bars per weekday-like bucket and keep the last close of each.
+bucket = bar_index % 4 == 0 ? "a" : bar_index % 4 == 1 ? "b" : bar_index % 4 == 2 ? "c" : "d"
+var counts = map.new<string, int>()
+var lastClose = map.new<string, float>()
+prev = counts.get(bucket)
+counts.put(bucket, na(prev) ? 1 : prev + 1)
+lastClose.put(bucket, close)
+plot(counts.get("a"), "a")
+plot(counts.get("d"), "d")
+plot(counts.size(), "buckets")
+float total = 0.0
+for [k, v] in lastClose
+    total += v
+plot(total, "sum of last closes")
+plot(lastClose.keys().size(), "keys")
+plot(counts.values().sum(), "count total")
+// Remove and re-add keeps a consistent size.
+tmp = counts.copy()
+removed = tmp.remove("b")
+plot(removed, "removed b")
+plot(tmp.size(), "copy size")
+plot(tmp.contains("b") ? 1 : 0, "copy has b")
+plot(counts.contains("b") ? 1 : 0, "original has b")
+// Int keys.
+var byLen = map.new<int, float>()
+byLen.put(int(math.round(high - low)), close)
+plot(byLen.size(), "distinct ranges")
