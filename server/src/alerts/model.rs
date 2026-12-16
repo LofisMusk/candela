@@ -338,7 +338,7 @@ fn parse_color(s: &str) -> Option<u32> {
 /// `compilePine` inputs).
 fn input_lit(kind: InputKind, v: &Value) -> Option<Lit> {
     Some(match kind {
-        InputKind::Int => {
+        InputKind::Int | InputKind::Time => {
             let f = v.as_f64()?;
             if f.fract() != 0.0 || !f.is_finite() || f.abs() > 9.0e15 {
                 return None;
@@ -346,11 +346,14 @@ fn input_lit(kind: InputKind, v: &Value) -> Option<Lit> {
             #[allow(clippy::cast_possible_truncation)]
             Lit::Int(f as i64)
         }
-        InputKind::Float => Lit::Float(v.as_f64()?),
+        InputKind::Float | InputKind::Price => Lit::Float(v.as_f64()?),
         InputKind::Bool => Lit::Bool(v.as_bool()?),
-        InputKind::Str | InputKind::Source | InputKind::Timeframe => {
-            Lit::Str(v.as_str()?.to_owned())
-        }
+        InputKind::Str
+        | InputKind::Source
+        | InputKind::Timeframe
+        | InputKind::Session
+        | InputKind::Symbol
+        | InputKind::TextArea => Lit::Str(v.as_str()?.to_owned()),
         InputKind::Color => Lit::Color(parse_color(v.as_str()?)?),
     })
 }
