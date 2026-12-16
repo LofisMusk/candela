@@ -1,0 +1,39 @@
+//@version=6
+indicator("Zone tracker", overlay = true)
+// Supply/demand zones from strong bars; zones are mitigated when price closes through them.
+type Zone
+    float top
+    float bottom
+    int born
+    bool demand
+    int touches = 0
+var zones = array.new<Zone>()
+body = math.abs(close - open)
+avgBody = ta.sma(body, 10)
+if not na(avgBody) and body > 1.5 * avgBody
+    zones.push(Zone.new(math.max(open, close), math.min(open, close), bar_index, close > open))
+    if zones.size() > 6
+        zones.shift()
+int i = zones.size() - 1
+while i >= 0
+    z = zones.get(i)
+    broken = z.demand ? close < z.bottom : close > z.top
+    if broken
+        zones.remove(i)
+    else if low <= z.top and high >= z.bottom and bar_index > z.born
+        z.touches += 1
+    i -= 1
+int demand = 0
+int maxTouches = 0
+float nearest = na
+for z in zones
+    if z.demand
+        demand += 1
+    maxTouches := math.max(maxTouches, z.touches)
+    mid = (z.top + z.bottom) / 2
+    if na(nearest) or math.abs(close - mid) < math.abs(close - nearest)
+        nearest := mid
+plot(zones.size(), "zones")
+plot(demand, "demand zones")
+plot(maxTouches, "max touches")
+plot(nearest, "nearest zone mid")

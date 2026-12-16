@@ -1,0 +1,30 @@
+//@version=6
+indicator("Pivot array", overlay = true)
+// Keep the last 5 pivot highs and lows and plot the nearest resistance above close.
+left = 2
+right = 2
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+var highs = array.new<float>()
+var lows = array.new<float>()
+if not na(ph)
+    highs.unshift(ph)
+    if highs.size() > 5
+        highs.pop()
+if not na(pl)
+    lows.unshift(pl)
+    if lows.size() > 5
+        lows.pop()
+float resistance = na
+for h in highs
+    if h > close and (na(resistance) or h < resistance)
+        resistance := h
+float support = na
+for l in lows
+    if l < close and (na(support) or l > support)
+        support := l
+plot(resistance, "resistance")
+plot(support, "support")
+plot(highs.size(), "pivot highs")
+plot(lows.size() > 0 ? lows.first() : na, "latest pivot low")
+plot(highs.size() > 1 ? highs.get(0) - highs.get(1) : na, "pivot high change")

@@ -1,0 +1,44 @@
+//@version=6
+indicator("Arrays")
+// A rolling window of the last 10 closes, kept with push/shift.
+var closes = array.new<float>()
+closes.push(close)
+if closes.size() > 10
+    closes.shift()
+plot(closes.avg(), "avg")
+plot(closes.median(), "median")
+plot(closes.stdev(), "stdev")
+plot(closes.max() - closes.min(), "range")
+plot(closes.percentile_linear_interpolation(75), "p75 linear")
+plot(closes.percentile_nearest_rank(75), "p75 nearest")
+plot(closes.percentrank(closes.size() - 1), "percentrank last")
+plot(closes.get(-1) - closes.first(), "last minus first")
+// Sorting a copy leaves the window untouched.
+sorted = closes.copy()
+sorted.sort(order.descending)
+plot(sorted.get(0) == closes.max() ? 1 : 0, "sorted head is max")
+idx = closes.sort_indices()
+plot(idx.get(0), "index of min")
+// Slices are views into the window.
+tail = closes.size() >= 3 ? closes.slice(closes.size() - 3, closes.size()) : closes.slice(0, closes.size())
+plot(tail.sum(), "sum of last 3")
+// Iteration with and without index.
+float weighted = 0.0
+for [i, c] in closes
+    weighted += (i + 1) * c
+plot(weighted / closes.size(), "weighted")
+int ups = 0
+for c in closes
+    if c > closes.avg()
+        ups += 1
+plot(ups, "above avg")
+// Integer arrays keep int results.
+var bars_up = array.new_int()
+bars_up.unshift(close > open ? 1 : 0)
+if bars_up.size() > 5
+    bars_up.pop()
+plot(bars_up.sum(), "ups in 5")
+plot(bars_up.mode(), "mode of 5")
+plot(bars_up.includes(1) ? bars_up.indexof(1) : -1, "first up")
+// History of a collection variable: the previous bar's window.
+plot(bar_index > 0 ? closes[1].size() : na, "size via history (same id)")

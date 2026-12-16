@@ -1,0 +1,200 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:42
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Zone tracker" @2:11..2:25
+  arg overlay: Bool true @2:37..2:41
+TypeDef Zone @4:1..9:20
+  field: Field float top @5:5..5:14
+  field: Field float bottom @6:5..6:17
+  field: Field int born @7:5..7:13
+  field: Field bool demand @8:5..8:16
+  field: Field int touches @9:5..9:20
+    default: Int 0 @9:19..9:20
+VarDecl var zones @10:1..10:30
+  init: Call<Zone> @10:13..10:30
+    callee: Field new @10:13..10:22
+      base: Ident array @10:13..10:18
+VarDecl body @11:1..11:30
+  init: Call @11:8..11:30
+    callee: Field abs @11:8..11:16
+      base: Ident math @11:8..11:12
+    arg: Binary - @11:17..11:29
+      lhs: Ident close @11:17..11:22
+      rhs: Ident open @11:25..11:29
+VarDecl avgBody @12:1..12:27
+  init: Call @12:11..12:27
+    callee: Field sma @12:11..12:17
+      base: Ident ta @12:11..12:13
+    arg: Ident body @12:18..12:22
+    arg: Int 10 @12:24..12:26
+If @13:1..16:22
+  cond: Binary and @13:4..13:44
+    lhs: Unary not @13:4..13:19
+      operand: Call @13:8..13:19
+        callee: Ident na @13:8..13:10
+        arg: Ident avgBody @13:11..13:18
+    rhs: Binary > @13:24..13:44
+      lhs: Ident body @13:24..13:28
+      rhs: Binary * @13:31..13:44
+        lhs: Float 1.5 @13:31..13:34
+        rhs: Ident avgBody @13:37..13:44
+  then: Block @14:5..16:22
+    Call @14:5..14:96
+      callee: Field push @14:5..14:15
+        base: Ident zones @14:5..14:10
+      arg: Call @14:16..14:95
+        callee: Field new @14:16..14:24
+          base: Ident Zone @14:16..14:20
+        arg: Call @14:25..14:46
+          callee: Field max @14:25..14:33
+            base: Ident math @14:25..14:29
+          arg: Ident open @14:34..14:38
+          arg: Ident close @14:40..14:45
+        arg: Call @14:48..14:69
+          callee: Field min @14:48..14:56
+            base: Ident math @14:48..14:52
+          arg: Ident open @14:57..14:61
+          arg: Ident close @14:63..14:68
+        arg: Ident bar_index @14:71..14:80
+        arg: Binary > @14:82..14:94
+          lhs: Ident close @14:82..14:87
+          rhs: Ident open @14:90..14:94
+    If @15:5..16:22
+      cond: Binary > @15:8..15:24
+        lhs: Call @15:8..15:20
+          callee: Field size @15:8..15:18
+            base: Ident zones @15:8..15:13
+        rhs: Int 6 @15:23..15:24
+      then: Block @16:9..16:22
+        Call @16:9..16:22
+          callee: Field shift @16:9..16:20
+            base: Ident zones @16:9..16:14
+VarDecl int i @17:1..17:25
+  init: Binary - @17:9..17:25
+    lhs: Call @17:9..17:21
+      callee: Field size @17:9..17:19
+        base: Ident zones @17:9..17:14
+    rhs: Int 1 @17:24..17:25
+While @18:1..25:11
+  cond: Binary >= @18:7..18:13
+    lhs: Ident i @18:7..18:8
+    rhs: Int 0 @18:12..18:13
+  body: Block @19:5..25:11
+    VarDecl z @19:5..19:21
+      init: Call @19:9..19:21
+        callee: Field get @19:9..19:18
+          base: Ident zones @19:9..19:14
+        arg: Ident i @19:19..19:20
+    VarDecl broken @20:5..20:57
+      init: Ternary @20:14..20:57
+        cond: Field demand @20:14..20:22
+          base: Ident z @20:14..20:15
+        then: Binary < @20:25..20:41
+          lhs: Ident close @20:25..20:30
+          rhs: Field bottom @20:33..20:41
+            base: Ident z @20:33..20:34
+        else: Binary > @20:44..20:57
+          lhs: Ident close @20:44..20:49
+          rhs: Field top @20:52..20:57
+            base: Ident z @20:52..20:53
+    If @21:5..24:23
+      cond: Ident broken @21:8..21:14
+      then: Block @22:9..22:24
+        Call @22:9..22:24
+          callee: Field remove @22:9..22:21
+            base: Ident zones @22:9..22:14
+          arg: Ident i @22:22..22:23
+      cond: Binary and @23:13..23:69
+        lhs: Binary and @23:13..23:46
+          lhs: Binary <= @23:13..23:25
+            lhs: Ident low @23:13..23:16
+            rhs: Field top @23:20..23:25
+              base: Ident z @23:20..23:21
+          rhs: Binary >= @23:30..23:46
+            lhs: Ident high @23:30..23:34
+            rhs: Field bottom @23:38..23:46
+              base: Ident z @23:38..23:39
+        rhs: Binary > @23:51..23:69
+          lhs: Ident bar_index @23:51..23:60
+          rhs: Field born @23:63..23:69
+            base: Ident z @23:63..23:64
+      then: Block @24:9..24:23
+        Assign += @24:9..24:23
+          target: Field touches @24:9..24:18
+            base: Ident z @24:9..24:10
+          value: Int 1 @24:22..24:23
+    Assign -= @25:5..25:11
+      target: Ident i @25:5..25:6
+      value: Int 1 @25:10..25:11
+VarDecl int demand @26:1..26:15
+  init: Int 0 @26:14..26:15
+VarDecl int maxTouches @27:1..27:19
+  init: Int 0 @27:18..27:19
+VarDecl float nearest @28:1..28:19
+  init: Na @28:17..28:19
+ForIn z @29:1..35:23
+  in: Ident zones @29:10..29:15
+  body: Block @30:5..35:23
+    If @30:5..31:20
+      cond: Field demand @30:8..30:16
+        base: Ident z @30:8..30:9
+      then: Block @31:9..31:20
+        Assign += @31:9..31:20
+          target: Ident demand @31:9..31:15
+          value: Int 1 @31:19..31:20
+    Assign := @32:5..32:50
+      target: Ident maxTouches @32:5..32:15
+      value: Call @32:19..32:50
+        callee: Field max @32:19..32:27
+          base: Ident math @32:19..32:23
+        arg: Ident maxTouches @32:28..32:38
+        arg: Field touches @32:40..32:49
+          base: Ident z @32:40..32:41
+    VarDecl mid @33:5..33:33
+      init: Binary / @33:11..33:33
+        lhs: Binary + @33:11..33:29
+          lhs: Field top @33:12..33:17
+            base: Ident z @33:12..33:13
+          rhs: Field bottom @33:20..33:28
+            base: Ident z @33:20..33:21
+        rhs: Int 2 @33:32..33:33
+    If @34:5..35:23
+      cond: Binary or @34:8..34:72
+        lhs: Call @34:8..34:19
+          callee: Ident na @34:8..34:10
+          arg: Ident nearest @34:11..34:18
+        rhs: Binary < @34:23..34:72
+          lhs: Call @34:23..34:44
+            callee: Field abs @34:23..34:31
+              base: Ident math @34:23..34:27
+            arg: Binary - @34:32..34:43
+              lhs: Ident close @34:32..34:37
+              rhs: Ident mid @34:40..34:43
+          rhs: Call @34:47..34:72
+            callee: Field abs @34:47..34:55
+              base: Ident math @34:47..34:51
+            arg: Binary - @34:56..34:71
+              lhs: Ident close @34:56..34:61
+              rhs: Ident nearest @34:64..34:71
+      then: Block @35:9..35:23
+        Assign := @35:9..35:23
+          target: Ident nearest @35:9..35:16
+          value: Ident mid @35:20..35:23
+Call @36:1..36:28
+  callee: Ident plot @36:1..36:5
+  arg: Call @36:6..36:18
+    callee: Field size @36:6..36:16
+      base: Ident zones @36:6..36:11
+  arg: Str "zones" @36:20..36:27
+Call @37:1..37:29
+  callee: Ident plot @37:1..37:5
+  arg: Ident demand @37:6..37:12
+  arg: Str "demand zones" @37:14..37:28
+Call @38:1..38:32
+  callee: Ident plot @38:1..38:5
+  arg: Ident maxTouches @38:6..38:16
+  arg: Str "max touches" @38:18..38:31
+Call @39:1..39:34
+  callee: Ident plot @39:1..39:5
+  arg: Ident nearest @39:6..39:13
+  arg: Str "nearest zone mid" @39:15..39:33

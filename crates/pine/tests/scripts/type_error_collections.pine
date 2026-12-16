@@ -1,0 +1,17 @@
+//@version=6
+indicator("collection errors")
+a = array.new<float>()
+a.push("text")
+m = map.new<array<float>, int>()
+type P
+    float x = 1.0
+p = P.new()
+p.y := 2
+b = a.nosuch()
+for x in map.new<string, int>()
+    plot(1)
+enum E
+    one
+enum F
+    one
+plot(E.one == F.one ? 1 : 0)

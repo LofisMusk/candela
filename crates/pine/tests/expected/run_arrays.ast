@@ -1,0 +1,253 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:20
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Arrays" @2:11..2:19
+VarDecl var closes @4:1..4:32
+  init: Call<float> @4:14..4:32
+    callee: Field new @4:14..4:23
+      base: Ident array @4:14..4:19
+Call @5:1..5:19
+  callee: Field push @5:1..5:12
+    base: Ident closes @5:1..5:7
+  arg: Ident close @5:13..5:18
+If @6:1..7:19
+  cond: Binary > @6:4..6:22
+    lhs: Call @6:4..6:17
+      callee: Field size @6:4..6:15
+        base: Ident closes @6:4..6:10
+    rhs: Int 10 @6:20..6:22
+  then: Block @7:5..7:19
+    Call @7:5..7:19
+      callee: Field shift @7:5..7:17
+        base: Ident closes @7:5..7:11
+Call @8:1..8:26
+  callee: Ident plot @8:1..8:5
+  arg: Call @8:6..8:18
+    callee: Field avg @8:6..8:16
+      base: Ident closes @8:6..8:12
+  arg: Str "avg" @8:20..8:25
+Call @9:1..9:32
+  callee: Ident plot @9:1..9:5
+  arg: Call @9:6..9:21
+    callee: Field median @9:6..9:19
+      base: Ident closes @9:6..9:12
+  arg: Str "median" @9:23..9:31
+Call @10:1..10:30
+  callee: Ident plot @10:1..10:5
+  arg: Call @10:6..10:20
+    callee: Field stdev @10:6..10:18
+      base: Ident closes @10:6..10:12
+  arg: Str "stdev" @10:22..10:29
+Call @11:1..11:43
+  callee: Ident plot @11:1..11:5
+  arg: Binary - @11:6..11:33
+    lhs: Call @11:6..11:18
+      callee: Field max @11:6..11:16
+        base: Ident closes @11:6..11:12
+    rhs: Call @11:21..11:33
+      callee: Field min @11:21..11:31
+        base: Ident closes @11:21..11:27
+  arg: Str "range" @11:35..11:42
+Call @12:1..12:63
+  callee: Ident plot @12:1..12:5
+  arg: Call @12:6..12:48
+    callee: Field percentile_linear_interpolation @12:6..12:44
+      base: Ident closes @12:6..12:12
+    arg: Int 75 @12:45..12:47
+  arg: Str "p75 linear" @12:50..12:62
+Call @13:1..13:56
+  callee: Ident plot @13:1..13:5
+  arg: Call @13:6..13:40
+    callee: Field percentile_nearest_rank @13:6..13:36
+      base: Ident closes @13:6..13:12
+    arg: Int 75 @13:37..13:39
+  arg: Str "p75 nearest" @13:42..13:55
+Call @14:1..14:64
+  callee: Ident plot @14:1..14:5
+  arg: Call @14:6..14:43
+    callee: Field percentrank @14:6..14:24
+      base: Ident closes @14:6..14:12
+    arg: Binary - @14:25..14:42
+      lhs: Call @14:25..14:38
+        callee: Field size @14:25..14:36
+          base: Ident closes @14:25..14:31
+      rhs: Int 1 @14:41..14:42
+  arg: Str "percentrank last" @14:45..14:63
+Call @15:1..15:58
+  callee: Ident plot @15:1..15:5
+  arg: Binary - @15:6..15:37
+    lhs: Call @15:6..15:20
+      callee: Field get @15:6..15:16
+        base: Ident closes @15:6..15:12
+      arg: Unary - @15:17..15:19
+        operand: Int 1 @15:18..15:19
+    rhs: Call @15:23..15:37
+      callee: Field first @15:23..15:35
+        base: Ident closes @15:23..15:29
+  arg: Str "last minus first" @15:39..15:57
+VarDecl sorted @17:1..17:23
+  init: Call @17:10..17:23
+    callee: Field copy @17:10..17:21
+      base: Ident closes @17:10..17:16
+Call @18:1..18:30
+  callee: Field sort @18:1..18:12
+    base: Ident sorted @18:1..18:7
+  arg: Field descending @18:13..18:29
+    base: Ident order @18:13..18:18
+Call @19:1..19:66
+  callee: Ident plot @19:1..19:5
+  arg: Ternary @19:6..19:43
+    cond: Binary == @19:6..19:35
+      lhs: Call @19:6..19:19
+        callee: Field get @19:6..19:16
+          base: Ident sorted @19:6..19:12
+        arg: Int 0 @19:17..19:18
+      rhs: Call @19:23..19:35
+        callee: Field max @19:23..19:33
+          base: Ident closes @19:23..19:29
+    then: Int 1 @19:38..19:39
+    else: Int 0 @19:42..19:43
+  arg: Str "sorted head is max" @19:45..19:65
+VarDecl idx @20:1..20:28
+  init: Call @20:7..20:28
+    callee: Field sort_indices @20:7..20:26
+      base: Ident closes @20:7..20:13
+Call @21:1..21:33
+  callee: Ident plot @21:1..21:5
+  arg: Call @21:6..21:16
+    callee: Field get @21:6..21:13
+      base: Ident idx @21:6..21:9
+    arg: Int 0 @21:14..21:15
+  arg: Str "index of min" @21:18..21:32
+VarDecl tail @23:1..23:108
+  init: Ternary @23:8..23:108
+    cond: Binary >= @23:8..23:26
+      lhs: Call @23:8..23:21
+        callee: Field size @23:8..23:19
+          base: Ident closes @23:8..23:14
+      rhs: Int 3 @23:25..23:26
+    then: Call @23:29..23:75
+      callee: Field slice @23:29..23:41
+        base: Ident closes @23:29..23:35
+      arg: Binary - @23:42..23:59
+        lhs: Call @23:42..23:55
+          callee: Field size @23:42..23:53
+            base: Ident closes @23:42..23:48
+        rhs: Int 3 @23:58..23:59
+      arg: Call @23:61..23:74
+        callee: Field size @23:61..23:72
+          base: Ident closes @23:61..23:67
+    else: Call @23:78..23:108
+      callee: Field slice @23:78..23:90
+        base: Ident closes @23:78..23:84
+      arg: Int 0 @23:91..23:92
+      arg: Call @23:94..23:107
+        callee: Field size @23:94..23:105
+          base: Ident closes @23:94..23:100
+Call @24:1..24:34
+  callee: Ident plot @24:1..24:5
+  arg: Call @24:6..24:16
+    callee: Field sum @24:6..24:14
+      base: Ident tail @24:6..24:10
+  arg: Str "sum of last 3" @24:18..24:33
+VarDecl float weighted @26:1..26:21
+  init: Float 0.0 @26:18..26:21
+ForIn [i, c] @27:1..28:28
+  in: Ident closes @27:15..27:21
+  body: Block @28:5..28:28
+    Assign += @28:5..28:28
+      target: Ident weighted @28:5..28:13
+      value: Binary * @28:17..28:28
+        lhs: Binary + @28:17..28:24
+          lhs: Ident i @28:18..28:19
+          rhs: Int 1 @28:22..28:23
+        rhs: Ident c @28:27..28:28
+Call @29:1..29:43
+  callee: Ident plot @29:1..29:5
+  arg: Binary / @29:6..29:30
+    lhs: Ident weighted @29:6..29:14
+    rhs: Call @29:17..29:30
+      callee: Field size @29:17..29:28
+        base: Ident closes @29:17..29:23
+  arg: Str "weighted" @29:32..29:42
+VarDecl int ups @30:1..30:12
+  init: Int 0 @30:11..30:12
+ForIn c @31:1..33:17
+  in: Ident closes @31:10..31:16
+  body: Block @32:5..33:17
+    If @32:5..33:17
+      cond: Binary > @32:8..32:24
+        lhs: Ident c @32:8..32:9
+        rhs: Call @32:12..32:24
+          callee: Field avg @32:12..32:22
+            base: Ident closes @32:12..32:18
+      then: Block @33:9..33:17
+        Assign += @33:9..33:17
+          target: Ident ups @33:9..33:12
+          value: Int 1 @33:16..33:17
+Call @34:1..34:23
+  callee: Ident plot @34:1..34:5
+  arg: Ident ups @34:6..34:9
+  arg: Str "above avg" @34:11..34:22
+VarDecl var bars_up @36:1..36:30
+  init: Call @36:15..36:30
+    callee: Field new_int @36:15..36:28
+      base: Ident array @36:15..36:20
+Call @37:1..37:38
+  callee: Field unshift @37:1..37:16
+    base: Ident bars_up @37:1..37:8
+  arg: Ternary @37:17..37:37
+    cond: Binary > @37:17..37:29
+      lhs: Ident close @37:17..37:22
+      rhs: Ident open @37:25..37:29
+    then: Int 1 @37:32..37:33
+    else: Int 0 @37:36..37:37
+If @38:1..39:18
+  cond: Binary > @38:4..38:22
+    lhs: Call @38:4..38:18
+      callee: Field size @38:4..38:16
+        base: Ident bars_up @38:4..38:11
+    rhs: Int 5 @38:21..38:22
+  then: Block @39:5..39:18
+    Call @39:5..39:18
+      callee: Field pop @39:5..39:16
+        base: Ident bars_up @39:5..39:12
+Call @40:1..40:32
+  callee: Ident plot @40:1..40:5
+  arg: Call @40:6..40:19
+    callee: Field sum @40:6..40:17
+      base: Ident bars_up @40:6..40:13
+  arg: Str "ups in 5" @40:21..40:31
+Call @41:1..41:34
+  callee: Ident plot @41:1..41:5
+  arg: Call @41:6..41:20
+    callee: Field mode @41:6..41:18
+      base: Ident bars_up @41:6..41:13
+  arg: Str "mode of 5" @41:22..41:33
+Call @42:1..42:64
+  callee: Ident plot @42:1..42:5
+  arg: Ternary @42:6..42:51
+    cond: Call @42:6..42:25
+      callee: Field includes @42:6..42:22
+        base: Ident bars_up @42:6..42:13
+      arg: Int 1 @42:23..42:24
+    then: Call @42:28..42:46
+      callee: Field indexof @42:28..42:43
+        base: Ident bars_up @42:28..42:35
+      arg: Int 1 @42:44..42:45
+    else: Unary - @42:49..42:51
+      operand: Int 1 @42:50..42:51
+  arg: Str "first up" @42:53..42:63
+Call @44:1..44:74
+  callee: Ident plot @44:1..44:5
+  arg: Ternary @44:6..44:43
+    cond: Binary > @44:6..44:19
+      lhs: Ident bar_index @44:6..44:15
+      rhs: Int 0 @44:18..44:19
+    then: Call @44:22..44:38
+      callee: Field size @44:22..44:36
+        base: Index @44:22..44:31
+          base: Ident closes @44:22..44:28
+          offset: Int 1 @44:29..44:30
+    else: Na @44:41..44:43
+  arg: Str "size via history (same id)" @44:45..44:73

@@ -1,0 +1,52 @@
+//@version=6
+indicator("Matrix")
+// Least-squares line through the last 8 closes: beta = (X'X)^-1 X'y.
+n = 8
+var y = array.new<float>()
+y.push(close)
+if y.size() > n
+    y.shift()
+float slope = na
+float intercept = na
+float det = na
+int rank = na
+if y.size() == n
+    X = matrix.new<float>(n, 2, 1.0)
+    for i = 0 to n - 1
+        X.set(i, 1, i)
+    Y = matrix.new<float>(n, 1)
+    for i = 0 to n - 1
+        Y.set(i, 0, y.get(i))
+    Xt = X.transpose()
+    XtX = Xt.mult(X)
+    det := XtX.det()
+    rank := X.rank()
+    beta = XtX.inv().mult(Xt).mult(Y)
+    intercept := beta.get(0, 0)
+    slope := beta.get(1, 0)
+plot(slope, "slope")
+plot(intercept, "intercept")
+plot(det, "det")
+plot(rank, "rank")
+// A fixed symmetric matrix: eigenvalues, trace, pinv.
+S = matrix.new<float>(2, 2)
+S.set(0, 0, 2.0)
+S.set(0, 1, 1.0)
+S.set(1, 0, 1.0)
+S.set(1, 1, 2.0)
+ev = S.eigenvalues()
+plot(ev.get(0), "eig max")
+plot(ev.get(1), "eig min")
+plot(S.trace(), "trace")
+P = S.pinv()
+plot(P.get(0, 0), "pinv 00")
+plot(S.is_symmetric() ? 1 : 0, "symmetric")
+// Per-bar values flow through matrices too.
+M = matrix.new<float>(2, 2)
+M.set(0, 0, open)
+M.set(0, 1, high)
+M.set(1, 0, low)
+M.set(1, 1, close)
+plot(M.det(), "ohlc det")
+plot(M.max() - M.min(), "ohlc range")
+plot(M.row(1).sum(), "low plus close")

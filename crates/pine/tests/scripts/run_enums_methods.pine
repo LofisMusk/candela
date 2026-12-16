@@ -1,0 +1,35 @@
+//@version=6
+indicator("Enums and methods")
+enum Trend
+    up = "Up trend"
+    down = "Down trend"
+    flat
+mode = input.enum(Trend.up, "Count")
+trend(float a, float b) => a > b ? Trend.up : a < b ? Trend.down : Trend.flat
+tr = trend(close, open)
+var counts = map.new<Trend, int>()
+counts.put(tr, nz(counts.get(tr)) + 1)
+plot(nz(counts.get(Trend.up)), "ups")
+plot(nz(counts.get(Trend.down)), "downs")
+plot(nz(counts.get(mode)), "selected")
+plot(str.length(str.tostring(tr)), "title length")
+score = switch tr
+    Trend.up => 1
+    Trend.down => -1
+    => 0
+plot(score, "score")
+// Overloaded methods: the receiver type picks the implementation.
+method scale(float x, float k) => x * k
+method scale(array<float> a, float k) =>
+    out = array.new<float>()
+    for v in a
+        out.push(v * k)
+    out
+plot(close.scale(2), "scaled close")
+plot(array.from(1.0, 2.0, 3.0).scale(close).sum(), "scaled array sum")
+// A user method overriding a built-in name on a user type.
+type Box2
+    float lo
+    float hi
+method size(Box2 b) => b.hi - b.lo
+plot(Box2.new(low, high).size(), "bar size")
