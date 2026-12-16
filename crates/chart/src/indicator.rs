@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 
 use candela_model::Bar;
 use candela_pine::{
-    Diagnostic, HostContext, InputKind, Limits, LineIndex, Lit, OutputKind, PlotInfo, Program,
-    Runtime, ScriptInfo, ScriptOutput, compile,
+    ChartContext, Diagnostic, HostContext, InputKind, Limits, LineIndex, Lit, LogEvent, OutputKind,
+    PlotInfo, Program, Runtime, ScriptInfo, ScriptOutput, compile,
 };
 
 /// Identifier of an indicator on a chart (unique for the chart's lifetime).
@@ -238,12 +238,14 @@ pub struct Display {
 }
 
 impl Display {
-    fn parse(s: &str) -> Self {
-        let all = s == "all" || s.is_empty();
+    /// `display.*` bit flags (Pine v6: `display.pane` = 1, `data_window` = 2,
+    /// `status_line` = 4, `price_scale` = 8, `all` = every bit); `None` = `display.all`.
+    fn from_flags(flags: Option<i64>) -> Self {
+        let f = flags.unwrap_or(candela_pine::DISPLAY_ALL);
         Self {
-            pane: all || s == "pane",
-            status_line: all || s == "status_line",
-            price_scale: all || s == "price_scale",
+            pane: f & candela_pine::DISPLAY_PANE != 0,
+            status_line: f & candela_pine::DISPLAY_STATUS_LINE != 0,
+            price_scale: f & candela_pine::DISPLAY_PRICE_SCALE != 0,
         }
     }
 }
@@ -412,7 +414,7 @@ impl OutputDesc {
         Self {
             id: p.id,
             title: p.title().to_owned(),
-            display: Display::parse(prop_str(p, "display")),
+            display: Display::from_flags(prop_f64(p, "display").map(|f| f as i64)),
             offset: prop_f64(p, "offset")
                 .unwrap_or(0.0)
                 .clamp(-10_000.0, 10_000.0) as i64,
@@ -516,7 +518,14 @@ pub struct Indicator {
     /// Bars with results (a prefix of the chart's bars).
     len: usize,
     error: Option<IndicatorError>,
+    /// `log.*()` messages of confirmed bars (oldest dropped past [`MAX_LOGS`]).
+    logs: std::collections::VecDeque<LogEvent>,
+    /// `log.*()` messages of the latest unconfirmed update (replaced on every tick).
+    live_logs: Vec<LogEvent>,
 }
+
+/// Most `log.*()` messages kept per indicator.
+pub const MAX_LOGS: usize = 1000;
 
 impl std::fmt::Debug for Indicator {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -567,6 +576,8 @@ impl Indicator {
             data: vec![OutputData::default(); n],
             len: 0,
             error: None,
+            logs: std::collections::VecDeque::new(),
+            live_logs: Vec::new(),
         }
     }
 
@@ -630,6 +641,17 @@ impl Indicator {
         self.error.as_ref()
     }
 
+    /// `log.*()` messages, oldest first: confirmed bars (at most [`MAX_LOGS`]),
+    /// then the latest unconfirmed update of the live bar.
+    pub fn logs(&self) -> impl Iterator<Item = &LogEvent> {
+        self.logs.iter().chain(&self.live_logs)
+    }
+
+    /// Line index of [`Indicator::source`].
+    pub fn line_index(&self) -> &LineIndex {
+        &self.lines
+    }
+
     /// Short status line text for the inputs, e.g. `14 close`: numbers, strings and
     /// sources whose `display` includes the status line; booleans and colours are left out.
     pub fn inputs_summary(&self) -> String {
@@ -640,11 +662,10 @@ impl Indicator {
                 .iter()
                 .find(|p| p.name == "display")
                 .and_then(|p| match &p.value {
-                    Lit::Str(s) => Some(s.as_str()),
+                    Lit::Int(i) => Some(*i),
                     _ => None,
-                })
-                .unwrap_or("all");
-            if !(display == "all" || display == "status_line") {
+                });
+            if !Display::from_flags(display).status_line {
                 continue;
             }
             match (def.kind, v) {
@@ -742,13 +763,14 @@ impl Indicator {
         bars: &[Bar],
         change: BarsChange,
         host: &HostContext,
+        chart: &ChartContext,
         clock: Option<IndicatorClock>,
     ) {
         match change {
-            BarsChange::All => self.recompute(bars, host, clock),
+            BarsChange::All => self.recompute(bars, host, chart, clock),
             BarsChange::Last | BarsChange::Appended if self.runtime.is_none() => {
                 if self.error.is_none() {
-                    self.recompute(bars, host, clock);
+                    self.recompute(bars, host, chart, clock);
                 }
             }
             BarsChange::Last => {
@@ -779,10 +801,25 @@ impl Indicator {
         self.len += n;
     }
 
-    fn recompute(&mut self, bars: &[Bar], host: &HostContext, clock: Option<IndicatorClock>) {
+    fn recompute(
+        &mut self,
+        bars: &[Bar],
+        host: &HostContext,
+        chart: &ChartContext,
+        clock: Option<IndicatorClock>,
+    ) {
         let mut host = host.clone();
         host.inputs = self.inputs.clone();
         let mut rt = Runtime::new(self.program.clone(), host, Limits::default());
+        rt.set_chart_context(ChartContext {
+            last_bar_index: bars.len().checked_sub(1).map(|i| i as i64),
+            last_bar_time: bars.last().map(|b| b.time),
+            // The chart's last bar is live (it runs unconfirmed).
+            last_bar_realtime: true,
+            ..chart.clone()
+        });
+        self.logs.clear();
+        self.live_logs.clear();
         if let Some(c) = clock {
             rt.set_clock(Box::new(c));
         }
@@ -821,9 +858,25 @@ impl Indicator {
         let Some(rt) = self.runtime.as_mut() else {
             return false;
         };
+        let last = bars.len() as i64 - 1;
+        if rt.chart_context().last_bar_index.is_some_and(|l| l < last) {
+            let mut c = rt.chart_context().clone();
+            c.last_bar_index = Some(last);
+            c.last_bar_time = bars.last().map(|b| b.time);
+            rt.set_chart_context(c);
+        }
         match rt.update(&bars[i], confirmed) {
-            Ok(out) => {
+            Ok(mut out) => {
                 self.write(i, &out);
+                if confirmed {
+                    self.live_logs.clear();
+                    self.logs.extend(out.logs.drain(..));
+                    while self.logs.len() > MAX_LOGS {
+                        self.logs.pop_front();
+                    }
+                } else {
+                    self.live_logs = std::mem::take(&mut out.logs);
+                }
                 true
             }
             Err(e) => {
@@ -891,7 +944,13 @@ mod tests {
         let bars = sample_bars(50);
         let host = HostContext::default();
         let mut ind = indicator(SMA);
-        ind.sync(&bars, BarsChange::All, &host, None);
+        ind.sync(
+            &bars,
+            BarsChange::All,
+            &host,
+            &ChartContext::default(),
+            None,
+        );
         assert_eq!(ind.len(), 50);
         assert!(ind.error().is_none());
         let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
@@ -909,18 +968,49 @@ mod tests {
         // Realtime: update the last bar, then append a new one.
         let mut live = bars.clone();
         live[49].close += 5.0;
-        ind.sync(&live, BarsChange::Last, &host, None);
+        ind.sync(
+            &live,
+            BarsChange::Last,
+            &host,
+            &ChartContext::default(),
+            None,
+        );
         let mut b = live[49];
         b.time += 3_600_000;
         b.close = 90.0;
         live.push(b);
-        ind.sync(&live, BarsChange::Appended, &host, None);
+        ind.sync(
+            &live,
+            BarsChange::Appended,
+            &host,
+            &ChartContext::default(),
+            None,
+        );
         let closes: Vec<f64> = live.iter().map(|b| b.close).collect();
         let expected = candela_ta::sma(&closes, 3);
         assert_eq!(ind.len(), 51);
         for (i, e) in expected.iter().enumerate().skip(45) {
             assert!((ind.data()[0].value(0, i) - e).abs() < 1e-12, "{i}");
         }
+    }
+
+    #[test]
+    fn scripts_see_the_last_bar_and_log_per_bar() {
+        let src = "//@version=6\nindicator(\"l\")\nif barstate.islast\n    log.info(\"last {0}\", last_bar_index)\nplot(last_bar_index - bar_index)\n";
+        let mut ind = indicator(src);
+        let host = HostContext::default();
+        let chart = ChartContext::default();
+        ind.sync(&sample_bars(20), BarsChange::All, &host, &chart, None);
+        assert!(ind.error().is_none(), "{:?}", ind.error());
+        assert_eq!(ind.data()[0].value(0, 0), 19.0);
+        assert_eq!(ind.data()[0].value(0, 19), 0.0);
+        let logs: Vec<_> = ind.logs().map(|l| l.message.clone()).collect();
+        assert_eq!(logs, ["last 19"]);
+        // a new bar: the previous one is confirmed, the live one logs again
+        ind.sync(&sample_bars(21), BarsChange::Appended, &host, &chart, None);
+        assert_eq!(ind.data()[0].value(0, 20), 0.0);
+        let logs: Vec<_> = ind.logs().map(|l| l.message.clone()).collect();
+        assert_eq!(logs, ["last 20"]);
     }
 
     #[test]
@@ -932,6 +1022,7 @@ mod tests {
             &sample_bars(20),
             BarsChange::All,
             &HostContext::default(),
+            &ChartContext::default(),
             None,
         );
         let e = ind.error().unwrap();
@@ -943,6 +1034,7 @@ mod tests {
             &sample_bars(21),
             BarsChange::Appended,
             &HostContext::default(),
+            &ChartContext::default(),
             None,
         );
         assert_eq!(ind.len(), 6);
@@ -967,6 +1059,7 @@ mod tests {
             &sample_bars(40),
             BarsChange::All,
             &HostContext::default(),
+            &ChartContext::default(),
             None,
         );
         assert_eq!(ind.inputs_summary(), "14 close 2.5");
@@ -985,6 +1078,7 @@ mod tests {
             &sample_bars(20),
             BarsChange::All,
             &HostContext::default(),
+            &ChartContext::default(),
             None,
         );
         let d = ind.outputs()[0].clone();

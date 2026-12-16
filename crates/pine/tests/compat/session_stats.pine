@@ -1,0 +1,18 @@
+//@version=6
+// compat: runs
+// Daily anchored VWAP with bands, session and time built-ins, and log output.
+indicator("Session Stats", overlay = true)
+mult = input.float(1.0, "Band multiplier")
+start = input.time(timestamp("2024-01-01T00:00:00"), "Start")
+newDay = timeframe.change("1D")
+[vw, upper, lower] = ta.vwap(hlc3, newDay, mult)
+plot(vw, "VWAP", color = color.orange)
+plot(upper, "Upper", color = color.new(color.orange, 60))
+plot(lower, "Lower", color = color.new(color.orange, 60))
+var float dayHigh = na
+dayHigh := newDay ? high : math.max(nz(dayHigh, high), high)
+plot(time >= start ? dayHigh : na, "Day high", color = color.gray, style = plot.style_stepline)
+bgcolor(dayofweek == dayofweek.monday ? color.new(color.blue, 92) : na)
+if barstate.islast
+    log.info(str.format("{0} bars, last close {1,number,#.##} at {2}", last_bar_index + 1, close, str.format_time(time, "yyyy-MM-dd HH:mm", "UTC")))
+plot(hour(time, "UTC") * 60 + minute(time, "UTC"), "Minute of day", display = display.data_window)

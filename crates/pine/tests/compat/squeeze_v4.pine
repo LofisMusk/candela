@@ -1,0 +1,15 @@
+//@version=4
+// compat: same-as squeeze
+study("Squeeze")
+len = input(20, "Length")
+bbMult = input(2.0, "BB multiplier")
+kcMult = input(1.5, "KC multiplier")
+basis = sma(close, len)
+dev = bbMult * stdev(close, len)
+rangeMa = sma(tr, len)
+sqzOn = basis - dev > basis - rangeMa * kcMult and basis + dev < basis + rangeMa * kcMult
+mid = avg(avg(highest(high, len), lowest(low, len)), sma(close, len))
+val = linreg(close - mid, len, 0)
+rising = val > nz(val[1])
+plot(val, "Momentum", style=plot.style_columns, color=iff(val > 0, iff(rising, color.lime, color.green), iff(rising, color.maroon, color.red)))
+plot(0, "Squeeze", style=plot.style_cross, color=sqzOn ? color.black : color.gray, linewidth=2)

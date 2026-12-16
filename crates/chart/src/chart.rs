@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use candela_model::{Bar, TimestampMs};
-use candela_pine::{HostContext, Lit, SymInfo};
+use candela_pine::{ChartContext, HostContext, Lit, SymInfo};
 
 use crate::drawings::DrawingState;
 use crate::indicator::{
@@ -129,6 +129,9 @@ pub struct Chart {
     pub(crate) trading: TradingState,
     next_indicator: u32,
     script_host: HostContext,
+    /// Chart facts for scripts (`chart.bg_color`, `chart.fg_color`); bar facts are
+    /// filled in per indicator.
+    script_chart: ChartContext,
     indicator_clock: Option<IndicatorClock>,
     history: HistoryState,
 }
@@ -164,6 +167,7 @@ impl Chart {
             trading: TradingState::default(),
             next_indicator: 1,
             script_host: HostContext::default(),
+            script_chart: script_chart(&Theme::dark()),
             indicator_clock: None,
             history: HistoryState::default(),
         };
@@ -296,6 +300,7 @@ impl Chart {
             &self.bars,
             BarsChange::All,
             &self.script_host,
+            &self.script_chart,
             self.indicator_clock,
         );
         if !ind.overlay() {
@@ -327,12 +332,17 @@ impl Chart {
 
     /// Replaces an indicator's input values and recalculates it.
     pub fn set_indicator_inputs(&mut self, id: IndicatorId, inputs: BTreeMap<u32, Lit>) -> bool {
-        let (bars, host, clock) = (&self.bars, &self.script_host, self.indicator_clock);
+        let (bars, host, chart, clock) = (
+            &self.bars,
+            &self.script_host,
+            &self.script_chart,
+            self.indicator_clock,
+        );
         let Some(ind) = self.indicators.iter_mut().find(|x| x.id() == id) else {
             return false;
         };
         ind.set_inputs(inputs);
-        ind.sync(bars, BarsChange::All, host, clock);
+        ind.sync(bars, BarsChange::All, host, chart, clock);
         self.relayout();
         true
     }
@@ -386,7 +396,13 @@ impl Chart {
 
     fn sync_indicators(&mut self, change: BarsChange) {
         for ind in &mut self.indicators {
-            ind.sync(&self.bars, change, &self.script_host, self.indicator_clock);
+            ind.sync(
+                &self.bars,
+                change,
+                &self.script_host,
+                &self.script_chart,
+                self.indicator_clock,
+            );
         }
     }
 
@@ -521,6 +537,12 @@ impl Chart {
     /// Switches between the dark and light theme.
     pub fn set_theme(&mut self, kind: ThemeKind) {
         self.theme = Theme::for_kind(kind);
+        let chart = script_chart(&self.theme);
+        if chart != self.script_chart {
+            // Scripts read `chart.bg_color` / `chart.fg_color`.
+            self.script_chart = chart;
+            self.sync_indicators(BarsChange::All);
+        }
         self.dirty = true;
     }
 
@@ -1023,6 +1045,16 @@ pub fn format_compact(v: f64) -> String {
 
 fn sanitize_scale(s: f64) -> f64 {
     if s.is_finite() && s > 0.0 { s } else { 1.0 }
+}
+
+/// The theme colours scripts see as `chart.bg_color` / `chart.fg_color` (`0xRRGGBBAA`).
+fn script_chart(theme: &Theme) -> ChartContext {
+    let rgba = |c: crate::theme::Color| u32::from_be_bytes(c.to_rgba8());
+    ChartContext {
+        bg_color: Some(rgba(theme.bg_chart)),
+        fg_color: Some(rgba(theme.text_primary)),
+        ..ChartContext::default()
+    }
 }
 
 #[cfg(test)]

@@ -23,7 +23,21 @@ export interface PineDiagnostic {
 export type PineValue = number | boolean | string | null;
 
 export type PineInputKind =
-  "int" | "float" | "bool" | "string" | "color" | "source" | "timeframe";
+  | "int"
+  | "float"
+  | "bool"
+  | "string"
+  | "color"
+  | "source"
+  | "timeframe"
+  /** UTC ms (`input.time`). */
+  | "time"
+  /** A float (`input.price`). */
+  | "price"
+  | "session"
+  | "symbol"
+  /** Multi-line string (`input.text_area`). */
+  | "text_area";
 
 export interface PineInput {
   id: number;
@@ -82,7 +96,12 @@ export interface PineAlertCondition {
 }
 
 export type PineCompileResult =
-  | ({ ok: true; diagnostics: [] } & PineScriptInfo)
+  | ({
+      ok: true;
+      diagnostics: [];
+      /** Compiled after the automatic Pine v4/v5 → v6 upgrade. */
+      upgraded: boolean;
+    } & PineScriptInfo)
   | {
       ok: false;
       /** Still read from the declaration statement; `null` if none parsed. */
@@ -98,6 +117,8 @@ export interface IndicatorState extends PineScriptInfo {
   /** Effective values (overrides or defaults), keyed by input id. */
   inputValues: Record<string, PineValue>;
   inputsSummary: string;
+  /** Number of `log.*()` messages (`indicatorLogs(id)` returns them). */
+  logCount: number;
   /** Runtime error: the script stopped at `error.barIndex`. */
   error: PineDiagnostic | null;
 }
@@ -126,3 +147,40 @@ export interface ScriptContext {
   session?: string;
   timeframe?: string;
 }
+
+/** A `log.info/warning/error()` message of a chart indicator. */
+export interface PineLog {
+  level: "info" | "warning" | "error";
+  message: string;
+  barIndex: number;
+  /** Bar open time, UTC ms. */
+  time: number;
+  /** `false`: logged by the latest tick of the live bar. */
+  confirmed: boolean;
+  /** The `log.*()` call: 1-based line/column, UTF-16 offsets. */
+  line: number;
+  column: number;
+  from: number;
+  to: number;
+}
+
+/** One conversion of the automatic upgrade (positions in the original source). */
+export interface PineUpgradeChange {
+  message: string;
+  line: number;
+  column: number;
+  from: number;
+  to: number;
+}
+
+/** `upgradePine(source)`. */
+export type PineUpgradeResult =
+  | {
+      ok: true;
+      /** The declared `//@version` (6 when there is none). */
+      fromVersion: number;
+      changed: boolean;
+      source: string;
+      changes: PineUpgradeChange[];
+    }
+  | { ok: false; diagnostics: PineDiagnostic[] };

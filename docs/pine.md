@@ -11,7 +11,39 @@ Candela implements a **Pine Script v6 compatible** interpreter from scratch (`cr
 
 **Not supported:** fetching scripts from tradingview.com (no public API; automated access breaks their terms) and protected or invite-only scripts (their source is not available).
 
-Older versions: `//@version=5` scripts are accepted where semantics match v6. v4 and earlier get a clear error with a "convert" hint (a converter may come later).
+Older versions: `//@version=4` and `//@version=5` scripts are upgraded to v6 automatically when they are loaded (see [v4 and v5 scripts](#v4-and-v5-scripts)). v3 and older get an error asking to convert the script to v4 or newer. A script without `//@version` is v6.
+
+Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (drawing objects, collections, `request.security`, or "no data source" for fundamental and economic data), at its location in the script.
+
+## v4 and v5 scripts
+
+`compile()` runs a source-to-source upgrade (`candela_pine::upgrade`) before checking a v4 or v5 script, the way the public migration guides describe the changes. The script on disk is never changed; the web Pine editor's **Show upgraded code** button shows the v6 text with a list of changes and can replace the editor contents with it. Errors in the upgraded script are reported at the matching position of the original source.
+
+| From | Change |
+|---|---|
+| v4 | `study()` → `indicator()` (`resolution` → `timeframe`, `resolution_gaps` → `timeframe_gaps`) |
+| v4 | Functions and variables without a namespace get one: `sma` → `ta.sma`, `abs` → `math.abs`, `security` → `request.security`, `tostring` → `str.tostring`, `tickerid()` → `ticker.new()`, `tr` → `ta.tr`, `vwap` → `ta.vwap`, `period` → `timeframe.period`, `isintraday` → `timeframe.isintraday`, … A user function or variable with the same name is left alone |
+| v4 | `input(defval, type = input.integer, …)` and the positional form → `input.int(…)` (also `float`, `bool`, `string`, `source`, `resolution` → `timeframe`, `session`, `symbol`, `color`, `time`); without `type`, the type of the default value decides. Positional arguments after the type get their names |
+| v4 | `iff(c, a, b)` → `(c ? a : b)`; `offset(x, n)` → `(x)[n]` |
+| v4 | `transp = T` → `color = color.new(color, T)` on `plot`, `plotshape`, `plotchar`, `plotarrow` (`colorup`/`colordown`), `bgcolor`, `fill`; a missing colour gets the function's default |
+| v4 | `strategy.entry(id, true/false, …)` (`long`) → `direction = strategy.long/short` |
+| v4, v5 | `when = cond` on `strategy.*` calls → `if cond` around the call (only when the call is a statement of its own; otherwise an error asks to rewrite it). `when = true` is dropped |
+| v4, v5 | Integer division of two literals (`10 / 4`) → `int(10 / 4)`, keeping the old integer result |
+| v4, v5 | An `int`/`float` used as a condition (`if x`, `x ? a : b`, `x and y`, `not x`) → `bool(x)` (found by type-checking the upgraded script, so it only touches real conditions) |
+| v4, v5 | `strategy()` without `margin_long`/`margin_short`: listed as a note, since v6 defaults to 100 % margin and can liquidate where v5 did not |
+
+Not converted: `when` inside a larger expression (an error at its position asks to rewrite it as an `if`), and other v6 changes that need the script's intent, such as `na` used as a `bool`. Those show up as ordinary compile errors in the upgraded script, mapped back to the original lines.
+
+## Built-in gaps closed in M3.5
+
+- **Time and dates:** `year`, `month`, `weekofyear`, `dayofmonth`, `dayofweek`, `hour`, `minute`, `second` (variables, and functions with a time zone argument), `timestamp` (all overloads, date strings), `time`/`time_close` with timeframe, session, time zone and `bars_back`, `time_tradingday`, `timenow`, `timeframe.change`, `timeframe.in_seconds`, `timeframe.from_seconds`, `str.format_time`. Time zones are IANA names or `UTC±H[:MM]`/`GMT±H`.
+- **Strings:** `str.format` with `number` (`#.##`, `0.00`), `integer`, `percent`, `currency`, `date`, `time` subformats; `str.match` (regular expressions).
+- **Chart and session:** `last_bar_index`, `last_bar_time`, `chart.bg_color`, `chart.fg_color` (from the theme), `chart.left/right_visible_bar_time`, `chart.is_*`, `session.is*`, `barstate.isnew/islast/ishistory/isrealtime/islastconfirmedhistory`, more `syminfo.*` (fundamentals are `na`).
+- **`display.*`** are integer bit flags (`display.all - display.status_line` works).
+- **More `ta.*`:** `cmo`, `max`, `min`, `mode`, `range`, `rci`, `percentile_*`, and `ta.accdist`, `iii`, `nvi`, `pvi`, `pvt`, `wad`, `wvad`.
+- **Inputs:** `input.time`, `input.price`, `input.session`, `input.symbol`, `input.text_area`.
+- **Logging:** `log.info/warning/error` (shown in the web editor's console, per bar, with the source line), `runtime.error`, `math.random`, `max_bars_back`.
+- Constants for wave 2 (`barmerge.*`, `adjustment.*`, …) exist so scripts fail on the `request.*` call with a clear message.
 
 ## Phases
 
@@ -28,10 +60,10 @@ Older versions: `//@version=5` scripts are accepted where semantics match v6. v4
 - **Done:** `strategy()` and `strategy.*` (entries, exits, orders, `strategy.position_*`, `strategy.opentrades.*`, commission and slippage settings) executed through `candela-paper`'s simulator; strategy tester report (performance summary, list of trades, equity curve). See [Strategies](#strategies).
 - **Done:** `alert()` and `alertcondition()` in the runtime (delivery is the server's alerts engine, M3). See [Alerts](#alerts).
 
-**Phase 3: advanced** (M5)
-- `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `timeframe.change`, `session.*`.
-- `array.*`, `matrix.*`, `map.*`, user-defined types (`type`), methods, enums, `import` of libraries (from the user's script library).
-- `barstate.*` real-time semantics (`isrealtime`, `isconfirmed`, rollback of `var` on unconfirmed bars, `varip`).
+**Phase 3: compatibility** (M3.5, see the [roadmap](roadmap.md))
+- **Done:** built-in gaps (above), v4/v5 auto-upgrade, the compatibility corpus in `crates/pine/tests/compat/`.
+- Drawing objects and collections (`array.*`, `matrix.*`, `map.*`, user-defined types, methods, enums): their own M3.5 sessions.
+- Wave 2: `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `ticker.*`, `import` of libraries (from the user's script library), real-time rollback on the server's live feed. `request.financial/economic/earnings/dividends/splits/quandl` stay a "no data source" error.
 
 ## Strategies
 

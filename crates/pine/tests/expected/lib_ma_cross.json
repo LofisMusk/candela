@@ -4,13 +4,13 @@
   "overlay": true,
   "precision": null,
   "inputs": [
-    {"id": 0, "kind": "Int", "defval": 9, "props": {"title": "Fast length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}},
-    {"id": 1, "kind": "Int", "defval": 21, "props": {"title": "Slow length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+    {"id": 0, "kind": "Int", "defval": 9, "props": {"title": "Fast length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": 31, "active": true}},
+    {"id": 1, "kind": "Int", "defval": 21, "props": {"title": "Slow length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": 31, "active": true}}
   ],
   "plots": [
     {
       "id": 0, "kind": "plot",
-      "props": {"title": "Fast", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "props": {"title": "Fast", "color": "#2962FFFF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": 31, "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
       "values": [
         [null, null, null, null, null, null, null, null, 99.53555556, 99.22444444, 98.81888889, 98.61222222, 98.58444444, 98.47555556, 98.50444444, 98.41888889, 98.50111111, 98.51888889, 98.78, 98.91444444, 99.06777778, 99.22, 99.16888889, 98.97666667, 98.94777778, 99.02111111, 98.95111111, 98.79111111, 98.92111111, 98.77777778, 98.49222222, 98.23444444, 98.21888889, 98.26111111, 98.13666667, 98.15666667, 98.19777778, 98.23333333, 98.23444444, 98.35666667, 98.69777778, 98.73555556, 98.92333333, 99.30555556, 99.49222222, 99.37666667, 99.24777778, 99.20777778, 99.29111111, 99.39555556, 99.61888889, 99.74111111, 99.86777778, 100.16888889, 100.48, 100.89222222, 101.51444444, 101.73111111, 101.66555556, 101.80888889, 101.82888889, 101.72333333, 101.51777778, 101.42111111, 100.95, 100.34666667, 99.77777778, 99.27888889, 98.56666667, 97.99111111, 97.16333333, 96.62111111, 96.03555556, 95.73666667, 95.59444444, 95.44333333, 95.17333333, 94.75777778, 94.20444444, 93.78444444]
       ],
@@ -20,7 +20,7 @@
     },
     {
       "id": 1, "kind": "plot",
-      "props": {"title": "Slow", "color": "#FF6D00FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "props": {"title": "Slow", "color": "#FF6D00FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": 31, "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
       "values": [
         [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 99.07761905, 99.06095238, 98.97619048, 98.88857143, 98.82809524, 98.76380952, 98.67666667, 98.66809524, 98.7547619, 98.75285714, 98.74714286, 98.72571429, 98.72, 98.68952381, 98.61857143, 98.52761905, 98.57333333, 98.64, 98.63095238, 98.56571429, 98.63285714, 98.57761905, 98.56238095, 98.67714286, 98.74857143, 98.75714286, 98.73714286, 98.74095238, 98.78, 98.83619048, 98.93809524, 99.09761905, 99.37714286, 99.58428571, 99.70809524, 99.91809524, 100.18, 100.29428571, 100.30714286, 100.47, 100.58571429, 100.67380952, 100.77666667, 100.77857143, 100.62285714, 100.54619048, 100.46619048, 100.32047619, 100.1952381, 100.02857143, 99.71714286, 99.49190476, 99.19047619, 98.85238095, 98.58571429, 98.30761905, 97.86952381, 97.29952381, 96.80285714, 96.33952381]
       ],

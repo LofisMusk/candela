@@ -26,6 +26,8 @@ pub(crate) type PureFn = fn(&[Value]) -> Result<Value, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Spec {
     RoundToMintick,
+    /// Time, session, barstate, chart and logging built-ins (`src/hostfns.rs`).
+    Ext(crate::hostfns::ExtSpec),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -170,6 +172,8 @@ pub(crate) enum VarImpl {
     Host(HostVar),
     State(S, &'static [BarVar]),
     Strat(StratVar),
+    /// Evaluated by the runtime with the host context (`src/hostfns.rs`).
+    Spec(Spec),
 }
 
 #[derive(Clone, Debug)]
@@ -273,7 +277,7 @@ fn parse_ret(spec: &str) -> (RPat, Option<Qual>) {
 fn build() -> Registry {
     use Impl::{Out, Pure, State};
     let ind = Impl::Indicator;
-    let rows: Vec<(&'static str, &'static str, &'static str, Impl)> = vec![
+    let mut rows: Vec<(&'static str, &'static str, &'static str, Impl)> = vec![
         // ---- declarations ----
         (
             "indicator",
@@ -544,7 +548,7 @@ fn build() -> Registry {
             "str.format",
             "string formatString, any arg...",
             "string",
-            Pure(f::str_format),
+            Pure(crate::hostfns::str_format),
         ),
         // ---- color ----
         (
@@ -911,7 +915,7 @@ fn build() -> Registry {
         // ---- inputs ----
         (
             "input",
-            "series T defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", const string group = \"\", const string display = \"all\"",
+            "series T defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", const string group = \"\", const int display = display.all",
             "input T",
             Impl::Input(None),
         ),
@@ -919,7 +923,7 @@ fn build() -> Registry {
             "input.int",
             "const int defval, const string title = \"\", const int minval = na, const int maxval = na, \
              const int step = na, const string tooltip = \"\", const string inline = \"\", const string group = \"\", \
-             const bool confirm = false, const string display = \"all\", const bool active = true, any options = na",
+             const bool confirm = false, const int display = display.all, const bool active = true, any options = na",
             "input int",
             Impl::Input(Some(InputKind::Int)),
         ),
@@ -927,14 +931,14 @@ fn build() -> Registry {
             "input.float",
             "const float defval, const string title = \"\", const float minval = na, const float maxval = na, \
              const float step = na, const string tooltip = \"\", const string inline = \"\", const string group = \"\", \
-             const bool confirm = false, const string display = \"all\", const bool active = true, any options = na",
+             const bool confirm = false, const int display = display.all, const bool active = true, any options = na",
             "input float",
             Impl::Input(Some(InputKind::Float)),
         ),
         (
             "input.bool",
             "const bool defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", \
-             const string group = \"\", const bool confirm = false, const string display = \"all\", const bool active = true",
+             const string group = \"\", const bool confirm = false, const int display = display.all, const bool active = true",
             "input bool",
             Impl::Input(Some(InputKind::Bool)),
         ),
@@ -942,21 +946,21 @@ fn build() -> Registry {
             "input.string",
             "const string defval, const string title = \"\", any options = na, const string tooltip = \"\", \
              const string inline = \"\", const string group = \"\", const bool confirm = false, \
-             const string display = \"all\", const bool active = true",
+             const int display = display.all, const bool active = true",
             "input string",
             Impl::Input(Some(InputKind::Str)),
         ),
         (
             "input.color",
             "const color defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", \
-             const string group = \"\", const bool confirm = false, const string display = \"all\", const bool active = true",
+             const string group = \"\", const bool confirm = false, const int display = display.all, const bool active = true",
             "input color",
             Impl::Input(Some(InputKind::Color)),
         ),
         (
             "input.source",
             "series float defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", \
-             const string group = \"\", const string display = \"all\", const bool active = true",
+             const string group = \"\", const int display = display.all, const bool active = true",
             "series float",
             Impl::Input(Some(InputKind::Source)),
         ),
@@ -964,7 +968,7 @@ fn build() -> Registry {
             "input.timeframe",
             "const string defval, const string title = \"\", any options = na, const string tooltip = \"\", \
              const string inline = \"\", const string group = \"\", const bool confirm = false, \
-             const string display = \"all\", const bool active = true",
+             const int display = display.all, const bool active = true",
             "input string",
             Impl::Input(Some(InputKind::Timeframe)),
         ),
@@ -987,7 +991,7 @@ fn build() -> Registry {
             "series float series, const string title = \"\", series color color = #2196F3FF, input int linewidth = 1, \
              input string style = \"line\", input bool trackprice = false, input float histbase = 0, \
              simple int offset = 0, input bool join = false, const bool editable = true, input int show_last = na, \
-             input string display = \"all\", const string format = na, const int precision = na, \
+             input int display = display.all, const string format = na, const int precision = na, \
              const bool force_overlay = false, input string linestyle = \"solid\"",
             "plot",
             Out(OutputKind::Plot),
@@ -997,7 +1001,7 @@ fn build() -> Registry {
             "series float series, const string title = \"\", input string style = \"xcross\", \
              input string location = \"abovebar\", series color color = #2196F3FF, simple int offset = 0, \
              const string text = \"\", series color textcolor = na, const bool editable = true, \
-             const string size = \"auto\", input int show_last = na, input string display = \"all\", \
+             const string size = \"auto\", input int show_last = na, input int display = display.all, \
              const string format = na, const int precision = na, const bool force_overlay = false",
             "void",
             Out(OutputKind::Shape),
@@ -1007,7 +1011,7 @@ fn build() -> Registry {
             "series bool series, const string title = \"\", input string style = \"xcross\", \
              input string location = \"abovebar\", series color color = #2196F3FF, simple int offset = 0, \
              const string text = \"\", series color textcolor = na, const bool editable = true, \
-             const string size = \"auto\", input int show_last = na, input string display = \"all\", \
+             const string size = \"auto\", input int show_last = na, input int display = display.all, \
              const string format = na, const int precision = na, const bool force_overlay = false",
             "void",
             Out(OutputKind::Shape),
@@ -1017,7 +1021,7 @@ fn build() -> Registry {
             "series float series, const string title = \"\", input string char = \"★\", \
              input string location = \"abovebar\", series color color = #2196F3FF, simple int offset = 0, \
              const string text = \"\", series color textcolor = na, const bool editable = true, \
-             const string size = \"auto\", input int show_last = na, input string display = \"all\", \
+             const string size = \"auto\", input int show_last = na, input int display = display.all, \
              const string format = na, const int precision = na, const bool force_overlay = false",
             "void",
             Out(OutputKind::Char),
@@ -1027,7 +1031,7 @@ fn build() -> Registry {
             "series bool series, const string title = \"\", input string char = \"★\", \
              input string location = \"abovebar\", series color color = #2196F3FF, simple int offset = 0, \
              const string text = \"\", series color textcolor = na, const bool editable = true, \
-             const string size = \"auto\", input int show_last = na, input string display = \"all\", \
+             const string size = \"auto\", input int show_last = na, input int display = display.all, \
              const string format = na, const int precision = na, const bool force_overlay = false",
             "void",
             Out(OutputKind::Char),
@@ -1037,7 +1041,7 @@ fn build() -> Registry {
             "series float series, const string title = \"\", series color colorup = #4CAF50FF, \
              series color colordown = #FF5252FF, simple int offset = 0, input int minheight = 5, \
              input int maxheight = 100, const bool editable = true, input int show_last = na, \
-             input string display = \"all\", const string format = na, const int precision = na, \
+             input int display = display.all, const string format = na, const int precision = na, \
              const bool force_overlay = false",
             "void",
             Out(OutputKind::Arrow),
@@ -1046,7 +1050,7 @@ fn build() -> Registry {
             "plotcandle",
             "series float open, series float high, series float low, series float close, const string title = \"\", \
              series color color = #2196F3FF, series color wickcolor = na, const bool editable = true, \
-             input int show_last = na, series color bordercolor = na, input string display = \"all\", \
+             input int show_last = na, series color bordercolor = na, input int display = display.all, \
              const string format = na, const int precision = na, const bool force_overlay = false",
             "void",
             Out(OutputKind::Candle),
@@ -1055,7 +1059,7 @@ fn build() -> Registry {
             "plotbar",
             "series float open, series float high, series float low, series float close, const string title = \"\", \
              series color color = #2196F3FF, const bool editable = true, input int show_last = na, \
-             input string display = \"all\", const string format = na, const int precision = na, \
+             input int display = display.all, const string format = na, const int precision = na, \
              const bool force_overlay = false",
             "void",
             Out(OutputKind::Bar),
@@ -1064,7 +1068,7 @@ fn build() -> Registry {
             "hline",
             "input float price, const string title = \"\", input color color = #787B86FF, \
              input string linestyle = \"dashed\", input int linewidth = 1, const bool editable = true, \
-             input string display = \"all\"",
+             input int display = display.all",
             "hline",
             Out(OutputKind::Hline),
         ),
@@ -1072,32 +1076,33 @@ fn build() -> Registry {
             "fill",
             "plot plot1, plot plot2, series color color = #2196F3FF, const string title = \"\", \
              const bool editable = true, input int show_last = na, const bool fillgaps = false, \
-             input string display = \"all\"",
+             input int display = display.all",
             "void",
             Out(OutputKind::Fill),
         ),
         (
             "fill",
             "hline hline1, hline hline2, series color color = #2196F3FF, const string title = \"\", \
-             const bool editable = true, const bool fillgaps = false, input string display = \"all\"",
+             const bool editable = true, const bool fillgaps = false, input int display = display.all",
             "void",
             Out(OutputKind::Fill),
         ),
         (
             "bgcolor",
             "series color color, simple int offset = 0, const bool editable = true, input int show_last = na, \
-             const string title = \"\", input string display = \"all\", const bool force_overlay = false",
+             const string title = \"\", input int display = display.all, const bool force_overlay = false",
             "void",
             Out(OutputKind::Bgcolor),
         ),
         (
             "barcolor",
             "series color color, simple int offset = 0, const bool editable = true, input int show_last = na, \
-             const string title = \"\", input string display = \"all\"",
+             const string title = \"\", input int display = display.all",
             "void",
             Out(OutputKind::Barcolor),
         ),
     ];
+    rows.extend(crate::builtins_ext::rows());
     let mut fns: HashMap<&'static str, Vec<Builtin>> = HashMap::new();
     for (name, params, ret, imp) in rows {
         let (params, variadic) = parse_params(params);
@@ -1415,25 +1420,14 @@ fn build() -> Registry {
                 "KRW", "RUB", "ILS", "BTC", "ETH", "USDT", "USDC",
             ][..],
         ),
-        (
-            "display.",
-            &[
-                "all",
-                "none",
-                "data_window",
-                "status_line",
-                "price_scale",
-                "pane",
-                "pine_screener",
-            ][..],
-        ),
     ] {
         for n in names {
             let full: &'static str = Box::leak(format!("{ns}{n}").into_boxed_str());
             lit(full, Value::str(n));
         }
     }
-    Registry {
+    let extra_namespaces = crate::builtins_ext::extend_vars(&mut vars);
+    let mut registry = Registry {
         fns,
         vars,
         namespaces: vec![
@@ -1457,7 +1451,9 @@ fn build() -> Registry {
             "currency",
             "alert",
         ],
-    }
+    };
+    registry.namespaces.extend(extra_namespaces);
+    registry
 }
 
 /// Named colours (`color.*`), `0xRRGGBB`. Values follow the public Pine reference.

@@ -9,7 +9,9 @@ import {
   optionLabel,
   overridesFrom,
   parseNumberField,
+  parseTimeField,
   splitColor,
+  timeFieldText,
 } from "./inputs";
 import {
   chartIndicators,
@@ -122,7 +124,31 @@ export default function IndicatorSettings(props: IndicatorSettingsProps) {
             </select>
           )}
         </Match>
-        <Match when={input.kind === "int" || input.kind === "float"}>
+        <Match when={input.kind === "time"}>
+          <input
+            id={id}
+            type="datetime-local"
+            title="UTC"
+            classList={{ invalid: !!errors()[String(input.id)] }}
+            value={timeFieldText(value(input))}
+            onInput={(e) => {
+              const r = parseTimeField(e.currentTarget.value);
+              if (r.ok) set(input, r.value);
+              else fail(input, r.error);
+            }}
+          />
+        </Match>
+        <Match when={input.kind === "text_area"}>
+          <textarea
+            id={id}
+            rows={3}
+            value={String(value(input) ?? "")}
+            onInput={(e) => set(input, e.currentTarget.value)}
+          />
+        </Match>
+        <Match
+          when={input.kind === "int" || input.kind === "float" || input.kind === "price"}
+        >
           <input
             id={id}
             type="number"

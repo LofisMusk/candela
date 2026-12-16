@@ -71,6 +71,8 @@ pub(crate) enum StateKind {
     Tsi,
     Sum,
     FixNan,
+    /// Extension states (`src/state_ext.rs`).
+    Ext(crate::state_ext::ExtKind),
 }
 
 /// `math.sum`: window sum, `na` while the window is incomplete or holds `na`.
@@ -178,6 +180,7 @@ pub(crate) enum BState {
     Tsi(ta::Tsi),
     Sum(Sum),
     FixNan(FixNan),
+    Ext(Box<crate::state_ext::ExtState>),
 }
 
 fn f(args: &[Value], i: usize) -> f64 {
@@ -329,6 +332,7 @@ impl BState {
                 len: len1()?,
             }),
             K::FixNan => BState::FixNan(FixNan(Value::Na)),
+            K::Ext(k) => BState::Ext(Box::new(crate::state_ext::ExtState::new(k, a)?)),
         })
     }
 
@@ -419,6 +423,10 @@ impl BState {
             BState::Tsi(s) => Value::float(s.step(x, c)),
             BState::Sum(s) => Value::float(s.step(x, c)),
             BState::FixNan(s) => s.step(a.first().unwrap_or(&Value::Na), c),
+            BState::Ext(s) => match kind {
+                K::Ext(k) => s.step(k, a, c),
+                _ => Value::Na,
+            },
         }
     }
 }

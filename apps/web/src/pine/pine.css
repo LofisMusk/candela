@@ -531,6 +531,8 @@
 
 .ps-fields input[type="text"],
 .ps-fields input[type="number"],
+.ps-fields input[type="datetime-local"],
+.ps-fields textarea,
 .ps-fields select {
   flex: 1;
   min-width: 64px;
@@ -545,12 +547,25 @@
 
 .full .ps-fields input[type="text"],
 .full .ps-fields input[type="number"],
+.full .ps-fields input[type="datetime-local"],
 .full .ps-fields select {
   height: 40px;
   font-size: 16px;
 }
 
+.ps-fields textarea {
+  height: auto;
+  min-height: 56px;
+  padding: var(--space-1) var(--space-2);
+  resize: vertical;
+}
+
+.full .ps-fields textarea {
+  font-size: 16px;
+}
+
 .ps-fields input:focus-visible,
+.ps-fields textarea:focus-visible,
 .ps-fields select:focus-visible {
   outline: 1px solid var(--c-accent);
   border-color: var(--c-accent);

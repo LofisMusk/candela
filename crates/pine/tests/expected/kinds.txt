@@ -3,7 +3,7 @@ declarations: indicator
 error_blocks: indicator
 error_lexer: indicator
 error_recovery: indicator
-error_version: none
+error_version: indicator
 functions: indicator
 indicator_basic: indicator
 library: library

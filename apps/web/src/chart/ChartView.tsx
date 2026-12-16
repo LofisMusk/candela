@@ -17,6 +17,7 @@ import {
   chartIndicators,
   chartIndicatorsSnapshot,
   setIndicatorViews,
+  setLogReader,
 } from "../pine/store";
 import { findRange } from "../market/ranges";
 import {
@@ -119,7 +120,9 @@ export default function ChartView(props: ChartViewProps) {
         if (disposed) return m.dispose();
         const sourceOf = (ref: IndicatorRef) =>
           ref.kind === "builtin" ? pine.builtinIndicatorSource(ref.id) : ref.source;
-        setSync(new IndicatorSync(m.chart, sourceOf));
+        const s = new IndicatorSync(m.chart, sourceOf);
+        setSync(s);
+        setLogReader(() => (uid: string) => s.logs(uid));
         unbindDrawings = bindDrawings(m.chart, m.invalidate);
         setMounted(m);
       })
@@ -136,6 +139,7 @@ export default function ChartView(props: ChartViewProps) {
       pager.dispose();
       sync()?.clear();
       setIndicatorViews({});
+      setLogReader(() => () => []);
       // chartSeries keeps the last bars: on phones the chart unmounts on other
       // tabs and the strategy tester (More → Strategy Tester) still reads them.
       mounted()?.dispose();

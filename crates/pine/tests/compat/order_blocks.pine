@@ -1,0 +1,12 @@
+//@version=6
+// compat: pending drawing objects
+// Order blocks: the last opposite candle before a strong move, drawn as boxes.
+indicator("Order Blocks", overlay = true, max_boxes_count = 50)
+mult = input.float(1.5, "Move (ATR multiple)")
+atr = ta.atr(14)
+bullMove = close - open > mult * atr and close[1] < open[1]
+bearMove = open - close > mult * atr and close[1] > open[1]
+if bullMove
+    box.new(bar_index - 1, high[1], bar_index + 20, low[1], bgcolor = color.new(color.green, 80))
+if bearMove
+    box.new(bar_index - 1, high[1], bar_index + 20, low[1], bgcolor = color.new(color.red, 80))

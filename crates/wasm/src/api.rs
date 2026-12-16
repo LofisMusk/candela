@@ -101,18 +101,21 @@ fn parse_color(s: &str) -> Option<u32> {
 /// fit (wrong type, non-integer for `int`, malformed colour).
 pub fn input_lit(kind: InputKind, v: &Value) -> Option<Lit> {
     Some(match kind {
-        InputKind::Int => {
+        InputKind::Int | InputKind::Time => {
             let f = v.as_f64()?;
             if f.fract() != 0.0 || !f.is_finite() {
                 return None;
             }
             Lit::Int(f as i64)
         }
-        InputKind::Float => Lit::Float(v.as_f64()?),
+        InputKind::Float | InputKind::Price => Lit::Float(v.as_f64()?),
         InputKind::Bool => Lit::Bool(v.as_bool()?),
-        InputKind::Str | InputKind::Source | InputKind::Timeframe => {
-            Lit::Str(v.as_str()?.to_owned())
-        }
+        InputKind::Str
+        | InputKind::Source
+        | InputKind::Timeframe
+        | InputKind::Session
+        | InputKind::Symbol
+        | InputKind::TextArea => Lit::Str(v.as_str()?.to_owned()),
         InputKind::Color => Lit::Color(parse_color(v.as_str()?)?),
     })
 }
@@ -156,6 +159,11 @@ fn kind_name(k: InputKind) -> &'static str {
         InputKind::Color => "color",
         InputKind::Source => "source",
         InputKind::Timeframe => "timeframe",
+        InputKind::Time => "time",
+        InputKind::Price => "price",
+        InputKind::Session => "session",
+        InputKind::Symbol => "symbol",
+        InputKind::TextArea => "text_area",
     }
 }
 
@@ -243,6 +251,7 @@ pub fn compile_pine(src: &str) -> Value {
         Ok(program) => {
             let mut m = script_json(program.info());
             m.insert("ok".into(), json!(true));
+            m.insert("upgraded".into(), json!(program.upgraded()));
             m.insert("diagnostics".into(), json!([]));
             Value::Object(m)
         }
@@ -252,6 +261,65 @@ pub fn compile_pine(src: &str) -> Value {
             "diagnostics": diags.iter().map(|d| diagnostic(src, d)).collect::<Vec<_>>(),
         }),
     }
+}
+
+/// `upgradePine(source)`: `{ ok: true, fromVersion, changed, source, changes }` (v6 and
+/// unversioned sources come back unchanged) or `{ ok: false, diagnostics }` for versions
+/// below 4 and constructs that cannot be converted. `changes[i]` positions refer to the
+/// original source.
+pub fn upgrade_pine(src: &str) -> Value {
+    match candela_pine::upgrade(src) {
+        Ok(up) => json!({
+            "ok": true,
+            "fromVersion": up.from_version,
+            "changed": up.changed(),
+            "source": up.source,
+            "changes": up
+                .changes
+                .iter()
+                .map(|c| {
+                    let (s, e) = (text_pos(src, c.span.start), text_pos(src, c.span.end));
+                    json!({
+                        "message": c.message,
+                        "line": s.line,
+                        "column": s.column,
+                        "from": s.offset,
+                        "to": e.offset,
+                    })
+                })
+                .collect::<Vec<_>>(),
+        }),
+        Err(diags) => json!({
+            "ok": false,
+            "diagnostics": diags.iter().map(|d| diagnostic(src, d)).collect::<Vec<_>>(),
+        }),
+    }
+}
+
+/// `chart.indicatorLogs(id)`: `PineLog[]` (oldest first), `null` for an unknown id.
+pub fn indicator_logs(chart: &Chart, id: u32) -> Value {
+    let Some(ind) = chart.indicator(candela_chart::IndicatorId(id)) else {
+        return Value::Null;
+    };
+    let src = ind.source();
+    Value::Array(
+        ind.logs()
+            .map(|l| {
+                let (s, e) = (text_pos(src, l.span.start), text_pos(src, l.span.end));
+                json!({
+                    "level": l.level.name(),
+                    "message": l.message,
+                    "barIndex": l.bar_index,
+                    "time": l.time,
+                    "confirmed": l.confirmed,
+                    "line": s.line,
+                    "column": s.column,
+                    "from": s.offset,
+                    "to": e.offset,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// `listBuiltinIndicators()`.
@@ -323,6 +391,7 @@ pub fn indicators(chart: &Chart) -> Value {
                     .collect();
                 m.insert("inputValues".into(), Value::Object(values));
                 m.insert("inputsSummary".into(), json!(ind.inputs_summary()));
+                m.insert("logCount".into(), json!(ind.logs().count()));
                 m.insert(
                     "error".into(),
                     ind.error()
@@ -506,6 +575,60 @@ mod tests {
         assert!(parse_inputs(r#"{"2": "red"}"#, inputs).is_err());
         assert!(parse_inputs("[1]", inputs).is_err());
         assert!(parse_inputs("{", inputs).is_err());
+    }
+
+    #[test]
+    fn upgrade_json() {
+        let src = "//@version=4\nstudy(\"é\")\nplot(sma(close, 3))\n";
+        let r = upgrade_pine(src);
+        assert_eq!(r["ok"], true);
+        assert_eq!(r["fromVersion"], 4);
+        assert_eq!(r["changed"], true);
+        assert_eq!(
+            r["source"],
+            "//@version=6\nindicator(\"é\")\nplot(ta.sma(close, 3))\n"
+        );
+        let sma = r["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["message"] == "`sma` → `ta.sma`")
+            .unwrap();
+        // UTF-16 offsets: "é" is one unit, two bytes
+        assert_eq!(sma["line"], 3);
+        assert_eq!(sma["from"], 29);
+        assert_eq!(compile_pine(src)["upgraded"], true);
+        let bad = upgrade_pine("//@version=3\nstudy(\"x\")\n");
+        assert_eq!(bad["ok"], false);
+        assert_eq!(bad["diagnostics"][0]["line"], 1);
+    }
+
+    #[test]
+    fn logs_json() {
+        let mut chart = Chart::new(800.0, 600.0, 1.0);
+        chart.set_bars(
+            (0..5)
+                .map(|i| Bar {
+                    time: i * 60_000,
+                    open: 1.0,
+                    high: 1.0,
+                    low: 1.0,
+                    close: 1.0,
+                    volume: 1.0,
+                })
+                .collect(),
+        );
+        let src = "//@version=6\nindicator(\"l\")\nif bar_index == 2\n    log.warning(\"two\")\nplot(close)\n";
+        let id = add_indicator(&mut chart, src, "").unwrap()["id"]
+            .as_u64()
+            .unwrap() as u32;
+        let logs = indicator_logs(&chart, id);
+        assert_eq!(logs[0]["level"], "warning");
+        assert_eq!(logs[0]["message"], "two");
+        assert_eq!(logs[0]["barIndex"], 2);
+        assert_eq!(logs[0]["line"], 4);
+        assert_eq!(indicators(&chart)[0]["logCount"], 1);
+        assert_eq!(indicator_logs(&chart, 99), Value::Null);
     }
 
     #[test]

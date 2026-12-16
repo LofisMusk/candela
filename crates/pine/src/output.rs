@@ -109,6 +109,16 @@ pub enum InputKind {
     Source,
     /// `input.timeframe`: the value is a timeframe string (`"60"`, `"D"`, …).
     Timeframe,
+    /// `input.time`: the value is an `int` UTC timestamp in milliseconds.
+    Time,
+    /// `input.price`: a `float` price (the chart may let users pick it).
+    Price,
+    /// `input.session`: a session string such as `"0930-1600:23456"`.
+    Session,
+    /// `input.symbol`: a symbol such as `"BINANCE:BTCUSDT"`.
+    Symbol,
+    /// `input.text_area`: a multi-line string.
+    TextArea,
 }
 
 /// Static description of one input, for the settings dialog.
@@ -203,6 +213,75 @@ pub struct ScriptOutput {
     /// unconfirmed update are final: they are not reported again when the
     /// same bar updates or closes, except for `alert.freq_all`.
     pub alerts: Vec<AlertEvent>,
+    /// `log.info()` / `log.warning()` / `log.error()` messages of this
+    /// update, in call order (for the editor's console).
+    pub logs: Vec<LogEvent>,
+}
+
+/// Severity of a [`LogEvent`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogLevel {
+    /// `log.info()`
+    Info,
+    /// `log.warning()`
+    Warning,
+    /// `log.error()`
+    Error,
+}
+
+impl LogLevel {
+    /// `"info"`, `"warning"` or `"error"`.
+    pub fn name(self) -> &'static str {
+        match self {
+            LogLevel::Info => "info",
+            LogLevel::Warning => "warning",
+            LogLevel::Error => "error",
+        }
+    }
+}
+
+/// One `log.*()` call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LogEvent {
+    /// Severity.
+    pub level: LogLevel,
+    /// The formatted message.
+    pub message: String,
+    /// `bar_index` of the bar.
+    pub bar_index: i64,
+    /// Bar open time (UTC ms).
+    pub time: i64,
+    /// Whether the update was confirmed (realtime ticks log too).
+    pub confirmed: bool,
+    /// The `log.*()` call in the source.
+    pub span: Span,
+}
+
+/// Chart and dataset facts a script can read (`last_bar_index`,
+/// `last_bar_time`, `timenow`, `chart.*`, `barstate.isrealtime`). Set with
+/// [`crate::Runtime::set_chart_context`]; every field is optional.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChartContext {
+    /// `bar_index` of the last bar of the dataset. Unset: the current bar
+    /// (`Runtime::run_history` fills it from its bars). Never below the bar
+    /// being executed, so it grows when new bars arrive.
+    pub last_bar_index: Option<i64>,
+    /// Open time of the last bar (UTC ms). Unset: the current bar's time.
+    pub last_bar_time: Option<i64>,
+    /// Whether the last bar is still forming (a realtime bar): it is then
+    /// `barstate.isrealtime` and the bar before it is
+    /// `barstate.islastconfirmedhistory`.
+    pub last_bar_realtime: bool,
+    /// `timenow` (UTC ms). Unset: the current bar's open time.
+    pub now: Option<i64>,
+    /// `chart.bg_color` as `0xRRGGBBAA`. Unset: the dark theme's background.
+    pub bg_color: Option<u32>,
+    /// `chart.fg_color` as `0xRRGGBBAA`. Unset: the dark theme's text colour.
+    pub fg_color: Option<u32>,
+    /// `chart.left_visible_bar_time`. Unset: `0` (everything is visible).
+    pub visible_from: Option<i64>,
+    /// `chart.right_visible_bar_time`. Unset: `last_bar_time`.
+    pub visible_to: Option<i64>,
 }
 
 /// Symbol information provided by the host (`syminfo.*`).

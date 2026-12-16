@@ -4,12 +4,12 @@
   "overlay": true,
   "precision": null,
   "inputs": [
-    {"id": 0, "kind": "Int", "defval": 4, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": "all", "active": true}}
+    {"id": 0, "kind": "Int", "defval": 4, "props": {"title": "Length", "minval": 1, "maxval": null, "step": null, "tooltip": "", "inline": "", "group": "", "confirm": false, "display": 31, "active": true}}
   ],
   "plots": [
     {
       "id": 0, "kind": "plot",
-      "props": {"title": "Fast", "color": "#2196F3FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "props": {"title": "Fast", "color": "#2196F3FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": 31, "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
       "values": [
         [null, null, null, 100.185, 100.1375, 99.8225, 99.58, 99.2125, 98.6425, 98.22, 97.7725, 97.8575, 98.045, 98.4525, 99.115, 99.145, 99.025, 98.74, 98.84, 98.8875, 99.1325, 99.6225, 99.3275, 99.255, 98.875, 98.5775, 98.25, 98.4225, 98.8275, 98.585, 98.59, 98.075, 97.675, 97.7125, 97.7775, 98.075, 98.375, 98.765, 98.805, 99.04, 99.2, 98.805, 99.2625, 99.9125, 99.8625, 99.8175, 99.495, 98.585, 98.5875, 99.2425, 99.64, 100.4625, 101.21, 101.6025, 101.755, 102.085, 102.29, 102.1025, 101.91, 101.7025, 101.17, 101.1925, 101.27, 100.8825, 100.1075, 99.1925, 98.1875, 97.09, 96.34, 95.87, 95.31, 95.29, 95.1875, 95.035, 95.6625, 95.5375, 95.15, 94.1375, 92.7425, 91.5775]
       ],
@@ -19,7 +19,7 @@
     },
     {
       "id": 1, "kind": "plot",
-      "props": {"title": "Slow", "color": "#2196F3FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": "all", "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
+      "props": {"title": "Slow", "color": "#2196F3FF", "linewidth": 1, "style": "line", "trackprice": false, "histbase": 0.0, "offset": 0, "join": false, "editable": true, "show_last": null, "display": 31, "format": null, "precision": null, "force_overlay": false, "linestyle": "solid"},
       "values": [
         [null, null, null, null, null, null, null, 99.69875, 99.39, 99.02125, 98.67625, 98.535, 98.34375, 98.33625, 98.44375, 98.50125, 98.535, 98.59625, 98.9775, 99.01625, 99.07875, 99.18125, 99.08375, 99.07125, 99.00375, 99.1, 98.78875, 98.83875, 98.85125, 98.58125, 98.42, 98.24875, 98.25125, 98.14875, 98.18375, 98.075, 98.025, 98.23875, 98.29125, 98.5575, 98.7875, 98.785, 99.03375, 99.47625, 99.53125, 99.31125, 99.37875, 99.24875, 99.225, 99.53, 99.5675, 99.52375, 99.89875, 100.4225, 100.6975, 101.27375, 101.75, 101.8525, 101.8325, 101.89375, 101.73, 101.6475, 101.59, 101.2925, 100.63875, 100.1925, 99.72875, 98.98625, 98.22375, 97.53125, 96.74875, 96.19, 95.76375, 95.4525, 95.48625, 95.41375, 95.16875, 94.58625, 94.2025, 93.5575]
       ],
@@ -29,7 +29,7 @@
     },
     {
       "id": 2, "kind": "hline",
-      "props": {"title": "Level", "color": "#787B86FF", "linestyle": "dashed", "linewidth": 1, "editable": true, "display": "all"},
+      "props": {"title": "Level", "color": "#787B86FF", "linestyle": "dashed", "linewidth": 1, "editable": true, "display": 31},
       "values": [
         [100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]
       ],

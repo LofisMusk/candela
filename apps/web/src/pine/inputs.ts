@@ -125,8 +125,10 @@ function fits(input: PineInput, v: PineValue): boolean {
   if (v === null) return true;
   switch (input.kind) {
     case "int":
+    case "time":
       return typeof v === "number" && Number.isInteger(v);
     case "float":
+    case "price":
       return typeof v === "number";
     case "bool":
       return typeof v === "boolean";
@@ -193,4 +195,23 @@ export function choicesFor(input: PineInput): PineValue[] | undefined {
   if (input.kind === "source") return [...SOURCES];
   if (input.kind === "timeframe") return [...TIMEFRAME_CHOICES];
   return undefined;
+}
+
+/** A `time` input (UTC ms) as the value of an `<input type="datetime-local">` in UTC. */
+export function timeFieldText(v: PineValue): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 16);
+}
+
+/** `<input type="datetime-local">` text, read as UTC, to UTC ms. */
+export function parseTimeField(text: string): FieldResult {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim());
+  if (!m) return { ok: false, error: "Enter a date and time" };
+  const [y, mo, d, h, mi, s] = m.slice(1).map((x) => Number(x ?? 0)) as number[];
+  const ms = Date.UTC(y!, mo! - 1, d!, h!, mi!, s!);
+  return Number.isFinite(ms)
+    ? { ok: true, value: ms }
+    : { ok: false, error: "Invalid date" };
 }

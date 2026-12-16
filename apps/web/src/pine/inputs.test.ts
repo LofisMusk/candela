@@ -8,8 +8,10 @@ import {
   optionLabel,
   overridesFrom,
   parseNumberField,
+  parseTimeField,
   sameValue,
   splitColor,
+  timeFieldText,
   validOverrides,
 } from "./inputs";
 import type { PineInput } from "./types";
@@ -142,5 +144,32 @@ describe("choices", () => {
   it("labels the chart timeframe and na", () => {
     expect(optionLabel(input({ id: 0, kind: "timeframe" }), "")).toBe("Chart");
     expect(optionLabel(len, null)).toBe("na");
+  });
+});
+
+describe("time and price inputs", () => {
+  const when = input({ id: 5, kind: "time", defval: Date.UTC(2024, 0, 2, 9, 30) });
+  const level = input({ id: 6, kind: "price", defval: 101.5 });
+
+  it("shows and parses times in UTC", () => {
+    expect(timeFieldText(when.defval)).toBe("2024-01-02T09:30");
+    expect(parseTimeField("2024-01-02T09:30")).toEqual({
+      ok: true,
+      value: Date.UTC(2024, 0, 2, 9, 30),
+    });
+    expect(parseTimeField("2024-01-02T09:30:15")).toEqual({
+      ok: true,
+      value: Date.UTC(2024, 0, 2, 9, 30, 15),
+    });
+    expect(parseTimeField("").ok).toBe(false);
+    expect(timeFieldText(null)).toBe("");
+  });
+
+  it("validates overrides by kind", () => {
+    expect(validOverrides([when, level], { "5": 1.5, "6": 99 })).toEqual({ "6": 99 });
+    expect(validOverrides([when, level], { "5": 1700000000000, "6": "x" })).toEqual({
+      "5": 1700000000000,
+    });
+    expect(parseNumberField("100.25", level)).toEqual({ ok: true, value: 100.25 });
   });
 });

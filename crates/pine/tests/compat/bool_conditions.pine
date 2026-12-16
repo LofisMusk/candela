@@ -1,0 +1,8 @@
+//@version=6
+// compat: runs
+indicator("Bool conditions")
+x = bar_index % 3
+y = int(10 / 4)
+plot(bool(x) ? 1 : 0, "x")
+plot(bool(x) and close > open ? 1 : 0, "x and up")
+plot(y, "int division")

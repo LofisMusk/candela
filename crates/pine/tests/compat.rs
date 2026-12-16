@@ -1,0 +1,207 @@
+//! Compatibility corpus: `tests/compat/*.pine` are our own scripts in the style
+//! of popular community indicators, plus v4/v5 variants. The second line of
+//! each script says what is expected:
+//!
+//! * `// compat: runs`: compiles and runs over `tests/data/bars.csv` without a
+//!   runtime error, and plots something;
+//! * `// compat: same-as <name>`: a v4/v5 variant; after the automatic upgrade
+//!   it must plot exactly what `<name>.pine` plots (values and colours), and a
+//!   strategy must make the same trades;
+//! * `// compat: pending <reason>`: needs a feature that is not there yet
+//!   (drawing objects, collections, `request.*`). It must parse, and if it
+//!   compiles it must run; otherwise its errors must name the missing feature,
+//!   not some unrelated problem. When the feature lands, flip it to `runs`.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use candela_model::Bar;
+use candela_pine::{HostContext, Limits, Runtime, ScriptOutput, compile, parse};
+
+fn dir(sub: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(sub)
+}
+
+fn bars() -> Vec<Bar> {
+    let text = fs::read_to_string(dir("data").join("bars.csv")).unwrap();
+    text.lines()
+        .skip(1)
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let f: Vec<f64> = l.split(',').map(|x| x.parse().unwrap()).collect();
+            Bar {
+                time: f[0] as i64,
+                open: f[1],
+                high: f[2],
+                low: f[3],
+                close: f[4],
+                volume: f[5],
+            }
+        })
+        .collect()
+}
+
+enum Expect {
+    Runs,
+    SameAs(String),
+    Pending(String),
+}
+
+fn corpus() -> Vec<(String, String, Expect)> {
+    let mut out: Vec<_> = fs::read_dir(dir("compat"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "pine"))
+        .map(|p| {
+            let name = p.file_stem().unwrap().to_string_lossy().into_owned();
+            let src = fs::read_to_string(&p).unwrap();
+            let marker = src
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("// compat:"))
+                .unwrap_or_else(|| panic!("{name}: missing `// compat:` line"))
+                .trim()
+                .to_owned();
+            let expect = if marker == "runs" {
+                Expect::Runs
+            } else if let Some(n) = marker.strip_prefix("same-as ") {
+                Expect::SameAs(n.trim().to_owned())
+            } else if let Some(r) = marker.strip_prefix("pending") {
+                Expect::Pending(r.trim().to_owned())
+            } else {
+                panic!("{name}: unknown compat marker {marker:?}")
+            };
+            (name, src, expect)
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    assert!(out.len() >= 10, "the corpus went missing");
+    out
+}
+
+struct Run {
+    outputs: Vec<ScriptOutput>,
+    trades: Option<(usize, f64)>,
+}
+
+fn run(name: &str, src: &str) -> Run {
+    let program = compile(src).unwrap_or_else(|d| panic!("{name}: does not compile: {d:#?}"));
+    let mut rt = Runtime::new(program, HostContext::default(), Limits::default());
+    let outputs = rt
+        .run_history(&bars())
+        .unwrap_or_else(|e| panic!("{name}: runtime error: {e:?}"));
+    let trades = rt
+        .strategy_report()
+        .map(|r| (r.trades.len(), r.performance.all.net_profit));
+    Run { outputs, trades }
+}
+
+fn plots_something(name: &str, r: &Run) {
+    let any = r
+        .outputs
+        .iter()
+        .flat_map(|o| &o.plots)
+        .flat_map(|p| &p.values)
+        .any(|v| v.is_finite());
+    assert!(any, "{name}: no plot ever had a value");
+}
+
+fn same(a: f64, b: f64) -> bool {
+    (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-9 * a.abs().max(1.0)
+}
+
+#[test]
+fn corpus_scripts_behave_as_marked() {
+    let all = corpus();
+    let mut pending = Vec::new();
+    for (name, src, expect) in &all {
+        match expect {
+            Expect::Runs => plots_something(name, &run(name, src)),
+            Expect::SameAs(other) => {
+                let (_, v6, _) = all
+                    .iter()
+                    .find(|(n, _, _)| n == other)
+                    .unwrap_or_else(|| panic!("{name}: no script {other}"));
+                let (a, b) = (run(name, src), run(other, v6));
+                assert_eq!(a.trades, b.trades, "{name}: trades differ from {other}");
+                for (i, (oa, ob)) in a.outputs.iter().zip(&b.outputs).enumerate() {
+                    assert_eq!(oa.plots.len(), ob.plots.len(), "{name}: plot count");
+                    for (j, (pa, pb)) in oa.plots.iter().zip(&ob.plots).enumerate() {
+                        let ok = pa.values.len() == pb.values.len()
+                            && pa.values.iter().zip(&pb.values).all(|(x, y)| same(*x, *y));
+                        assert!(
+                            ok,
+                            "{name}: plot {j} at bar {i}: {:?} vs {other}: {:?}",
+                            pa.values, pb.values
+                        );
+                        assert_eq!(pa.colors, pb.colors, "{name}: plot {j} colour at bar {i}");
+                    }
+                }
+            }
+            Expect::Pending(reason) => {
+                let parsed = parse(src);
+                assert!(
+                    parsed.diagnostics.is_empty(),
+                    "{name}: pending scripts must still parse: {:?}",
+                    parsed.diagnostics
+                );
+                match compile(src) {
+                    Ok(_) => plots_something(name, &run(name, src)),
+                    Err(d) => {
+                        let named = d.iter().any(|d| {
+                            d.message.contains("not supported yet")
+                                || d.message.contains("not available")
+                                || d.message.contains("drawing objects")
+                                || d.message.contains("collections")
+                        });
+                        assert!(
+                            named,
+                            "{name} (pending {reason}): errors do not name the missing feature: \
+                             {d:#?}"
+                        );
+                        pending.push(name.as_str());
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("compat corpus: {} scripts, pending: {pending:?}", all.len());
+}
+
+#[test]
+fn session_stats_logs_on_the_last_bar() {
+    let src = fs::read_to_string(dir("compat").join("session_stats.pine")).unwrap();
+    let r = run("session_stats", &src);
+    let logs: Vec<_> = r.outputs.iter().flat_map(|o| &o.logs).collect();
+    assert_eq!(logs.len(), 1, "{logs:?}");
+    assert!(
+        logs[0].message.starts_with("80 bars, last close "),
+        "{}",
+        logs[0].message
+    );
+    assert!(
+        logs[0].message.ends_with(" at 2024-01-04 07:00"),
+        "{}",
+        logs[0].message
+    );
+}
+
+#[test]
+fn upgraded_scripts_report_original_positions() {
+    let src = fs::read_to_string(dir("compat").join("squeeze_v4.pine")).unwrap();
+    let up = candela_pine::upgrade(&src).unwrap();
+    assert_eq!(up.from_version, 4);
+    // every change points into the original source, on a real token
+    for c in &up.changes {
+        assert!((c.span.end as usize) <= src.len(), "{c:?}");
+    }
+    let iff = up
+        .changes
+        .iter()
+        .find(|c| c.message.starts_with("`iff"))
+        .unwrap();
+    assert!(src[iff.span.start as usize..].starts_with("iff("));
+}

@@ -13,6 +13,9 @@ publish.workspace = true
 candela-model.workspace = true
 candela-ta.workspace = true
 candela-paper.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+regex.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 

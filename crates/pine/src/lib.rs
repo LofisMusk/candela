@@ -17,8 +17,10 @@
 mod alert;
 pub mod ast;
 mod builtins;
+mod builtins_ext;
 mod check;
 mod dump;
+mod hostfns;
 mod ir;
 mod lexer;
 mod library;
@@ -27,27 +29,34 @@ mod parser;
 mod runtime;
 mod span;
 mod state;
+mod state_ext;
 mod stdlib;
 pub mod strategy;
 mod types;
+mod upgrade;
 
 pub use alert::{
     AlertConditionInfo, AlertEvent, AlertFreq, AlertPlaceholders, AlertPlotValue,
     format_alert_message,
 };
 pub use ast::ScriptKind;
+pub use builtins_ext::{
+    DISPLAY_ALL, DISPLAY_DATA_WINDOW, DISPLAY_PANE, DISPLAY_PINE_SCREENER, DISPLAY_PRICE_SCALE,
+    DISPLAY_STATUS_LINE,
+};
 pub use check::Program;
 pub use dump::dump;
 pub use lexer::{LexOutput, Token, TokenKind, lex};
 pub use library::{BuiltinScript, builtin_script, builtin_scripts};
 pub use output::{
-    HostContext, InputInfo, InputKind, Limits, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError,
-    ScriptInfo, ScriptOutput, SymInfo,
+    ChartContext, HostContext, InputInfo, InputKind, Limits, LogEvent, LogLevel, OutputKind,
+    PlotInfo, PlotPoint, Prop, RuntimeError, ScriptInfo, ScriptOutput, SymInfo,
 };
 pub use runtime::{Clock, Runtime};
 pub use span::{Diagnostic, LineCol, LineIndex, Span};
 pub use strategy::{StrategyProps, StrategyReport};
 pub use types::{Lit, QType, Qual, Ty};
+pub use upgrade::{UpgradeNote, Upgraded, upgrade};
 
 /// Result of [`parse`]: the AST (possibly partial) and all diagnostics.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -81,11 +90,11 @@ pub fn parse(src: &str) -> Parsed {
     };
     if let Some(a) = script.annotations.iter().find(|a| a.name == "version") {
         match a.value.parse::<u32>() {
-            Ok(v) if v < 5 => diagnostics.push(Diagnostic {
+            Ok(v) if v < 4 => diagnostics.push(Diagnostic {
                 span: a.span,
                 message: format!(
-                    "Pine Script v{v} is not supported; convert the script to v6 \
-                     (v5 scripts are accepted where their semantics match v6)"
+                    "Pine Script v{v} is not supported; convert the script to v4 or newer \
+                     (v4 and v5 are upgraded to v6 automatically)"
                 ),
             }),
             Ok(_) => {}
@@ -127,7 +136,39 @@ pub fn check(src: &str) -> Vec<Diagnostic> {
 }
 
 /// Parses, type checks and lowers a script to a runnable [`Program`].
+///
+/// Pine v4 and v5 scripts are first upgraded to v6 with [`upgrade`];
+/// diagnostics, runtime errors and output spans then refer to the original
+/// source.
 pub fn compile(src: &str) -> Result<Program, Vec<Diagnostic>> {
+    match upgrade::declared_version(src) {
+        Some((4 | 5, _)) => {}
+        _ => return compile_v6(src),
+    }
+    let up = upgrade(src)?;
+    let mut prog = compile_v6(&up.source).map_err(|ds| {
+        let mut ds: Vec<Diagnostic> = ds
+            .into_iter()
+            .map(|d| Diagnostic {
+                span: up.map.span(d.span),
+                message: d.message,
+            })
+            .collect();
+        ds.sort_by_key(|d| (d.span.start, d.span.end));
+        ds
+    })?;
+    for p in &mut prog.info.plots {
+        p.span = up.map.span(p.span);
+    }
+    for a in &mut prog.info.alert_conditions {
+        a.span = up.map.span(a.span);
+    }
+    prog.map = Some(up.map);
+    Ok(prog)
+}
+
+/// [`compile`] without the v4/v5 upgrade.
+pub(crate) fn compile_v6(src: &str) -> Result<Program, Vec<Diagnostic>> {
     let parsed = parse(src);
     if !parsed.diagnostics.is_empty() {
         return Err(parsed.diagnostics);

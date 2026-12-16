@@ -112,6 +112,7 @@ pub(crate) enum Expr {
     Spec {
         kind: Spec,
         args: Vec<Expr>,
+        span: Span,
     },
     State {
         kind: StateKind,
