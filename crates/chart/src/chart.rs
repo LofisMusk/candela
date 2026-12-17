@@ -105,6 +105,8 @@ pub struct LastPrice {
 #[derive(Debug)]
 pub struct Chart {
     pub(crate) bars: Vec<Bar>,
+    /// The latest bar got its final (closed) update.
+    last_closed: bool,
     pub(crate) theme: Theme,
     pub(crate) width: f64,
     pub(crate) height: f64,
@@ -146,6 +148,7 @@ impl Chart {
         let (pane_w, pane_h) = (layout.pane.w, layout.pane.h);
         let mut chart = Self {
             bars: Vec::new(),
+            last_closed: false,
             theme: Theme::dark(),
             width: width.max(0.0),
             height: height.max(0.0),
@@ -188,6 +191,7 @@ impl Chart {
         bars.dedup_by_key(|b| b.time);
         bars.reverse();
         self.bars = bars;
+        self.last_closed = false;
         self.history = HistoryState::default();
         self.time.set_bar_count(self.bars.len());
         self.time.scroll_to_latest();
@@ -259,21 +263,34 @@ impl Chart {
         self.history.in_flight
     }
 
-    /// Updates the latest bar (same time) or appends a new one (later time). Older bars are
-    /// ignored and `false` is returned.
+    /// Updates the latest bar (same time) or appends a new one (later time) with a
+    /// forming (unconfirmed) update. Older bars are ignored and `false` is returned.
     pub fn update_last_bar(&mut self, bar: Bar) -> bool {
+        self.update_bar(bar, false)
+    }
+
+    /// Like [`Chart::update_last_bar`], with `closed = true` for the bar's final update:
+    /// indicators then run the bar's closing (confirmed) update at once instead of when the
+    /// next bar arrives. Updates of a bar after its close are ignored (`false`).
+    pub fn update_bar(&mut self, bar: Bar, closed: bool) -> bool {
         match self.bars.last_mut() {
             Some(last) if last.time == bar.time => {
+                if self.last_closed {
+                    return false;
+                }
                 *last = bar;
-                self.sync_indicators(BarsChange::Last);
+                self.last_closed = closed;
+                self.sync_indicators(BarsChange::Last { closed });
             }
             Some(last) if last.time > bar.time => return false,
             Some(_) => {
                 self.bars.push(bar);
+                self.last_closed = closed;
                 self.time.bar_appended();
-                self.sync_indicators(BarsChange::Appended);
+                self.sync_indicators(BarsChange::Appended { closed });
             }
             None => {
+                self.last_closed = closed;
                 self.bars.push(bar);
                 self.time.set_bar_count(1);
                 self.time.scroll_to_latest();
@@ -391,8 +408,9 @@ impl Chart {
         self.relayout();
     }
 
-    /// A clock (ms) used to stop scripts that run too long. Without one only Pine's
-    /// deterministic step limits apply.
+    /// A wall clock (UTC ms since the Unix epoch) used to stop scripts that run too long
+    /// and as Pine's `timenow` (taken at each recalculation and live update). Without one
+    /// only Pine's deterministic step limits apply and `timenow` is the bar's time.
     pub fn set_indicator_clock(&mut self, clock: Option<IndicatorClock>) {
         self.indicator_clock = clock;
     }
@@ -1188,6 +1206,21 @@ pub(crate) mod tests {
         let mut empty = Chart::new(800.0, 600.0, 1.0);
         assert!(empty.update_last_bar(last));
         assert_eq!(empty.time_scale().bar_count(), 1);
+    }
+    #[test]
+    fn closed_bars_ignore_later_updates() {
+        let mut c = Chart::new(800.0, 600.0, 1.0);
+        let bars = sample_bars(5);
+        c.set_bars(bars.clone());
+        let mut last = bars[4];
+        assert!(c.update_bar(last, true));
+        last.close += 1.0;
+        assert!(!c.update_bar(last, false), "a late tick after the close");
+        assert_eq!(c.bars[4].close, bars[4].close);
+        last.time += HOUR;
+        assert!(c.update_bar(last, false));
+        assert!(c.update_bar(last, true));
+        assert_eq!(c.bars.len(), 6);
     }
 
     #[test]
