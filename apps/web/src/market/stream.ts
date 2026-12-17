@@ -81,6 +81,11 @@ const MAX_BACKOFF_MS = 30_000;
 export class MarketStream {
   private ws: WebSocket | null = null;
   private authed = false;
+  /**
+   * A live socket was lost: whatever was streamed while it was down is missing, so the
+   * next session tells symbol and account listeners `lagged` (reload from REST).
+   */
+  private dropped = false;
   private nextId = 1;
   private backoff = 1_000;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -272,6 +277,7 @@ export class MarketStream {
     ws.onclose = (e) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      if (this.authed) this.dropped = true;
       this.authed = false;
       clearTimeout(this.reauthTimer);
       if (!this.hasSubscriptions()) {
@@ -371,15 +377,19 @@ export class MarketStream {
             this.send({ op: "drawings_subscribe", id: this.nextId++ });
           if (this.alertsListeners.size)
             this.send({ op: "alerts_subscribe", id: this.nextId++ });
+          if (this.dropped) {
+            // Bars, ticks and account events of the gap never arrived (tab asleep, network
+            // down): subscribers reload history and recompute instead of carrying on with
+            // a hole in the series.
+            this.dropped = false;
+            this.broadcastLagged();
+          }
         }
         return;
       }
       case "error":
         if (msg.code === "lagged") {
-          for (const set of this.listeners.values())
-            for (const l of set) l({ type: "lagged" });
-          for (const set of this.accountListeners.values())
-            for (const l of [...set]) l({ type: "lagged" });
+          this.broadcastLagged();
           return;
         }
         if ("account" in msg && msg.account) {
@@ -403,6 +413,14 @@ export class MarketStream {
       default:
         this.dispatch(msg.symbol, msg);
     }
+  }
+
+  /** Tells every symbol and account listener that messages were lost. */
+  private broadcastLagged() {
+    for (const set of this.listeners.values())
+      for (const l of [...set]) l({ type: "lagged" });
+    for (const set of this.accountListeners.values())
+      for (const l of [...set]) l({ type: "lagged" });
   }
 
   private dispatchAccount(account: string, msg: AccountEvent) {

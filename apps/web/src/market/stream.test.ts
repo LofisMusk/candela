@@ -124,6 +124,47 @@ describe("MarketStream", () => {
     }
   });
 
+  it("tells subscribers to reload after a live socket was lost", async () => {
+    const { ws, listener } = await connected();
+    expect(listener).not.toHaveBeenCalledWith({ type: "lagged" });
+    vi.useFakeTimers();
+    try {
+      ws.onclose?.({ code: 1006 });
+      await vi.advanceTimersByTimeAsync(1_000);
+      const ws2 = FakeSocket.last!;
+      ws2.open();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listener).not.toHaveBeenCalledWith({ type: "lagged" });
+      ws2.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith({ type: "lagged" });
+      // Re-authenticating on the same socket is not a gap.
+      ws2.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not report a gap for a socket that never went live", async () => {
+    const stream = new MarketStream(() => "ws://test/api/v1/ws");
+    const listener = vi.fn();
+    stream.subscribe("BINANCE:BTCUSDT", "1D", listener);
+    const ws = FakeSocket.last!;
+    vi.useFakeTimers();
+    try {
+      ws.onclose?.({ code: 1006 });
+      await vi.advanceTimersByTimeAsync(1_000);
+      const ws2 = FakeSocket.last!;
+      ws2.open();
+      await vi.advanceTimersByTimeAsync(0);
+      ws2.receive({ type: "ready", user_id: "u", expires_at: Date.now() + 900_000 });
+      expect(listener).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("drawings", () => {
     it("subscribes once, routes its messages and re-subscribes on a new socket", async () => {
       const { stream, ws } = await connected();
