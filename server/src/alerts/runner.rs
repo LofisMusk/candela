@@ -189,6 +189,29 @@ async fn sleep_until_ms(at: Option<i64>) {
     }
 }
 
+/// Notices when bar updates may have been lost.
+#[derive(Debug, Default)]
+struct GapWatch {
+    upstream_down: bool,
+}
+
+impl GapWatch {
+    /// Whether `event` means updates were lost: the receiver lagged behind
+    /// the channel, or the upstream is live again after reconnecting (trades
+    /// of the outage never reached the bar aggregator).
+    fn lost(&mut self, event: &Result<HubEvent, broadcast::error::RecvError>) -> bool {
+        match event {
+            Err(broadcast::error::RecvError::Lagged(_)) => true,
+            Ok(HubEvent::Status(StreamStatus::Reconnecting)) => {
+                self.upstream_down = true;
+                false
+            }
+            Ok(HubEvent::Status(StreamStatus::Live)) => std::mem::take(&mut self.upstream_down),
+            _ => false,
+        }
+    }
+}
+
 /// Keeps closed updates and the newest update of each bar: intermediate
 /// ticks of a bar are skipped when evaluation falls behind (bar updates are
 /// whole bars, so only the latest matters).
@@ -301,7 +324,7 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
             Err(ApiError::Unsupported(_)) => Vec::new(),
             Err(err) => return Outcome::Retry(err.to_string()),
         };
-        match with_eval(eval, move |e| e.warm(&history)).await {
+        match with_eval(eval, move |e| e.warm(&history, now)).await {
             Some((eval, Ok(()))) => eval,
             Some((_, Err(err))) => {
                 alerts.pause_with_error(job, runtime_error(&err)).await;
@@ -313,22 +336,33 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
     drop(alerts);
 
     let mut eval = Some(eval);
+    // Pine state depends on every bar: updates lost to a lag, or bars the
+    // upstream missed while it reconnected, leave a hole that the next bar
+    // cannot fill. A Pine alert then starts over and warms up from history
+    // again (a full recompute, like a chart reload: `varip` state and the
+    // realtime ticks seen so far are gone). Price conditions only need the
+    // closes they keep and catch up with the next bar.
+    let rewarm_on_gap = eval.as_ref().is_some_and(Evaluator::is_heavy);
+    let mut watch = GapWatch::default();
     loop {
         let mut batch = Vec::new();
         let mut closed_channel = false;
+        let mut gap = false;
         let mut take = |event: Result<HubEvent, broadcast::error::RecvError>,
-                        batch: &mut Vec<(Bar, bool)>| match event {
-            Ok(HubEvent::Bar {
-                timeframe,
-                bar,
-                closed,
-            }) if timeframe == job.timeframe => batch.push((bar, closed)),
-            Ok(HubEvent::Status(StreamStatus::Closed))
-            | Err(broadcast::error::RecvError::Closed) => closed_channel = true,
-            Ok(_) => {}
-            Err(broadcast::error::RecvError::Lagged(n)) => {
-                // Bar updates are whole bars: the next one catches up.
-                tracing::debug!(alert = %job.id, skipped = n, "alert lagged");
+                        batch: &mut Vec<(Bar, bool)>| {
+            if watch.lost(&event) {
+                tracing::debug!(alert = %job.id, ?event, "alert missed updates");
+                gap = true;
+            }
+            match event {
+                Ok(HubEvent::Bar {
+                    timeframe,
+                    bar,
+                    closed,
+                }) if timeframe == job.timeframe => batch.push((bar, closed)),
+                Ok(HubEvent::Status(StreamStatus::Closed))
+                | Err(broadcast::error::RecvError::Closed) => closed_channel = true,
+                _ => {}
             }
         };
         tokio::select! {
@@ -352,6 +386,11 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
                 }
                 Err(TryRecvError::Empty) => break,
             }
+        }
+        if gap && rewarm_on_gap {
+            // Bars after the hole would run on state that misses bars.
+            tracing::info!(alert = %job.id, "alert missed bar updates: warming up again");
+            return Outcome::Resubscribe;
         }
         if closed_channel && batch.is_empty() {
             return Outcome::Resubscribe;
@@ -614,5 +653,27 @@ mod tests {
     fn timeframe_text_matches_the_web_context() {
         assert_eq!(Timeframe::Days(1).to_string(), "1D");
         assert_eq!(Timeframe::Minutes(60).to_string(), "60");
+    }
+
+    #[test]
+    fn gaps_are_lags_and_upstream_reconnects() {
+        use broadcast::error::RecvError;
+        let mut w = GapWatch::default();
+        let status = |s| Ok(HubEvent::Status(s));
+        assert!(
+            !w.lost(&status(StreamStatus::Live)),
+            "the first live is no gap"
+        );
+        assert!(w.lost(&Err(RecvError::Lagged(3))));
+        assert!(!w.lost(&status(StreamStatus::Reconnecting)));
+        assert!(!w.lost(&status(StreamStatus::Reconnecting)));
+        assert!(w.lost(&status(StreamStatus::Live)), "back after an outage");
+        assert!(!w.lost(&status(StreamStatus::Live)));
+        let bar = HubEvent::Bar {
+            timeframe: Timeframe::Minutes(1),
+            bar: bar(0, 1.0),
+            closed: true,
+        };
+        assert!(!w.lost(&Ok(bar)));
     }
 }
