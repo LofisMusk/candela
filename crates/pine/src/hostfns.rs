@@ -849,6 +849,12 @@ pub(crate) struct SpecCtx<'a> {
     pub confirmed: bool,
     /// First update of this bar (always `true` on history).
     pub is_new: bool,
+    /// A realtime update: an unconfirmed one, or any update of a bar at or
+    /// after the start of realtime ([`crate::Runtime::mark_realtime`]).
+    pub realtime: bool,
+    /// The implicit closing update of the bar that was the last one when it
+    /// closed (a newer bar arrived before its final update).
+    pub closing_last: bool,
     pub logs: &'a mut Vec<LogEvent>,
     pub span: Span,
 }
@@ -858,13 +864,18 @@ impl SpecCtx<'_> {
         Tz::or_utc(&self.host.syminfo.timezone)
     }
 
-    /// `last_bar_index`: the host's value, never below the current bar.
+    /// `last_bar_index`: the host's value, never below the current bar. On
+    /// the implicit closing update of a bar, that bar (it was the last one
+    /// when it closed).
     fn last_index(&self) -> i64 {
+        if self.closing_last {
+            return self.bar_index;
+        }
         self.chart.last_bar_index.unwrap_or(-1).max(self.bar_index)
     }
 
-    fn is_realtime(&self) -> bool {
-        !self.confirmed || (self.chart.last_bar_realtime && self.bar_index >= self.last_index())
+    pub(crate) fn is_realtime(&self) -> bool {
+        self.realtime || (self.chart.last_bar_realtime && self.bar_index >= self.last_index())
     }
 
     fn session(&self) -> Option<Session> {
@@ -900,12 +911,14 @@ pub(crate) fn eval(kind: ExtSpec, a: &[Value], cx: &mut SpecCtx) -> R {
     let b = Value::Bool;
     Ok(match kind {
         E::LastBarIndex => Value::Int(cx.last_index()),
-        E::LastBarTime => Value::Int(
+        E::LastBarTime => Value::Int(if cx.closing_last {
+            cx.bar.time
+        } else {
             cx.chart
                 .last_bar_time
                 .unwrap_or(cx.bar.time)
-                .max(cx.bar.time),
-        ),
+                .max(cx.bar.time)
+        }),
         E::TimeClose => Value::Int(cx.time_close()),
         E::TimeTradingDay => {
             let d = cx.trading_day(cx.bar.time);

@@ -128,6 +128,10 @@ pub struct Runtime {
     preview_objects: Option<Store>,
     /// Changes whenever [`Runtime::drawings`] may have changed.
     drawings_rev: u64,
+    /// `bar_index` of the first realtime bar: the first bar that got an
+    /// unconfirmed update, or the bar after [`Runtime::mark_realtime`].
+    /// Every update of it and of later bars is `barstate.isrealtime`.
+    realtime_from: Option<i64>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -179,6 +183,7 @@ impl Runtime {
             objects,
             preview_objects: None,
             drawings_rev: 0,
+            realtime_from: None,
         }
     }
 
@@ -275,6 +280,23 @@ impl Runtime {
         self.bar_count
     }
 
+    /// Marks the end of the historical bars: every bar from the next one on
+    /// is a realtime bar (`barstate.isrealtime`), even if it only ever gets
+    /// a confirmed update. Not needed when the live feed sends unconfirmed
+    /// updates: the first one marks the start of realtime by itself. Has no
+    /// effect once realtime has started.
+    pub fn mark_realtime(&mut self) {
+        if self.realtime_from.is_none() {
+            self.realtime_from = Some(self.bar_count);
+        }
+    }
+
+    /// `bar_index` of the first realtime bar, once realtime has started (see
+    /// [`Runtime::mark_realtime`]).
+    pub fn realtime_from(&self) -> Option<i64> {
+        self.realtime_from
+    }
+
     /// Feeds one bar update. `confirmed = false` means the bar is still
     /// forming: its result is provisional and the next update of the same
     /// bar (same `time`) recalculates it from the last confirmed state. A
@@ -287,7 +309,10 @@ impl Runtime {
         let is_new = self.pending.is_none_or(|p| p.time != bar.time);
         if let Some(prev) = self.pending.take() {
             if bar.time > prev.time {
-                self.run(&prev, true, false).map_err(|e| self.map_err(e))?;
+                // The closing update of the previous bar: it was the last bar
+                // when it closed, whatever the chart context says by now.
+                self.run(&prev, true, false, true)
+                    .map_err(|e| self.map_err(e))?;
             } else if bar.time < prev.time {
                 self.pending = Some(prev);
                 return Err(self.order_error());
@@ -296,9 +321,15 @@ impl Runtime {
         if self.bars.back().is_some_and(|b| bar.time <= b.time) {
             return Err(self.order_error());
         }
-        let mut out = self
-            .run(bar, confirmed, is_new)
-            .map_err(|e| self.map_err(e))?;
+        if !confirmed && self.realtime_from.is_none() {
+            self.realtime_from = Some(self.bar_count);
+        }
+        let mut out = if !confirmed && self.skips_ticks() {
+            self.idle_output(bar)
+        } else {
+            self.run(bar, confirmed, is_new, false)
+                .map_err(|e| self.map_err(e))?
+        };
         if !confirmed {
             self.pending = Some(*bar);
         }
@@ -379,6 +410,44 @@ impl Runtime {
         bars.iter().map(|b| self.update(b, true)).collect()
     }
 
+    /// A strategy without `calc_on_every_tick` does not run on unconfirmed
+    /// updates: it waits for the bar to close.
+    fn skips_ticks(&self) -> bool {
+        self.strategy
+            .as_ref()
+            .is_some_and(|b| !b.props().calc_on_every_tick)
+    }
+
+    /// The output of an update the script did not run on (see
+    /// [`Runtime::skips_ticks`]): no values, no events. Objects of an earlier
+    /// tick are dropped.
+    fn idle_output(&mut self, bar: &Bar) -> ScriptOutput {
+        if self.preview_objects.take().is_some() {
+            self.drawings_rev += 1;
+        }
+        ScriptOutput {
+            bar_index: self.bar_count,
+            time: bar.time,
+            confirmed: false,
+            plots: self
+                .prog
+                .info
+                .plots
+                .iter()
+                .map(|p| {
+                    let (n, c) = point_shape(p.kind);
+                    PlotPoint {
+                        values: vec![f64::NAN; n],
+                        colors: vec![None; c],
+                    }
+                })
+                .collect(),
+            alert_conditions: vec![false; self.prog.info.alert_conditions.len()],
+            alerts: Vec::new(),
+            logs: Vec::new(),
+        }
+    }
+
     fn order_error(&self) -> RuntimeError {
         RuntimeError {
             message: "bars must be fed in increasing time order".to_owned(),
@@ -392,8 +461,10 @@ impl Runtime {
         bar: &Bar,
         confirmed: bool,
         is_new: bool,
+        closing_last: bool,
     ) -> Result<ScriptOutput, RuntimeError> {
         self.epoch += 1;
+        let realtime = !confirmed || self.realtime_from.is_some_and(|r| self.bar_count >= r);
         let Runtime {
             prog,
             host,
@@ -435,7 +506,9 @@ impl Runtime {
         }
         let mut preview;
         let mut broker = match strategy.as_mut() {
-            Some(b) if confirmed => Some(b),
+            // `calc_on_every_tick`: orders placed and filled on ticks are
+            // final, so ticks work on the committed broker.
+            Some(b) if confirmed || b.props().calc_on_every_tick => Some(b),
             Some(b) => {
                 preview = b.clone();
                 Some(&mut preview)
@@ -475,6 +548,8 @@ impl Runtime {
             bar_index: *bar_count,
             confirmed,
             is_new,
+            realtime,
+            closing_last,
             logs: Vec::new(),
             epoch: *epoch,
             steps: 0,
@@ -513,7 +588,9 @@ impl Runtime {
             }
             Err(Ctl::Break | Ctl::Continue) => {}
         }
-        if let Some(b) = broker {
+        if let Some(b) = broker
+            && confirmed
+        {
             b.end_bar().map_err(strat_err)?;
         }
         if props.is_some() {
@@ -541,7 +618,7 @@ impl Runtime {
                 heap.collect(roots.iter());
             }
         } else if let Some(preview) = &preview_heap {
-            keep_varip(heap, preview, main, prog);
+            keep_varip(heap, preview, objects, preview_objects.as_ref(), main, prog);
         }
         let out = ScriptOutput {
             bar_index: *bar_count,
@@ -652,11 +729,27 @@ fn slot_values(slot: &Slot, out: &mut Vec<Value>) {
 /// from `varip` variables, and the `varip` fields of objects that existed
 /// before the update (with what they reference), are copied from the
 /// preview heap into the committed one; everything else rolls back.
-fn keep_varip(committed: &mut Heap, preview: &Heap, main: &Frame, prog: &Program) {
+///
+/// Drawing objects held by `varip` variables (directly, in `varip`
+/// collections or in `varip` fields) are kept the same way: they are copied
+/// from the tick's preview store into the committed `store`.
+fn keep_varip(
+    committed: &mut Heap,
+    preview: &Heap,
+    store: &mut Store,
+    preview_store: Option<&Store>,
+    main: &Frame,
+    prog: &Program,
+) {
     let mut roots = Vec::new();
+    let mut handles = Vec::new();
     walk_slots(main, &prog.main, &prog.fns, &mut |slot, info| {
-        if info.mode == Mode::Varip && matches!(slot.cur, Value::Ref(_)) {
-            roots.push(slot.cur.clone());
+        if info.mode == Mode::Varip {
+            match &slot.cur {
+                Value::Ref(_) => roots.push(slot.cur.clone()),
+                Value::Obj(h) => handles.push(*h),
+                _ => {}
+            }
         }
     });
     if prog.udts.iter().any(|u| u.varip.contains(&true)) {
@@ -679,8 +772,10 @@ fn keep_varip(committed: &mut Heap, preview: &Heap, main: &Frame, prog: &Program
             for (i, keep) in info.varip.iter().enumerate() {
                 if *keep && let (Some(dst), Some(src)) = (target.fields.get_mut(i), fields.get(i)) {
                     *dst = src.clone();
-                    if matches!(src, Value::Ref(_)) {
-                        roots.push(src.clone());
+                    match src {
+                        Value::Ref(_) => roots.push(src.clone()),
+                        Value::Obj(h) => handles.push(*h),
+                        _ => {}
                     }
                 }
             }
@@ -688,6 +783,41 @@ fn keep_varip(committed: &mut Heap, preview: &Heap, main: &Frame, prog: &Program
     }
     if !roots.is_empty() {
         committed.adopt_from(preview, roots.iter());
+        if let Some(ps) = preview_store {
+            let marks = preview.reachable(roots.iter());
+            for (id, obj) in preview.objects() {
+                if marks.get(id as usize).copied().unwrap_or(false) {
+                    obj_handles(obj, &mut handles);
+                }
+            }
+            for h in handles.drain(..) {
+                store.adopt(ps, h);
+            }
+        }
+    }
+    if let Some(ps) = preview_store {
+        for h in handles {
+            store.adopt(ps, h);
+        }
+    }
+}
+
+/// Drawing handles held directly by a heap object.
+fn obj_handles(obj: &Obj, out: &mut Vec<crate::drawing::Handle>) {
+    let mut take = |v: &Value| {
+        if let Value::Obj(h) = v {
+            out.push(*h);
+        }
+    };
+    match obj {
+        Obj::Array(d) => d.iter().for_each(&mut take),
+        Obj::Matrix(m) => m.data.iter().for_each(&mut take),
+        Obj::Map(m) => m.iter().for_each(|(k, v)| {
+            take(k);
+            take(v);
+        }),
+        Obj::Udt(u) => u.fields.iter().for_each(&mut take),
+        _ => {}
     }
 }
 
@@ -708,6 +838,11 @@ struct Vm<'p> {
     confirmed: bool,
     /// First update of this bar (`barstate.isnew`).
     is_new: bool,
+    /// A realtime update (`barstate.isrealtime`).
+    realtime: bool,
+    /// The implicit closing update of a bar that was the last one when it
+    /// closed (`barstate.islast`).
+    closing_last: bool,
     /// `log.*()` messages of this update.
     logs: Vec<LogEvent>,
     epoch: u64,
@@ -1039,6 +1174,8 @@ impl<'p> Vm<'p> {
                             bar_index: self.bar_index,
                             confirmed: self.confirmed,
                             is_new: self.is_new,
+                            realtime: self.realtime,
+                            closing_last: self.closing_last,
                             logs: &mut self.logs,
                             span: *span,
                         };

@@ -37,6 +37,7 @@ import { EngineMissingError, loadPine, mountChart, type MountedChart } from "./e
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
 import { scriptContext } from "./scriptContext";
+import { LiveFeed } from "./liveFeed";
 import { chartSeries, seriesChanged } from "./series";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { strategyMarkers } from "../strategy/store";
@@ -249,10 +250,8 @@ export default function ChartView(props: ChartViewProps) {
     on([mounted, symbol, timeframe], ([m, sym, tf]) => {
       if (!m) return;
       const abort = new AbortController();
-      let loaded = false;
-      const pending: Parameters<typeof m.chart.updateLastBar>[] = [];
-
       const load = () => {
+        feed.loading();
         pager.cancel();
         setLoading(true);
         setDataError(undefined);
@@ -273,11 +272,7 @@ export default function ChartView(props: ChartViewProps) {
               },
             });
             if (!applyRange(m)) m.chart.resetView();
-            loaded = true;
-            for (const args of pending.splice(0)) {
-              m.chart.updateLastBar(...args);
-              chartSeries.update(...args);
-            }
+            feed.loaded();
             seriesChanged();
             refreshViews();
             m.invalidate();
@@ -295,29 +290,13 @@ export default function ChartView(props: ChartViewProps) {
           });
       };
 
-      const unsubscribe = marketStream.subscribe(sym, tf, (e) => {
-        if (e.type === "bar" && e.timeframe === tf) {
-          const b = e.bar;
-          const args: Parameters<typeof m.chart.updateLastBar> = [
-            b.time,
-            b.open,
-            b.high,
-            b.low,
-            b.close,
-            b.volume,
-          ];
-          if (!loaded) pending.push(args);
-          else {
-            m.chart.updateLastBar(...args);
-            // A new bar re-runs the strategy tester; ticks inside a bar do not.
-            if (chartSeries.update(...args) === "append") seriesChanged();
-            m.invalidate();
-          }
-        } else if (e.type === "lagged") {
-          loaded = false;
-          load();
-        }
+      // Ticks, closes and gaps: see liveFeed.ts.
+      const feed = new LiveFeed(m.chart, chartSeries, tf, {
+        reload: load,
+        barOpened: seriesChanged,
+        invalidate: () => m.invalidate(),
       });
+      const unsubscribe = marketStream.subscribe(sym, tf, (e) => feed.onEvent(e));
       load();
       onCleanup(() => {
         abort.abort();

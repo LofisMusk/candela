@@ -110,6 +110,8 @@ export interface CandelaChart extends DrawingApi {
     l: number,
     c: number,
     v: number,
+    /** The bar's final update: indicators run its confirmed close. */
+    closed?: boolean,
   ): boolean;
   wheel(
     x: number,
