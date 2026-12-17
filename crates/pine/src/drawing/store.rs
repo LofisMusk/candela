@@ -188,6 +188,41 @@ impl Store {
         }
     }
 
+    /// Copies the object `h` as it is in `src` (a preview store derived
+    /// from this one) into this store, or deletes it here when `src` no
+    /// longer has it. Used for objects held by `varip` variables after a
+    /// realtime tick; ids allocated in `src` are never handed out again.
+    pub fn adopt(&mut self, src: &Store, h: Handle) {
+        fn copy<T: Clone>(dst: &mut BTreeMap<u32, T>, src: &BTreeMap<u32, T>, id: u32) {
+            match src.get(&id) {
+                Some(o) => {
+                    dst.insert(id, o.clone());
+                }
+                None => {
+                    dst.remove(&id);
+                }
+            }
+        }
+        if h.id >= self.next_id {
+            self.next_id = src.next_id.max(h.id.wrapping_add(1).max(1));
+        }
+        match h.kind {
+            ObjKind::Line => {
+                copy(&mut self.lines, &src.lines, h.id);
+                if !self.lines.contains_key(&h.id) {
+                    self.drop_linefills_of(h.id);
+                }
+            }
+            ObjKind::Label => copy(&mut self.labels, &src.labels, h.id),
+            ObjKind::Box => copy(&mut self.boxes, &src.boxes, h.id),
+            ObjKind::Table => copy(&mut self.tables, &src.tables, h.id),
+            ObjKind::Polyline => copy(&mut self.polylines, &src.polylines, h.id),
+            ObjKind::Linefill => copy(&mut self.linefills, &src.linefills, h.id),
+            ObjKind::ChartPoint => return,
+        }
+        self.changed = true;
+    }
+
     fn drop_linefills_of(&mut self, line: u32) {
         self.linefills
             .retain(|_, f| f.line1 != line && f.line2 != line);

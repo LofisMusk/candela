@@ -366,15 +366,26 @@ fn realtime_ticks_roll_back() {
             rt.update(&partial, false).unwrap();
             rt.update(&partial, false).unwrap();
             let tick = rt.update(bar, false).unwrap();
-            assert_eq!(
-                format!("{:?}", tick.plots),
-                format!("{:?}", history[i].plots),
-                "{name}: unconfirmed bar {i} differs from history"
-            );
-            assert_eq!(
-                tick.alert_conditions, history[i].alert_conditions,
-                "{name}: unconfirmed alert conditions of bar {i} differ from history"
-            );
+            if rt.strategy_props().is_some() {
+                // Strategies without `calc_on_every_tick` wait for the close.
+                assert!(
+                    tick.plots
+                        .iter()
+                        .flat_map(|p| &p.values)
+                        .all(|v| v.is_nan()),
+                    "{name}: a strategy ran on a tick"
+                );
+            } else {
+                assert_eq!(
+                    format!("{:?}", tick.plots),
+                    format!("{:?}", history[i].plots),
+                    "{name}: unconfirmed bar {i} differs from history"
+                );
+                assert_eq!(
+                    tick.alert_conditions, history[i].alert_conditions,
+                    "{name}: unconfirmed alert conditions of bar {i} differ from history"
+                );
+            }
             // `alert()` events are not rolled back (a fired alert was sent),
             // so they are compared separately in `tests/alerts.rs`.
             let done = rt.update(bar, true).unwrap();
