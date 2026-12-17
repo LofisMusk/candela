@@ -68,7 +68,7 @@ Community indicators run natively (no translation step for the user); coverage p
   - [ ] `request.security` / `request.security_lower_tf` (other symbols and timeframes) and `ticker.*`
   - [ ] `request.financial` / `economic` / `earnings` / `dividends` / `splits` / `quandl`: a clear "no data source" compile error (done); real data only if a source is added later
   - [ ] Libraries: `library()`, `import`, `export`
-  - [ ] Realtime `barstate.*` / `varip` rollback on the server's live feed
+  - [x] Realtime semantics on the web chart and in server alerts: `barstate.*` on every kind of update, `varip` (also collections, UDT fields, drawing objects), strategy `calc_on_every_tick`, closes and gaps on the live feed ([pine.md](pine.md#realtime)); `calc_on_order_fills` stays unsupported
 
 ### M4: Native apps (can start after M1's API stabilises; can run in parallel)
 - [ ] `ffi` + `client` crates exposed to Swift/Kotlin/C#
