@@ -65,7 +65,7 @@ Community indicators run natively (no translation step for the user); coverage p
 - [x] Built-in gaps + coverage matrix ([pine-coverage.md](pine-coverage.md)): time/date functions, `timestamp`, timezones, `str.format`/`format_time`/`match`, `display.*` flags, `chart.*`, `session.*`, `barstate.*`, more `syminfo.*`, `ta.*` and inputs, `log.*`, precise errors for everything not done
 - [x] v4/v5 → v6 auto-upgrade on load ("Show upgraded code" in the web editor), plus a compatibility corpus (`crates/pine/tests/compat/`)
 - [ ] Wave 2
-  - [ ] `request.security` / `request.security_lower_tf` (other symbols and timeframes) and `ticker.*`
+  - [x] `request.security` / `request.security_lower_tf` (other symbols and timeframes) and `ticker.*`
   - [ ] `request.financial` / `economic` / `earnings` / `dividends` / `splits` / `quandl`: a clear "no data source" compile error (done); real data only if a source is added later
   - [x] Libraries: `library()`, `import`, `export`; scripts stored on the server and synced across devices
   - [x] Realtime semantics on the web chart and in server alerts: `barstate.*` on every kind of update, `varip` (also collections, UDT fields, drawing objects), strategy `calc_on_every_tick`, closes and gaps on the live feed ([pine.md](pine.md#realtime)); `calc_on_order_fills` stays unsupported
