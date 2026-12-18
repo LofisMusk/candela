@@ -75,6 +75,21 @@ pub fn run_strategy(
     context_json: &str,
     props_json: &str,
 ) -> Result<Value, String> {
+    run_strategy_with(src, inputs_json, bars, context_json, props_json, "")
+}
+
+/// [`run_strategy`] with data for the script's `request.*` calls (`requestDataJson`, see
+/// [`crate::requests::RequestData`]; `""` = none). A run that fails because requested
+/// data is missing lists it in `missingRequests`.
+pub fn run_strategy_with(
+    src: &str,
+    inputs_json: &str,
+    bars: &[Bar],
+    context_json: &str,
+    props_json: &str,
+    request_data_json: &str,
+) -> Result<Value, String> {
+    let request_data = crate::requests::RequestData::parse(request_data_json)?;
     let program = match candela_pine::compile(src) {
         Ok(p) => p,
         Err(diags) => {
@@ -112,6 +127,7 @@ pub fn run_strategy(
     }
     let mut rt = Runtime::new(program, host, Limits::default());
     rt.set_strategy_props(props);
+    request_data.apply(&mut rt);
     if let Err(e) = rt.run_history(bars) {
         let mut d = diagnostic(
             src,
@@ -123,7 +139,9 @@ pub fn run_strategy(
         if let Value::Object(m) = &mut d {
             m.insert("barIndex".into(), json!(e.bar_index));
         }
-        return Ok(json!({ "ok": false, "diagnostics": [d] }));
+        let mut v = json!({ "ok": false, "diagnostics": [d] });
+        crate::requests::add_missing(&mut v, &rt);
+        return Ok(v);
     }
     let report = rt
         .strategy_report()
@@ -148,14 +166,16 @@ mod web {
         flat_bars: &[f64],
         script_context_json: &str,
         props_json: Option<String>,
+        request_data_json: Option<String>,
     ) -> Result<JsValue, JsError> {
         let bars = super::bars_from_flat(flat_bars).map_err(|e| JsError::new(&e))?;
-        let v = super::run_strategy(
+        let v = super::run_strategy_with(
             source,
             inputs_json,
             &bars,
             script_context_json,
             props_json.as_deref().unwrap_or(""),
+            request_data_json.as_deref().unwrap_or(""),
         )
         .map_err(|e| JsError::new(&e))?;
         js_sys::JSON::parse(&v.to_string()).map_err(|_| JsError::new("report is not valid JSON"))

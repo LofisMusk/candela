@@ -296,6 +296,86 @@ impl CandelaChart {
         )
     }
 
+    /// Series requested by indicators (`request.security`) that are not loaded yet:
+    /// `DataRequest[]`, one per series. Load each and push it with `setRequestBars` (or
+    /// `setRequestError`); poll after changes to the indicators, bars or script context.
+    #[wasm_bindgen(js_name = pendingRequests)]
+    pub fn pending_requests(&self) -> JsValue {
+        to_js(&crate::requests::pending_requests(&self.chart))
+    }
+
+    /// Every series the indicators request (`DataRequest[]`): keep them live with
+    /// `updateRequestBar`.
+    #[wasm_bindgen(js_name = requestedSeries)]
+    pub fn requested_series(&self) -> JsValue {
+        to_js(&crate::requests::requested_series(&self.chart))
+    }
+
+    /// Sets the bars of a requested series (flat layout as `setBars`, oldest first; with
+    /// `lastForming` the last bar is still forming) and recalculates the indicators that
+    /// use it. Returns `false` for an invalid timeframe; throws for bad bar data.
+    #[wasm_bindgen(js_name = setRequestBars)]
+    pub fn set_request_bars(
+        &mut self,
+        symbol: &str,
+        timeframe: &str,
+        data: &[f64],
+        last_forming: bool,
+    ) -> Result<bool, JsError> {
+        crate::requests::set_request_bars(&mut self.chart, symbol, timeframe, data, last_forming)
+            .map_err(js_err)
+    }
+
+    /// A live bar of a requested series (`confirmed`: the bar closed). Push it before the
+    /// chart's own `updateLastBar` for the same moment. Returns `false` when dropped
+    /// (series not set yet, or an older bar).
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = updateRequestBar)]
+    pub fn update_request_bar(
+        &mut self,
+        symbol: &str,
+        timeframe: &str,
+        time: f64,
+        open: f64,
+        high: f64,
+        low: f64,
+        close: f64,
+        volume: f64,
+        confirmed: bool,
+    ) -> bool {
+        let bar = Bar {
+            time: time as i64,
+            open,
+            high,
+            low,
+            close,
+            volume,
+        };
+        self.chart
+            .update_request_bar(symbol, timeframe, bar, confirmed)
+    }
+
+    /// Marks a requested series as unavailable; scripts needing it stop with `message`
+    /// (or get `na` with `ignore_invalid_symbol = true`).
+    #[wasm_bindgen(js_name = setRequestError)]
+    pub fn set_request_error(&mut self, symbol: &str, timeframe: &str, message: &str) -> bool {
+        self.chart.set_request_error(symbol, timeframe, message)
+    }
+
+    /// `syminfo.*` of a requested symbol (same JSON as `setScriptContext`, without
+    /// `timeframe`); its session and time zone decide when its bars close.
+    #[wasm_bindgen(js_name = setRequestSymbolInfo)]
+    pub fn set_request_symbol_info(&mut self, symbol: &str, json: &str) -> Result<(), JsError> {
+        crate::requests::set_request_symbol_info(&mut self.chart, symbol, json).map_err(js_err)
+    }
+
+    /// Drops all requested data, e.g. before switching symbols (the next `setBars` lists
+    /// the series again in `pendingRequests`).
+    #[wasm_bindgen(js_name = clearRequestData)]
+    pub fn clear_request_data(&mut self) {
+        self.chart.clear_request_data();
+    }
+
     /// Resizes to `css_width` x `css_height` CSS pixels at `device_pixel_ratio`.
     pub fn resize(&mut self, css_width: f64, css_height: f64, device_pixel_ratio: f64) {
         let dpr = if device_pixel_ratio > 0.0 {
