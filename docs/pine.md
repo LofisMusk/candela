@@ -13,7 +13,7 @@ Candela implements a **Pine Script v6 compatible** interpreter from scratch (`cr
 
 Older versions: `//@version=4` and `//@version=5` scripts are upgraded to v6 automatically when they are loaded (see [v4 and v5 scripts](#v4-and-v5-scripts)). v3 and older get an error asking to convert the script to v4 or newer. A script without `//@version` is v6.
 
-Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (`request.security`, libraries, or "no data source" for fundamental and economic data), at its location in the script.
+Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (`request.security`, or "no data source" for fundamental and economic data), at its location in the script.
 
 ## v4 and v5 scripts
 
@@ -64,7 +64,8 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 - **Done:** built-in gaps (above), v4/v5 auto-upgrade, the compatibility corpus in `crates/pine/tests/compat/`.
 - **Done:** collections and types: `array.*`, `matrix.*`, `map.*`, user-defined types (`type`), methods, enums, `str.split`, `export` inside `library()` declarations. See [Collections, types, methods and enums](#collections-types-methods-and-enums).
 - Drawing objects: their own M3.5 session.
-- Wave 2: `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `ticker.*`, `import` of libraries (from the user's script library), real-time rollback on the server's live feed. `request.financial/economic/earnings/dividends/splits/quandl` stay a "no data source" error.
+- **Done (wave 2):** libraries: `library()`, `export`, `import <user>/<Library>/<version> [as alias]`, on the chart and in server alerts. See [Libraries](#libraries).
+- Wave 2: `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `ticker.*`, real-time rollback on the server's live feed. `request.financial/economic/earnings/dividends/splits/quandl` stay a "no data source" error.
 
 ## Realtime
 
@@ -248,7 +249,7 @@ Implemented in `crates/pine/src/collections/` (heap, operation table, execution,
 - **User-defined types:** `type` with field types and constant defaults, `T.new(...)` (positional or named arguments; missing fields take their default or `na`), field access and assignment (`p.x := 1`, `p.x += 1`), nested and self-referential types, `na` objects, `obj.copy()` / `T.copy(obj)` (shallow), objects in collections, `varip` fields.
 - **Methods:** `method` on user and built-in types, overloads selected by the parameter types (exact match first, then `int`→`float` promotion), user methods that override a built-in method name. User functions can be overloaded the same way.
 - **Enums:** `enum` with optional titles, `Enum.member`, comparison, `switch`, enum map keys, `str.tostring(member)` (the title, or the member name if none), `input.enum(Enum.member, ...)` (shown to hosts as a string input whose options are the member titles).
-- **`export`** in a `library()` declaration is accepted by the checker.
+- **`export`** of types, enums, functions and methods from libraries (see [Libraries](#libraries)).
 
 ### Semantics
 
@@ -267,11 +268,30 @@ Implemented in `crates/pine/src/collections/` (heap, operation table, execution,
 
 | Feature | Error |
 |---|---|
-| `import` of libraries | `Importing libraries is not supported yet` |
-| Running `library()` scripts | `'library()' scripts are not supported yet; only indicators and strategies run …` |
 | Sorting arrays of objects (no sort field in v6 either) | `'array.sort' needs elements of type int, float or string, but the array holds 'P'` |
 | Complex eigenvalues | none: the real part is returned |
 | `ta.pivot_point_levels` (returns an array) | `'ta.pivot_point_levels' is not supported yet: it needs anchor-timeframe state …` |
+
+## Libraries
+
+A library is a script declared with `library(title, overlay, dynamic_requests)` that exports functions, methods, types, enums and constants. Other scripts use it with `import <user>/<Title>/<version> [as alias]`. Libraries are stored and versioned on the server ([api-scripts.md](api-scripts.md)): publishing a library script makes `<user>/<Title>/<n+1>`, every version stays importable and never changes, and other users may import it only while its owner has it **published**.
+
+### Language rules (from the Pine v6 manual)
+
+- `title` is required: ASCII letters, digits and `_`, not starting with a digit. It is the library's name in import paths and the default alias. `overlay` (default `false`) and `dynamic_requests` (default `true`) are accepted; `dynamic_requests` has no effect yet (no `request.*` functions run).
+- A library must export at least one item. `export f(...) =>`, `export method m(...) =>`, `export type T`, `export enum E` and `export const int N = 14` (constants of type `int`, `float`, `bool`, `color` or `string` only).
+- Every parameter of an exported function must declare its type; qualifiers may be `simple` or `series` (not `const`). An unqualified parameter is checked as `series`, else as `simple`. Exported functions cannot call `input.*`.
+- Code outside exported items (inputs, plots, helpers) runs only when the library itself is on the chart (its demo); importing scripts get the exported items and the global variables they use.
+- `import user/Name/3` makes the namespace `Name`; `as alias` picks another. Use it as `alias.f()`, `alias.Type.new()`, `alias.Enum.member`, `alias.CONSTANT` and `obj.method()` for exported methods. Two imports with the same namespace, or an alias that is a built-in namespace (`ta`, `math`, …), are errors.
+- Libraries can import other libraries, including older versions of themselves; circular imports are an error (`Circular import: a/A/1 -> b/B/1 -> a/A/1`). At most 64 libraries per script.
+- v4/v5 libraries are upgraded like any other script before they are imported.
+
+### Engine
+
+- `candela_pine::compile_with(src, &resolver)` compiles with a host-provided `LibraryResolver` (`source(&LibraryPath) -> Result<String, String>`); the crate does no I/O. `compile(src)` uses `NoLibraries`, so imports fail with `Cannot import 'a/B/1': libraries are not available here`. `imports(src)` lists the import statements (for hosts that fetch sources first), `ScriptInfo::library` the declaration and exports (signature and `//@function` docs) of a compiled library.
+- Each library is checked once per compile in its own module: its names are prefixed internally, so its helpers never clash with the importing script or other libraries.
+- **Errors point into the importing script.** A problem inside a library is reported on its `import` statement as `In library 'alice/Geo/1', line 12:5: …`; runtime errors in library code (e.g. an index out of bounds) also point at the import. Unknown paths: `Cannot import 'alice/Geo/9': library not found` (the web app shows the server's reason, e.g. `not found, or not published by its owner`). Using something that is not exported: `'helper' is not exported by the library 'alice/Geo/1'`.
+- **Hosts:** the web app resolves imports through `POST /api/v1/libraries/resolve` and passes the sources to candela-wasm (`setPineLibraries`); the server's alerts resolve them when an alert is saved and keep those sources, so an alert keeps working when a library is unpublished.
 
 ## Non-goals
 

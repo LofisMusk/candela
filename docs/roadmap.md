@@ -67,7 +67,7 @@ Community indicators run natively (no translation step for the user); coverage p
 - [ ] Wave 2
   - [ ] `request.security` / `request.security_lower_tf` (other symbols and timeframes) and `ticker.*`
   - [ ] `request.financial` / `economic` / `earnings` / `dividends` / `splits` / `quandl`: a clear "no data source" compile error (done); real data only if a source is added later
-  - [ ] Libraries: `library()`, `import`, `export`
+  - [x] Libraries: `library()`, `import`, `export`; scripts stored on the server and synced across devices
   - [x] Realtime semantics on the web chart and in server alerts: `barstate.*` on every kind of update, `varip` (also collections, UDT fields, drawing objects), strategy `calc_on_every_tick`, closes and gaps on the live feed ([pine.md](pine.md#realtime)); `calc_on_order_fills` stays unsupported
 
 ### M4: Native apps (can start after M1's API stabilises; can run in parallel)
@@ -100,6 +100,9 @@ Community indicators run natively (no translation step for the user); coverage p
 | License | PolyForm Noncommercial 1.0.0 + CLA via sign-off |
 | Registry | GHCR (`ghcr.io/lofismusk/candela-server`) |
 | Apple signing | None for now (no paid developer account); unsigned builds |
+| Pine scripts storage | Per user on the server, synced like drawings (versions, `If-Match`, tombstones, client-chosen ids); the web app moves `candela.pine.v1` scripts there on first sign-in ([api-scripts.md](api-scripts.md)) |
+| Pine libraries | Versioned: publishing makes `<user>/<Lib>/<n+1>`, old versions stay importable and never change. The library name is the `library()` title. Importable: own libraries plus libraries another user of the server marked **published** (one flag per library, all versions) |
+| Pine alerts with imports | Library sources are resolved when the alert is saved and stored with it; unpublishing later does not break the alert |
 | Repo language | English; owner communication in Polish |
 | Commit attribution | No AI co-author trailers |
 | M1 scope | Web app for desktop **and** phones (installable PWA) before native apps |

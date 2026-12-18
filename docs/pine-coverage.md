@@ -6,7 +6,7 @@ Every built-in variable, constant, function and keyword of the public Pine Scrip
 |---|---|
 | done | Implemented before M3.5. |
 | this PR | Added by the M3.5 built-in gaps work (`pine/builtins-upgrade`). |
-| wave 2 | Pine compatibility wave 2: `request.security*`, `ticker.*`, libraries (`import`/`export`). Realtime semantics (rollback, `varip`, `barstate` on ticks, closes, gaps) are done: [pine.md](pine.md#realtime). |
+| wave 2 | Pine compatibility wave 2: `request.security*`, `ticker.*`. Libraries (`import`/`export`) and realtime semantics (rollback, `varip`, `barstate` on ticks, closes, gaps) are done: [pine.md](pine.md#realtime). |
 | follow-up | Not owned by a session yet. |
 | no data | Not possible: Candela has no data source for it (fundamentals, economic and alternative data). Variables are `na`; functions are a compile error that says so. |
 
@@ -20,7 +20,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `//@version=4`, `//@version=5` | this PR | upgraded to v6 on load; v3 and older are an error |
 | `indicator()`, `strategy()` | done |  |
 | `study()` (v4) | this PR | upgraded to `indicator()` |
-| `library()`, `import`, `export` | wave 2 | `export` is already accepted in a `library()` declaration |
+| `library()`, `import`, `export` | done | versioned on the server, see [pine.md](pine.md#libraries) |
 | `var`, `varip` | done | `varip` keeps tick updates of scalars, collections, UDT fields, drawing objects and function locals: [realtime](pine.md#realtime) |
 | `if`/`else`, `switch`, `?:` | done |  |
 | `for … to … by`, `while`, `break`, `continue` | done |  |

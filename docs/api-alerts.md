@@ -48,6 +48,8 @@ Another user's alert is `404 not_found`. `limit` defaults to 50 (1–500); pass 
 
 Validation errors are `422 validation_failed` with `field`: `symbol`, `timeframe`, `name`, `message`, `expires_at`, `condition.value`, `condition.lower`, `condition.upper`, `condition.percent`, `condition.bars`, `condition.source`, `condition.inputs`, `condition.trigger`, `condition.trigger.id`.
 
+Pine sources may `import` libraries: the server resolves them when the condition is saved (as the alert's owner may see them) and keeps those sources with the alert; `AlertView.libraries` lists the paths (`[]` without imports). A path that cannot be imported is a `condition.source` error. See [api-scripts.md](api-scripts.md#alerts).
+
 ### Conditions
 
 Price conditions compare the bar's `close` (the last price while the bar forms) with fixed levels. "Previous close" is the close of the previous bar of the alert's timeframe, as `ta.crossover` / `ta.crossunder` do in Pine; a bar's ticks are all compared with it.
