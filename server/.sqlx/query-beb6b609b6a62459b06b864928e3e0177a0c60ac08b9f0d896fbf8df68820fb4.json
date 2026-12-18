@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.source FROM pine_library_versions v\n           JOIN pine_libraries l ON l.owner_id = v.owner_id AND l.name = v.name\n           JOIN users u ON u.id = v.owner_id\n           WHERE lower(u.username) = lower($1) AND v.name = $2 AND v.version = $3\n             AND (v.owner_id = $4 OR l.published)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pine_library_versions",
+            "name": "source"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "beb6b609b6a62459b06b864928e3e0177a0c60ac08b9f0d896fbf8df68820fb4"
+}

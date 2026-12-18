@@ -26,7 +26,7 @@ pub mod model;
 mod runner;
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
@@ -172,6 +172,8 @@ pub(crate) struct AlertRow {
     pub last_triggered_at: Option<time::OffsetDateTime>,
     pub created_at: time::OffsetDateTime,
     pub updated_at: time::OffsetDateTime,
+    /// `"owner/Name/version" -> source` of the imported Pine libraries.
+    pub libraries: Value,
 }
 
 fn corrupt(what: &str, id: Uuid) -> ApiError {
@@ -181,6 +183,10 @@ fn corrupt(what: &str, id: Uuid) -> ApiError {
 impl AlertRow {
     pub fn condition(&self) -> ApiResult<AlertCondition> {
         serde_json::from_value(self.condition.clone()).map_err(|_| corrupt("condition", self.id))
+    }
+
+    pub fn libraries(&self) -> ApiResult<BTreeMap<String, String>> {
+        serde_json::from_value(self.libraries.clone()).map_err(|_| corrupt("libraries", self.id))
     }
 
     pub fn state(&self) -> ApiResult<AlertState> {
@@ -213,6 +219,7 @@ impl AlertRow {
             expires_at: self.expires_at.map(ms),
             trigger_count: self.trigger_count,
             last_triggered_at: self.last_triggered_at.map(ms),
+            libraries: self.libraries()?.into_keys().collect(),
             created_at: ms(self.created_at),
             updated_at: ms(self.updated_at),
         })
@@ -233,6 +240,8 @@ pub(crate) struct Job {
     pub message: String,
     pub channels: Vec<Channel>,
     pub expires_at: Option<i64>,
+    /// Imported Pine library sources by path.
+    pub libraries: BTreeMap<String, String>,
 }
 
 impl Job {
@@ -252,6 +261,7 @@ impl Job {
             message: row.message.clone(),
             channels: row.channels()?,
             expires_at: row.expires_at.map(ms),
+            libraries: row.libraries()?,
         })
     }
 }

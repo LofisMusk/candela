@@ -189,6 +189,17 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 17,
+        "name": "libraries",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "alerts",
+            "name": "libraries"
+          }
+        }
       }
     ],
     "parameters": {
@@ -213,6 +224,7 @@
       false,
       false,
       true,
+      false,
       false,
       false
     ]

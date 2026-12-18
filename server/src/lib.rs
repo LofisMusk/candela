@@ -21,6 +21,7 @@ pub mod openapi;
 pub mod paper;
 pub mod push;
 pub mod rate_limit;
+pub mod scripts;
 pub mod web;
 pub mod ws;
 
@@ -61,6 +62,8 @@ pub struct AppStateInner {
     pub attachments: journal::storage::Store,
     /// `drawings_changed` fan-out to WebSocket connections.
     pub drawings: drawings::Notifier,
+    /// Script change notices (`scripts_subscribe`).
+    pub scripts: scripts::Notifier,
     /// WebAuthn relying party (`CANDELA_WEBAUTHN_*`); `None` disables passkeys.
     pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     /// Passkey ceremonies in flight.
@@ -155,6 +158,7 @@ impl AppState {
             paper,
             attachments,
             drawings: drawings::Notifier::default(),
+            scripts: scripts::Notifier::default(),
             webauthn,
             challenges: auth::challenges::Challenges::default(),
             native_codes: auth::native::codes::NativeCodes::default(),
@@ -190,6 +194,7 @@ pub fn router(state: AppState) -> Router {
         .merge(paper::router())
         .merge(journal::router(max_attachment))
         .merge(drawings::router())
+        .merge(scripts::router())
         .merge(push::router())
         .merge(alerts::router())
         .route("/ws", get(ws::handler))
