@@ -736,7 +736,7 @@ mod tests {
     }
 
     fn pine(src: &str, trigger: PineTrigger, freq: Frequency, message: &str) -> Evaluator {
-        let spec = compile_pine(src, &BTreeMap::new(), &trigger).unwrap();
+        let spec = compile_pine(src, &BTreeMap::new(), &trigger, &BTreeMap::new()).unwrap();
         let eval = PineEval::new(spec, host(), Limits::default(), message);
         Evaluator::pine(eval, Gate::new(freq, None))
     }
@@ -848,6 +848,7 @@ if close > 20
             src,
             &BTreeMap::new(),
             &PineTrigger::AlertCondition { id: 0 },
+            &BTreeMap::new(),
         )
         .unwrap();
         let limits = Limits {

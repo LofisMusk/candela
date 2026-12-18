@@ -1,0 +1,109 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.owner_id, u.username, l.name, l.published, l.latest, l.updated_at,\n                  l.owner_id = $1 AS \"mine!\", v.exports\n           FROM pine_libraries l\n           JOIN users u ON u.id = l.owner_id\n           JOIN pine_library_versions v\n             ON v.owner_id = l.owner_id AND v.name = l.name AND v.version = l.latest\n           WHERE lower(u.username) = lower($2) AND l.name = $3\n             AND (l.owner_id = $1 OR l.published)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "owner_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "published",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "published"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "latest",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "latest"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "mine!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "exports",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "pine_library_versions",
+            "name": "exports"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "9bde0cd0e52f1ddc741e1c54fecb10230f6d79d1e75e1d865419b5b317320264"
+}

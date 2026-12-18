@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pine_libraries SET latest = latest + 1, updated_at = now()\n                   WHERE owner_id = $1 AND name = $2 RETURNING latest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "latest",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "latest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "12cb610ace28fd54dbf05cf3b0f071f3f850feae71654f64cf27c0619596d480"
+}

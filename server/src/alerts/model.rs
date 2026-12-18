@@ -1,10 +1,10 @@
 //! Alert wire types and their validation (part of the API contract,
 //! `docs/api-alerts.md`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use candela_model::{Symbol, Timeframe};
-use candela_pine::{InputInfo, InputKind, LineIndex, Lit, Program, TokenKind};
+use candela_pine::{InputInfo, InputKind, LibraryPath, LineIndex, Lit, Program, TokenKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -196,7 +196,12 @@ fn field(field: &'static str, message: impl Into<String>) -> FieldError {
 }
 
 /// Checks a condition; Pine scripts are compiled (see [`compile_pine`]).
-pub fn validate_condition(c: &AlertCondition) -> Result<Option<PineSpec>, Vec<FieldError>> {
+/// `libraries` are the sources of the libraries a Pine script imports
+/// (`"owner/Name/version" -> source`, see [`crate::scripts::libraries`]).
+pub fn validate_condition(
+    c: &AlertCondition,
+    libraries: &BTreeMap<String, String>,
+) -> Result<Option<PineSpec>, Vec<FieldError>> {
     let finite = |v: f64, name: &'static str| {
         if v.is_finite() {
             Ok(())
@@ -236,16 +241,18 @@ pub fn validate_condition(c: &AlertCondition) -> Result<Option<PineSpec>, Vec<Fi
             source,
             inputs,
             trigger,
-        } => compile_pine(source, inputs, trigger).map(Some),
+        } => compile_pine(source, inputs, trigger, libraries).map(Some),
     }
 }
 
 /// Compiles a Pine alert: the source must compile, the trigger must exist
-/// in the script and the inputs must fit the script's inputs.
+/// in the script and the inputs must fit the script's inputs. Imports are
+/// resolved from `libraries` only (`"owner/Name/version" -> source`).
 pub fn compile_pine(
     source: &str,
     inputs: &BTreeMap<String, Value>,
     trigger: &PineTrigger,
+    libraries: &BTreeMap<String, String>,
 ) -> Result<PineSpec, Vec<FieldError>> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(vec![field(
@@ -253,7 +260,11 @@ pub fn compile_pine(
             format!("at most {} KiB", MAX_SOURCE_BYTES / 1024),
         )]);
     }
-    let program = candela_pine::compile(source).map_err(|diags| {
+    let resolver: HashMap<LibraryPath, String> = libraries
+        .iter()
+        .filter_map(|(p, s)| Some((LibraryPath::parse(p)?, s.clone())))
+        .collect();
+    let program = candela_pine::compile_with(source, &resolver).map_err(|diags| {
         let lines = LineIndex::new(source);
         diags
             .iter()
@@ -461,6 +472,11 @@ pub struct AlertView {
     pub trigger_count: i64,
     /// UTC ms.
     pub last_triggered_at: Option<i64>,
+    /// Pine library versions the script imports (`owner/Name/version`,
+    /// the libraries they import included), resolved when the condition was
+    /// saved. The alert keeps their sources, so it keeps working when a
+    /// library is unpublished.
+    pub libraries: Vec<String>,
     /// UTC ms.
     pub created_at: i64,
     /// UTC ms.
@@ -536,10 +552,10 @@ mod tests {
             },
         ];
         for c in bad {
-            assert!(validate_condition(&c).is_err(), "{c:?}");
+            assert!(validate_condition(&c, &BTreeMap::new()).is_err(), "{c:?}");
         }
         assert!(
-            validate_condition(&AlertCondition::LessThan { value: 3.0 })
+            validate_condition(&AlertCondition::LessThan { value: 3.0 }, &BTreeMap::new())
                 .unwrap()
                 .is_none()
         );
@@ -553,13 +569,25 @@ mod tests {
             SCRIPT,
             &BTreeMap::from([("0".into(), json!(5))]),
             &PineTrigger::AlertCondition { id: 0 },
+            &BTreeMap::new(),
         )
         .unwrap();
         assert_eq!(ok.inputs.get(&0), Some(&Lit::Int(5)));
-        assert!(compile_pine(SCRIPT, &BTreeMap::new(), &PineTrigger::AnyAlertCall).is_ok());
+        assert!(
+            compile_pine(
+                SCRIPT,
+                &BTreeMap::new(),
+                &PineTrigger::AnyAlertCall,
+                &BTreeMap::new()
+            )
+            .is_ok()
+        );
 
         let err = |src: &str, inputs: BTreeMap<String, Value>, t: PineTrigger| {
-            compile_pine(src, &inputs, &t).err().unwrap()[0].clone()
+            compile_pine(src, &inputs, &t, &BTreeMap::new())
+                .err()
+                .unwrap()[0]
+                .clone()
         };
         let e = err(
             SCRIPT,
