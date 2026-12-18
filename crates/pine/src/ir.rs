@@ -231,6 +231,8 @@ pub(crate) enum Expr {
         args: Vec<Expr>,
         span: Span,
     },
+    /// `request.security` / `request.security_lower_tf` (`src/request/`).
+    Request(Box<ReqExpr>),
     Output {
         id: u32,
         kind: OutputKind,
@@ -240,4 +242,25 @@ pub(crate) enum Expr {
         /// (`input`/`simple`): evaluated once and exposed by `Runtime::plots`.
         props: Vec<(&'static str, Expr)>,
     },
+}
+
+/// A `request.security` / `request.security_lower_tf` call. The symbol,
+/// timeframe and flags are `simple`; `expr` is evaluated in the requested
+/// context (a shadow runtime over the requested bars).
+#[derive(Clone, Debug)]
+pub(crate) struct ReqExpr {
+    /// `request.security_lower_tf` (returns arrays of intrabar values).
+    pub lower: bool,
+    pub symbol: Expr,
+    pub timeframe: Expr,
+    pub expr: Expr,
+    pub gaps: Expr,
+    pub lookahead: Expr,
+    pub ignore_invalid_symbol: Expr,
+    pub ignore_invalid_timeframe: Expr,
+    pub currency: Expr,
+    pub calc_bars_count: Expr,
+    /// Number of tuple elements of `expr` (`None`: not a tuple).
+    pub arity: Option<u32>,
+    pub span: Span,
 }

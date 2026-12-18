@@ -29,6 +29,7 @@ mod lexer;
 mod library;
 mod output;
 mod parser;
+mod request;
 mod runtime;
 mod span;
 mod state;
@@ -55,6 +56,7 @@ pub use output::{
     ChartContext, HostContext, InputInfo, InputKind, Limits, LogEvent, LogLevel, OutputKind,
     PlotInfo, PlotPoint, Prop, RuntimeError, ScriptInfo, ScriptOutput, SymInfo,
 };
+pub use request::{DataRequest, request_key};
 pub use runtime::{Clock, Runtime};
 pub use span::{Diagnostic, LineCol, LineIndex, Span};
 pub use strategy::{StrategyProps, StrategyReport};

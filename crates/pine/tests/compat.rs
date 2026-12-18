@@ -18,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use candela_model::Bar;
-use candela_pine::{HostContext, Limits, Runtime, ScriptOutput, compile, parse};
+use candela_pine::{HostContext, Limits, Runtime, ScriptOutput, SymInfo, compile, parse};
 
 fn dir(sub: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -89,9 +89,89 @@ struct Run {
     objects: usize,
 }
 
+/// The chart: hourly bars of `X:TEST`.
+fn host() -> HostContext {
+    HostContext {
+        syminfo: SymInfo {
+            ticker: "TEST".into(),
+            prefix: "X".into(),
+            timezone: "Etc/UTC".into(),
+            session: "24x7".into(),
+            ..SymInfo::default()
+        },
+        timeframe: "60".into(),
+        ..HostContext::default()
+    }
+}
+
+/// Hourly history of a requested symbol: 60 days of synthetic warm-up bars
+/// before `bars.csv` (as a host loads history before the chart's first bar),
+/// then `bars.csv`. Other symbols are the same series scaled.
+fn source(symbol: &str) -> Vec<Bar> {
+    let chart = bars();
+    let first = chart[0];
+    let n = 60 * 24;
+    let mut out: Vec<Bar> = (0..n)
+        .map(|i| {
+            let x = i as f64;
+            let c = first.open * (1.0 + 0.03 * (x / 37.0).sin() + 0.01 * (x / 5.0).cos());
+            let o = c * (1.0 - 0.002 * (x / 3.0).sin());
+            Bar {
+                time: first.time - (n - i) as i64 * 3_600_000,
+                open: o,
+                high: o.max(c) * 1.004,
+                low: o.min(c) * 0.996,
+                close: c,
+                volume: 1000.0 + 500.0 * (x / 7.0).sin().abs(),
+            }
+        })
+        .collect();
+    out.extend(chart);
+    let scale = if symbol == "X:TEST" { 1.0 } else { 0.5 };
+    for b in &mut out {
+        b.open *= scale;
+        b.high *= scale;
+        b.low *= scale;
+        b.close *= scale;
+    }
+    out
+}
+
+/// Merges hourly bars into bars of a Pine timeframe (UTC-aligned).
+fn resample(src: &[Bar], tf: &str) -> Vec<Bar> {
+    let digits: String = tf.chars().take_while(char::is_ascii_digit).collect();
+    let n: i64 = digits.parse().unwrap_or(1);
+    let ms = n * match &tf[digits.len()..] {
+        "" => 60_000,
+        "D" => 86_400_000,
+        "W" => 7 * 86_400_000,
+        u => panic!("unsupported test timeframe unit {u}"),
+    };
+    // Weeks start on Monday (1970-01-05).
+    let origin = if tf.ends_with('W') { 4 * 86_400_000 } else { 0 };
+    let mut out: Vec<Bar> = Vec::new();
+    for b in src {
+        let t = (b.time - origin).div_euclid(ms) * ms + origin;
+        match out.last_mut() {
+            Some(last) if last.time == t => {
+                last.high = last.high.max(b.high);
+                last.low = last.low.min(b.low);
+                last.close = b.close;
+                last.volume += b.volume;
+            }
+            _ => out.push(Bar { time: t, ..*b }),
+        }
+    }
+    out
+}
+
 fn run(name: &str, src: &str) -> Run {
     let program = compile(src).unwrap_or_else(|d| panic!("{name}: does not compile: {d:#?}"));
-    let mut rt = Runtime::new(program, HostContext::default(), Limits::default());
+    let mut rt = Runtime::new(program, host(), Limits::default());
+    for r in rt.requests() {
+        let data = resample(&source(&r.symbol), &r.timeframe);
+        rt.set_request_bars(&r.symbol, &r.timeframe, &data, false);
+    }
     let outputs = rt
         .run_history(&bars())
         .unwrap_or_else(|e| panic!("{name}: runtime error: {e:?}"));

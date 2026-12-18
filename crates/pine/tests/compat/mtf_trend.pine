@@ -1,5 +1,5 @@
 //@version=6
-// compat: pending request.security (wave 2)
+// compat: runs
 // Higher-timeframe EMA trend.
 indicator("MTF Trend", overlay = true)
 tf = input.timeframe("1D", "Timeframe")
