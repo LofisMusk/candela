@@ -1,0 +1,6 @@
+//@version=6
+indicator("default alias")
+import alice/Geo/1
+
+// Without `as`, the namespace is the library title.
+plot(Geo.mid(open, close), "mid")

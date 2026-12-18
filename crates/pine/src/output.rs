@@ -167,14 +167,74 @@ pub struct ScriptInfo {
     /// `alertcondition()` calls in source order; ids index
     /// [`ScriptOutput::alert_conditions`].
     pub alert_conditions: Vec<AlertConditionInfo>,
+    /// `Some` for libraries: the `library()` arguments and the exports.
+    pub library: Option<LibraryInfo>,
+}
+
+/// A compiled `library()` script.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LibraryInfo {
+    /// `title`: the name importing scripts use (`import user/<title>/1`).
+    pub title: String,
+    /// `overlay`.
+    pub overlay: bool,
+    /// `dynamic_requests` (default `true`).
+    pub dynamic_requests: bool,
+    /// Exported items in source order.
+    pub exports: Vec<ExportInfo>,
+}
+
+/// What an exported library item is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportKind {
+    /// `export f(...) =>`
+    Function,
+    /// `export method m(Type self, ...) =>`
+    Method,
+    /// `export type T`
+    Type,
+    /// `export enum E`
+    Enum,
+    /// `export const int X = ...`
+    Constant,
+}
+
+impl ExportKind {
+    /// `"function"`, `"method"`, `"type"`, `"enum"` or `"constant"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Function => "function",
+            Self::Method => "method",
+            Self::Type => "type",
+            Self::Enum => "enum",
+            Self::Constant => "constant",
+        }
+    }
+}
+
+/// One exported library item, for editors (completion, hover).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportInfo {
+    /// What it is.
+    pub kind: ExportKind,
+    /// Its name (`alias.<name>` in importing scripts).
+    pub name: String,
+    /// A one-line signature: `f(float x, simple int len = 14)`,
+    /// `type Zone { float top, float bottom }`, `enum Dir { up, down }`,
+    /// `const int LIMIT = 5`.
+    pub signature: String,
+    /// The `//@function` / `//@type` / `//@enum` / `//@variable` text above
+    /// the item, if any.
+    pub doc: String,
 }
 
 impl ScriptInfo {
-    /// Whether the script is an indicator or a strategy. Compiled scripts are
-    /// never [`ScriptKind::Library`] (libraries do not compile yet); use
+    /// Whether the script is an indicator, a strategy or a library. Use
     /// [`crate::script_kind`] for scripts that fail to compile.
     pub fn kind(&self) -> ScriptKind {
-        if self.strategy.is_some() {
+        if self.library.is_some() {
+            ScriptKind::Library
+        } else if self.strategy.is_some() {
             ScriptKind::Strategy
         } else {
             ScriptKind::Indicator

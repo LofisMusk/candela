@@ -1,0 +1,39 @@
+//@version=6
+//@description Small geometry helpers (Candela test library, version 1).
+library("Geo", overlay = true)
+
+// Non-exported helper and constant: used by exported code, invisible to importers.
+float SCALE = 2.0
+half(float x) => x / 2
+
+//@variable Default lookback.
+export const int LOOKBACK = 5
+
+//@type A price level with a weight.
+export type Level
+    float price
+    float weight = 1.0
+
+//@enum Trend direction.
+export enum Dir
+    up = "Up"
+    down = "Down"
+    flat
+
+//@function Midpoint of two prices.
+export mid(float a, float b) => half(a + b)
+
+//@function Distance of a level from a price, scaled by the weight.
+export method dist(Level self, float price) => math.abs(self.price - price) * self.weight * SCALE
+
+//@function Direction of a series over `len` bars.
+export trend(series float src, simple int len) =>
+    d = src - src[len]
+    d > 0 ? Dir.up : d < 0 ? Dir.down : Dir.flat
+
+//@function Simple moving average of the midpoint (keeps state per call).
+export midAvg(float len_hi, simple int len) => ta.sma(mid(high, low), len) + len_hi * 0
+
+// Demo code: never part of an import.
+len = input.int(14, "Demo length")
+plot(mid(high, low), "Mid")

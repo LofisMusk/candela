@@ -82,14 +82,15 @@ impl<'a> Checker<'a> {
                 StmtKind::EnumDef(e) => (&e.name, e.export),
                 _ => continue,
             };
-            if export && !self.is_library {
+            if export && !self.mods[self.module as usize].is_library {
                 self.err(
                     name.span,
                     "'export' is only allowed in libraries".to_owned(),
                 );
             }
-            let taken = self.types.udt_ids.contains_key(&name.name)
-                || self.types.enum_ids.contains_key(&name.name)
+            let key = self.key(&name.name);
+            let taken = self.types.udt_ids.contains_key(&key)
+                || self.types.enum_ids.contains_key(&key)
                 || Ty::from_word(&name.name).is_some()
                 || matches!(name.name.as_str(), "array" | "matrix" | "map");
             if taken {
@@ -99,17 +100,20 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
-            let n: Arc<str> = Arc::from(name.name.as_str());
+            let n: Arc<str> = Arc::from(key.as_str());
+            if export {
+                self.exported.insert(key.clone());
+            }
             if let StmtKind::TypeDef(_) = s.kind {
                 let id = self.types.udts.len() as u32;
-                self.types.udt_ids.insert(name.name.clone(), id);
+                self.types.udt_ids.insert(key, id);
                 self.types.udts.push(UdtC {
                     name: n,
                     fields: Vec::new(),
                 });
             } else {
                 let id = self.types.enums.len() as u32;
-                self.types.enum_ids.insert(name.name.clone(), id);
+                self.types.enum_ids.insert(key, id);
                 self.types.enums.push(EnumC {
                     name: n,
                     members: Vec::new(),
@@ -126,7 +130,7 @@ impl<'a> Checker<'a> {
     }
 
     fn type_fields(&mut self, t: &'a ast::TypeDef) {
-        let Some(&id) = self.types.udt_ids.get(&t.name.name) else {
+        let Some(&id) = self.types.udt_ids.get(&self.key(&t.name.name)) else {
             return;
         };
         if !self.types.udts[id as usize].fields.is_empty() {
@@ -185,7 +189,7 @@ impl<'a> Checker<'a> {
     }
 
     fn enum_members(&mut self, e: &'a ast::EnumDef) {
-        let Some(&id) = self.types.enum_ids.get(&e.name.name) else {
+        let Some(&id) = self.types.enum_ids.get(&self.key(&e.name.name)) else {
             return;
         };
         if !self.types.enums[id as usize].members.is_empty() {
@@ -228,13 +232,31 @@ impl<'a> Checker<'a> {
     /// Resolves a written type (`float`, `array<Zone>`, `map<string, float>`,
     /// `int[]`, `Dir`, …).
     pub(super) fn resolve_type(&self, t: &ast::TypeRef) -> Result<Ty, String> {
+        self.resolve_type_in(self.module, t)
+    }
+
+    /// [`Self::resolve_type`] as module `m` sees it (`alias.Type` through its
+    /// imports).
+    pub(super) fn resolve_type_in(&self, m: u32, t: &ast::TypeRef) -> Result<Ty, String> {
         let name = type_name(t);
+        let key = match self.alias_target_in(m, &name) {
+            Some((lm, rest)) => {
+                let key = self.key_in(lm, rest);
+                let known =
+                    self.types.udt_ids.contains_key(&key) || self.types.enum_ids.contains_key(&key);
+                if known && !self.exported.contains(&key) {
+                    return Err(self.not_exported_msg(lm, rest));
+                }
+                key
+            }
+            None => self.key_in(m, &name),
+        };
         let base = if t.args.is_empty() {
             if let Some(ty) = Ty::from_word(&name) {
                 ty
-            } else if let Some(&id) = self.types.udt_ids.get(&name) {
+            } else if let Some(&id) = self.types.udt_ids.get(&key) {
                 Ty::Udt(self.types.udts[id as usize].name.clone())
-            } else if let Some(&id) = self.types.enum_ids.get(&name) {
+            } else if let Some(&id) = self.types.enum_ids.get(&key) {
                 Ty::Enum(self.types.enums[id as usize].name.clone())
             } else if matches!(name.as_str(), "array" | "matrix" | "map") {
                 return Err(format!(
@@ -252,7 +274,7 @@ impl<'a> Checker<'a> {
             let args = t
                 .args
                 .iter()
-                .map(|a| self.resolve_type(a))
+                .map(|a| self.resolve_type_in(m, a))
                 .collect::<Result<Vec<_>, _>>()?;
             for a in &args {
                 if !ops::storable(a) {
@@ -300,7 +322,7 @@ impl<'a> Checker<'a> {
     ) -> Option<Typed> {
         if let ExprKind::Ident(n) = &base.kind
             && self.lookup(n).is_none()
-            && let Some(&id) = self.types.enum_ids.get(n)
+            && let Some(&id) = self.types.enum_ids.get(&self.key(n))
         {
             let en = &self.types.enums[id as usize];
             let Some(ord) = en.members.iter().position(|m| m.0 == field.name) else {
@@ -640,7 +662,11 @@ impl<'a> Checker<'a> {
         all.push((None, recv, rq.clone(), base.span));
         all.extend(args);
         let f = field.name.as_str();
-        if let Some(defs) = self.user_fns.get(f) {
+        // Own methods first, then the exported methods of imported libraries.
+        for key in self.method_keys(f) {
+            let Some(defs) = self.user_fns.get(&key) else {
+                continue;
+            };
             let methods: Vec<(usize, &'a ast::FnDef)> = defs
                 .iter()
                 .copied()
@@ -650,11 +676,13 @@ impl<'a> Checker<'a> {
             for (idx, def) in methods {
                 let first = def.params.first().and_then(|p| p.ty.as_ref());
                 let ok = match first {
-                    Some(t) => self.resolve_type(t).is_ok_and(|t| t.accepts(&rq.ty)),
+                    Some(t) => self
+                        .resolve_type_in(self.def_mod(def), t)
+                        .is_ok_and(|t| t.accepts(&rq.ty)),
                     None => false,
                 };
                 if ok {
-                    return self.user_call(f, idx, def, all, span);
+                    return self.user_call(&key, idx, def, all, span);
                 }
             }
         }
@@ -833,7 +861,7 @@ impl<'a> Checker<'a> {
                 seen[pi] = true;
                 match &p.ty {
                     None => cost += 2,
-                    Some(t) => match self.resolve_type(t) {
+                    Some(t) => match self.resolve_type_in(self.def_mod(def), t) {
                         Ok(t) if t == q.ty => {}
                         Ok(t) if t.accepts(&q.ty) => cost += 1,
                         _ => {

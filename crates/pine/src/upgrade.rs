@@ -76,6 +76,15 @@ pub(crate) fn declared_version(src: &str) -> Option<(u32, Span)> {
 /// without `//@version`) are returned unchanged. Versions below 4 and
 /// constructs that cannot be converted are errors with their location.
 pub fn upgrade(src: &str) -> Result<Upgraded, Vec<Diagnostic>> {
+    upgrade_with(src, &crate::libraries::NoLibraries)
+}
+
+/// [`upgrade`] with the libraries the script imports, so the repair loop can
+/// type check calls into them.
+pub(crate) fn upgrade_with(
+    src: &str,
+    resolver: &dyn crate::libraries::LibraryResolver,
+) -> Result<Upgraded, Vec<Diagnostic>> {
     let unchanged = |v| Upgraded {
         source: src.to_owned(),
         from_version: v,
@@ -125,7 +134,7 @@ pub fn upgrade(src: &str) -> Result<Upgraded, Vec<Diagnostic>> {
     let mut out = render(src, &edits, 0, src.len())?;
     // Type-directed repair: v6 no longer converts numbers to `bool`.
     for _ in 0..16 {
-        let Err(diags) = crate::compile_v6(&out.0) else {
+        let Err(diags) = crate::compile_v6_with(&out.0, resolver) else {
             break;
         };
         let mut added = false;

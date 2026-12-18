@@ -908,18 +908,15 @@ fn type_errors_are_readable() {
     );
     has_error(
         "import user/lib/1\nplot(0)",
-        "Importing libraries is not supported yet",
+        "Cannot import 'user/lib/1': libraries are not available here",
     );
 }
 
 #[test]
 fn export_is_accepted_in_libraries() {
     let src = "//@version=6\nlibrary(\"L\")\nexport type P\n    float x\nexport f(float x) => x\n";
-    let errs = compile(src).unwrap_err();
-    assert!(
-        errs.iter().all(|d| !d.message.contains("export")),
-        "{errs:#?}"
-    );
+    let prog = compile(src).unwrap();
+    assert_eq!(prog.info().kind(), candela_pine::ScriptKind::Library);
 }
 
 #[test]
