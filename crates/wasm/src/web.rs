@@ -45,6 +45,23 @@ pub fn compile_pine_js(source: &str) -> JsValue {
     to_js(&crate::api::compile_pine(source))
 }
 
+/// Sets the library sources `import` statements resolve to, for every later
+/// compile (`compilePine`, `addIndicator`, `runStrategy`, `runPineAlerts`):
+/// `{ "owner/Name/version": source }`, e.g. from `POST /api/v1/libraries/resolve`.
+/// Replaces the previous set; returns how many were loaded. Throws for
+/// malformed JSON or paths.
+#[wasm_bindgen(js_name = setPineLibraries)]
+pub fn set_pine_libraries_js(json: &str) -> Result<usize, JsError> {
+    crate::api::set_pine_libraries(json).map_err(|e| JsError::new(&e))
+}
+
+/// The `import` statements of a source (also one that does not compile):
+/// `{ path, owner, name, version, alias, line, column, from, to }[]`.
+#[wasm_bindgen(js_name = pineImports)]
+pub fn pine_imports_js(source: &str) -> JsValue {
+    to_js(&crate::api::pine_imports(source))
+}
+
 /// Upgrades a Pine v4/v5 source to v6 (what `compilePine` and `addIndicator` do
 /// implicitly): `{ ok: true, fromVersion, changed, source, changes }` or
 /// `{ ok: false, diagnostics }`. Never throws.
