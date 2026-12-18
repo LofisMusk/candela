@@ -121,6 +121,26 @@ export interface IndicatorState extends PineScriptInfo {
   logCount: number;
   /** Runtime error: the script stopped at `error.barIndex`. */
   error: PineDiagnostic | null;
+  /** Series the script requests with `request.security` (as far as known). */
+  requests: DataRequest[];
+  /** Status-line text while requested data is loading (`Loading X (1D)…`), else null. */
+  loading: string | null;
+}
+
+/** `pineRequests`: the series a script requests (dry run on one bar). */
+export type PineRequestsResult =
+  { ok: true; requests: DataRequest[] } | { ok: false; diagnostics: PineDiagnostic[] };
+
+/** A series a script requests (`request.security`, `request.security_lower_tf`). */
+export interface DataRequest {
+  /** `PROVIDER:TICKER`, as for GET /bars. */
+  symbol: string;
+  /** Pine v6 notation, normalised (`"60"`, `"1D"`, `"1W"`). */
+  timeframe: string;
+  /** Lower than the chart's timeframe (intrabars): the chart's span is enough. */
+  lower: boolean;
+  /** Only this many of the latest bars are used (`calc_bars_count`), or null. */
+  calcBarsCount: number | null;
 }
 
 export interface BuiltinIndicator {

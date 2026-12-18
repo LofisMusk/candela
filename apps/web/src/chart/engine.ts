@@ -13,9 +13,11 @@ import type { RunStrategyResult, TradeMarkerJson } from "../strategy/types";
 import type {
   AddIndicatorResult,
   BuiltinIndicator,
+  DataRequest,
   IndicatorState,
   PineCompileResult,
   PineLog,
+  PineRequestsResult,
   PineUpgradeResult,
   PineDrawings,
 } from "../pine/types";
@@ -38,6 +40,29 @@ export interface CandelaChart extends DrawingApi {
   /** CSS cursor for the pointer at (x, y). */
   cursorAt(x: number, y: number): string;
   setScriptContext(json: string): void;
+  // Requested data (crates/AGENTS.md, "TypeScript contract: requested data").
+  pendingRequests(): DataRequest[];
+  requestedSeries(): DataRequest[];
+  setRequestBars(
+    symbol: string,
+    timeframe: string,
+    flat: Float64Array,
+    lastForming: boolean,
+  ): boolean;
+  updateRequestBar(
+    symbol: string,
+    timeframe: string,
+    t: number,
+    o: number,
+    h: number,
+    l: number,
+    c: number,
+    v: number,
+    confirmed: boolean,
+  ): boolean;
+  setRequestError(symbol: string, timeframe: string, message: string): boolean;
+  setRequestSymbolInfo(symbol: string, json: string): void;
+  clearRequestData(): void;
   // Trading overlays (crates/AGENTS.md, "TypeScript contract: trading overlays").
   /** `TradingLineJson[]`; throws for invalid entries (nothing changes then). */
   setTradingLines(json: string): void;
@@ -142,7 +167,14 @@ interface WasmModule {
     flatBars: Float64Array,
     contextJson: string,
     propsJson?: string | null,
+    requestDataJson?: string | null,
   ) => RunStrategyResult;
+  pineRequests: (
+    source: string,
+    inputsJson: string,
+    contextJson: string,
+    lastBarTime?: number | null,
+  ) => PineRequestsResult;
   tradeMarkersFromFills: (json: string) => TradeMarkerJson[];
   formatAlertMessage: (template: string, placeholdersJson: string) => string;
 }
@@ -154,13 +186,24 @@ export interface PineEngine {
   upgradePine(source: string): PineUpgradeResult;
   listBuiltinIndicators(): BuiltinIndicator[];
   builtinIndicatorSource(id: string): string | undefined;
-  /** Backtest; throws only for malformed JSON or a bar array not a multiple of 6. */
+  /**
+   * Backtest; throws only for malformed JSON or a bar array not a multiple of 6.
+   * `requestDataJson` carries the series of the script's `request.*` calls.
+   */
   runStrategy(
     source: string,
     inputsJson: string,
     flatBars: Float64Array,
     contextJson: string,
+    requestDataJson?: string,
   ): RunStrategyResult;
+  /** The series a script requests (`request.security`), found by a dry run. */
+  pineRequests(
+    source: string,
+    inputsJson: string,
+    contextJson: string,
+    lastBarTime?: number,
+  ): PineRequestsResult;
   /** The report's fills as chart markers. */
   tradeMarkersFromFills(fillsJson: string): TradeMarkerJson[];
   /** Expands `{{...}}` placeholders of an alert message (docs/pine.md#message-placeholders). */
@@ -199,8 +242,10 @@ export async function loadPine(): Promise<PineEngine> {
     upgradePine: (source) => mod.upgradePine(source),
     listBuiltinIndicators: () => mod.listBuiltinIndicators(),
     builtinIndicatorSource: (id) => mod.builtinIndicatorSource(id),
-    runStrategy: (source, inputs, bars, ctx) =>
-      mod.runStrategy(source, inputs, bars, ctx),
+    runStrategy: (source, inputs, bars, ctx, requestData) =>
+      mod.runStrategy(source, inputs, bars, ctx, undefined, requestData ?? ""),
+    pineRequests: (source, inputs, ctx, lastBarTime) =>
+      mod.pineRequests(source, inputs, ctx, lastBarTime),
     tradeMarkersFromFills: (json) => mod.tradeMarkersFromFills(json),
     formatAlertMessage: (template, json) => mod.formatAlertMessage(template, json),
   };
