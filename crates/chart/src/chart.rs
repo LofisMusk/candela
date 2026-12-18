@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use candela_model::{Bar, TimestampMs};
-use candela_pine::{ChartContext, HostContext, Lit, Program, SymInfo};
+use candela_pine::{ChartContext, DataRequest, HostContext, Lit, Program, SymInfo};
 
 use crate::drawings::DrawingState;
 use crate::indicator::{
@@ -16,6 +16,7 @@ use crate::layout::{
     price_axis_width,
 };
 use crate::price_scale::{PriceScale, PriceScaleMode, PriceTick};
+use crate::requests::{RequestStore, SeriesKey, merge_request};
 use crate::theme::{Theme, ThemeKind};
 use crate::ticks::{TimeTick, auto_decimals, format_crosshair_time, format_fixed, time_ticks};
 use crate::time_scale::{TimeScale, index_to_time, time_to_index};
@@ -138,6 +139,8 @@ pub struct Chart {
     script_chart: ChartContext,
     indicator_clock: Option<IndicatorClock>,
     history: HistoryState,
+    /// Data pushed for the indicators' `request.*` calls.
+    requests: RequestStore,
 }
 
 impl Chart {
@@ -176,6 +179,7 @@ impl Chart {
             script_chart: script_chart(&Theme::dark()),
             indicator_clock: None,
             history: HistoryState::default(),
+            requests: RequestStore::new(),
         };
         chart.relayout();
         chart
@@ -328,12 +332,13 @@ impl Chart {
         let id = IndicatorId(self.next_indicator);
         self.next_indicator += 1;
         let mut ind = Indicator::new(id, source, program, inputs);
-        ind.sync(
+        ind.sync_with(
             &self.bars,
             BarsChange::All,
             &self.script_host,
             &self.script_chart,
             self.indicator_clock,
+            &self.requests,
         );
         if !ind.overlay() {
             let mut price = PriceScale::new(0.0);
@@ -364,17 +369,18 @@ impl Chart {
 
     /// Replaces an indicator's input values and recalculates it.
     pub fn set_indicator_inputs(&mut self, id: IndicatorId, inputs: BTreeMap<u32, Lit>) -> bool {
-        let (bars, host, chart, clock) = (
+        let (bars, host, chart, clock, requests) = (
             &self.bars,
             &self.script_host,
             &self.script_chart,
             self.indicator_clock,
+            &self.requests,
         );
         let Some(ind) = self.indicators.iter_mut().find(|x| x.id() == id) else {
             return false;
         };
         ind.set_inputs(inputs);
-        ind.sync(bars, BarsChange::All, host, chart, clock);
+        ind.sync_with(bars, BarsChange::All, host, chart, clock, requests);
         self.relayout();
         true
     }
@@ -429,13 +435,142 @@ impl Chart {
 
     fn sync_indicators(&mut self, change: BarsChange) {
         for ind in &mut self.indicators {
-            ind.sync(
+            ind.sync_with(
                 &self.bars,
                 change,
                 &self.script_host,
                 &self.script_chart,
                 self.indicator_clock,
+                &self.requests,
             );
+        }
+    }
+
+    // ----- requested data (request.security) --------------------------------------------
+
+    /// Series that indicators request (`request.security`, `request.security_lower_tf`)
+    /// and that are not loaded yet, one entry per series. Load each one (see
+    /// [`DataRequest::lower`] for how much) and push it with [`Chart::set_request_bars`],
+    /// or [`Chart::set_request_error`] when it cannot be loaded. Those indicators show
+    /// "Loading …" in their status line until then.
+    pub fn pending_requests(&self) -> Vec<DataRequest> {
+        let mut out = Vec::new();
+        for ind in &self.indicators {
+            for r in ind.pending_requests() {
+                if !self.requests.has(&(r.symbol.clone(), r.timeframe.clone())) {
+                    merge_request(&mut out, r);
+                }
+            }
+        }
+        out
+    }
+
+    /// Every series the indicators request, one entry per series: keep them live with
+    /// [`Chart::update_request_bar`], and reload them when older chart bars are prepended
+    /// (requested contexts start at their own first bar).
+    pub fn requested_series(&self) -> Vec<DataRequest> {
+        let mut out = Vec::new();
+        for ind in &self.indicators {
+            for r in ind.requests().iter().chain(ind.pending_requests()) {
+                merge_request(&mut out, r);
+            }
+        }
+        out
+    }
+
+    /// Sets the bars of a requested series (oldest first; with `last_forming` the last bar
+    /// is still forming) and recalculates the indicators that use it. `symbol` and
+    /// `timeframe` as in [`Chart::pending_requests`] (`"D"` and `"1D"` are the same).
+    /// Returns `false` for an invalid timeframe.
+    pub fn set_request_bars(
+        &mut self,
+        symbol: &str,
+        timeframe: &str,
+        bars: Vec<Bar>,
+        last_forming: bool,
+    ) -> bool {
+        let Some(key) = self.requests.set(symbol, timeframe, bars, last_forming) else {
+            return false;
+        };
+        self.recompute_users(&key);
+        true
+    }
+
+    /// A live update of a requested series (same rules as [`Chart::update_last_bar`]:
+    /// the same time replaces the forming bar, a newer bar confirms it; `confirmed` marks
+    /// a closed bar). The indicators using it recalculate their latest bar. Push it before
+    /// the chart's own update for the same moment. Returns `false` when the update was
+    /// dropped (series never set with [`Chart::set_request_bars`], or an older bar).
+    pub fn update_request_bar(
+        &mut self,
+        symbol: &str,
+        timeframe: &str,
+        bar: Bar,
+        confirmed: bool,
+    ) -> bool {
+        let Some(key) = self.requests.update(symbol, timeframe, bar, confirmed) else {
+            return false;
+        };
+        for ind in &mut self.indicators {
+            if ind.uses_series(&key) {
+                ind.request_bar_updated(&key, &bar, confirmed, &self.bars);
+            }
+        }
+        self.relayout();
+        true
+    }
+
+    /// Marks a requested series as unavailable (no provider for the symbol, unknown
+    /// symbol, …). Scripts that need it stop with `message`, unless the call passes
+    /// `ignore_invalid_symbol = true` (then it returns `na`).
+    pub fn set_request_error(&mut self, symbol: &str, timeframe: &str, message: &str) -> bool {
+        let Some(key) = self.requests.set_error(symbol, timeframe, message) else {
+            return false;
+        };
+        self.recompute_users(&key);
+        true
+    }
+
+    /// `syminfo.*` of a requested symbol (its session and time zone also decide when its
+    /// bars close). Without it, the chart's symbol info is used with the ticker replaced.
+    /// Recalculates the indicators that request that symbol.
+    pub fn set_request_symbol_info(&mut self, symbol: &str, info: SymInfo) {
+        let sym = self.requests.set_info(symbol, info);
+        let keys: Vec<SeriesKey> = self
+            .requested_series()
+            .into_iter()
+            .filter(|r| r.symbol == sym)
+            .map(|r| (r.symbol, r.timeframe))
+            .collect();
+        for key in keys {
+            self.recompute_users(&key);
+        }
+    }
+
+    /// Drops all requested data (e.g. when the chart switches symbols). Indicators are
+    /// not recalculated here; the following [`Chart::set_bars`] does that and lists the
+    /// series again in [`Chart::pending_requests`].
+    pub fn clear_request_data(&mut self) {
+        self.requests.clear();
+    }
+
+    fn recompute_users(&mut self, key: &SeriesKey) {
+        let mut any = false;
+        for ind in &mut self.indicators {
+            if ind.uses_series(key) {
+                any = true;
+                ind.sync_with(
+                    &self.bars,
+                    BarsChange::All,
+                    &self.script_host,
+                    &self.script_chart,
+                    self.indicator_clock,
+                    &self.requests,
+                );
+            }
+        }
+        if any {
+            self.relayout();
         }
     }
 
