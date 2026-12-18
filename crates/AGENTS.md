@@ -185,6 +185,49 @@ canvas.addEventListener("click", e => {
 });
 ```
 
+### TypeScript contract: requested data
+
+`request.security` / `request.security_lower_tf` need bars of other symbols and timeframes. The engine does no networking: the host loads them from `GET /api/v1/bars` and the WebSocket and pushes them in. Bindings in `src/requests.rs` (unit-tested natively); semantics in [docs/pine.md](../docs/pine.md#other-symbols-and-timeframes).
+
+```ts
+interface DataRequest {
+  symbol: string;            // PROVIDER:TICKER, as for GET /bars
+  timeframe: string;         // Pine v6 notation, normalised ("60", "1D", "1W")
+  lower: boolean;            // lower than the chart's timeframe: the chart's span is enough
+  calcBarsCount: number | null;   // only this many of the latest bars are used
+}
+// IndicatorState also has
+//   requests: DataRequest[];   // every series this indicator uses
+//   loading: string | null;    // status line text while it waits, e.g. "Loading BINANCE:ETHUSDT (1D)…"
+
+// CandelaChart
+pendingRequests(): DataRequest[];        // series some indicator waits for (merged across indicators)
+requestedSeries(): DataRequest[];        // every series in use: keep these live
+setRequestBars(symbol: string, timeframe: string, flat: Float64Array, lastForming: boolean): boolean;
+updateRequestBar(symbol: string, timeframe: string, time: number, open: number, high: number,
+                 low: number, close: number, volume: number, confirmed: boolean): boolean;
+setRequestError(symbol: string, timeframe: string, message: string): boolean;   // e.g. unknown symbol
+setRequestSymbolInfo(symbol: string, json: string): void;   // setScriptContext's JSON without timeframe
+clearRequestData(): void;                // on symbol/timeframe change
+
+// one-shot runs: ask first, then pass the data
+pineRequests(source: string, inputsJson: string, scriptContextJson: string, lastBarTime?: number):
+  { ok: true; requests: DataRequest[] } | { ok: false; diagnostics: PineDiagnostic[] };
+// requestDataJson: { series?: { symbol, timeframe, bars?: number[] /* flat */, lastForming?: boolean,
+//                               error?: string }[],
+//                    symbols?: Record<string, ScriptContext> }   ("" = none)
+runStrategy(source, inputsJson, flatBars, contextJson, propsJson?, requestDataJson?);
+runPineAlerts(source, inputsJson, flatBars, scriptContextJson, nowMs?, requestDataJson?);
+// a failed run that reached a series without data also returns missingRequests: DataRequest[]
+```
+
+Behaviour the host relies on:
+- Poll `pendingRequests()` after `setBars`, `setScriptContext` and indicator changes. An indicator that needs data shows `loading` and draws nothing until every series it needs is set (or set as an error); requests found later (inside an `if`) show up in `pendingRequests()` again.
+- History to load per series: the chart's span (from its first bar) plus 500 bars of warm-up for higher timeframes, only the span for lower ones, at most `calcBarsCount + 1`, at most 5000. `lastForming` = the last bar's time + timeframe is after now. Load more when the chart pages older history.
+- Push a requested series' live bar before the chart's own `updateLastBar` of the same moment. Pass the WebSocket's `closed` flag as `confirmed`; reload after `lagged`.
+- A permanent failure (unknown symbol, 4xx other than 429) is `setRequestError`; transient ones are retried.
+- Reference host: `apps/web/src/chart/requests.ts` (`RequestFeed`) and `apps/web/src/strategy/requestData.ts`.
+
 ### TypeScript contract: Pine drawing objects
 
 The chart draws the objects of every visible indicator itself (and shows label/table-cell tooltips on hover and tap), so hosts need nothing to see them. For listing or export (`src/api.rs`, unit-tested natively):
