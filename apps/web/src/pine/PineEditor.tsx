@@ -26,7 +26,33 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { autocompletion, type CompletionContext } from "@codemirror/autocomplete";
+import {
+  For,
+  Show,
+  createEffect,
+  createResource,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from "solid-js";
+import { errorText, isApiError } from "../api/errors";
+import { currentUser } from "../auth/session";
+import {
+  ensureLibraries,
+  forgetLibraryErrors,
+  importProblem,
+  librariesRevision,
+  rememberLibrary,
+} from "./libraries";
+import { importOptions, importPrefix } from "./libraryImports";
+import {
+  getLibrary,
+  listLibraries,
+  publishLibraryVersion,
+  setLibraryPublished,
+} from "./scriptsApi";
 import Icon from "../ui/Icon";
 import {
   NEW_SCRIPT,
@@ -53,6 +79,9 @@ import {
   uniqueScriptName,
   updateScriptOnChart,
   userScripts,
+  flushScripts,
+  scriptSyncState,
+  scriptsProblem,
 } from "./store";
 import type { PineCompileResult, PineDiagnostic, PineUpgradeResult } from "./types";
 import { isUpgradable, logTime, mergeLogs } from "./upgrade";
@@ -150,6 +179,9 @@ export default function PineEditor() {
   const [upgradable, setUpgradable] = createSignal(false);
   const [upgraded, setUpgraded] = createSignal<PineUpgradeResult>();
   const [consoleOpen, setConsoleOpen] = createSignal(false);
+  const [publishing, setPublishing] = createSignal(false);
+  /** Bumped after publishing or a visibility change: reload the library info. */
+  const [libraryTick, setLibraryTick] = createSignal(0);
 
   const source = () => view?.state.doc.toString() ?? "";
   const onChart = () => {
@@ -186,6 +218,7 @@ export default function PineEditor() {
     const engine = pineEngine();
     if (!engine) return [];
     const doc = v.state.doc.toString();
+    void ensureLibraries(engine, [doc]);
     const r = engine.compilePine(doc);
     setResult(r);
     setUpgradable(isUpgradable(doc));
@@ -197,9 +230,44 @@ export default function PineEditor() {
         from,
         to: Math.min(Math.max(from, d.to), len),
         severity: "error",
-        message: d.message,
+        message: withImportProblem(engine, doc, d.message),
       };
     });
+  };
+
+  /** The server's reason ("not published by its owner") for a failed import. */
+  const withImportProblem = (
+    engine: NonNullable<ReturnType<typeof pineEngine>>,
+    doc: string,
+    message: string,
+  ) => {
+    if (!message.startsWith("Cannot import")) return message;
+    const path = engine
+      .pineImports(doc)
+      .find((i) => message.includes(`'${i.path}'`))?.path;
+    const why = path && importProblem(path);
+    return why ? `Cannot import '${path}': ${why}` : message;
+  };
+
+  /** Libraries offered after `import` (loaded on first use, refreshed after publishing). */
+  let importable: Promise<Awaited<ReturnType<typeof listLibraries>>> | undefined;
+  const completeImport = async (ctx: CompletionContext) => {
+    const line = ctx.state.doc.lineAt(ctx.pos);
+    const p = importPrefix(line.text.slice(0, ctx.pos - line.from));
+    if (!p) return null;
+    importable ??= listLibraries().catch(() => {
+      importable = undefined;
+      return [];
+    });
+    const libs = await importable;
+    const options = importOptions(p.text, libs).map((o) => ({
+      label: o.label,
+      detail: o.detail,
+      info: o.info || undefined,
+      boost: o.boost,
+      type: "namespace",
+    }));
+    return { from: line.from + p.from, options, validFor: /^[\w/]*$/ };
   };
 
   const extensions: Extension[] = [
@@ -217,6 +285,7 @@ export default function PineEditor() {
     pine(),
     lintGutter(),
     linter(lint, { delay: 300 }),
+    autocompletion({ override: [completeImport], activateOnTyping: true }),
     keymap.of([
       { key: "Mod-Enter", preventDefault: true, run: () => (addOrUpdate(), true) },
       { key: "Mod-s", preventDefault: true, run: () => (save(), true) },
@@ -307,10 +376,103 @@ export default function PineEditor() {
       open(req);
     }),
   );
-  // Lint again once the engine has loaded.
+  // Lint again once the engine has loaded, and when library sources arrived.
   createEffect(() => {
+    librariesRevision();
     if (pineEngine() && view) forceLinting(view);
   });
+
+  // The open script changed on another device: follow it unless edited here.
+  createEffect(
+    on(
+      () => {
+        const id = scriptId();
+        return id ? userScripts().find((x) => x.id === id) : undefined;
+      },
+      (s) => {
+        if (!s || dirty() || !view) return;
+        if (s.source !== source())
+          load({ scriptId: s.id, name: s.name, source: s.source });
+        else if (s.name !== name()) setName(s.name);
+      },
+    ),
+  );
+
+  // ---- libraries ----
+
+  /** The library title when the editor holds a `library()` script. */
+  const libraryTitle = () => {
+    const r = result();
+    if (!r || r.kind !== "library") return undefined;
+    return r.ok ? (r.library?.title ?? r.title) : declaredTitle(source());
+  };
+  const [libraryInfo, { refetch: refetchLibrary }] = createResource(
+    () => {
+      const title = libraryTitle();
+      const owner = currentUser()?.username;
+      return title && owner ? { owner, title, tick: libraryTick() } : undefined;
+    },
+    async (k) => {
+      try {
+        return await getLibrary(k.owner, k.title);
+      } catch (e) {
+        if (isApiError(e) && e.status === 404) return null; // not published yet
+        throw e;
+      }
+    },
+  );
+
+  const publish = async () => {
+    const engine = pineEngine();
+    const r = result();
+    if (!engine || !r) return;
+    if (!r.ok) {
+      say("Fix the errors before publishing", true);
+      return;
+    }
+    const id = dirty() || !scriptId() ? save() : scriptId();
+    if (!id) return;
+    setPublishing(true);
+    try {
+      await flushScripts();
+      const s = scriptSyncState(id);
+      if (!s?.synced || s.synced.source !== s.source) {
+        say(
+          scriptsProblem()?.message ?? "The script is not saved on the server yet",
+          true,
+        );
+        return;
+      }
+      const v = await publishLibraryVersion(id, s.synced.version);
+      rememberLibrary(engine, v.path, v.source);
+      forgetLibraryErrors();
+      importable = undefined;
+      setLibraryTick((t) => t + 1);
+      say(`Published ${v.path}`);
+    } catch (e) {
+      say(
+        isApiError(e) && e.status === 412
+          ? "The script changed on another device; try again"
+          : errorText(e),
+        true,
+      );
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const togglePublished = async (published: boolean) => {
+    const info = libraryInfo();
+    if (!info) return;
+    try {
+      await setLibraryPublished(info.library.owner, info.library.name, published);
+      forgetLibraryErrors();
+      importable = undefined;
+      void refetchLibrary();
+    } catch (e) {
+      say(errorText(e), true);
+    }
+  };
 
   const save = (): string | undefined => {
     const src = source();
@@ -606,6 +768,38 @@ export default function PineEditor() {
         >
           Export
         </button>
+        <Show when={libraryTitle()}>
+          <span class="pe-sep" />
+          <span class="pe-lib" title="Imported as user/Library/version">
+            {libraryInfo()
+              ? `${libraryInfo()!.library.owner}/${libraryInfo()!.library.name}/${libraryInfo()!.library.latest_version}`
+              : libraryInfo() === null
+                ? "Not published yet"
+                : ""}
+          </span>
+          <button
+            type="button"
+            class="pe-btn"
+            disabled={publishing() || !pineEngine()}
+            title="Save and publish the next version; earlier versions stay importable"
+            onClick={() => void publish()}
+          >
+            {publishing() ? "Publishing…" : "Publish new version"}
+          </button>
+          <Show when={libraryInfo()}>
+            <label
+              class="pe-check"
+              title="Let other users of this server import every version of this library"
+            >
+              <input
+                type="checkbox"
+                checked={libraryInfo()!.library.published}
+                onChange={(e) => void togglePublished(e.currentTarget.checked)}
+              />
+              Published
+            </label>
+          </Show>
+        </Show>
         <Show when={upgradable()}>
           <button
             type="button"
@@ -630,6 +824,11 @@ export default function PineEditor() {
           </Show>
         </button>
         <span class="pe-spacer" />
+        <Show when={scriptsProblem() && !status()}>
+          <span class="pe-status error" title={scriptsProblem()!.message}>
+            Not synced: {scriptsProblem()!.message}
+          </span>
+        </Show>
         <Show
           when={status()}
           fallback={

@@ -362,8 +362,9 @@ export interface paths {
     /**
      * Finish a passwordless sign-up and email a verification link.
      * @description Answers `202` like `register`, whether or not the email address already
-     *     has an account (its owner then gets a notice email, and the new passkey is
-     *     not stored). Sign-in works once the email is verified.
+     *     has a verified account (its owner then gets a notice email, and the new
+     *     passkey is not stored). Otherwise it is a pending sign-up like `register`'s.
+     *     Sign-in works once the email is verified.
      */
     post: operations["finish_passkey_signup"];
     delete?: never;
@@ -447,8 +448,10 @@ export interface paths {
     put?: never;
     /**
      * Create an account and email a verification link.
-     * @description Answers `202` whether or not the email address already has an account; an
-     *     existing account owner gets a notice email instead.
+     * @description Answers `202` whether or not the email address already has an account; the
+     *     owner of a verified one gets a notice email instead. Otherwise this is a
+     *     new pending sign-up, even if the address has others: the first one whose
+     *     link is opened gets the address, the rest are deleted (`confirm_email`).
      */
     post: operations["register"];
     delete?: never;
@@ -485,8 +488,9 @@ export interface paths {
     put?: never;
     /**
      * Set a new password with the token from the reset link.
-     * @description Signs out every session of the account and marks the email as verified
-     *     (the link proved ownership of the address).
+     * @description Signs out every session of the account. On a pending sign-up it also
+     *     verifies the email (the link proved ownership of the address), deleting
+     *     the sign-up's passkeys and the address's other pending sign-ups.
      */
     post: operations["reset_password"];
     delete?: never;
@@ -663,6 +667,75 @@ export interface paths {
     post?: never;
     /** Delete an attachment and its file. */
     delete: operations["delete_journal_attachment"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/libraries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the libraries the user may import. */
+    get: operations["list_libraries"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/libraries/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resolve import paths to library sources, transitively. */
+    post: operations["resolve_libraries"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/libraries/{owner}/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a library and its versions. */
+    get: operations["get_library"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Publish or unpublish a library (owner only). */
+    patch: operations["update_library"];
+    trace?: never;
+  };
+  "/api/v1/libraries/{owner}/{name}/{version}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get one library version with its source. */
+    get: operations["get_library_version"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1058,6 +1131,59 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/scripts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the user's scripts. */
+    get: operations["list_scripts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/scripts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a script. */
+    get: operations["get_script"];
+    /** Create or replace a script. */
+    put: operations["put_script"];
+    post?: never;
+    /** Delete a script (it stays listed as a tombstone). */
+    delete: operations["delete_script"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/scripts/{id}/library-versions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Publish a new library version from a library script. */
+    post: operations["publish_library_version"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/symbols": {
     parameters: {
       query?: never;
@@ -1253,6 +1379,13 @@ export interface components {
        * @description UTC ms.
        */
       last_triggered_at?: number | null;
+      /**
+       * @description Pine library versions the script imports (`owner/Name/version`,
+       *     the libraries they import included), resolved when the condition was
+       *     saved. The alert keeps their sources, so it keeps working when a
+       *     library is unpublished.
+       */
+      libraries: string[];
       /** @description Notification body template; empty = generated. */
       message: string;
       /** @description Empty = a title is generated from the symbol and condition. */
@@ -1622,6 +1755,100 @@ export interface components {
      * @enum {string}
      */
     KeyEnvironment: "live" | "paper";
+    /** @description A library the user may import. */
+    Library: {
+      /** @description Exports of the newest version. */
+      exports: components["schemas"]["LibraryExport"][];
+      /**
+       * Format: int32
+       * @description The newest version (versions are 1, 2, … and all stay importable).
+       */
+      latest_version: number;
+      /** @description The user owns it. */
+      mine: boolean;
+      /**
+       * @description The library title.
+       * @example Geo
+       */
+      name: string;
+      /**
+       * @description The owner's username: the first part of the import path.
+       * @example alice
+       */
+      owner: string;
+      /** @description Importable by every user of this server. */
+      published: boolean;
+      /**
+       * Format: int64
+       * @description UTC ms of the last publish or visibility change.
+       */
+      updated_at: number;
+    };
+    /** @description A library with all its versions. */
+    LibraryDetail: {
+      library: components["schemas"]["Library"];
+      /** @description Newest first. */
+      versions: components["schemas"]["LibraryVersionSummary"][];
+    };
+    /** @description One exported item of a library version. */
+    LibraryExport: {
+      /** @description The `//@function` (`@type`, `@enum`, `@variable`) text above it. */
+      doc: string;
+      /**
+       * @description `function`, `method`, `type`, `enum` or `constant`.
+       * @example function
+       */
+      kind: string;
+      /** @example mid */
+      name: string;
+      /**
+       * @description One line, e.g. `mid(float a, float b)`.
+       * @example mid(float a, float b)
+       */
+      signature: string;
+    };
+    /** @description Libraries the user may import: their own and other users' published ones. */
+    LibraryList: {
+      /** @description Sorted by owner, then name. */
+      libraries: components["schemas"]["Library"][];
+    };
+    /** @description Changes to a library (owner only). */
+    LibraryUpdate: {
+      /** @description Let other users import every version. */
+      published: boolean;
+    };
+    /** @description One immutable library version. */
+    LibraryVersion: {
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      exports: components["schemas"]["LibraryExport"][];
+      /** @example Geo */
+      name: string;
+      /** @example alice */
+      owner: string;
+      /**
+       * @description `owner/name/version`, as written after `import`.
+       * @example alice/Geo/3
+       */
+      path: string;
+      source: string;
+      /** Format: int32 */
+      version: number;
+    };
+    /** @description One version of a library, without its source. */
+    LibraryVersionSummary: {
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      exports: components["schemas"]["LibraryExport"][];
+      /** Format: int32 */
+      version: number;
+    };
     LoginRequest: {
       /**
        * @description Email address or username.
@@ -2346,6 +2573,36 @@ export interface components {
       /** @description The token from the emailed link. */
       token: string;
     };
+    /** @description A path that could not be resolved. */
+    ResolveError: {
+      /** @example not found, or not published by its owner */
+      message: string;
+      path: string;
+    };
+    /** @description What to resolve: import paths and/or a source whose imports to resolve. */
+    ResolveInput: {
+      /**
+       * @description `owner/Name/version` paths (at most 32).
+       * @example [
+       *       "alice/Geo/3"
+       *     ]
+       */
+      imports?: string[];
+      /** @description A Pine source; its `import` statements are resolved too. */
+      source?: string | null;
+    };
+    /** @description Every library the request needs, the libraries they import included. */
+    ResolveResult: {
+      errors: components["schemas"]["ResolveError"][];
+      /** @description Dependencies before the libraries that import them. */
+      libraries: components["schemas"]["ResolvedLibrary"][];
+    };
+    /** @description One resolved library. */
+    ResolvedLibrary: {
+      /** @example alice/Geo/3 */
+      path: string;
+      source: string;
+    };
     /** @description New keys for a provider; replaces any stored ones. */
     SaveCredentialsRequest: {
       environment?: components["schemas"]["KeyEnvironment"] | null;
@@ -2353,6 +2610,83 @@ export interface components {
       key_id: string;
       /** @description API secret (Alpaca: `APCA-API-SECRET-KEY`). */
       secret: string;
+    };
+    /** @description A Pine script. */
+    Script: {
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      created_at: number;
+      /** @description A tombstone: the script was deleted (on any device). */
+      deleted: boolean;
+      /**
+       * @description Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`.
+       * @example 6f1c2a7e-3b9d-4d55-9a49-0d1e6c1b2f10
+       */
+      id: string;
+      kind: components["schemas"]["ScriptKind"];
+      library?: components["schemas"]["ScriptLibrary"] | null;
+      name: string;
+      /** @description Empty for deleted scripts. */
+      source: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /**
+       * Format: int64
+       * @description Grows by one on every write (deletes too). Also the `ETag`.
+       */
+      version: number;
+    };
+    /** @description The new content of a script (`PUT`). */
+    ScriptInput: {
+      /** @description 1–100 characters. */
+      name: string;
+      /** @description Pine source, at most 256 KiB. The kind is read from its declaration. */
+      source: string;
+    };
+    /**
+     * @description What a script declares itself to be.
+     * @enum {string}
+     */
+    ScriptKind: "indicator" | "strategy" | "library";
+    /** @description The library a library script publishes to. */
+    ScriptLibrary: {
+      /**
+       * Format: int32
+       * @description The newest published version; `null` before the first.
+       */
+      latest_version?: number | null;
+      /**
+       * @description The `library()` title: the `<Name>` in `import <you>/<Name>/<version>`.
+       * @example Geo
+       */
+      name: string;
+      /** @description Whether other users may import it. */
+      published: boolean;
+    };
+    /** @description Every script of the user, deleted ones included (as tombstones). */
+    ScriptList: {
+      /** @description Sorted by name, then id. */
+      scripts: components["schemas"]["ScriptSummary"][];
+    };
+    /** @description A script without its source. */
+    ScriptSummary: {
+      deleted: boolean;
+      id: string;
+      kind: components["schemas"]["ScriptKind"];
+      library?: components["schemas"]["ScriptLibrary"] | null;
+      name: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /** Format: int64 */
+      version: number;
     };
     /** @description Turn channels on or off; absent fields stay as they are. */
     SettingsUpdate: {
@@ -4987,6 +5321,239 @@ export interface operations {
       };
     };
   };
+  list_libraries: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The user's libraries and other users' published ones */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LibraryList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  resolve_libraries: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveInput"];
+      };
+    };
+    responses: {
+      /** @description Every library needed (the libraries they import too) and the paths that failed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ResolveResult"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: source over 256 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: a path is not `owner/Name/version`, or over 32 paths */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_library: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Owner's username (case-insensitive) */
+        owner: string;
+        /** @description Library title */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The library with every version */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LibraryDetail"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such library, or not published */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  update_library: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Your username */
+        owner: string;
+        /** @description Library title */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LibraryUpdate"];
+      };
+    };
+    responses: {
+      /** @description Updated. Unpublishing stops new imports by other users; their existing alerts keep the sources they were created with */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Library"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such library of yours */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_library_version: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Owner's username (case-insensitive) */
+        owner: string;
+        /** @description Library title */
+        name: string;
+        /** @description Version (1, 2, …) */
+        version: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The version; it never changes, so clients may cache it forever */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LibraryVersion"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such version, or not published */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   rotate_ntfy_topic: {
     parameters: {
       query?: never;
@@ -6450,6 +7017,331 @@ export interface operations {
       };
       /** @description `validation_failed`: the provider takes no keys */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_scripts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every script without its source, deleted ones as tombstones */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScriptList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_script: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description A version as sent in `ETag`: 304 if it is still current */
+        "If-None-Match"?: string | null;
+      };
+      path: {
+        /** @description Script id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The script (a tombstone if deleted); `ETag` = the version */
+      200: {
+        headers: {
+          /** @description The quoted version, e.g. `"3"` */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Script"];
+        };
+      };
+      /** @description Not modified (`If-None-Match`) */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no script with this id (version 0) */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  put_script: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this write is based on, as sent in `ETag` (`"0"` creates the script; a tombstone's version restores it) */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Script id, chosen by the client when creating */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ScriptInput"];
+      };
+    };
+    responses: {
+      /** @description Stored; `version` (and `ETag`) is the new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Script"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: the script changed since that version; `ETag` = the current version. Fetch, merge and retry */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: source over 256 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (bad id, name, source or `If-Match`) or `limit_reached` (500 scripts) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_script: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this delete is based on, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Script id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted: the tombstone with its new version. Published library versions stay */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Script"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: the script changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id or `If-Match` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  publish_library_version: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The script version to publish, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /** @description A library script of the user */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The new version (`latest + 1`, or 1); older versions stay importable */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LibraryVersion"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such script, or it was deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: the script changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (`field` `source`: not a library, does not compile with its imports — one error per diagnostic with `line:column` —, or unchanged since the latest version) or `limit_reached` (100 libraries, 1000 versions) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
         headers: {
           [name: string]: unknown;
         };
