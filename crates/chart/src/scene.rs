@@ -653,6 +653,9 @@ impl Chart {
             if let Some(err) = &e.error {
                 put(err, theme.down);
             }
+            if let Some(st) = &e.status {
+                put(st, theme.text_secondary);
+            }
         }
     }
 }
