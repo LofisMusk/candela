@@ -20,7 +20,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `//@version=4`, `//@version=5` | this PR | upgraded to v6 on load; v3 and older are an error |
 | `indicator()`, `strategy()` | done |  |
 | `study()` (v4) | this PR | upgraded to `indicator()` |
-| `library()`, `import`, `export` | wave 2 | `export` is already accepted in a `library()` declaration |
+| `library()`, `import`, `export` | done | versioned on the server, see [pine.md](pine.md#libraries) |
 | `var`, `varip` | done |  |
 | `if`/`else`, `switch`, `?:` | done |  |
 | `for … to … by`, `while`, `break`, `continue` | done |  |
