@@ -54,6 +54,7 @@ server/migrations/ NNNN_description.sql (forward-only)
 - Done (alerts): `migrations/0009_alerts.sql` (`alerts` with a `revision`, `alert_triggers`: the trigger log with the delivery report); `alerts::Alerts` (`state.alerts`) runs every active alert on live data and delivers through `Notifier::send`; `/api/v1/alerts…` (CRUD, pause, resume, per-alert triggers, log across alerts), WebSocket `alerts_subscribe` → `alert_triggered` / `alert_state` / `alert_deleted`. See "Alerts notes". Client contract: [docs/api-alerts.md](../docs/api-alerts.md).
 - Done (cross-origin web app): `CANDELA_CORS_ORIGINS`, `CANDELA_WEB_URL`, `CANDELA_WEBAUTHN_*`, the WebSocket `Origin` check, Caddy + DuckDNS compose profiles. See "Cross-origin notes".
 - Done (web app): `CANDELA_WEB_DIR`, `web.rs`, the image's `wasm`/`web` stages, Caddy for one origin. See "Web app notes". Operator guide: [docs/self-hosting.md](../docs/self-hosting.md#own-domain-web-app-and-api-on-one-origin).
+- Done (Pine scripts and libraries): `migrations/0011_scripts.sql` (`pine_scripts`, `pine_libraries`, `pine_library_versions` with an update-refusing trigger, `alerts.libraries`); `/api/v1/scripts…` and `/api/v1/libraries…`, WebSocket `scripts_subscribe` → `scripts_changed`; Pine alerts store resolved library sources. See "Scripts notes". Client contract: [docs/api-scripts.md](../docs/api-scripts.md).
 - Done (pending sign-ups): `migrations/0010_pending_signups.sql` (email unique only among verified accounts); each sign-up is its own pending account, verifying one deletes the others. See "Pending sign-up notes". Client contract: [docs/api-auth.md](../docs/api-auth.md#pending-sign-ups).
 - Not yet: admin endpoints, Coinbase adapter, verifying keys with the provider on save, single-flight for concurrent identical history fetches, cache eviction (`bars_cache` grows with use), metrics.
 
@@ -132,6 +133,16 @@ server/migrations/ NNNN_description.sql (forward-only)
 - Concurrency is a compare-and-set in one statement: `INSERT … ON CONFLICT DO NOTHING` for version 0, `UPDATE … WHERE version = $expected` otherwise; no row back means a conflict, answered with the current version in `ETag`. Clearing keeps the row so versions stay monotonic (no ABA when a symbol is deleted and drawn again).
 - `drawings::Notifier` (in `AppState`): per-user `broadcast` channels, dropped when a send finds no receiver. The WebSocket subscribes only after `drawings_subscribe` (opt-in, so older clients never see the new message types).
 - The symbol limit counts other non-empty documents before writing; two concurrent first writes on new symbols can exceed it by one (accepted).
+
+## Scripts notes
+
+- `scripts/mod.rs` (scripts CRUD, `Notifier`), `scripts/libraries.rs` (publish, list, visibility, versions, resolve). Same concurrency as drawings: `INSERT … ON CONFLICT DO NOTHING` for `If-Match: "0"`, `UPDATE … WHERE version = $expected` otherwise, deletes are tombstones (`source = ''`, `deleted_at`), so versions stay monotonic and other devices learn about deletes. Ids are client-chosen (`^[A-Za-z0-9_-]{1,64}$`, checked in Rust and by a `CHECK`).
+- The script `kind` is read with `candela_pine::script_kind`; drafts that do not compile are stored. The library name is the `library()` title (`candela_pine::libraries::library_title`/`valid_title`).
+- Publishing compiles the script's stored source with `compile_with` and the transitive closure of its imports (`resolve_closure`), records the exports (JSONB) and inserts `latest + 1` in one transaction (`FOR UPDATE` on the library row). Versions are immutable: the trigger `pine_library_versions_no_update` refuses every `UPDATE`. Deleting a script keeps its versions.
+- Visibility is one query rule: `owner_id = caller OR published`, with owners matched by `lower(username)`. Others' unpublished libraries are indistinguishable from missing ones (`404`, `not found, or not published by its owner`).
+- `resolve_closure_with(db, user, roots, known)`: BFS over imports, at most `candela_pine::libraries::MAX_LIBRARIES`; `known` sources win over the database. Alerts pass the sources stored with the alert, so editing an alert whose library was unpublished still works, while new imports must be visible.
+- `list_scripts` selects `source` only for library rows (to read the title), not for every script.
+- Tests: `tests/scripts.rs` (versions, tombstones, limits, ownership, the localStorage migration flow, publishing, immutable versions, visibility, transitive resolve, alerts keeping unpublished libraries across a restart, WebSocket notices); `ws::tests` for the message shapes.
 
 ## Push notes
 

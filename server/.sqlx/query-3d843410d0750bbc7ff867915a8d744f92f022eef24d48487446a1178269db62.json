@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE alerts\n             SET name = $4, symbol = $5, timeframe = $6, condition = $7, frequency = $8,\n                 message = $9, channels = $10, expires_at = $11,\n                 revision = revision + 1, updated_at = now()\n             WHERE id = $1 AND user_id = $2 AND revision = $3\n             RETURNING *",
+  "query": "UPDATE alerts\n             SET name = $4, symbol = $5, timeframe = $6, condition = $7, frequency = $8,\n                 message = $9, channels = $10, expires_at = $11, libraries = $12,\n                 revision = revision + 1, updated_at = now()\n             WHERE id = $1 AND user_id = $2 AND revision = $3\n             RETURNING *",
   "describe": {
     "columns": [
       {
@@ -189,6 +189,17 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 17,
+        "name": "libraries",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "alerts",
+            "name": "libraries"
+          }
+        }
       }
     ],
     "parameters": {
@@ -203,7 +214,8 @@
         "Text",
         "Text",
         "TextArray",
-        "Timestamptz"
+        "Timestamptz",
+        "Jsonb"
       ]
     },
     "nullable": [
@@ -223,8 +235,9 @@
       false,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "0f4f9e32dc2d579ab3ed02c3a190abfd10ac98c97610d23c1285776bb1cc97a4"
+  "hash": "3d843410d0750bbc7ff867915a8d744f92f022eef24d48487446a1178269db62"
 }

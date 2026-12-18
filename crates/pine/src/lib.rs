@@ -26,6 +26,7 @@ mod dump;
 mod hostfns;
 mod ir;
 mod lexer;
+pub mod libraries;
 mod library;
 mod output;
 mod parser;
@@ -50,10 +51,12 @@ pub use builtins_ext::{
 pub use check::Program;
 pub use dump::dump;
 pub use lexer::{LexOutput, Token, TokenKind, lex};
+pub use libraries::{ImportRef, LibraryPath, LibraryResolver, NoLibraries, imports};
 pub use library::{BuiltinScript, builtin_script, builtin_scripts};
 pub use output::{
-    ChartContext, HostContext, InputInfo, InputKind, Limits, LogEvent, LogLevel, OutputKind,
-    PlotInfo, PlotPoint, Prop, RuntimeError, ScriptInfo, ScriptOutput, SymInfo,
+    ChartContext, ExportInfo, ExportKind, HostContext, InputInfo, InputKind, LibraryInfo, Limits,
+    LogEvent, LogLevel, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError, ScriptInfo,
+    ScriptOutput, SymInfo,
 };
 pub use runtime::{Clock, Runtime};
 pub use span::{Diagnostic, LineCol, LineIndex, Span};
@@ -142,14 +145,31 @@ pub fn check(src: &str) -> Vec<Diagnostic> {
 ///
 /// Pine v4 and v5 scripts are first upgraded to v6 with [`upgrade`];
 /// diagnostics, runtime errors and output spans then refer to the original
-/// source.
+/// source. `import` statements fail; use [`compile_with`] for scripts that
+/// import libraries.
 pub fn compile(src: &str) -> Result<Program, Vec<Diagnostic>> {
+    compile_with(src, &NoLibraries)
+}
+
+/// [`compile`] with the libraries the script imports, supplied by
+/// `resolver` (see [`libraries`]). Libraries are loaded transitively; errors
+/// inside a library are reported on the `import` statement that loaded it.
+///
+/// ```
+/// use std::collections::HashMap;
+/// use candela_pine::{LibraryPath, compile_with};
+/// let lib = "//@version=6\nlibrary(\"Util\")\nexport twice(float x) => x * 2\n";
+/// let libs = HashMap::from([(LibraryPath::new("alice", "Util", 1), lib.to_owned())]);
+/// let src = "//@version=6\nindicator(\"x\")\nimport alice/Util/1 as u\nplot(u.twice(close))\n";
+/// assert!(compile_with(src, &libs).is_ok());
+/// ```
+pub fn compile_with(src: &str, resolver: &dyn LibraryResolver) -> Result<Program, Vec<Diagnostic>> {
     match upgrade::declared_version(src) {
         Some((4 | 5, _)) => {}
-        _ => return compile_v6(src),
+        _ => return compile_v6_with(src, resolver),
     }
-    let up = upgrade(src)?;
-    let mut prog = compile_v6(&up.source).map_err(|ds| {
+    let up = upgrade::upgrade_with(src, resolver)?;
+    let mut prog = compile_v6_with(&up.source, resolver).map_err(|ds| {
         let mut ds: Vec<Diagnostic> = ds
             .into_iter()
             .map(|d| Diagnostic {
@@ -170,13 +190,24 @@ pub fn compile(src: &str) -> Result<Program, Vec<Diagnostic>> {
     Ok(prog)
 }
 
-/// [`compile`] without the v4/v5 upgrade.
-pub(crate) fn compile_v6(src: &str) -> Result<Program, Vec<Diagnostic>> {
+/// [`compile_with`] without the v4/v5 upgrade.
+pub(crate) fn compile_v6_with(
+    src: &str,
+    resolver: &dyn LibraryResolver,
+) -> Result<Program, Vec<Diagnostic>> {
     let parsed = parse(src);
     if !parsed.diagnostics.is_empty() {
         return Err(parsed.diagnostics);
     }
-    match check::check(src, &parsed.script) {
+    let libs = libraries::load(&parsed.script, src.len(), resolver)?;
+    let virt;
+    let checked_src = if libs.libs.is_empty() {
+        src
+    } else {
+        virt = libs.virtual_source(src);
+        &virt
+    };
+    match check::check(checked_src, src.len(), &parsed.script, &libs) {
         (Some(p), _) => Ok(p),
         (None, d) => Err(d),
     }

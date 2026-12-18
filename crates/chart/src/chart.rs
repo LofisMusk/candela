@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use candela_model::{Bar, TimestampMs};
-use candela_pine::{ChartContext, HostContext, Lit, SymInfo};
+use candela_pine::{ChartContext, HostContext, Lit, Program, SymInfo};
 
 use crate::drawings::DrawingState;
 use crate::indicator::{
@@ -296,6 +296,18 @@ impl Chart {
         inputs: BTreeMap<u32, Lit>,
     ) -> Result<IndicatorId, Vec<IndicatorError>> {
         let program = compile_indicator(source)?;
+        Ok(self.add_indicator_program(source, program, inputs))
+    }
+
+    /// [`Chart::add_indicator`] for a program the host compiled itself, e.g. with
+    /// [`candela_pine::compile_with`] to resolve library imports. `source` is the
+    /// program's source (status line, logs and error positions refer to it).
+    pub fn add_indicator_program(
+        &mut self,
+        source: &str,
+        program: Program,
+        inputs: BTreeMap<u32, Lit>,
+    ) -> IndicatorId {
         let id = IndicatorId(self.next_indicator);
         self.next_indicator += 1;
         let mut ind = Indicator::new(id, source, program, inputs);
@@ -319,7 +331,7 @@ impl Chart {
         }
         self.indicators.push(ind);
         self.relayout_panes();
-        Ok(id)
+        id
     }
 
     /// Removes an indicator (and its pane). Returns `false` for an unknown id.

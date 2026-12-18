@@ -75,8 +75,8 @@ export interface PineOutput {
 export type PineScriptKind = "indicator" | "strategy" | "library";
 
 export interface PineScriptInfo {
-  /** Compiled scripts are never libraries (not supported yet). */
-  kind: "indicator" | "strategy";
+  /** A library added to the chart runs its own demo code (plots). */
+  kind: PineScriptKind;
   title: string;
   shortTitle: string;
   overlay: boolean;
@@ -95,12 +95,46 @@ export interface PineAlertCondition {
   message: string;
 }
 
+/** One exported item of a library (`compilePine(...).library.exports`). */
+export interface PineLibraryExport {
+  kind: "function" | "method" | "type" | "enum" | "constant";
+  name: string;
+  /** One line, e.g. `mid(float a, float b)`. */
+  signature: string;
+  /** The `//@function` (`@type`, `@enum`, `@variable`) text above it. */
+  doc: string;
+}
+
+export interface PineLibraryInfo {
+  title: string;
+  overlay: boolean;
+  dynamicRequests: boolean;
+  exports: PineLibraryExport[];
+}
+
+/** An `import` statement (`pineImports`); positions in UTF-16 units. */
+export interface PineImport {
+  /** `owner/Name/version`. */
+  path: string;
+  owner: string;
+  name: string;
+  version: number;
+  /** The namespace: `as <alias>`, else the library name. */
+  alias: string;
+  line: number;
+  column: number;
+  from: number;
+  to: number;
+}
+
 export type PineCompileResult =
   | ({
       ok: true;
       diagnostics: [];
       /** Compiled after the automatic Pine v4/v5 → v6 upgrade. */
       upgraded: boolean;
+      /** Set for `library()` scripts. */
+      library?: PineLibraryInfo;
     } & PineScriptInfo)
   | {
       ok: false;

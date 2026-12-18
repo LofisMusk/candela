@@ -27,7 +27,7 @@ pub fn run_pine_alerts(
     context_json: &str,
     now_ms: Option<f64>,
 ) -> Result<Value, String> {
-    let program = match candela_pine::compile(src) {
+    let program = match crate::api::compile(src) {
         Ok(p) => p,
         Err(diags) => {
             return Ok(json!({

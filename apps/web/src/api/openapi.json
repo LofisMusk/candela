@@ -1020,7 +1020,7 @@
       "post": {
         "tags": ["auth"],
         "summary": "Finish a passwordless sign-up and email a verification link.",
-        "description": "Answers `202` like `register`, whether or not the email address already\nhas an account (its owner then gets a notice email, and the new passkey is\nnot stored). Sign-in works once the email is verified.",
+        "description": "Answers `202` like `register`, whether or not the email address already\nhas a verified account (its owner then gets a notice email, and the new\npasskey is not stored). Otherwise it is a pending sign-up like `register`'s.\nSign-in works once the email is verified.",
         "operationId": "finish_passkey_signup",
         "requestBody": {
           "content": {
@@ -1303,7 +1303,7 @@
       "post": {
         "tags": ["auth"],
         "summary": "Create an account and email a verification link.",
-        "description": "Answers `202` whether or not the email address already has an account; an\nexisting account owner gets a notice email instead.",
+        "description": "Answers `202` whether or not the email address already has an account; the\nowner of a verified one gets a notice email instead. Otherwise this is a\nnew pending sign-up, even if the address has others: the first one whose\nlink is opened gets the address, the rest are deleted (`confirm_email`).",
         "operationId": "register",
         "requestBody": {
           "content": {
@@ -1394,7 +1394,7 @@
       "post": {
         "tags": ["auth"],
         "summary": "Set a new password with the token from the reset link.",
-        "description": "Signs out every session of the account and marks the email as verified\n(the link proved ownership of the address).",
+        "description": "Signs out every session of the account. On a pending sign-up it also\nverifies the email (the link proved ownership of the address), deleting\nthe sign-up's passkeys and the address's other pending sign-ups.",
         "operationId": "reset_password",
         "requestBody": {
           "content": {
@@ -2391,6 +2391,259 @@
           },
           "404": {
             "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/libraries": {
+      "get": {
+        "tags": ["libraries"],
+        "summary": "List the libraries the user may import.",
+        "operationId": "list_libraries",
+        "responses": {
+          "200": {
+            "description": "The user's libraries and other users' published ones",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LibraryList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/libraries/resolve": {
+      "post": {
+        "tags": ["libraries"],
+        "summary": "Resolve import paths to library sources, transitively.",
+        "operationId": "resolve_libraries",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ResolveInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Every library needed (the libraries they import too) and the paths that failed",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ResolveResult" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: source over 256 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: a path is not `owner/Name/version`, or over 32 paths",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/libraries/{owner}/{name}": {
+      "get": {
+        "tags": ["libraries"],
+        "summary": "Get a library and its versions.",
+        "operationId": "get_library",
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "description": "Owner's username (case-insensitive)",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Library title",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The library with every version",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LibraryDetail" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such library, or not published",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "patch": {
+        "tags": ["libraries"],
+        "summary": "Publish or unpublish a library (owner only).",
+        "operationId": "update_library",
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "description": "Your username",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Library title",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/LibraryUpdate" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated. Unpublishing stops new imports by other users; their existing alerts keep the sources they were created with",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Library" } }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such library of yours",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/libraries/{owner}/{name}/{version}": {
+      "get": {
+        "tags": ["libraries"],
+        "summary": "Get one library version with its source.",
+        "operationId": "get_library_version",
+        "parameters": [
+          {
+            "name": "owner",
+            "in": "path",
+            "description": "Owner's username (case-insensitive)",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Library title",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Version (1, 2, …)",
+            "required": true,
+            "schema": { "type": "integer", "format": "int32" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The version; it never changes, so clients may cache it forever",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LibraryVersion" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such version, or not published",
             "content": {
               "application/problem+json": {
                 "schema": { "$ref": "#/components/schemas/Problem" }
@@ -3887,6 +4140,349 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/scripts": {
+      "get": {
+        "tags": ["scripts"],
+        "summary": "List the user's scripts.",
+        "operationId": "list_scripts",
+        "responses": {
+          "200": {
+            "description": "Every script without its source, deleted ones as tombstones",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ScriptList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/scripts/{id}": {
+      "get": {
+        "tags": ["scripts"],
+        "summary": "Get a script.",
+        "operationId": "get_script",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Script id",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "A version as sent in `ETag`: 304 if it is still current",
+            "required": false,
+            "schema": { "type": ["string", "null"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The script (a tombstone if deleted); `ETag` = the version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The quoted version, e.g. `\"3\"`"
+              }
+            },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Script" } }
+            }
+          },
+          "304": { "description": "Not modified (`If-None-Match`)" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no script with this id (version 0)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["scripts"],
+        "summary": "Create or replace a script.",
+        "operationId": "put_script",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Script id, chosen by the client when creating",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this write is based on, as sent in `ETag` (`\"0\"` creates the script; a tombstone's version restores it)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ScriptInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; `version` (and `ETag`) is the new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Script" } }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the script changed since that version; `ETag` = the current version. Fetch, merge and retry",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: source over 256 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (bad id, name, source or `If-Match`) or `limit_reached` (500 scripts)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["scripts"],
+        "summary": "Delete a script (it stays listed as a tombstone).",
+        "operationId": "delete_script",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Script id",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this delete is based on, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted: the tombstone with its new version. Published library versions stay",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Script" } }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the script changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id or `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/scripts/{id}/library-versions": {
+      "post": {
+        "tags": ["libraries"],
+        "summary": "Publish a new library version from a library script.",
+        "operationId": "publish_library_version",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A library script of the user",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The script version to publish, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The new version (`latest + 1`, or 1); older versions stay importable",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LibraryVersion" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such script, or it was deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the script changed since that version; `ETag` = the current version",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (`field` `source`: not a library, does not compile with its imports — one error per diagnostic with `line:column` —, or unchanged since the latest version) or `limit_reached` (100 libraries, 1000 versions)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/symbols": {
       "get": {
         "tags": ["market"],
@@ -4196,6 +4792,7 @@
           "channels",
           "state",
           "trigger_count",
+          "libraries",
           "created_at",
           "updated_at"
         ],
@@ -4225,6 +4822,11 @@
             "type": ["integer", "null"],
             "format": "int64",
             "description": "UTC ms."
+          },
+          "libraries": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Pine library versions the script imports (`owner/Name/version`,\nthe libraries they import included), resolved when the condition was\nsaved. The alert keeps their sources, so it keeps working when a\nlibrary is unpublished."
           },
           "message": {
             "type": "string",
@@ -4705,6 +5307,159 @@
         "type": "string",
         "description": "Which kind of key a user registered. Alpaca serves asset metadata from the\ntrading API, whose host differs for paper and live keys.",
         "enum": ["live", "paper"]
+      },
+      "Library": {
+        "type": "object",
+        "description": "A library the user may import.",
+        "required": [
+          "owner",
+          "name",
+          "published",
+          "latest_version",
+          "mine",
+          "updated_at",
+          "exports"
+        ],
+        "properties": {
+          "exports": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/LibraryExport" },
+            "description": "Exports of the newest version."
+          },
+          "latest_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The newest version (versions are 1, 2, … and all stay importable)."
+          },
+          "mine": { "type": "boolean", "description": "The user owns it." },
+          "name": {
+            "type": "string",
+            "description": "The library title.",
+            "example": "Geo"
+          },
+          "owner": {
+            "type": "string",
+            "description": "The owner's username: the first part of the import path.",
+            "example": "alice"
+          },
+          "published": {
+            "type": "boolean",
+            "description": "Importable by every user of this server."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms of the last publish or visibility change."
+          }
+        }
+      },
+      "LibraryDetail": {
+        "type": "object",
+        "description": "A library with all its versions.",
+        "required": ["library", "versions"],
+        "properties": {
+          "library": { "$ref": "#/components/schemas/Library" },
+          "versions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/LibraryVersionSummary" },
+            "description": "Newest first."
+          }
+        }
+      },
+      "LibraryExport": {
+        "type": "object",
+        "description": "One exported item of a library version.",
+        "required": ["kind", "name", "signature", "doc"],
+        "properties": {
+          "doc": {
+            "type": "string",
+            "description": "The `//@function` (`@type`, `@enum`, `@variable`) text above it."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`function`, `method`, `type`, `enum` or `constant`.",
+            "example": "function"
+          },
+          "name": { "type": "string", "example": "mid" },
+          "signature": {
+            "type": "string",
+            "description": "One line, e.g. `mid(float a, float b)`.",
+            "example": "mid(float a, float b)"
+          }
+        }
+      },
+      "LibraryList": {
+        "type": "object",
+        "description": "Libraries the user may import: their own and other users' published ones.",
+        "required": ["libraries"],
+        "properties": {
+          "libraries": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Library" },
+            "description": "Sorted by owner, then name."
+          }
+        }
+      },
+      "LibraryUpdate": {
+        "type": "object",
+        "description": "Changes to a library (owner only).",
+        "required": ["published"],
+        "properties": {
+          "published": {
+            "type": "boolean",
+            "description": "Let other users import every version."
+          }
+        }
+      },
+      "LibraryVersion": {
+        "type": "object",
+        "description": "One immutable library version.",
+        "required": [
+          "owner",
+          "name",
+          "version",
+          "path",
+          "source",
+          "created_at",
+          "exports"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "exports": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/LibraryExport" }
+          },
+          "name": { "type": "string", "example": "Geo" },
+          "owner": { "type": "string", "example": "alice" },
+          "path": {
+            "type": "string",
+            "description": "`owner/name/version`, as written after `import`.",
+            "example": "alice/Geo/3"
+          },
+          "source": { "type": "string" },
+          "version": { "type": "integer", "format": "int32" }
+        }
+      },
+      "LibraryVersionSummary": {
+        "type": "object",
+        "description": "One version of a library, without its source.",
+        "required": ["version", "created_at", "exports"],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "exports": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/LibraryExport" }
+          },
+          "version": { "type": "integer", "format": "int32" }
+        }
       },
       "LoginRequest": {
         "type": "object",
@@ -5792,6 +6547,59 @@
           "token": { "type": "string", "description": "The token from the emailed link." }
         }
       },
+      "ResolveError": {
+        "type": "object",
+        "description": "A path that could not be resolved.",
+        "required": ["path", "message"],
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "not found, or not published by its owner"
+          },
+          "path": { "type": "string" }
+        }
+      },
+      "ResolveInput": {
+        "type": "object",
+        "description": "What to resolve: import paths and/or a source whose imports to resolve.",
+        "properties": {
+          "imports": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "`owner/Name/version` paths (at most 32).",
+            "example": ["alice/Geo/3"]
+          },
+          "source": {
+            "type": ["string", "null"],
+            "description": "A Pine source; its `import` statements are resolved too."
+          }
+        }
+      },
+      "ResolveResult": {
+        "type": "object",
+        "description": "Every library the request needs, the libraries they import included.",
+        "required": ["libraries", "errors"],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ResolveError" }
+          },
+          "libraries": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ResolvedLibrary" },
+            "description": "Dependencies before the libraries that import them."
+          }
+        }
+      },
+      "ResolvedLibrary": {
+        "type": "object",
+        "description": "One resolved library.",
+        "required": ["path", "source"],
+        "properties": {
+          "path": { "type": "string", "example": "alice/Geo/3" },
+          "source": { "type": "string" }
+        }
+      },
       "SaveCredentialsRequest": {
         "type": "object",
         "description": "New keys for a provider; replaces any stored ones.",
@@ -5814,6 +6622,131 @@
             "type": "string",
             "description": "API secret (Alpaca: `APCA-API-SECRET-KEY`)."
           }
+        }
+      },
+      "Script": {
+        "type": "object",
+        "description": "A Pine script.",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "source",
+          "version",
+          "created_at",
+          "updated_at",
+          "deleted"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "deleted": {
+            "type": "boolean",
+            "description": "A tombstone: the script was deleted (on any device)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`.",
+            "example": "6f1c2a7e-3b9d-4d55-9a49-0d1e6c1b2f10"
+          },
+          "kind": { "$ref": "#/components/schemas/ScriptKind" },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScriptLibrary",
+                "description": "For library scripts with a valid title: the library it publishes to."
+              },
+              { "type": "null" }
+            ]
+          },
+          "name": { "type": "string" },
+          "source": { "type": "string", "description": "Empty for deleted scripts." },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grows by one on every write (deletes too). Also the `ETag`."
+          }
+        }
+      },
+      "ScriptInput": {
+        "type": "object",
+        "description": "The new content of a script (`PUT`).",
+        "required": ["name", "source"],
+        "properties": {
+          "name": { "type": "string", "description": "1–100 characters." },
+          "source": {
+            "type": "string",
+            "description": "Pine source, at most 256 KiB. The kind is read from its declaration."
+          }
+        }
+      },
+      "ScriptKind": {
+        "type": "string",
+        "description": "What a script declares itself to be.",
+        "enum": ["indicator", "strategy", "library"]
+      },
+      "ScriptLibrary": {
+        "type": "object",
+        "description": "The library a library script publishes to.",
+        "required": ["name", "published"],
+        "properties": {
+          "latest_version": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "The newest published version; `null` before the first."
+          },
+          "name": {
+            "type": "string",
+            "description": "The `library()` title: the `<Name>` in `import <you>/<Name>/<version>`.",
+            "example": "Geo"
+          },
+          "published": {
+            "type": "boolean",
+            "description": "Whether other users may import it."
+          }
+        }
+      },
+      "ScriptList": {
+        "type": "object",
+        "description": "Every script of the user, deleted ones included (as tombstones).",
+        "required": ["scripts"],
+        "properties": {
+          "scripts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ScriptSummary" },
+            "description": "Sorted by name, then id."
+          }
+        }
+      },
+      "ScriptSummary": {
+        "type": "object",
+        "description": "A script without its source.",
+        "required": ["id", "name", "kind", "version", "updated_at", "deleted"],
+        "properties": {
+          "deleted": { "type": "boolean" },
+          "id": { "type": "string" },
+          "kind": { "$ref": "#/components/schemas/ScriptKind" },
+          "library": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/ScriptLibrary" },
+              { "type": "null" }
+            ]
+          },
+          "name": { "type": "string" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": { "type": "integer", "format": "int64" }
         }
       },
       "SettingsUpdate": {
@@ -6207,6 +7140,14 @@
     {
       "name": "drawings",
       "description": "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"
+    },
+    {
+      "name": "scripts",
+      "description": "Pine scripts of the user, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-scripts.md)"
+    },
+    {
+      "name": "libraries",
+      "description": "Pine libraries: immutable published versions, visibility to other users, import resolution (docs/api-scripts.md)"
     },
     {
       "name": "notifications",

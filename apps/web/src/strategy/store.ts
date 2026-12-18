@@ -5,6 +5,7 @@
 // chart shows (chart/series.ts), and re-runs when the bars, the symbol, the
 // timeframe, the script context or the inputs change. The report's fills become
 // the chart's trade markers (ChartView sets them).
+import { librariesRevision } from "../pine/libraries";
 import {
   createEffect,
   createMemo,
@@ -90,6 +91,7 @@ const root = createRoot(() => {
     const sym = symbol();
     const tf = timeframe();
     const engine = pineEngine();
+    librariesRevision(); // a strategy that imports a library may compile now
     if (!key) {
       setResult({ status: "idle" });
       return;

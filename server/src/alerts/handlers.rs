@@ -1,5 +1,7 @@
 //! REST handlers under `/api/v1/alerts`.
 
+use std::collections::BTreeMap;
+
 use axum::{
     Json,
     extract::{Path, State},
@@ -24,6 +26,7 @@ use crate::{
     market::now_ms,
     paper::handlers::ms,
     push::Channel,
+    scripts::libraries,
 };
 
 const PROBLEM: &str = "application/problem+json";
@@ -149,6 +152,7 @@ struct Checked {
     message: String,
     channels: Vec<String>,
     expires_at: Option<time::OffsetDateTime>,
+    libraries: serde_json::Value,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -164,12 +168,14 @@ async fn check(
     channels: &[Channel],
     expires_at: Option<i64>,
     check_symbol: bool,
+    known: &BTreeMap<String, String>,
 ) -> ApiResult<Checked> {
     let name = name.trim().to_owned();
     model::validate_texts(&name, &message).map_err(ApiError::Validation)?;
     let parsed: Symbol = model::parse_symbol(symbol).map_err(ApiError::Validation)?;
     let tf = model::parse_timeframe(timeframe).map_err(ApiError::Validation)?;
-    model::validate_condition(condition).map_err(ApiError::Validation)?;
+    let libraries = pine_libraries(state, user, condition, known).await?;
+    model::validate_condition(condition, &libraries).map_err(ApiError::Validation)?;
     if expires_at.is_some_and(|t| t <= now_ms()) {
         return Err(invalid("expires_at", "must be in the future"));
     }
@@ -188,7 +194,40 @@ async fn check(
             .map(|c| channel_str(c).to_owned())
             .collect(),
         expires_at: expires_at.map(timestamp).transpose()?,
+        libraries: serde_json::to_value(&libraries).map_err(ApiError::internal)?,
     })
+}
+
+/// The sources of the libraries a Pine condition imports, transitively.
+/// Versions in `known` (what the alert was saved with) are kept even if their
+/// owner unpublished them since; new ones must be importable now.
+async fn pine_libraries(
+    state: &AppState,
+    user: Uuid,
+    condition: &AlertCondition,
+    known: &BTreeMap<String, String>,
+) -> ApiResult<BTreeMap<String, String>> {
+    let AlertCondition::Pine { source, .. } = condition else {
+        return Ok(BTreeMap::new());
+    };
+    let roots = libraries::source_imports(source);
+    if roots.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let resolved = libraries::resolve_closure_with(&state.db, user, roots, known).await?;
+    if !resolved.errors.is_empty() {
+        return Err(ApiError::Validation(
+            resolved
+                .errors
+                .iter()
+                .map(|(path, why)| FieldError {
+                    field: "condition.source",
+                    message: format!("cannot import '{path}': {why}"),
+                })
+                .collect(),
+        ));
+    }
+    Ok(resolved.to_map())
 }
 
 async fn load(state: &AppState, user: Uuid, id: Uuid) -> ApiResult<AlertRow> {
@@ -243,12 +282,13 @@ pub async fn create_alert(
         &channels,
         input.expires_at,
         true,
+        &BTreeMap::new(),
     )
     .await?;
     let row = sqlx::query_as!(
         AlertRow,
-        "INSERT INTO alerts (user_id, name, symbol, timeframe, condition, frequency, message, channels, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        "INSERT INTO alerts (user_id, name, symbol, timeframe, condition, frequency, message, channels, expires_at, libraries)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING *",
         user.user_id,
         c.name,
@@ -259,6 +299,7 @@ pub async fn create_alert(
         c.message,
         &c.channels,
         c.expires_at,
+        c.libraries,
     )
     .fetch_one(&state.db)
     .await?;
@@ -342,6 +383,7 @@ pub async fn update_alert(
                 None => current.expires_at.filter(|t| *t > now_ms()),
             },
             input.symbol.is_some() && symbol != current.symbol,
+            &row.libraries()?,
         )
         .await?;
         let expires_at = match input.expires_at {
@@ -352,7 +394,7 @@ pub async fn update_alert(
             AlertRow,
             "UPDATE alerts
              SET name = $4, symbol = $5, timeframe = $6, condition = $7, frequency = $8,
-                 message = $9, channels = $10, expires_at = $11,
+                 message = $9, channels = $10, expires_at = $11, libraries = $12,
                  revision = revision + 1, updated_at = now()
              WHERE id = $1 AND user_id = $2 AND revision = $3
              RETURNING *",
@@ -367,6 +409,7 @@ pub async fn update_alert(
             c.message,
             &c.channels,
             expires_at,
+            c.libraries,
         )
         .fetch_optional(&state.db)
         .await?;

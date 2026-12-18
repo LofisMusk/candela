@@ -27,6 +27,8 @@ interface Applied {
   inputs: string;
   visible: boolean;
   diagnostics?: PineDiagnostic[];
+  /** `revision()` when adding failed: a newer revision (new library sources) retries. */
+  revision?: number;
 }
 
 const missing = (message: string): PineDiagnostic[] => [
@@ -50,6 +52,8 @@ export class IndicatorSync {
   constructor(
     private readonly chart: IndicatorTarget,
     private readonly sourceOf: (ref: IndicatorRef) => string | undefined,
+    /** Bumped when compiling may now succeed (library sources arrived). */
+    private readonly revision: () => number = () => 0,
   ) {}
 
   /** Brings the chart in line with `list`. Returns whether anything changed. */
@@ -69,7 +73,9 @@ export class IndicatorSync {
     for (const ind of list) {
       const source = this.sourceOf(ind.ref);
       let a = this.applied.get(ind.uid);
-      if (a && a.source !== (source ?? "")) {
+      const stale =
+        a !== undefined && a.engineId === undefined && a.revision !== this.revision();
+      if (a && (a.source !== (source ?? "") || stale)) {
         if (a.engineId !== undefined) this.chart.removeIndicator(a.engineId);
         this.applied.delete(ind.uid);
         a = undefined;
@@ -106,6 +112,7 @@ export class IndicatorSync {
             inputs: json,
             visible: ind.visible,
             diagnostics: res.diagnostics,
+            revision: this.revision(),
           });
           continue;
         }

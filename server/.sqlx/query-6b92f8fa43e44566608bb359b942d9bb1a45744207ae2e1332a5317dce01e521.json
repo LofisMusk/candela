@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.latest, v.source FROM pine_libraries l\n           JOIN pine_library_versions v\n             ON v.owner_id = l.owner_id AND v.name = l.name AND v.version = l.latest\n           WHERE l.owner_id = $1 AND l.name = $2\n           FOR UPDATE OF l",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "latest",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "latest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pine_library_versions",
+            "name": "source"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6b92f8fa43e44566608bb359b942d9bb1a45744207ae2e1332a5317dce01e521"
+}

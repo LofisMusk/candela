@@ -1,0 +1,11 @@
+//@version=6
+indicator("library errors")
+import alice/Geo/1 as g
+import alice/Geo/2 as g
+
+plot(g.half(close))
+plot(g.SCALE)
+plot(g.len)
+plot(g.nope(close))
+g.Level x = g.Level.new(1)
+plot(x.nope())

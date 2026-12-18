@@ -355,3 +355,22 @@ button.pe-status:hover {
 .pe-log-line:hover {
   color: var(--c-accent);
 }
+
+/* Library scripts: import path, publish, visibility. */
+.pe-lib {
+  margin: 0 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
+.pe-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--c-text-primary);
+  white-space: nowrap;
+}

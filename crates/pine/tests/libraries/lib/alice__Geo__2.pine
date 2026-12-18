@@ -1,0 +1,5 @@
+//@version=6
+library("Geo")
+
+// Version 2 changes `mid`: an importer pinned to version 1 keeps the old one.
+export mid(float a, float b) => (a + b) / 2 + 1000

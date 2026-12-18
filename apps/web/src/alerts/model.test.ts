@@ -38,6 +38,7 @@ const alert = (over: Partial<Alert> = {}): Alert => ({
   frequency: "once_per_bar",
   message: "",
   channels: ["ntfy", "web_push"],
+  libraries: [],
   state: "active",
   error: null,
   expires_at: null,
