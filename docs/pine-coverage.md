@@ -6,7 +6,7 @@ Every built-in variable, constant, function and keyword of the public Pine Scrip
 |---|---|
 | done | Implemented before M3.5. |
 | this PR | Added by the M3.5 built-in gaps work (`pine/builtins-upgrade`). |
-| wave 2 | Pine compatibility wave 2: `request.security*`, `ticker.*`, libraries (`import`/`export`). Realtime semantics (rollback, `varip`, `barstate` on ticks, closes, gaps) are done: [pine.md](pine.md#realtime). |
+| wave 2 | Pine compatibility wave 2: libraries (`import`/`export`). `request.security*` and `ticker.*` are done: [pine.md](pine.md#other-symbols-and-timeframes). Realtime semantics (rollback, `varip`, `barstate` on ticks, closes, gaps) are done: [pine.md](pine.md#realtime). |
 | follow-up | Not owned by a session yet. |
 | no data | Not possible: Candela has no data source for it (fundamentals, economic and alternative data). Variables are `na`; functions are a compile error that says so. |
 
@@ -271,7 +271,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `input.session` | function | this PR |  |
 | `input.source` | function | done |  |
 | `input.string` | function | done |  |
-| `input.symbol` | function | this PR | free text; other symbols are used by `request.security` (wave 2) |
+| `input.symbol` | function | done | free text, usable in `request.security` |
 | `input.text_area` | function | this PR | multi-line field |
 | `input.time` | function | this PR | datetime field (UTC) |
 | `input.timeframe` | function | done |  |
@@ -744,8 +744,8 @@ Anything not done is a compile error that names the missing feature, at its loca
 
 | Name | Kind | Status | Notes |
 |---|---|---|---|
-| `request.security` | function | wave 2 | other symbols and timeframes |
-| `request.security_lower_tf` | function | wave 2 | other symbols and timeframes |
+| `request.security` | function | done | [pine.md](pine.md#other-symbols-and-timeframes); no dynamic or nested requests |
+| `request.security_lower_tf` | function | done | arrays of the intrabars' values |
 | `request.currency_rate` | function | no data | compile error: no data source |
 | `request.dividends` | function | no data | compile error: no data source |
 | `request.earnings` | function | no data | compile error: no data source |
@@ -755,15 +755,15 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `request.quandl` | function | no data | compile error: no data source |
 | `request.seed` | function | no data | compile error: no data source |
 | `request.splits` | function | no data | compile error: no data source |
-| `ticker.heikinashi` | function | wave 2 | tickers for `request.security` |
-| `ticker.inherit` | function | wave 2 | tickers for `request.security` |
-| `ticker.kagi` | function | wave 2 | tickers for `request.security` |
-| `ticker.linebreak` | function | wave 2 | tickers for `request.security` |
-| `ticker.modify` | function | wave 2 | tickers for `request.security` |
-| `ticker.new` | function | wave 2 | tickers for `request.security` |
-| `ticker.pointfigure` | function | wave 2 | tickers for `request.security` |
-| `ticker.renko` | function | wave 2 | tickers for `request.security` |
-| `ticker.standard` | function | wave 2 | tickers for `request.security` |
+| `ticker.heikinashi` | function | done |  |
+| `ticker.inherit` | function | done |  |
+| `ticker.kagi` | function | not yet | compile error: not supported yet |
+| `ticker.linebreak` | function | not yet | compile error: not supported yet |
+| `ticker.modify` | function | done |  |
+| `ticker.new` | function | done |  |
+| `ticker.pointfigure` | function | not yet | compile error: not supported yet |
+| `ticker.renko` | function | not yet | compile error: not supported yet |
+| `ticker.standard` | function | done |  |
 
 ## Drawing objects
 
