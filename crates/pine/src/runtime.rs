@@ -333,7 +333,7 @@ impl Runtime {
         if !confirmed {
             self.pending = Some(*bar);
         }
-        if self.prog.map.is_some() {
+        if self.prog.maps_spans() {
             for a in &mut out.alerts {
                 a.span = self.prog.orig(a.span);
             }

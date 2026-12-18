@@ -114,8 +114,13 @@ fn kind_survives_errors_elsewhere() {
     let src = "//@version=6\nstrategy(\"s\")\nx = (1 +\nplot(close)\n";
     assert!(compile(src).is_err());
     assert_eq!(script_kind(src), STRATEGY);
-    // Libraries do not compile yet, but their kind is known.
+    // Libraries compile; with an error, their kind is still known.
     let src = "//@version=6\nlibrary(\"L\")\nexport f() => 1\n";
+    assert_eq!(
+        compile(src).unwrap().info().kind(),
+        candela_pine::ScriptKind::Library
+    );
+    let src = "//@version=6\nlibrary(\"L\")\nexport f() => nope\n";
     assert!(compile(src).is_err());
     assert_eq!(script_kind(src), LIBRARY);
 }

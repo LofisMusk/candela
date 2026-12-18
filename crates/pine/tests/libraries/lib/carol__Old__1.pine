@@ -1,0 +1,11 @@
+//@version=5
+// A v5 library: upgraded to v6 when imported.
+library("Old")
+
+export spread(float a, float b) => math.abs(a - b)
+
+export count(series bool c) =>
+    var int n = 0
+    if c
+        n += 1
+    n
