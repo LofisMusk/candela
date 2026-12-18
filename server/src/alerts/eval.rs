@@ -335,6 +335,11 @@ impl PineEval {
         Ok(Some(self.signal(bar, &out, now)))
     }
 
+    /// The script's runtime (`request.*` data goes in here).
+    pub fn runtime_mut(&mut self) -> &mut Runtime {
+        &mut self.rt
+    }
+
     fn signal(&self, bar: &Bar, out: &ScriptOutput, now: i64) -> Option<String> {
         match self.trigger {
             PineTrigger::AlertCondition { id } => {
@@ -400,6 +405,14 @@ impl Evaluator {
             gate,
             message: String::new(),
             describe: String::new(),
+        }
+    }
+
+    /// The Pine runtime; `None` for price alerts.
+    pub fn pine_runtime(&mut self) -> Option<&mut Runtime> {
+        match &mut self.kind {
+            Kind::Pine(p) => Some(p.runtime_mut()),
+            Kind::Price { .. } => None,
         }
     }
 
