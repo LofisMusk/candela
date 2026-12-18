@@ -43,6 +43,7 @@ import {
 import { ensureLibraries, librariesRevision } from "../pine/libraries";
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
+import { RequestFeed } from "./requests";
 import { scriptContext } from "./scriptContext";
 import { LiveFeed } from "./liveFeed";
 import { chartSeries, seriesChanged } from "./series";
@@ -94,6 +95,18 @@ export default function ChartView(props: ChartViewProps) {
     if (s) setIndicatorViews(s.views());
   };
 
+  // Other symbols/timeframes requested by scripts (request.security): loaded
+  // from GET /bars, kept live over the WebSocket.
+  const requestFeed = new RequestFeed({
+    fetchBars: (q) => getBars(q).then((r) => flattenBars(r.bars)),
+    subscribe: (sym, tf, listener) => marketStream.subscribe(sym, tf, listener),
+    chartStart: () => (chartSeries.length ? chartSeries.bars()[0] : undefined),
+    onChange: () => {
+      refreshViews();
+      mounted()?.invalidate();
+    },
+  });
+
   const pollTradingLines = useTradingLines(mounted);
 
   onMount(() => {
@@ -103,6 +116,7 @@ export default function ChartView(props: ChartViewProps) {
       mountChart(canvas, {
         afterRender: () => {
           pager.poll();
+          requestFeed.poll();
           pollDrawings();
           pollTradingLines();
         },
@@ -147,6 +161,7 @@ export default function ChartView(props: ChartViewProps) {
       disposed = true;
       unbindDrawings?.();
       pager.dispose();
+      requestFeed.dispose();
       sync()?.clear();
       setIndicatorViews({});
       setLogReader(() => () => []);
@@ -216,6 +231,7 @@ export default function ChartView(props: ChartViewProps) {
     on([mounted, context], ([m, ctx]) => {
       if (!m) return;
       m.chart.setScriptContext(ctx);
+      requestFeed.poll();
       refreshViews();
       m.invalidate();
     }),
@@ -235,6 +251,7 @@ export default function ChartView(props: ChartViewProps) {
             list.map((i) => (i.ref.kind === "script" ? i.ref.source : undefined)),
           );
         if (s.sync(list)) m.invalidate();
+        requestFeed.poll();
         refreshViews();
       },
     ),
@@ -269,6 +286,9 @@ export default function ChartView(props: ChartViewProps) {
     on([mounted, symbol, timeframe], ([m, sym, tf]) => {
       if (!m) return;
       const abort = new AbortController();
+      // Requested series belong to the chart's series: start over.
+      requestFeed.reset(m.chart);
+      m.chart.clearRequestData();
       const load = () => {
         feed.loading();
         pager.cancel();
@@ -287,12 +307,15 @@ export default function ChartView(props: ChartViewProps) {
               prependBars: (older) => {
                 const n = m.chart.prependBars(older);
                 if (chartSeries.prepend(older)) seriesChanged();
+                requestFeed.extendHistory();
                 return n;
               },
             });
             if (!applyRange(m)) m.chart.resetView();
             feed.loaded();
             seriesChanged();
+            requestFeed.extendHistory();
+            requestFeed.poll();
             refreshViews();
             m.invalidate();
           })
