@@ -1126,6 +1126,7 @@ fn build() -> Registry {
     ];
     rows.extend(crate::builtins_ext::rows());
     rows.extend(drawing::rows());
+    rows.extend(crate::request::ticker::rows());
     let mut fns: HashMap<&'static str, Vec<Builtin>> = HashMap::new();
     for (name, params, ret, imp) in rows {
         let (params, variadic) = parse_params(params);

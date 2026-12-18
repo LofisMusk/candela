@@ -1,0 +1,15 @@
+//@version=6
+// compat: runs
+// Volume delta from lower-timeframe bars.
+indicator("LTF Volume Delta", format = format.volume)
+ltf = input.timeframe("15", "Intrabar timeframe")
+
+upDown() =>
+    close > open ? volume : close < open ? -volume : 0.0
+
+[deltas, vols] = request.security_lower_tf(syminfo.tickerid, ltf, [upDown(), volume])
+delta = deltas.sum()
+total = vols.sum()
+plot(delta, "Delta", style = plot.style_columns, color = delta >= 0 ? color.teal : color.red)
+plot(total, "Volume", color = color.gray, display = display.data_window)
+plot(deltas.size(), "Intrabars", display = display.data_window)

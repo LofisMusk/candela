@@ -1,0 +1,26 @@
+//@version=6
+// compat: runs
+// Non-repainting higher-timeframe values through a helper function, Heikin
+// Ashi trend and a ratio against another symbol.
+indicator("Non-repainting HTF", overlay = true)
+htf = input.timeframe("240", "Higher timeframe")
+other = input.symbol("X:OTHER", "Compare with")
+
+secure(tf, src) =>
+    request.security(syminfo.tickerid, tf, src[1], lookahead = barmerge.lookahead_on)
+
+htfClose = secure(htf, close)
+htfHigh = secure(htf, high)
+htfLow = secure("1D", low)
+
+ha = ticker.heikinashi(syminfo.tickerid)
+[haOpen, haClose] = request.security(ha, timeframe.period, [open, close])
+haUp = haClose > haOpen
+
+ratio = close / request.security(other, timeframe.period, close)
+
+plot(htfClose, "HTF close", color = color.orange)
+plot(htfHigh, "HTF high", color = color.green)
+plot(htfLow, "Daily low", color = color.red)
+plotshape(haUp, "HA up", shape.triangleup, location.belowbar, color.teal)
+plot(ratio, "Ratio", display = display.data_window)

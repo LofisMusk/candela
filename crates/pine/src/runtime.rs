@@ -33,11 +33,15 @@ use crate::output::{
     ChartContext, HostContext, InputKind, Limits, LogEvent, OutputKind, PlotInfo, PlotPoint, Prop,
     RuntimeError, ScriptInfo, ScriptOutput,
 };
+use crate::request::Requests;
 use crate::state::BState;
 use crate::stdlib;
 use crate::strategy::broker::Broker;
 use crate::strategy::{StrategyProps, StrategyReport};
 use crate::types::{Lit, Value};
+
+#[path = "request/vm.rs"]
+mod request_vm;
 
 #[derive(Clone, Debug)]
 struct Slot {
@@ -132,6 +136,8 @@ pub struct Runtime {
     /// unconfirmed update, or the bar after [`Runtime::mark_realtime`].
     /// Every update of it and of later bars is `barstate.isrealtime`.
     realtime_from: Option<i64>,
+    /// `request.*` data, contexts and calls (`src/request/`).
+    req: Requests,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -184,6 +190,7 @@ impl Runtime {
             preview_objects: None,
             drawings_rev: 0,
             realtime_from: None,
+            req: Requests::default(),
         }
     }
 
@@ -484,8 +491,10 @@ impl Runtime {
             objects,
             preview_objects,
             drawings_rev,
+            req,
             ..
         } = self;
+        req.sel_now.clear();
         // Like the broker: an unconfirmed update works on a copy of the heap.
         let mut preview_heap: Option<Heap> = None;
         let vm_heap: &mut Heap = if confirmed {
@@ -566,6 +575,7 @@ impl Runtime {
             conds: vec![false; prog.info.alert_conditions.len()],
             heap: vm_heap,
             store,
+            req,
         };
         main.epoch = *epoch;
         let res = vm.block(main, None, &prog.main.body);
@@ -577,6 +587,7 @@ impl Runtime {
         let conds = std::mem::take(&mut vm.conds);
         let logs = std::mem::take(&mut vm.logs);
         let objects_changed = vm.store.changed;
+        drop(vm);
         match res {
             Ok(_) => {}
             Err(Ctl::Err(message, span)) => {
@@ -593,6 +604,7 @@ impl Runtime {
         {
             b.end_bar().map_err(strat_err)?;
         }
+        req.finish_update(confirmed);
         if props.is_some() {
             *run_props = props;
         }
@@ -872,6 +884,8 @@ struct Vm<'p> {
     heap: &'p mut Heap,
     /// Drawing objects (a clone on unconfirmed updates).
     store: &'p mut Store,
+    /// `request.*` state.
+    req: &'p mut Requests,
 }
 
 fn bar_value(v: BarVar, b: &Bar, index: i64, confirmed: bool) -> Value {
@@ -1495,6 +1509,7 @@ impl<'p> Vm<'p> {
                     bar_value(v, &self.bar, self.bar_index, self.confirmed)
                 }))
             }
+            Expr::Request(r) => self.request(fr, g, r),
             Expr::Output {
                 id,
                 kind,
