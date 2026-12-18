@@ -75,7 +75,7 @@ pub fn run_strategy(
     context_json: &str,
     props_json: &str,
 ) -> Result<Value, String> {
-    let program = match candela_pine::compile(src) {
+    let program = match crate::api::compile(src) {
         Ok(p) => p,
         Err(diags) => {
             return Ok(json!({

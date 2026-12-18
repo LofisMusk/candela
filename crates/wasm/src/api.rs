@@ -5,10 +5,16 @@
 //! Text positions for editors are UTF-16 code units (what JavaScript strings, CodeMirror and
 //! Monaco use); Pine spans are UTF-8 byte offsets, so every position is converted here.
 
-use std::collections::BTreeMap;
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+};
 
 use candela_chart::{Chart, IndicatorError, Lit, SymInfo};
-use candela_pine::{Diagnostic, InputInfo, InputKind, OutputKind, ScriptInfo, ScriptKind};
+use candela_pine::{
+    Diagnostic, InputInfo, InputKind, LibraryInfo, LibraryPath, OutputKind, Program, ScriptInfo,
+    ScriptKind,
+};
 use serde_json::{Map, Value, json};
 
 /// A position in `src` for editors.
@@ -244,12 +250,81 @@ pub fn script_json(info: &ScriptInfo) -> Map<String, Value> {
     m
 }
 
+thread_local! {
+    /// Library sources by import path (`setPineLibraries`); wasm is single-threaded.
+    static LIBRARIES: RefCell<HashMap<LibraryPath, String>> = RefCell::new(HashMap::new());
+}
+
+/// `setPineLibraries(json)`: replaces the library sources imports resolve to,
+/// `{ "owner/Name/version": source }` (as `POST /libraries/resolve` returns them).
+/// Returns how many were loaded; malformed JSON or paths are an `Err`.
+pub fn set_pine_libraries(json: &str) -> Result<usize, String> {
+    let map: BTreeMap<String, String> =
+        serde_json::from_str(json).map_err(|e| format!("libraries: {e}"))?;
+    let mut libs = HashMap::with_capacity(map.len());
+    for (path, source) in map {
+        let p = LibraryPath::parse(&path)
+            .ok_or_else(|| format!("libraries: '{path}' is not a path like 'user/Library/1'"))?;
+        libs.insert(p, source);
+    }
+    let n = libs.len();
+    LIBRARIES.with(|l| *l.borrow_mut() = libs);
+    Ok(n)
+}
+
+/// Compiles `src` with the libraries from [`set_pine_libraries`].
+pub fn compile(src: &str) -> Result<Program, Vec<Diagnostic>> {
+    LIBRARIES.with(|l| candela_pine::compile_with(src, &*l.borrow()))
+}
+
+/// `pineImports(source)`: the `import` statements of a source (also of one that
+/// does not compile), `{ path, owner, name, version, alias, line, column, from, to }[]`.
+pub fn pine_imports(src: &str) -> Value {
+    Value::Array(
+        candela_pine::imports(src)
+            .iter()
+            .map(|i| {
+                let (s, e) = (text_pos(src, i.span.start), text_pos(src, i.span.end));
+                json!({
+                    "path": i.path.to_string(),
+                    "owner": i.path.owner,
+                    "name": i.path.name,
+                    "version": i.path.version,
+                    "alias": i.alias,
+                    "line": s.line,
+                    "column": s.column,
+                    "from": s.offset,
+                    "to": e.offset,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// A library's declaration and exports (`compilePine(...).library`).
+pub fn library_json(lib: &LibraryInfo) -> Value {
+    json!({
+        "title": lib.title,
+        "overlay": lib.overlay,
+        "dynamicRequests": lib.dynamic_requests,
+        "exports": lib.exports.iter().map(|e| json!({
+            "kind": e.kind.as_str(),
+            "name": e.name,
+            "signature": e.signature,
+            "doc": e.doc,
+        })).collect::<Vec<_>>(),
+    })
+}
+
 /// `compilePine(source)`: `{ ok, kind, diagnostics, title?, ... }`. On errors
 /// `kind` still comes from the declaration statement (`null` if none parsed).
 pub fn compile_pine(src: &str) -> Value {
-    match candela_pine::compile(src) {
+    match compile(src) {
         Ok(program) => {
             let mut m = script_json(program.info());
+            if let Some(lib) = &program.info().library {
+                m.insert("library".into(), library_json(lib));
+            }
             m.insert("ok".into(), json!(true));
             m.insert("upgraded".into(), json!(program.upgraded()));
             m.insert("diagnostics".into(), json!([]));
@@ -342,7 +417,7 @@ pub fn builtin_list() -> Value {
 /// `chart.addIndicator(source, inputs)`: `{ ok: true, id }` or `{ ok: false, diagnostics }`.
 /// Malformed `inputs` is an `Err` (thrown in JS: it is a host bug, not a script error).
 pub fn add_indicator(chart: &mut Chart, src: &str, inputs: &str) -> Result<Value, String> {
-    let program = match candela_pine::compile(src) {
+    let program = match compile(src) {
         Ok(p) => p,
         Err(diags) => {
             return Ok(json!({
@@ -352,13 +427,8 @@ pub fn add_indicator(chart: &mut Chart, src: &str, inputs: &str) -> Result<Value
         }
     };
     let inputs = parse_inputs(inputs, &program.info().inputs)?;
-    Ok(match chart.add_indicator(src, inputs) {
-        Ok(id) => json!({ "ok": true, "id": id.0 }),
-        Err(errs) => json!({
-            "ok": false,
-            "diagnostics": errs.iter().map(|e| indicator_error(src, e)).collect::<Vec<_>>(),
-        }),
-    })
+    let id = chart.add_indicator_program(src, program, inputs);
+    Ok(json!({ "ok": true, "id": id.0 }))
 }
 
 /// `chart.setIndicatorInputs(id, inputs)`: `false` if there is no such indicator.
@@ -542,7 +612,7 @@ mod tests {
             // Errors keep the kind: libraries do not compile yet, typos still parse.
             (
                 "//@version=6\nlibrary(\"L\")\nexport f() => 1\n",
-                false,
+                true,
                 json!("library"),
             ),
             (
@@ -736,5 +806,56 @@ mod tests {
         assert_eq!(s.mintick, 0.01);
         assert_eq!(tf, "60");
         assert!(script_context("1").is_err());
+    }
+
+    const GEO: &str = "//@version=6\nlibrary(\"Geo\")\n//@function Midpoint.\nexport mid(float a, float b) => (a + b) / 2\n";
+    const USES: &str =
+        "//@version=6\nindicator(\"Uses\")\nimport alice/Geo/1 as g\nplot(g.mid(high, low))\n";
+
+    #[test]
+    fn libraries_resolve_from_the_host_set() {
+        set_pine_libraries("{}").unwrap();
+        let r = compile_pine(USES);
+        assert_eq!(r["ok"], false);
+        assert_eq!(
+            r["diagnostics"][0]["message"],
+            "Cannot import 'alice/Geo/1': library not found"
+        );
+        assert_eq!(r["diagnostics"][0]["line"], 3);
+
+        let n = set_pine_libraries(&json!({ "alice/Geo/1": GEO }).to_string()).unwrap();
+        assert_eq!(n, 1);
+        let r = compile_pine(USES);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["kind"], "indicator");
+        assert!(r.get("library").is_none());
+
+        let r = compile_pine(GEO);
+        assert_eq!(r["kind"], "library");
+        assert_eq!(
+            r["library"],
+            json!({ "title": "Geo", "overlay": false, "dynamicRequests": true,
+                    "exports": [{ "kind": "function", "name": "mid", "signature": "mid(float a, float b)", "doc": "Midpoint." }] })
+        );
+
+        assert!(set_pine_libraries("[]").is_err());
+        assert!(set_pine_libraries(r#"{ "alice/Geo": "" }"#).is_err());
+        set_pine_libraries("{}").unwrap();
+    }
+
+    #[test]
+    fn imports_with_editor_positions() {
+        let src =
+            "//@version=6\n// ż\nindicator(\"x\")\nimport bob/Bands/12\nimport alice/Geo/1 as g\n";
+        let v = pine_imports(src);
+        assert_eq!(v[0]["path"], "bob/Bands/12");
+        assert_eq!(v[0]["alias"], "Bands");
+        assert_eq!(v[0]["version"], 12);
+        assert_eq!(v[0]["line"], 4);
+        assert_eq!(v[1]["alias"], "g");
+        assert_eq!(v[1]["owner"], "alice");
+        let from = v[1]["from"].as_u64().unwrap() as usize;
+        let utf16: Vec<u16> = src.encode_utf16().collect();
+        assert_eq!(String::from_utf16_lossy(&utf16[from..from + 6]), "import");
     }
 }
