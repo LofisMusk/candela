@@ -462,8 +462,7 @@ pub(crate) fn extend_vars(vars: &mut HashMap<&'static str, BVar>) -> Vec<&'stati
     for (name, v) in [
         ("session.regular", "regular"),
         ("session.extended", "extended"),
-        // Arguments of request.* (wave 2); defined now so scripts that use
-        // them fail on the request.* call with a clear message.
+        // Arguments of request.* and ticker.*.
         ("barmerge.gaps_on", "gaps_on"),
         ("barmerge.gaps_off", "gaps_off"),
         ("barmerge.lookahead_on", "lookahead_on"),
@@ -541,11 +540,7 @@ pub(crate) fn unsupported_var(_name: &str) -> Option<String> {
 /// A precise message for Pine v6 functions that exist but are not available
 /// in Candela (yet), or `None` when the name is simply unknown.
 pub(crate) fn unsupported(name: &str) -> Option<String> {
-    let wave2 = "arrives with Pine compatibility wave 2 (see docs/pine-coverage.md)";
     let msg = match name {
-        "request.security" | "request.security_lower_tf" => {
-            format!("'{name}' is not supported yet: other symbols and timeframes {wave2}")
-        }
         "request.financial"
         | "request.economic"
         | "request.earnings"
@@ -558,9 +553,10 @@ pub(crate) fn unsupported(name: &str) -> Option<String> {
             "'{name}' is not available: Candela has no data source for it (fundamental, \
              economic and alternative data are not provided by the market data gateway)"
         ),
-        n if n.starts_with("ticker.") => {
-            format!("'{name}' is not supported yet: tickers for request.* {wave2}")
-        }
+        "ticker.renko" | "ticker.kagi" | "ticker.linebreak" | "ticker.pointfigure" => format!(
+            "'{name}' is not supported yet: only standard and Heikin Ashi tickers can be \
+             requested (see docs/pine-coverage.md)"
+        ),
         "ta.pivot_point_levels" => format!(
             "'{name}' is not supported yet: it needs anchor-timeframe state (see docs/pine-coverage.md)"
         ),
@@ -587,7 +583,8 @@ mod tests {
 
     #[test]
     fn unsupported_messages() {
-        assert!(unsupported("request.security").is_some_and(|m| m.contains("wave 2")));
+        assert!(unsupported("request.security").is_none());
+        assert!(unsupported("ticker.renko").is_some_and(|m| m.contains("not supported yet")));
         assert!(unsupported("request.financial").is_some_and(|m| m.contains("no data source")));
         assert!(unsupported("array.new_float").is_none());
         assert!(

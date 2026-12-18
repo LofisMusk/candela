@@ -393,6 +393,16 @@ pub fn indicators(chart: &Chart) -> Value {
                 m.insert("inputsSummary".into(), json!(ind.inputs_summary()));
                 m.insert("logCount".into(), json!(ind.logs().count()));
                 m.insert(
+                    "requests".into(),
+                    Value::Array(
+                        ind.requests()
+                            .iter()
+                            .map(crate::requests::request_json)
+                            .collect(),
+                    ),
+                );
+                m.insert("loading".into(), json!(ind.loading()));
+                m.insert(
                     "error".into(),
                     ind.error()
                         .map_or(Value::Null, |e| indicator_error(ind.source(), e)),

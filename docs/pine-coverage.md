@@ -6,7 +6,7 @@ Every built-in variable, constant, function and keyword of the public Pine Scrip
 |---|---|
 | done | Implemented before M3.5. |
 | this PR | Added by the M3.5 built-in gaps work (`pine/builtins-upgrade`). |
-| wave 2 | Pine compatibility wave 2: `request.security*`, `ticker.*`, libraries (`import`/`export`), realtime rollback of `varip`/`barstate` on the live server feed. |
+| wave 2 | Pine compatibility wave 2: libraries (`import`/`export`). `request.security*` and `ticker.*` are done: [pine.md](pine.md#other-symbols-and-timeframes). Realtime semantics (rollback, `varip`, `barstate` on ticks, closes, gaps) are done: [pine.md](pine.md#realtime). |
 | follow-up | Not owned by a session yet. |
 | no data | Not possible: Candela has no data source for it (fundamentals, economic and alternative data). Variables are `na`; functions are a compile error that says so. |
 
@@ -21,7 +21,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `indicator()`, `strategy()` | done |  |
 | `study()` (v4) | this PR | upgraded to `indicator()` |
 | `library()`, `import`, `export` | wave 2 | `export` is already accepted in a `library()` declaration |
-| `var`, `varip` | done |  |
+| `var`, `varip` | done | `varip` keeps tick updates of scalars, collections, UDT fields, drawing objects and function locals: [realtime](pine.md#realtime) |
 | `if`/`else`, `switch`, `?:` | done |  |
 | `for … to … by`, `while`, `break`, `continue` | done |  |
 | `for … in` over tuples | done |  |
@@ -64,8 +64,8 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `indicator` | function | done |  |
 | `input` | function | done |  |
 | `int` | function | done |  |
-| `last_bar_index` | variable | this PR | from the chart (last loaded bar) |
-| `last_bar_time` | variable | this PR | from the chart (last loaded bar) |
+| `last_bar_index` | variable | this PR | from the chart (last loaded bar); follows the live bar |
+| `last_bar_time` | variable | this PR | from the chart (last loaded bar); follows the live bar |
 | `low` | variable | done |  |
 | `max_bars_back` | function | this PR | accepted; no effect (history is not limited per series) |
 | `minute` | function | this PR |  |
@@ -84,14 +84,14 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `plotshape` | function | done |  |
 | `second` | function | this PR |  |
 | `second` | variable | this PR |  |
-| `strategy` | function | done |  |
+| `strategy` | function | done | `calc_on_every_tick` runs on ticks with final orders; `calc_on_order_fills` is stored without effect: [realtime](pine.md#strategies-on-realtime-bars) |
 | `string` | function | done |  |
 | `time` | function | done | this PR adds `time(timeframe, session, timezone, bars_back)` |
 | `time` | variable | done | this PR adds `time(timeframe, session, timezone, bars_back)` |
 | `time_close` | function | this PR |  |
 | `time_close` | variable | this PR |  |
 | `time_tradingday` | variable | this PR |  |
-| `timenow` | variable | this PR | host clock; the bar time when the host has none |
+| `timenow` | variable | this PR | host clock, updated on every live update (alerts: the update's wall time); the bar time when the host has none |
 | `timestamp` | function | this PR |  |
 | `volume` | variable | done |  |
 | `weekofyear` | function | this PR |  |
@@ -271,7 +271,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `input.session` | function | this PR |  |
 | `input.source` | function | done |  |
 | `input.string` | function | done |  |
-| `input.symbol` | function | this PR | free text; other symbols are used by `request.security` (wave 2) |
+| `input.symbol` | function | done | free text, usable in `request.security` |
 | `input.text_area` | function | this PR | multi-line field |
 | `input.time` | function | this PR | datetime field (UTC) |
 | `input.timeframe` | function | done |  |
@@ -300,13 +300,13 @@ Anything not done is a compile error that names the missing feature, at its loca
 
 | Name | Kind | Status | Notes |
 |---|---|---|---|
-| `barstate.isconfirmed` | variable | done |  |
+| `barstate.isconfirmed` | variable | done | true on history and on a realtime bar's close: [realtime](pine.md#barstate-and-chart-values) |
 | `barstate.isfirst` | variable | done |  |
-| `barstate.ishistory` | variable | this PR |  |
-| `barstate.islast` | variable | this PR |  |
-| `barstate.islastconfirmedhistory` | variable | this PR |  |
-| `barstate.isnew` | variable | this PR |  |
-| `barstate.isrealtime` | variable | this PR | true on live ticks; realtime rollback of `varip` on the server feed is wave 2 |
+| `barstate.ishistory` | variable | this PR | never on a realtime bar, its close included |
+| `barstate.islast` | variable | this PR | also on the implicit close of an elapsed realtime bar |
+| `barstate.islastconfirmedhistory` | variable | this PR | last bar of a closed market, else the bar before the forming one |
+| `barstate.isnew` | variable | this PR | history, and the first update of a realtime bar |
+| `barstate.isrealtime` | variable | this PR | every update of a realtime bar, its close included; web chart and server alerts: [realtime](pine.md#barstate-and-chart-values) |
 
 ## `session`
 
@@ -744,8 +744,8 @@ Anything not done is a compile error that names the missing feature, at its loca
 
 | Name | Kind | Status | Notes |
 |---|---|---|---|
-| `request.security` | function | wave 2 | other symbols and timeframes |
-| `request.security_lower_tf` | function | wave 2 | other symbols and timeframes |
+| `request.security` | function | done | [pine.md](pine.md#other-symbols-and-timeframes); no dynamic or nested requests |
+| `request.security_lower_tf` | function | done | arrays of the intrabars' values |
 | `request.currency_rate` | function | no data | compile error: no data source |
 | `request.dividends` | function | no data | compile error: no data source |
 | `request.earnings` | function | no data | compile error: no data source |
@@ -755,15 +755,15 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `request.quandl` | function | no data | compile error: no data source |
 | `request.seed` | function | no data | compile error: no data source |
 | `request.splits` | function | no data | compile error: no data source |
-| `ticker.heikinashi` | function | wave 2 | tickers for `request.security` |
-| `ticker.inherit` | function | wave 2 | tickers for `request.security` |
-| `ticker.kagi` | function | wave 2 | tickers for `request.security` |
-| `ticker.linebreak` | function | wave 2 | tickers for `request.security` |
-| `ticker.modify` | function | wave 2 | tickers for `request.security` |
-| `ticker.new` | function | wave 2 | tickers for `request.security` |
-| `ticker.pointfigure` | function | wave 2 | tickers for `request.security` |
-| `ticker.renko` | function | wave 2 | tickers for `request.security` |
-| `ticker.standard` | function | wave 2 | tickers for `request.security` |
+| `ticker.heikinashi` | function | done |  |
+| `ticker.inherit` | function | done |  |
+| `ticker.kagi` | function | not yet | compile error: not supported yet |
+| `ticker.linebreak` | function | not yet | compile error: not supported yet |
+| `ticker.modify` | function | done |  |
+| `ticker.new` | function | done |  |
+| `ticker.pointfigure` | function | not yet | compile error: not supported yet |
+| `ticker.renko` | function | not yet | compile error: not supported yet |
+| `ticker.standard` | function | done |  |
 
 ## Drawing objects
 

@@ -1,9 +1,12 @@
 //! One task per active alert: subscribe, warm up, evaluate, record.
 
-use std::{sync::Weak, time::Duration};
+use std::{
+    sync::{Arc, Weak},
+    time::Duration,
+};
 
-use candela_model::{Bar, Instrument, InstrumentKind};
-use candela_pine::{HostContext, RuntimeError, SymInfo};
+use candela_model::{Bar, Instrument, InstrumentKind, Symbol};
+use candela_pine::{DataRequest, HostContext, RuntimeError, SymInfo};
 use tokio::{
     sync::{broadcast, oneshot},
     time::Instant,
@@ -13,6 +16,7 @@ use super::{
     AlertRow, Inner, Job, Notice,
     eval::{Evaluator, Fire, Gate, PineEval},
     model::{self, AlertCondition, PineTrigger, TriggerView},
+    requests::{self, Pending, SetupError},
 };
 use crate::{
     error::ApiError,
@@ -38,6 +42,9 @@ enum Outcome {
     Resubscribe,
     /// Something failed that may work later.
     Retry(String),
+    /// The script reached `request.*` series that were not loaded: start
+    /// over at once and load them too.
+    Reload,
 }
 
 /// Runs `job` until `stop` fires (dropped by [`super::Alerts::sync`]) or
@@ -48,8 +55,11 @@ pub(super) async fn run(inner: Weak<Inner>, job: Job, task: u64, mut stop: onesh
         None => return,
     };
     let mut delay = retry_min;
+    // `request.*` series found while running (not by the first-bar
+    // discovery); every new session loads them up front.
+    let mut known = Vec::new();
     loop {
-        let outcome = session(&inner, &job, &mut stop).await;
+        let outcome = session(&inner, &job, &mut stop, &mut known).await;
         let wait = match outcome {
             Outcome::Stopped => return,
             Outcome::Stop => break,
@@ -57,6 +67,7 @@ pub(super) async fn run(inner: Weak<Inner>, job: Job, task: u64, mut stop: onesh
                 delay = retry_min;
                 retry_min
             }
+            Outcome::Reload => Duration::ZERO,
             Outcome::Retry(reason) => {
                 tracing::warn!(alert = %job.id, symbol = %job.symbol, %reason, "alert retrying");
                 let wait = delay;
@@ -78,6 +89,15 @@ pub(super) async fn run(inner: Weak<Inner>, job: Job, task: u64, mut stop: onesh
 /// chart (`apps/web/src/chart/scriptContext.ts`), so a script computes the
 /// same values on the server.
 pub(crate) fn host_context(job: &Job, instrument: &Instrument) -> HostContext {
+    HostContext {
+        syminfo: syminfo(&job.symbol, instrument),
+        timeframe: job.timeframe.to_string(),
+        inputs: Default::default(),
+    }
+}
+
+/// `syminfo.*` of `symbol` (also for symbols requested with `request.*`).
+pub(crate) fn syminfo(symbol: &Symbol, instrument: &Instrument) -> SymInfo {
     let kind = match instrument.kind {
         InstrumentKind::Perpetual => "crypto".to_owned(),
         other => serde_json::to_value(other)
@@ -93,33 +113,29 @@ pub(crate) fn host_context(job: &Job, instrument: &Instrument) -> HostContext {
             .to_owned()
     };
     let defaults = SymInfo::default();
-    HostContext {
-        syminfo: SymInfo {
-            ticker: job.symbol.ticker().to_owned(),
-            prefix: if instrument.exchange.is_empty() {
-                job.symbol.provider().to_owned()
-            } else {
-                instrument.exchange.clone()
-            },
-            description: instrument.name.clone(),
-            currency: if instrument.currency.is_empty() {
-                defaults.currency
-            } else {
-                instrument.currency.clone()
-            },
-            basecurrency: instrument.base_currency.clone().unwrap_or_default(),
-            kind,
-            mintick: if instrument.tick_size > 0.0 {
-                instrument.tick_size
-            } else {
-                defaults.mintick
-            },
-            pointvalue: 1.0,
-            timezone: text("timezone"),
-            session: text("session"),
+    SymInfo {
+        ticker: symbol.ticker().to_owned(),
+        prefix: if instrument.exchange.is_empty() {
+            symbol.provider().to_owned()
+        } else {
+            instrument.exchange.clone()
         },
-        timeframe: job.timeframe.to_string(),
-        inputs: Default::default(),
+        description: instrument.name.clone(),
+        currency: if instrument.currency.is_empty() {
+            defaults.currency
+        } else {
+            instrument.currency.clone()
+        },
+        basecurrency: instrument.base_currency.clone().unwrap_or_default(),
+        kind,
+        mintick: if instrument.tick_size > 0.0 {
+            instrument.tick_size
+        } else {
+            defaults.mintick
+        },
+        pointvalue: 1.0,
+        timezone: text("timezone"),
+        session: text("session"),
     }
 }
 
@@ -189,6 +205,54 @@ async fn sleep_until_ms(at: Option<i64>) {
     }
 }
 
+/// After a runtime error: adds the `request.*` series the script reached
+/// without data to `known`; `true` if there were new ones (start over and
+/// load them).
+fn late_requests(eval: &mut Evaluator, known: &mut Vec<DataRequest>) -> bool {
+    let Some(rt) = eval.pine_runtime() else {
+        return false;
+    };
+    let missing = rt.missing_requests();
+    let before = known.len();
+    requests::merge(known, &missing);
+    known.len() > before
+}
+
+/// Handles an event of the requested series' feeds; `Some` ends the session.
+fn feed_event(event: Option<requests::Event>, pending: &mut Pending) -> Option<Outcome> {
+    match event? {
+        requests::Event::Bar(update) => {
+            pending.push(update);
+            None
+        }
+        // A requested series with a hole: warm up again, like the chart's own.
+        requests::Event::Gap | requests::Event::Closed => Some(Outcome::Resubscribe),
+    }
+}
+
+/// Notices when bar updates may have been lost.
+#[derive(Debug, Default)]
+struct GapWatch {
+    upstream_down: bool,
+}
+
+impl GapWatch {
+    /// Whether `event` means updates were lost: the receiver lagged behind
+    /// the channel, or the upstream is live again after reconnecting (trades
+    /// of the outage never reached the bar aggregator).
+    fn lost(&mut self, event: &Result<HubEvent, broadcast::error::RecvError>) -> bool {
+        match event {
+            Err(broadcast::error::RecvError::Lagged(_)) => true,
+            Ok(HubEvent::Status(StreamStatus::Reconnecting)) => {
+                self.upstream_down = true;
+                false
+            }
+            Ok(HubEvent::Status(StreamStatus::Live)) => std::mem::take(&mut self.upstream_down),
+            _ => false,
+        }
+    }
+}
+
 /// Keeps closed updates and the newest update of each bar: intermediate
 /// ticks of a bar are skipped when evaluation falls behind (bar updates are
 /// whole bars, so only the latest matters).
@@ -247,7 +311,12 @@ async fn with_eval<T: Send + 'static>(
 }
 
 /// One subscription: resolve, subscribe, warm up, then evaluate live bars.
-async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()>) -> Outcome {
+async fn session(
+    inner: &Weak<Inner>,
+    job: &Job,
+    stop: &mut oneshot::Receiver<()>,
+    known: &mut Vec<DataRequest>,
+) -> Outcome {
     let Some(alerts) = inner.upgrade() else {
         return Outcome::Stop;
     };
@@ -301,9 +370,23 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
             Err(ApiError::Unsupported(_)) => Vec::new(),
             Err(err) => return Outcome::Retry(err.to_string()),
         };
-        match with_eval(eval, move |e| e.warm(&history)).await {
-            Some((eval, Ok(()))) => eval,
-            Some((_, Err(err))) => {
+        // Other symbols and timeframes (`request.*`), before the warm-up.
+        let mut eval = eval;
+        let start = history.first().map(|b| b.time);
+        let feeds = match requests::setup(&alerts, job, &mut eval, known, start).await {
+            Ok(feeds) => feeds,
+            Err(SetupError::Pause(reason)) => {
+                alerts.pause_with_error(job, reason).await;
+                return Outcome::Stop;
+            }
+            Err(SetupError::Retry(reason)) => return Outcome::Retry(reason),
+        };
+        match with_eval(eval, move |e| e.warm(&history, now)).await {
+            Some((eval, Ok(()))) => (eval, feeds),
+            Some((mut eval, Err(err))) => {
+                if late_requests(&mut eval, known) {
+                    return Outcome::Reload;
+                }
                 alerts.pause_with_error(job, runtime_error(&err)).await;
                 return Outcome::Stop;
             }
@@ -311,24 +394,38 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
         }
     };
     drop(alerts);
+    let (eval, mut feeds) = eval;
+    let names = Arc::new(feeds.names());
+    let mut pending = Pending::default();
 
     let mut eval = Some(eval);
+    // Pine state depends on every bar: updates lost to a lag, or bars the
+    // upstream missed while it reconnected, leave a hole that the next bar
+    // cannot fill. A Pine alert then starts over and warms up from history
+    // again (a full recompute, like a chart reload: `varip` state and the
+    // realtime ticks seen so far are gone). Price conditions only need the
+    // closes they keep and catch up with the next bar.
+    let rewarm_on_gap = eval.as_ref().is_some_and(Evaluator::is_heavy);
+    let mut watch = GapWatch::default();
     loop {
         let mut batch = Vec::new();
         let mut closed_channel = false;
+        let mut gap = false;
         let mut take = |event: Result<HubEvent, broadcast::error::RecvError>,
-                        batch: &mut Vec<(Bar, bool)>| match event {
-            Ok(HubEvent::Bar {
-                timeframe,
-                bar,
-                closed,
-            }) if timeframe == job.timeframe => batch.push((bar, closed)),
-            Ok(HubEvent::Status(StreamStatus::Closed))
-            | Err(broadcast::error::RecvError::Closed) => closed_channel = true,
-            Ok(_) => {}
-            Err(broadcast::error::RecvError::Lagged(n)) => {
-                // Bar updates are whole bars: the next one catches up.
-                tracing::debug!(alert = %job.id, skipped = n, "alert lagged");
+                        batch: &mut Vec<(Bar, bool)>| {
+            if watch.lost(&event) {
+                tracing::debug!(alert = %job.id, ?event, "alert missed updates");
+                gap = true;
+            }
+            match event {
+                Ok(HubEvent::Bar {
+                    timeframe,
+                    bar,
+                    closed,
+                }) if timeframe == job.timeframe => batch.push((bar, closed)),
+                Ok(HubEvent::Status(StreamStatus::Closed))
+                | Err(broadcast::error::RecvError::Closed) => closed_channel = true,
+                _ => {}
             }
         };
         tokio::select! {
@@ -340,6 +437,17 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
                 return Outcome::Stop;
             }
             event = rx.recv() => take(event, &mut batch),
+            event = feeds.recv() => {
+                if let Some(outcome) = feed_event(event, &mut pending) {
+                    return outcome;
+                }
+            }
+        }
+        // Requested updates received so far run before the chart's.
+        while let Some(event) = feeds.try_recv() {
+            if let Some(outcome) = feed_event(Some(event), &mut pending) {
+                return outcome;
+            }
         }
         loop {
             use broadcast::error::{RecvError, TryRecvError};
@@ -352,6 +460,11 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
                 }
                 Err(TryRecvError::Empty) => break,
             }
+        }
+        if gap && rewarm_on_gap {
+            // Bars after the hole would run on state that misses bars.
+            tracing::info!(alert = %job.id, "alert missed bar updates: warming up again");
+            return Outcome::Resubscribe;
         }
         if closed_channel && batch.is_empty() {
             return Outcome::Resubscribe;
@@ -368,7 +481,13 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
         } else {
             batch
         };
-        let Some((back, (fires, error))) = with_eval(current, move |e| evaluate(e, &batch)).await
+        let updates = pending.take();
+        let names = names.clone();
+        let Some((back, (fires, error))) = with_eval(current, move |e| {
+            requests::apply(e, &names, &updates);
+            evaluate(e, &batch)
+        })
+        .await
         else {
             return Outcome::Retry("evaluation task failed".into());
         };
@@ -387,6 +506,9 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
             }
         }
         if let Some(err) = error {
+            if eval.as_mut().is_some_and(|e| late_requests(e, known)) {
+                return Outcome::Reload;
+            }
             alerts.pause_with_error(job, runtime_error(&err)).await;
             return Outcome::Stop;
         }
@@ -614,5 +736,27 @@ mod tests {
     fn timeframe_text_matches_the_web_context() {
         assert_eq!(Timeframe::Days(1).to_string(), "1D");
         assert_eq!(Timeframe::Minutes(60).to_string(), "60");
+    }
+
+    #[test]
+    fn gaps_are_lags_and_upstream_reconnects() {
+        use broadcast::error::RecvError;
+        let mut w = GapWatch::default();
+        let status = |s| Ok(HubEvent::Status(s));
+        assert!(
+            !w.lost(&status(StreamStatus::Live)),
+            "the first live is no gap"
+        );
+        assert!(w.lost(&Err(RecvError::Lagged(3))));
+        assert!(!w.lost(&status(StreamStatus::Reconnecting)));
+        assert!(!w.lost(&status(StreamStatus::Reconnecting)));
+        assert!(w.lost(&status(StreamStatus::Live)), "back after an outage");
+        assert!(!w.lost(&status(StreamStatus::Live)));
+        let bar = HubEvent::Bar {
+            timeframe: Timeframe::Minutes(1),
+            bar: bar(0, 1.0),
+            closed: true,
+        };
+        assert!(!w.lost(&Ok(bar)));
     }
 }

@@ -1,0 +1,35 @@
+//@version=6
+// compat: runs
+// Multi-timeframe RSI / trend dashboard in a table.
+indicator("MTF Dashboard", overlay = true)
+len = input.int(14, "RSI length")
+tf1 = input.timeframe("15", "TF 1")
+tf2 = input.timeframe("240", "TF 2")
+tf3 = input.timeframe("1D", "TF 3")
+
+trend() =>
+    fast = ta.ema(close, 9)
+    slow = ta.ema(close, 21)
+    [ta.rsi(close, len), fast > slow ? 1 : fast < slow ? -1 : 0]
+
+[r1, t1] = request.security(syminfo.tickerid, tf1, trend())
+[r2, t2] = request.security(syminfo.tickerid, tf2, trend())
+[r3, t3] = request.security(syminfo.tickerid, tf3, trend())
+
+var table tbl = table.new(position.top_right, 3, 4, bgcolor = color.new(color.gray, 80))
+cell(row, tf, r, t) =>
+    table.cell(tbl, 0, row, tf)
+    table.cell(tbl, 1, row, na(r) ? "-" : str.tostring(r, "#.0"))
+    table.cell(tbl, 2, row, t > 0 ? "up" : t < 0 ? "down" : "flat",
+         text_color = t > 0 ? color.green : t < 0 ? color.red : color.gray)
+
+if barstate.islast
+    table.cell(tbl, 0, 0, "TF")
+    table.cell(tbl, 1, 0, "RSI")
+    table.cell(tbl, 2, 0, "Trend")
+    cell(1, tf1, r1, t1)
+    cell(2, tf2, r2, t2)
+    cell(3, tf3, r3, t3)
+
+score = nz(t1) + nz(t2) + nz(t3)
+plot(score, "Score", display = display.data_window)

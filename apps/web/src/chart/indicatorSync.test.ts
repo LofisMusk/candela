@@ -58,6 +58,8 @@ class FakeChart implements IndicatorTarget {
       inputValues: {},
       inputsSummary: "",
       logCount: 0,
+      requests: [],
+      loading: null,
       error: null,
     }));
   }

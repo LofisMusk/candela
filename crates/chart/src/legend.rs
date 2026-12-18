@@ -44,6 +44,8 @@ pub struct LegendEntry {
     pub values: Vec<LegendValue>,
     /// Runtime error message, if the script stopped.
     pub error: Option<String>,
+    /// Status while the script waits for requested data (`Loading X (1D)…`).
+    pub status: Option<String>,
     /// Whether the indicator is visible.
     pub visible: bool,
 }
@@ -112,6 +114,7 @@ impl Chart {
                 inputs: ind.inputs_summary(),
                 values: Vec::new(),
                 error: ind.error().map(|e| e.message.clone()),
+                status: ind.loading(),
                 visible: ind.visible(),
             };
             if ind.visible() {
@@ -229,6 +232,9 @@ pub(crate) fn legend_width(e: &LegendEntry) -> f64 {
     }
     if let Some(err) = &e.error {
         w += gap + text_width(err, size);
+    }
+    if let Some(st) = &e.status {
+        w += gap + text_width(st, size);
     }
     w
 }

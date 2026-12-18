@@ -13,7 +13,7 @@ Candela implements a **Pine Script v6 compatible** interpreter from scratch (`cr
 
 Older versions: `//@version=4` and `//@version=5` scripts are upgraded to v6 automatically when they are loaded (see [v4 and v5 scripts](#v4-and-v5-scripts)). v3 and older get an error asking to convert the script to v4 or newer. A script without `//@version` is v6.
 
-Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (`request.security`, libraries, or "no data source" for fundamental and economic data), at its location in the script.
+Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (libraries, or "no data source" for fundamental and economic data), at its location in the script.
 
 ## v4 and v5 scripts
 
@@ -43,7 +43,6 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 - **More `ta.*`:** `cmo`, `max`, `min`, `mode`, `range`, `rci`, `percentile_*`, and `ta.accdist`, `iii`, `nvi`, `pvi`, `pvt`, `wad`, `wvad`.
 - **Inputs:** `input.time`, `input.price`, `input.session`, `input.symbol`, `input.text_area`.
 - **Logging:** `log.info/warning/error` (shown in the web editor's console, per bar, with the source line), `runtime.error`, `math.random`, `max_bars_back`.
-- Constants for wave 2 (`barmerge.*`, `adjustment.*`, …) exist so scripts fail on the `request.*` call with a clear message.
 
 ## Phases
 
@@ -64,7 +63,105 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 - **Done:** built-in gaps (above), v4/v5 auto-upgrade, the compatibility corpus in `crates/pine/tests/compat/`.
 - **Done:** collections and types: `array.*`, `matrix.*`, `map.*`, user-defined types (`type`), methods, enums, `str.split`, `export` inside `library()` declarations. See [Collections, types, methods and enums](#collections-types-methods-and-enums).
 - Drawing objects: their own M3.5 session.
-- Wave 2: `request.security` (multi-timeframe and other symbols), `request.security_lower_tf`, `ticker.*`, `import` of libraries (from the user's script library), real-time rollback on the server's live feed. `request.financial/economic/earnings/dividends/splits/quandl` stay a "no data source" error.
+- **Done:** `request.security`, `request.security_lower_tf` and `ticker.*`: see [Other symbols and timeframes](#other-symbols-and-timeframes).
+- Wave 2: `import` of libraries (from the user's script library), real-time rollback on the server's live feed. `request.financial/economic/earnings/dividends/splits/quandl` stay a "no data source" error.
+
+## Other symbols and timeframes
+
+`request.security(symbol, timeframe, expression, gaps, lookahead, ignore_invalid_symbol, currency, calc_bars_count)` and `request.security_lower_tf(symbol, timeframe, expression, ignore_invalid_symbol, currency, ignore_invalid_timeframe, calc_bars_count)`, following the "Other timeframes and data" page of the Pine v6 manual. Code: `crates/pine/src/request/` (`ticker.rs` ticker ids, `align.rs` which requested bar a chart bar sees, `vm.rs` contexts and the host API), type checking in `crates/pine/src/check/request.rs`. Tests: `crates/pine/tests/request.rs` (synthetic hourly, 4-hour and daily bars, exact values) and the compat corpus (`mtf_trend`, `mtf_dashboard`, `ltf_volume_delta`, `nonrepaint_htf`).
+
+### Evaluation
+
+- Each distinct (symbol, timeframe) is a **context**: a second runtime of the same script over that series' bars, with its own `ta.*` state, `var` variables, user-function state and history. The requested expression (any expression: `ta.*` calls, user functions, tuples, `var` values, collections returned as values) runs bar by bar in the context; the chart reads the value the alignment rules below pick. Plots, drawings, logs and alerts of a context are discarded.
+- In the context `timeframe.period`, `syminfo.*` (`ticker`, `tickerid`, `prefix`, `currency`, `mintick`, `timezone`, `session`, …), `bar_index`, `time`, `close` and so on are those of the requested series.
+- A request of the chart's own symbol and timeframe needs no data and returns the expression's value on the chart's bar.
+- At most **40** unique requests per script (compile error naming the limit). Nested requests (a `request.*` inside another's expression) are a compile error.
+- Symbols, timeframes and settings must be `simple` (known on the first bar): a `series` argument is a compile error ("dynamic requests are not supported yet").
+
+### Alignment (higher timeframes)
+
+For a chart bar with open time `o` and close time `c` (session-aware: daily and weekly bars close at the end of the instrument's session):
+
+| `lookahead` | chart bar | requested bar used |
+|---|---|---|
+| `barmerge.lookahead_off` (default) | historical | the last requested bar that has closed by `c` |
+| `barmerge.lookahead_off` | realtime | the requested bar that is forming at `c` (its value changes with every update: it repaints) |
+| `barmerge.lookahead_on` | any | the requested bar that opened at or before `o` (on history this looks into the future unless the expression is offset with `[1]`) |
+
+- `gaps = barmerge.gaps_off` (default) repeats the value on every chart bar; `gaps_on` returns it only on the chart bar where a new requested bar was selected, `na` on the others.
+- The non-repainting idiom `request.security(sym, tf, expr[1], lookahead = barmerge.lookahead_on)` gives the same values on history and in realtime.
+- "Realtime" is the same rule as `barstate.isrealtime` ([Realtime](#realtime)): every update of a bar at or after the first live bar, its close included. On a live feed the closing value of such a bar is therefore the developing requested value, which differs from what a reload shows (TradingView's documented repainting).
+- Ticks of a requested bar never commit its context's state (rollback, like the chart's own ticks).
+
+### Lower timeframes
+
+`request.security_lower_tf` returns an `array<T>` (one array per tuple element) with the values of every requested bar that opened in `[o, c)` of the chart bar, oldest first. On a realtime chart bar the forming requested bar is included. `request.security` with a lower timeframe returns the value of the last of those bars.
+
+### Ticker ids
+
+- `syminfo.tickerid` is `PREFIX:TICKER`; with modifiers it becomes `={"symbol":"PREFIX:TICKER",...}`. `ticker.new`, `ticker.modify`, `ticker.standard` (drops modifiers), `ticker.inherit` and `ticker.heikinashi` build these ids. A plain `"TICKER"` uses the chart's prefix.
+- `ticker.heikinashi` is computed from the requested bars on our side (the data comes from the provider as plain candles).
+- `session`, `adjustment`, `backadjustment` and `settlement_as_close` are kept in the id but do not change the data yet (the gateway has one series per symbol).
+- `ticker.renko`, `ticker.kagi`, `ticker.linebreak` and `ticker.pointfigure` are a compile error ("not supported yet").
+- `currency`: a request whose `currency` equals the requested symbol's currency (or `na`) works; any other value is a runtime error (no conversion rates yet).
+
+### Data supply (hosts)
+
+The runtime does no I/O. Hosts ask for the series a script needs and push them in:
+
+- `Runtime::requests()` lists them (`DataRequest { symbol, timeframe, lower, calc_bars_count }`); it dry-runs the script on one bar, so requests that bar does not reach (for example inside an `if` whose condition depends on prices) are found later: an update that reaches such a request without data fails with "data for X (tf) is not loaded" and `Runtime::missing_requests()` names them. Load them and run again.
+- `set_request_bars(symbol, timeframe, bars, last_forming)`, `update_request_bar(symbol, timeframe, bar, confirmed)`, `set_request_symbol_info(symbol, SymInfo)`, `set_request_error(symbol, timeframe, message)` (unknown symbol: the script stops with the message, or gets `na` with `ignore_invalid_symbol = true`). `candela_pine::request_key` normalises symbol and timeframe as the runtime does.
+- History to load: for higher timeframes the chart's span plus 500 bars of warm-up (each context computes its `ta.*` from its own first bar), for lower ones the chart's span; at most `calc_bars_count` + 1 bars when given.
+- Chart (`candela-chart`, web): an indicator waits for its series (status line "Loading X (1D)…"), runs when they are pushed and follows their live updates. Server alerts load them for the alert's owner and follow them live (`server/AGENTS.md`, "Alerts notes").
+
+### Known gaps
+
+- A request inside a local block (an `if`, a loop, a function called conditionally) runs in its context only on the context's bars where that block runs there, with the context's own values deciding the condition.
+- Dynamic requests (`series` symbols or timeframes), nested requests, currency conversion, renko/kagi/line break/point & figure, extended sessions and dividend adjustments.
+
+## Realtime
+
+How a script behaves on live data, following the "Execution model" and "Bar states" pages of the Pine v6 manual. Implemented in `Runtime::update(bar, confirmed)` (`crates/pine/src/runtime.rs`); tests in `crates/pine/tests/realtime.rs` (a reference model of the rules below compared with the runtime on every kind of update, and every runtime/library/drawing golden replayed with half of its bars arriving as ticks).
+
+### Updates
+
+- A host feeds each bar as zero or more **unconfirmed** updates (ticks: the bar so far) and one **confirmed** update (its close). History is a run of confirmed updates.
+- **Rollback.** Every unconfirmed update starts from the state of the last confirmed bar: plain and `var` variables, history (`x[1]`), `ta.*` states, collections and objects, drawing objects and plots are recomputed and nothing is committed. The confirmed update commits. So after the close, plots, objects and the strategy report equal a historical run over the same bars.
+- **`varip`** values are committed after every update, confirmed or not: scalars, collections and UDT objects held by a `varip` variable, `varip` fields of objects, `varip` variables inside user functions (per call site, like every function state) and drawing objects held by `varip` (directly, in a `varip` collection or field; an object created or moved by a tick then survives the next tick). On history, where each bar runs once, `varip` behaves like `var`.
+- Also kept across ticks: `alert()` events and the "already fired on this bar" set (see [Alerts](#alerts)) and `log.*` messages already reported. A runtime error stops the script.
+- **A bar that never gets its final update** is confirmed with its last values when the next bar arrives (the "elapsed realtime bar"). That closing execution runs (it counts for `varip`), but its output is discarded, so hosts that want closing values or `alert.freq_once_per_bar_close` events send every close explicitly.
+- **A bar that only gets its close** (a bar backfilled after a gap) runs once, as a confirmed realtime bar.
+- Bars older than the latest are an error; a host drops them.
+
+### `barstate.*` and chart values
+
+The start of **realtime** is the first bar that gets an unconfirmed update, or the bar after `Runtime::mark_realtime()` (for feeds that only send closes). Every update of that bar and of every later one is realtime, its closing update included.
+
+| Flag | History | First tick | Further ticks | Close |
+|---|---|---|---|---|
+| `isrealtime` | false | true | true | true |
+| `ishistory` | true | false | false | false |
+| `isnew` | true | true | false | false (true if the close is the bar's only update) |
+| `isconfirmed` | true | false | false | true |
+| `islast` | the dataset's last bar | true | true | true (also on the implicit close of an elapsed bar) |
+| `islastconfirmedhistory` | the dataset's last bar if it is closed (`ChartContext::last_bar_realtime = false`), else the bar before the forming one | false | false | false |
+| `isfirst` | `bar_index == 0` | | | |
+
+- `last_bar_index` / `last_bar_time`: the host's dataset (`ChartContext`), never before the bar being updated, so they follow the live bar as it advances; on the implicit close of an elapsed bar, that bar.
+- `time` and `time_close`: the bar's open and its expected close (time-based charts only, so `time_close` is known on the open bar).
+- `timenow`: the host clock (`ChartContext::now`), updated by the host on every update (the web chart passes its clock, the alerts runner the wall time of the update); without one, the bar's open time.
+
+### Strategies on realtime bars
+
+- `calc_on_every_tick = false` (default): unconfirmed updates do not run the script (their output has `na` plots and no events) and do not touch the broker; the close runs the bar once, exactly like history.
+- `calc_on_every_tick = true`: every tick runs the script on the **committed** broker: orders placed on a tick and fills are final (never rolled back), while script variables still roll back. Each update walks the price path since the previous update: from the previous close through any new high or low (the nearer first) to the new close, so an order placed on one tick fills on a later tick. The first update of a bar walks the usual open/high/low/close path from the open. Ticks add no equity point; the close does.
+- `calc_on_order_fills` is **not supported**: the setting is stored and the script runs once per update; no extra execution follows a fill (on history it would need a re-run after each fill along the intrabar path with the bar's final OHLC; on realtime, after each tick that fills). Scripts that read `strategy.position_size` right after an entry see it on the next bar (history) or the next tick (`calc_on_every_tick`).
+
+### Hosts
+
+- **Web chart** (`candela-chart`, `candela-wasm`, `apps/web`): history bars run confirmed and the last loaded bar runs unconfirmed (realtime starts there). Each WebSocket bar update is one engine call: `updateLastBar(…, closed)`, a tick runs the last bar unconfirmed (no recompute), `closed` runs its close, a newer bar confirms the previous one if its close never came. A `lagged` message, or a reconnect after the socket dropped (tab asleep, network down), reloads history and recomputes every indicator from scratch. Prepending older history also recomputes from scratch.
+- **Server alerts** (`server/src/alerts`): the warm-up runs history confirmed and the latest bar as the forming one, with `last_bar_*`, `last_bar_realtime` and `timenow` set like on a chart; then every live update is fed with its `closed` flag. When the alert falls behind, intermediate ticks of a bar are coalesced (`varip` then counts fewer ticks). When updates were lost (the alert's receiver lagged, or the upstream provider reconnected) a Pine alert warms up again from history.
+- **Recompute = reload.** A full recompute (chart reload, history paging, a lag or reconnect, a server restart) makes every bar historical again, like reloading a chart in Pine: `varip` values and anything that depended on the ticks seen so far start over from the history count, and elapsed realtime bars become history. **What survives a server restart:** the alert itself, its trigger log and its frequency state (the latest trigger's bar time and wall time, so it does not fire twice on a bar or within a minute); not the script's state, which is rebuilt by the warm-up.
 
 ## Drawing objects
 
@@ -101,7 +198,7 @@ A script declared with `strategy()` runs like an indicator and additionally driv
 
 ### Supported
 
-- **Declaration:** every `strategy()` argument of v6 is accepted. Used: `initial_capital`, `currency` (a label only, no FX conversion), `default_qty_type` / `default_qty_value`, `pyramiding`, `commission_type` / `commission_value`, `slippage`, `margin_long` / `margin_short`, `process_orders_on_close`, `close_entries_rule`, `backtest_fill_limits_assumption`, `risk_free_rate`. Stored but without effect: `calc_on_every_tick` (see realtime below), `calc_on_order_fills`, `max_bars_back`, `use_bar_magnifier`, `fill_orders_on_standard_ohlc`, display arguments. The host can override the properties before the first bar (`Runtime::set_strategy_props`, `runStrategy(..., propsJson)`), like a "Properties" tab.
+- **Declaration:** every `strategy()` argument of v6 is accepted. Used: `initial_capital`, `currency` (a label only, no FX conversion), `default_qty_type` / `default_qty_value`, `pyramiding`, `commission_type` / `commission_value`, `slippage`, `margin_long` / `margin_short`, `process_orders_on_close`, `close_entries_rule`, `backtest_fill_limits_assumption`, `risk_free_rate`. `calc_on_every_tick` (see [Realtime](#realtime)). Stored but without effect: `calc_on_order_fills` (see [Realtime](#realtime)), `max_bars_back`, `use_bar_magnifier`, `fill_orders_on_standard_ohlc`, display arguments. The host can override the properties before the first bar (`Runtime::set_strategy_props`, `runStrategy(..., propsJson)`), like a "Properties" tab.
 - **Orders:** `strategy.entry`, `strategy.order`, `strategy.exit`, `strategy.close`, `strategy.close_all`, `strategy.cancel`, `strategy.cancel_all`, with `limit`, `stop`, `oca_name` / `oca_type`, `comment*`, `alert_message` (ignored), `immediately`, `disable_alert` (ignored).
 - **Risk:** `strategy.risk.allow_entry_in`, `strategy.risk.max_position_size`.
 - **Variables:** `strategy.position_size`, `position_avg_price`, `position_entry_name`, `equity`, `netprofit(_percent)`, `openprofit(_percent)`, `grossprofit(_percent)`, `grossloss(_percent)`, `max_drawdown(_percent)`, `max_runup(_percent)`, `closedtrades`, `opentrades`, `wintrades`, `losstrades`, `eventrades`, `initial_capital`, `avg_trade(_percent)`, `avg_winning_trade(_percent)`, `avg_losing_trade(_percent)`, `max_contracts_held_all/long/short`, `margin_liquidation_price`, and the constants `strategy.long/short`, `strategy.fixed/cash/percent_of_equity`, `strategy.commission.*`, `strategy.oca.*`, `strategy.direction.*`, `currency.*`.
@@ -120,7 +217,7 @@ A script declared with `strategy()` runs like an indicator and additionally driv
 - **Costs.** `strategy.commission.percent` (of the fill value), `cash_per_contract`, `cash_per_order`. `slippage` (ticks) worsens market and stop fills, never limit fills.
 - **Margin.** Leverage is `100 / margin_long` (or `margin_short`). An order the account cannot afford is dropped. When equity falls to half of the margin used (`candela-paper`'s maintenance level), the whole position is closed at that point of the path with exit id `"Margin call"`.
 - **OCA groups.** `strategy.oca.cancel` cancels the other orders of the group when one fills; `strategy.oca.reduce` reduces them by the filled quantity; `strategy.oca.none` ignores the group.
-- **Realtime.** The forming bar is recomputed on every update without committing anything; orders and fills of the bar commit when it is confirmed, so a realtime run ends with the same report as a historical one. Pine's `calc_on_every_tick` (orders placed on intrabar ticks) is not simulated.
+- **Realtime.** By default (`calc_on_every_tick = false`) a strategy does not run on unconfirmed updates at all: it waits for the close, so a realtime run ends with the same report as a historical one. With `calc_on_every_tick = true` it runs on every tick and its orders are final; see [Realtime](#realtime).
 
 ### Differences from TradingView (known)
 
@@ -187,7 +284,7 @@ Numbers use the shortest form that reads back exactly (`100.7`, `1961`, `0.33333
 ### Not supported yet
 
 - **Strategy order-fill alerts.** `strategy.*` fills produce no alert events. `alert_message` and `disable_alert` are accepted and ignored, and the `{{strategy.order.*}}` / `{{strategy.position_size}}` placeholders stay verbatim. This needs fill events from the broker with per-order messages.
-- `alert()` and `alertcondition()` calls inside `request.security` contexts (no `request.*` yet).
+- `alert()` and `alertcondition()` calls inside a `request.security` expression: the requested context runs them, but its alerts are discarded (only the chart's own calls fire).
 
 ## Collections, types, methods and enums
 

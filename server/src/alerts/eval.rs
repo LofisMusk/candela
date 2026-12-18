@@ -281,10 +281,26 @@ impl PineEval {
 
     /// Runs history (oldest first): every bar but the last as confirmed,
     /// the last one as forming. Nothing fires.
-    pub fn warm(&mut self, bars: &[Bar]) -> Result<(), RuntimeError> {
+    ///
+    /// The script sees the dataset like on a chart: `last_bar_index` /
+    /// `last_bar_time` are the forming bar, the bar before it is
+    /// `barstate.islastconfirmedhistory`, the forming bar and every later one
+    /// are realtime bars (the first unconfirmed update starts realtime), and
+    /// `timenow` is `now`.
+    pub fn warm(&mut self, bars: &[Bar], now: i64) -> Result<(), RuntimeError> {
         let Some((last, closed)) = bars.split_last() else {
             return Ok(());
         };
+        let fresh = bars
+            .iter()
+            .filter(|b| self.order.confirmed.is_none_or(|t| b.time > t))
+            .count() as i64;
+        let mut chart = self.rt.chart_context().clone();
+        chart.last_bar_index = Some(self.rt.bar_count() + fresh - 1);
+        chart.last_bar_time = Some(last.time);
+        chart.last_bar_realtime = true;
+        chart.now = Some(now);
+        self.rt.set_chart_context(chart);
         for bar in closed {
             if self.order.confirmed.is_none_or(|t| bar.time > t) {
                 self.rt.update(bar, true)?;
@@ -309,10 +325,19 @@ impl PineEval {
         if let Step::Stale = self.order.step(bar) {
             return Ok(None);
         }
+        let mut chart = self.rt.chart_context().clone();
+        chart.now = Some(now);
+        self.rt.set_chart_context(chart);
         // A forming bar older than `bar` is confirmed by the runtime itself.
+        // `last_bar_index` follows the bar being updated by itself.
         let out = self.rt.update(bar, closed)?;
         self.order.done(bar, closed);
         Ok(Some(self.signal(bar, &out, now)))
+    }
+
+    /// The script's runtime (`request.*` data goes in here).
+    pub fn runtime_mut(&mut self) -> &mut Runtime {
+        &mut self.rt
     }
 
     fn signal(&self, bar: &Bar, out: &ScriptOutput, now: i64) -> Option<String> {
@@ -383,6 +408,14 @@ impl Evaluator {
         }
     }
 
+    /// The Pine runtime; `None` for price alerts.
+    pub fn pine_runtime(&mut self) -> Option<&mut Runtime> {
+        match &mut self.kind {
+            Kind::Pine(p) => Some(p.runtime_mut()),
+            Kind::Price { .. } => None,
+        }
+    }
+
     /// Whether updates are expensive (run them off the async threads).
     pub fn is_heavy(&self) -> bool {
         matches!(self.kind, Kind::Pine(_))
@@ -397,13 +430,15 @@ impl Evaluator {
         }
     }
 
-    pub fn warm(&mut self, bars: &[Bar]) -> Result<(), RuntimeError> {
+    /// Warms up on history (oldest first, the last bar still forming) at
+    /// wall time `now`.
+    pub fn warm(&mut self, bars: &[Bar], now: i64) -> Result<(), RuntimeError> {
         match &mut self.kind {
             Kind::Price { eval, .. } => {
                 eval.warm(bars);
                 Ok(())
             }
-            Kind::Pine(p) => p.warm(bars),
+            Kind::Pine(p) => p.warm(bars, now),
         }
     }
 
@@ -766,7 +801,7 @@ alertcondition(ta.crossover(fast, slow), \"Golden\", \"{{ticker}} fast {{plot(\\
             "",
         );
         // Warm on the first five (bar 4 still forming), then go live.
-        e.warm(&bars[..5]).unwrap();
+        e.warm(&bars[..5], 0).unwrap();
         let mut fired = Vec::new();
         for (i, b) in bars.iter().enumerate().skip(4) {
             // A tick first (provisional), then the close.
@@ -839,6 +874,73 @@ if close > 20
         // Bar close: both calls report; messages are joined.
         let f = e.update(&bar(0, 25.0), true, 61_000).unwrap().unwrap();
         assert_eq!(f.message, "tick 25\nclose 25");
+    }
+
+    /// Realtime semantics in the alerts runner: `varip` counts every tick,
+    /// `var` rolls back, the barstate flags and `timenow` follow the live
+    /// feed, and a restart (a new evaluator warmed on the same history)
+    /// starts `varip` over from the history count.
+    #[test]
+    fn pine_realtime_ticks_varip_and_barstate() {
+        let src = "//@version=6
+indicator(\"rt\")
+varip int ticks = 0
+ticks += 1
+var int bars = 0
+bars += 1
+var int lch = -1
+if barstate.islastconfirmedhistory
+    lch := bar_index
+alert(str.format(\"{0} {1} rt={2} new={3} conf={4} lch={5} last={6} now={7}\", ticks, bars,
+     barstate.isrealtime, barstate.isnew, barstate.isconfirmed, lch, barstate.islast,
+     timenow), alert.freq_all)
+";
+        let make = || pine(src, PineTrigger::AnyAlertCall, Frequency::OncePerMinute, "");
+        let history: Vec<Bar> = (0..5).map(|i| bar(i, 10.0 + i as f64)).collect();
+        let mut e = make();
+        // Bars 0..3 confirmed, bar 4 forming: 5 executions.
+        e.warm(&history, 1).unwrap();
+        let now = std::cell::Cell::new(0);
+        let step = |e: &mut Evaluator, i: i64, c: f64, closed: bool| {
+            now.set(now.get() + 60_000);
+            e.update(&bar(i, c), closed, now.get())
+                .unwrap()
+                .unwrap()
+                .message
+        };
+        assert_eq!(
+            step(&mut e, 4, 14.5, false),
+            "6 5 rt=true new=false conf=false lch=3 last=true now=60000"
+        );
+        assert_eq!(
+            step(&mut e, 4, 15.0, false),
+            "7 5 rt=true new=false conf=false lch=3 last=true now=120000"
+        );
+        assert_eq!(
+            step(&mut e, 4, 15.0, true),
+            "8 5 rt=true new=false conf=true lch=3 last=true now=180000"
+        );
+        assert_eq!(
+            step(&mut e, 5, 16.0, false),
+            "9 6 rt=true new=true conf=false lch=3 last=true now=240000"
+        );
+        // Bar 5 never gets its close: bar 6 confirms it (one more execution).
+        assert_eq!(
+            step(&mut e, 6, 17.0, true),
+            "11 7 rt=true new=true conf=true lch=3 last=true now=300000"
+        );
+
+        // After a restart the server warms up again: the live ticks are gone,
+        // `varip` counts one execution per historical bar.
+        let mut restarted = make();
+        let mut again = history.clone();
+        again.extend([bar(5, 16.0), bar(6, 17.0), bar(7, 18.0)]);
+        restarted.warm(&again, 1).unwrap();
+        now.set(300_000);
+        assert_eq!(
+            step(&mut restarted, 7, 18.5, false),
+            "9 8 rt=true new=false conf=false lch=6 last=true now=360000"
+        );
     }
 
     #[test]

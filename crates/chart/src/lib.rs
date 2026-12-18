@@ -28,6 +28,7 @@ mod pine_objects;
 mod plots;
 pub mod price_scale;
 pub mod render;
+pub mod requests;
 pub mod scene;
 pub mod theme;
 pub mod ticks;
@@ -35,7 +36,7 @@ pub mod time_scale;
 pub mod trading;
 
 pub use candela_model::Bar;
-pub use candela_pine::{Lit, SymInfo};
+pub use candela_pine::{DataRequest, Lit, SymInfo};
 pub use chart::{
     Chart, Crosshair, HISTORY_MARGIN_BARS, LastPrice, PRICE_TICK_SPACING, TIME_TICK_SPACING,
     ValueFormat, format_compact,
