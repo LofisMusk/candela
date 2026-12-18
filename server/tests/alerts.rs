@@ -655,3 +655,160 @@ async fn update_restarts_the_alert_with_the_new_condition(pool: PgPool) {
     .await;
     assert_eq!(fired[0]["message"], "Less Than 60 at 55");
 }
+
+fn pine_alert(source: &str) -> Value {
+    json!({
+        "symbol": "BINANCE:BTCUSDT",
+        "timeframe": "1",
+        "condition": { "type": "pine", "source": source, "trigger": { "type": "alert_condition", "id": 0 } },
+        "frequency": "once_per_bar",
+        "channels": [],
+    })
+}
+
+#[sqlx::test]
+async fn pine_alert_uses_requested_symbols(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, token) = app.user("alice").await;
+    let now = minute_now();
+    let b = &app.mocks.binance;
+    b.set_history("BTCUSDT", history(now, &[100.0, 101.0, 102.0]));
+    b.set_history("ETHUSDT", history(now, &[1900.0, 1950.0, 1990.0]));
+    let source = "//@version=6
+indicator(\"Other symbol\")
+eth = request.security(\"BINANCE:ETHUSDT\", \"1\", close)
+plot(eth)
+alertcondition(eth > 2000, \"ETH\", \"ETH at {{plot_0}} while {{ticker}} is {{close}}\")
+";
+    let (status, a) = create(&app, &token, pine_alert(source)).await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    let id = a["id"].as_str().unwrap().to_owned();
+    wait_streaming(&app, "BTCUSDT").await;
+    wait_streaming(&app, "ETHUSDT").await;
+
+    // The requested series closed at 1990: nothing.
+    b.minute("BTCUSDT", bar(now, 103.0));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(triggers(&app, &token, &id).await.is_empty());
+    // ETH moves first; the chart's next tick sees it (lookahead_off on a
+    // realtime bar shows the requested forming bar).
+    b.minute("ETHUSDT", bar(now, 2100.0));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(
+        triggers(&app, &token, &id).await.is_empty(),
+        "requested updates alone do not evaluate"
+    );
+    b.minute("BTCUSDT", bar(now, 104.0));
+
+    let fired = eventually("the trigger", || async {
+        let t = triggers(&app, &token, &id).await;
+        (!t.is_empty()).then_some(t)
+    })
+    .await;
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0]["bar_time"], now);
+    assert_eq!(fired[0]["message"], "ETH at 2100 while BTCUSDT is 104");
+}
+
+#[sqlx::test]
+async fn pine_alert_with_an_unknown_requested_symbol(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, token) = app.user("alice").await;
+    let now = minute_now();
+    let b = &app.mocks.binance;
+    b.set_history("BTCUSDT", history(now, &[100.0, 101.0]));
+    // With ignore_invalid_symbol the value is na and the script runs.
+    let tolerant = "//@version=6
+indicator(\"Tolerant\")
+x = request.security(\"BINANCE:MISSING\", \"1\", close, ignore_invalid_symbol = true)
+alertcondition(na(x) and close > 100, \"na\")
+";
+    let (status, a) = create(&app, &token, pine_alert(tolerant)).await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    let tolerant_id = a["id"].as_str().unwrap().to_owned();
+    // Without it the alert is paused with the reason.
+    let strict = "//@version=6
+indicator(\"Strict\")
+x = request.security(\"BINANCE:MISSING\", \"1\", close)
+alertcondition(x > 0, \"x\")
+";
+    let (status, a) = create(&app, &token, pine_alert(strict)).await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    let strict_url = format!("{ALERTS}/{}", a["id"].as_str().unwrap());
+
+    let paused = eventually("the strict alert to pause", || async {
+        let (_, a) = app.get(&strict_url, &token).await;
+        (a["state"] == "paused").then_some(a)
+    })
+    .await;
+    let error = paused["error"].as_str().unwrap();
+    assert!(error.contains("cannot load BINANCE:MISSING (1)"), "{error}");
+
+    wait_streaming(&app, "BTCUSDT").await;
+    b.minute("BTCUSDT", bar(now, 103.0));
+    let fired = eventually("the tolerant trigger", || async {
+        let t = triggers(&app, &token, &tolerant_id).await;
+        (!t.is_empty()).then_some(t)
+    })
+    .await;
+    assert_eq!(fired.len(), 1);
+}
+
+#[sqlx::test]
+async fn pine_alert_request_limit(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, token) = app.user("alice").await;
+    let calls: String = (1..=9)
+        .map(|i| format!("plot(request.security(\"BINANCE:T{i}USDT\", \"1\", close))\n"))
+        .collect();
+    let source =
+        format!("//@version=6\nindicator(\"Many\")\n{calls}alertcondition(close > 0, \"x\")\n");
+    let (status, a) = create(&app, &token, pine_alert(&source)).await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    let url = format!("{ALERTS}/{}", a["id"].as_str().unwrap());
+    let paused = eventually("the alert to pause", || async {
+        let (_, a) = app.get(&url, &token).await;
+        (a["state"] == "paused").then_some(a)
+    })
+    .await;
+    let error = paused["error"].as_str().unwrap();
+    assert!(error.contains("alerts allow at most 8"), "{error}");
+}
+
+#[sqlx::test]
+async fn pine_alert_loads_requests_found_while_running(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, token) = app.user("alice").await;
+    let now = minute_now();
+    let b = &app.mocks.binance;
+    b.set_history("BTCUSDT", history(now, &[100.0, 101.0, 102.0]));
+    b.set_history("ETHUSDT", history(now, &[1900.0, 2050.0]));
+    // The first-bar discovery never reaches the request (its prices are 1).
+    let source = "//@version=6
+indicator(\"Late\")
+eth = 0.0
+if close > 102
+    eth := request.security(\"BINANCE:ETHUSDT\", \"1\", close)
+alertcondition(eth > 2000, \"ETH\")
+";
+    let (status, a) = create(&app, &token, pine_alert(source)).await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    let id = a["id"].as_str().unwrap().to_owned();
+    wait_streaming(&app, "BTCUSDT").await;
+    assert!(!b.streams("ETHUSDT"));
+
+    // This tick reaches the request without data: the task starts over and
+    // loads the series.
+    b.minute("BTCUSDT", bar(now, 103.0));
+    wait_streaming(&app, "ETHUSDT").await;
+    let (_, a) = app.get(&format!("{ALERTS}/{id}"), &token).await;
+    assert_eq!(a["state"], "active", "{a}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    b.minute("BTCUSDT", bar(now, 104.0));
+    let fired = eventually("the trigger", || async {
+        let t = triggers(&app, &token, &id).await;
+        (!t.is_empty()).then_some(t)
+    })
+    .await;
+    assert_eq!(fired.len(), 1);
+}
