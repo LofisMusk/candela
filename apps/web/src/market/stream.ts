@@ -57,6 +57,13 @@ export type DrawingsMessage =
   | { type: "drawings_changed"; symbol: string; version: number; count: number }
   | { type: "drawings_lagged"; dropped: number };
 export type DrawingsListener = (event: DrawingsMessage) => void;
+/** Pine script notifications (docs/api-scripts.md "Real-time"). */
+export type ScriptsMessage =
+  | { type: "scripts_subscribed"; id?: number }
+  | { type: "scripts_unsubscribed"; id?: number }
+  | { type: "scripts_changed"; id: string; version: number; deleted: boolean }
+  | { type: "scripts_lagged"; dropped: number };
+export type ScriptsListener = (event: ScriptsMessage) => void;
 
 /** Alert notices (docs/api-alerts.md "Real time"). */
 export type AlertsListener = (event: AlertsMessage) => void;
@@ -98,6 +105,8 @@ export class MarketStream {
   private readonly accountListeners = new Map<string, Set<AccountListener>>();
   /** Listeners of the user's drawings notifications (one server subscription). */
   private readonly drawingsListeners = new Set<DrawingsListener>();
+  /** Listeners of the user's script notifications (one server subscription). */
+  private readonly scriptsListeners = new Set<ScriptsListener>();
   /** Listeners of the user's alert notices (one server subscription). */
   private readonly alertsListeners = new Set<AlertsListener>();
   private readonly stateSignal = createSignal<ConnectionState>("idle");
@@ -193,6 +202,26 @@ export class MarketStream {
   }
 
   /**
+   * Script notifications of the signed-in user. `scripts_subscribed` arrives
+   * after every (re)connect: compare versions then, as notices may have been
+   * missed. Returns the function that undoes exactly this subscription.
+   */
+  subscribeScripts(listener: ScriptsListener) {
+    const first = this.scriptsListeners.size === 0;
+    this.scriptsListeners.add(listener);
+    if (first && this.authed) this.send({ op: "scripts_subscribe", id: this.nextId++ });
+    this.ensureConnected();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.scriptsListeners.delete(listener);
+      if (this.scriptsListeners.size === 0 && this.authed)
+        this.send({ op: "scripts_unsubscribe", id: this.nextId++ });
+    };
+  }
+
+  /**
    * Alert notices of the signed-in user. `alerts_subscribed` arrives after every
    * (re)connect: reload the list then, as notices may have been missed. Returns
    * the function that undoes exactly this subscription.
@@ -217,6 +246,7 @@ export class MarketStream {
       this.counts.size > 0 ||
       this.accountCounts.size > 0 ||
       this.drawingsListeners.size > 0 ||
+      this.scriptsListeners.size > 0 ||
       this.alertsListeners.size > 0
     );
   }
@@ -228,6 +258,7 @@ export class MarketStream {
     this.accountCounts.clear();
     this.accountListeners.clear();
     this.drawingsListeners.clear();
+    this.scriptsListeners.clear();
     this.alertsListeners.clear();
     this.close();
     this.setState("idle");
@@ -324,10 +355,11 @@ export class MarketStream {
 
   private onMessage(data: unknown) {
     if (typeof data !== "string") return;
-    let msg: ServerMessage | AccountMessage | DrawingsMessage | AlertsMessage;
+    let msg:
+      ServerMessage | AccountMessage | DrawingsMessage | ScriptsMessage | AlertsMessage;
     try {
       msg = JSON.parse(data) as
-        ServerMessage | AccountMessage | DrawingsMessage | AlertsMessage;
+        ServerMessage | AccountMessage | DrawingsMessage | ScriptsMessage | AlertsMessage;
     } catch {
       return;
     }
@@ -337,6 +369,12 @@ export class MarketStream {
       case "drawings_changed":
       case "drawings_lagged":
         for (const l of [...this.drawingsListeners]) l(msg);
+        return;
+      case "scripts_subscribed":
+      case "scripts_unsubscribed":
+      case "scripts_changed":
+      case "scripts_lagged":
+        for (const l of [...this.scriptsListeners]) l(msg);
         return;
       case "alerts_subscribed":
       case "alerts_unsubscribed":
@@ -375,6 +413,8 @@ export class MarketStream {
             this.send({ op: "account_subscribe", id: this.nextId++, account });
           if (this.drawingsListeners.size)
             this.send({ op: "drawings_subscribe", id: this.nextId++ });
+          if (this.scriptsListeners.size)
+            this.send({ op: "scripts_subscribe", id: this.nextId++ });
           if (this.alertsListeners.size)
             this.send({ op: "alerts_subscribe", id: this.nextId++ });
           if (this.dropped) {

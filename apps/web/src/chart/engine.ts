@@ -15,6 +15,7 @@ import type {
   BuiltinIndicator,
   IndicatorState,
   PineCompileResult,
+  PineImport,
   PineLog,
   PineUpgradeResult,
   PineDrawings,
@@ -134,6 +135,8 @@ interface WasmModule {
   createChart: (canvas: HTMLCanvasElement) => Promise<CandelaChart>;
   compilePine: (source: string) => PineCompileResult;
   upgradePine: (source: string) => PineUpgradeResult;
+  setPineLibraries: (json: string) => number;
+  pineImports: (source: string) => PineImport[];
   listBuiltinIndicators: () => BuiltinIndicator[];
   builtinIndicatorSource: (id: string) => string | undefined;
   runStrategy: (
@@ -152,6 +155,13 @@ export interface PineEngine {
   compilePine(source: string): PineCompileResult;
   /** The automatic v4/v5 → v6 upgrade that compilePine applies, as source. */
   upgradePine(source: string): PineUpgradeResult;
+  /**
+   * Library sources `import` resolves to in every later compile (here and on
+   * the chart): `{ "owner/Name/version": source }`. Replaces the previous set.
+   */
+  setPineLibraries(json: string): number;
+  /** The `import` statements of a source (also one that does not compile). */
+  pineImports(source: string): PineImport[];
   listBuiltinIndicators(): BuiltinIndicator[];
   builtinIndicatorSource(id: string): string | undefined;
   /** Backtest; throws only for malformed JSON or a bar array not a multiple of 6. */
@@ -197,6 +207,8 @@ export async function loadPine(): Promise<PineEngine> {
   return {
     compilePine: (source) => mod.compilePine(source),
     upgradePine: (source) => mod.upgradePine(source),
+    setPineLibraries: (json) => mod.setPineLibraries(json),
+    pineImports: (source) => mod.pineImports(source),
     listBuiltinIndicators: () => mod.listBuiltinIndicators(),
     builtinIndicatorSource: (id) => mod.builtinIndicatorSource(id),
     runStrategy: (source, inputs, bars, ctx) =>
