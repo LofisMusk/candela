@@ -267,9 +267,12 @@ impl CandelaChart {
         self.chart.cursor_at(x, y).css().to_owned()
     }
 
-    /// Updates the latest bar (same time) or appends a newer one. Returns `false` if the bar
-    /// is older than the latest bar and was ignored.
+    /// Updates the latest bar (same time) or appends a newer one. `closed` (default
+    /// `false`) marks the bar's final update, which indicators run as the bar's
+    /// confirmed close. Returns `false` if the bar is older than the latest bar, or the
+    /// latest bar already closed, and was ignored.
     #[wasm_bindgen(js_name = updateLastBar)]
+    #[allow(clippy::too_many_arguments)]
     pub fn update_last_bar(
         &mut self,
         time: f64,
@@ -278,15 +281,19 @@ impl CandelaChart {
         low: f64,
         close: f64,
         volume: f64,
+        closed: Option<bool>,
     ) -> bool {
-        self.chart.update_last_bar(Bar {
-            time: time as i64,
-            open,
-            high,
-            low,
-            close,
-            volume,
-        })
+        self.chart.update_bar(
+            Bar {
+                time: time as i64,
+                open,
+                high,
+                low,
+                close,
+                volume,
+            },
+            closed.unwrap_or(false),
+        )
     }
 
     /// Resizes to `css_width` x `css_height` CSS pixels at `device_pixel_ratio`.

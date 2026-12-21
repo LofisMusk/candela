@@ -9,8 +9,9 @@
 //!   (Pine state only moves forward, so older history means a full rerun);
 //! - every bar except the latest runs as *confirmed* history, the latest runs as an
 //!   unconfirmed realtime bar, so [`Chart::update_last_bar`](crate::Chart::update_last_bar)
-//!   recalculates it through the runtime's non-committing path, and a newer bar first
-//!   confirms the previous one.
+//!   recalculates it through the runtime's non-committing path (no recompute per tick),
+//!   [`Chart::update_bar`](crate::Chart::update_bar) with `closed` runs its closing
+//!   update, and a newer bar first confirms the previous one if its close never came.
 //!
 //! Runtime errors stop the script at the failing bar and are kept as an
 //! [`IndicatorError`]; values computed before it stay visible. Nothing here panics on bad
@@ -498,10 +499,10 @@ fn put<T: Copy>(dst: &mut Vec<T>, i: usize, v: T, fill: T) {
 pub(crate) enum BarsChange {
     /// Everything (new series or older history prepended).
     All,
-    /// The latest bar was updated in place.
-    Last,
-    /// One bar was appended.
-    Appended,
+    /// The latest bar was updated in place; `closed`: its final update.
+    Last { closed: bool },
+    /// One bar was appended; `closed`: it is already final.
+    Appended { closed: bool },
 }
 
 /// One indicator on the chart.
@@ -805,25 +806,29 @@ impl Indicator {
     ) {
         match change {
             BarsChange::All => self.recompute(bars, host, chart, clock),
-            BarsChange::Last | BarsChange::Appended if self.runtime.is_none() => {
+            BarsChange::Last { .. } | BarsChange::Appended { .. } if self.runtime.is_none() => {
                 if self.error.is_none() {
                     self.recompute(bars, host, chart, clock);
                 }
             }
-            BarsChange::Last => {
+            BarsChange::Last { closed } => {
+                self.set_now(clock);
                 let n = bars.len();
                 if n > 0 && self.len + 1 >= n {
-                    self.step(bars, n - 1, false);
+                    self.step(bars, n - 1, closed);
                 }
             }
-            BarsChange::Appended => {
+            BarsChange::Appended { closed } => {
+                self.set_now(clock);
                 let n = bars.len();
+                // The previous bar is confirmed first, unless its close already was.
+                let confirmed = self.runtime.as_ref().map_or(0, |rt| rt.bar_count());
                 if n >= 2 && self.len + 1 >= n {
-                    if self.step(bars, n - 2, true) {
-                        self.step(bars, n - 1, false);
+                    if confirmed >= n as i64 - 1 || self.step(bars, n - 2, true) {
+                        self.step(bars, n - 1, closed);
                     }
                 } else if n == 1 {
-                    self.step(bars, 0, false);
+                    self.step(bars, 0, closed);
                 }
             }
         }
@@ -862,6 +867,8 @@ impl Indicator {
         }
         self.input_values = rt.input_values();
         self.runtime = Some(rt);
+        // History sees the time of the (re)calculation, live updates their own.
+        self.set_now(clock);
         self.drawings = Drawings::default();
         self.drawings_rev = None;
         self.error = None;
@@ -886,6 +893,16 @@ impl Indicator {
         }
         if let Some(rt) = &self.runtime {
             self.outputs = rt.plots().iter().map(OutputDesc::from_plot).collect();
+        }
+    }
+
+    /// `timenow`: the clock's time (UTC ms) for the next updates. Without a clock
+    /// scripts see the bar's time.
+    fn set_now(&mut self, clock: Option<IndicatorClock>) {
+        if let (Some(rt), Some(c)) = (self.runtime.as_mut(), clock) {
+            let mut ctx = rt.chart_context().clone();
+            ctx.now = Some(c() as i64);
+            rt.set_chart_context(ctx);
         }
     }
 
@@ -1011,7 +1028,7 @@ mod tests {
         live[49].close += 5.0;
         ind.sync(
             &live,
-            BarsChange::Last,
+            BarsChange::Last { closed: false },
             &host,
             &ChartContext::default(),
             None,
@@ -1022,7 +1039,7 @@ mod tests {
         live.push(b);
         ind.sync(
             &live,
-            BarsChange::Appended,
+            BarsChange::Appended { closed: false },
             &host,
             &ChartContext::default(),
             None,
@@ -1033,6 +1050,93 @@ mod tests {
         for (i, e) in expected.iter().enumerate().skip(45) {
             assert!((ind.data()[0].value(0, i) - e).abs() < 1e-12, "{i}");
         }
+    }
+
+    #[test]
+    fn live_feed_ticks_close_and_new_bars() {
+        // flags: isconfirmed 1, isrealtime 2, isnew 4; plus a varip tick counter and an SMA.
+        let src = "//@version=6\nindicator(\"f\")\nvarip int ticks = 0\nticks += 1\nplot((barstate.isconfirmed ? 1 : 0) + (barstate.isrealtime ? 2 : 0) + (barstate.isnew ? 4 : 0))\nplot(ticks)\nplot(ta.sma(close, 3))\n";
+        let host = HostContext::default();
+        let chart = ChartContext::default();
+        let mut ind = indicator(src);
+        let mut bars = sample_bars(10);
+        ind.sync(&bars, BarsChange::All, &host, &chart, None);
+        // History: confirmed, new; the last bar runs as the forming realtime bar.
+        assert_eq!(ind.data()[0].value(0, 8), 5.0);
+        assert_eq!(ind.data()[0].value(0, 9), 6.0);
+        let tick = |ind: &mut Indicator, bars: &[Bar], closed: bool| {
+            ind.sync(bars, BarsChange::Last { closed }, &host, &chart, None);
+        };
+        bars[9].close += 1.0;
+        tick(&mut ind, &bars, false);
+        assert_eq!(ind.data()[0].value(0, 9), 2.0, "a further tick: not new");
+        tick(&mut ind, &bars, true);
+        assert_eq!(
+            ind.data()[0].value(0, 9),
+            3.0,
+            "the close is confirmed, realtime"
+        );
+        assert_eq!(
+            ind.data()[1].value(0, 9),
+            12.0,
+            "10 bars + 2 updates of the last"
+        );
+        // A new bar after an explicit close is not confirmed twice.
+        let mut b = bars[9];
+        b.time += 3_600_000;
+        b.close = 90.0;
+        bars.push(b);
+        ind.sync(
+            &bars,
+            BarsChange::Appended { closed: false },
+            &host,
+            &chart,
+            None,
+        );
+        assert!(ind.error().is_none(), "{:?}", ind.error());
+        assert_eq!(ind.data()[0].value(0, 10), 6.0);
+        assert_eq!(ind.data()[1].value(0, 10), 13.0);
+        // A bar whose close never came is confirmed by the next one.
+        let mut c = b;
+        c.time += 3_600_000;
+        c.close = 80.0;
+        bars.push(c);
+        ind.sync(
+            &bars,
+            BarsChange::Appended { closed: true },
+            &host,
+            &chart,
+            None,
+        );
+        assert_eq!(ind.data()[0].value(0, 10), 3.0, "implicitly confirmed");
+        assert_eq!(
+            ind.data()[0].value(0, 11),
+            7.0,
+            "closed on its first update"
+        );
+        let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
+        let sma = candela_ta::sma(&closes, 3);
+        for (i, want) in sma.iter().enumerate().skip(2) {
+            assert!((ind.data()[2].value(0, i) - want).abs() < 1e-12, "{i}");
+        }
+    }
+
+    #[test]
+    fn timenow_follows_the_clock() {
+        fn clock() -> f64 {
+            1_800_000_000_123.0
+        }
+        let src = "//@version=6\nindicator(\"n\")\nplot(timenow)\n";
+        let host = HostContext::default();
+        let chart = ChartContext::default();
+        let mut ind = indicator(src);
+        let bars = sample_bars(5);
+        ind.sync(&bars, BarsChange::All, &host, &chart, Some(clock));
+        assert_eq!(ind.data()[0].value(0, 0), 1_800_000_000_123.0);
+        assert_eq!(ind.data()[0].value(0, 4), 1_800_000_000_123.0);
+        let mut plain = indicator(src);
+        plain.sync(&bars, BarsChange::All, &host, &chart, None);
+        assert_eq!(plain.data()[0].value(0, 4), bars[4].time as f64);
     }
 
     #[test]
@@ -1048,7 +1152,13 @@ mod tests {
         let logs: Vec<_> = ind.logs().map(|l| l.message.clone()).collect();
         assert_eq!(logs, ["last 19"]);
         // a new bar: the previous one is confirmed, the live one logs again
-        ind.sync(&sample_bars(21), BarsChange::Appended, &host, &chart, None);
+        ind.sync(
+            &sample_bars(21),
+            BarsChange::Appended { closed: false },
+            &host,
+            &chart,
+            None,
+        );
         assert_eq!(ind.data()[0].value(0, 20), 0.0);
         let logs: Vec<_> = ind.logs().map(|l| l.message.clone()).collect();
         assert_eq!(logs, ["last 20"]);
@@ -1073,7 +1183,7 @@ mod tests {
         // further updates are ignored, not panics
         ind.sync(
             &sample_bars(21),
-            BarsChange::Appended,
+            BarsChange::Appended { closed: false },
             &HostContext::default(),
             &ChartContext::default(),
             None,

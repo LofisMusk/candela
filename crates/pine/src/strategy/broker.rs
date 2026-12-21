@@ -280,6 +280,19 @@ pub(crate) struct Broker {
     max_long: Decimal,
     max_short: Decimal,
     curve: CurveStats,
+    /// The bar being walked: where its path stopped (the last update's
+    /// close) and its extremes so far. Realtime ticks (`calc_on_every_tick`)
+    /// walk only the path since the previous tick.
+    live: Option<LiveBar>,
+}
+
+/// Progress of the bar's path across realtime ticks.
+#[derive(Clone, Copy, Debug)]
+struct LiveBar {
+    time: i64,
+    last: f64,
+    high: f64,
+    low: f64,
 }
 
 impl Broker {
@@ -355,6 +368,7 @@ impl Broker {
             max_short: Decimal::ZERO,
             curve,
             props,
+            live: None,
         }
     }
 
@@ -867,9 +881,14 @@ impl Broker {
     // ----- the walk -------------------------------------------------------
 
     fn walk(&mut self, path: [f64; 4]) -> Res<()> {
-        let mut cur = path[0];
-        self.visit(cur, false)?;
-        for &next in &path[1..] {
+        self.visit(path[0], false)?;
+        self.walk_on(path[0], &path[1..])
+    }
+
+    /// Continues a walk at `start` (already visited) through `rest`.
+    fn walk_on(&mut self, start: f64, rest: &[f64]) -> Res<()> {
+        let mut cur = start;
+        for &next in rest {
             for _ in 0..MAX_STEPS {
                 let Some(level) = self.next_level(cur, next)? else {
                     break;
@@ -1160,7 +1179,12 @@ impl Broker {
 
     // ----- per bar --------------------------------------------------------
 
-    /// Fills orders placed on earlier bars along this bar's path.
+    /// Fills orders along this bar's path. The first update of a bar walks
+    /// it from the open (orders placed on earlier bars); a later update of
+    /// the same bar (a realtime tick with `calc_on_every_tick`, or the close
+    /// after such ticks) walks on from the previous update's close through
+    /// any new high or low to the new close, so orders placed on a tick fill
+    /// from the next tick on.
     pub(crate) fn begin_bar(&mut self, bar: &Bar, index: i64) -> Res<()> {
         self.init_engine(bar.time)?;
         self.bar = *bar;
@@ -1173,7 +1197,27 @@ impl Broker {
             return Err("strategy: prices must be positive".to_owned());
         }
         let path = intrabar_path(o, h, l, c).map(f);
-        self.walk(path)
+        let (h, l, c) = (f(h), f(l), f(c));
+        let live = self.live.filter(|v| v.time == bar.time);
+        self.live = Some(LiveBar {
+            time: bar.time,
+            last: c,
+            high: live.map_or(h, |v| v.high.max(h)),
+            low: live.map_or(l, |v| v.low.min(l)),
+        });
+        let Some(v) = live else {
+            return self.walk(path);
+        };
+        let mut rest = Vec::with_capacity(3);
+        match (h > v.high, l < v.low) {
+            (true, true) if h - v.last <= v.last - l => rest.extend([h, l]),
+            (true, true) => rest.extend([l, h]),
+            (true, false) => rest.push(h),
+            (false, true) => rest.push(l),
+            (false, false) => {}
+        }
+        rest.push(c);
+        self.walk_on(v.last, &rest)
     }
 
     /// Tries orders at the close (`process_orders_on_close`), drops exits
@@ -1183,6 +1227,7 @@ impl Broker {
         if self.props.process_orders_on_close {
             self.visit(close, false)?;
         }
+        self.live = None;
         self.prune_exits();
         self.mark(close)?;
         let equity = self.equity();

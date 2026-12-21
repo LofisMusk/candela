@@ -144,7 +144,7 @@ Alerts (semantics in [docs/pine.md](../docs/pine.md#alerts)): `runPineAlerts` ru
 
 Scripts see the chart through `ChartContext`: `last_bar_index`/`last_bar_time` are the last loaded bar (a new bar updates them), `chart.bg_color`/`chart.fg_color` follow the theme (a theme change recomputes indicators whose colours differ), `chart.left/right_visible_bar_time` are taken at the last full recalculation, `timenow` is the chart clock. The chart keeps the last 1000 confirmed `log.*` messages per indicator plus those of the latest tick; a recalculation clears them.
 
-Indicators recompute on `setBars`, `updateLastBar` (the last bar runs unconfirmed, so ticks never commit state; a newer bar confirms it), `prependBars` and `setScriptContext`. The chart draws status lines, panes and axis labels itself; the host only needs the dialog, the editor and the settings form.
+Indicators recompute on `setBars`, `prependBars` and `setScriptContext`. `updateLastBar(time, open, high, low, close, volume, closed?)` does not recompute: a tick runs the last bar unconfirmed (nothing commits), `closed: true` runs its confirmed close (later updates of that bar are ignored, `false` returned), and a newer bar confirms the previous one if its close never came. Pass the WebSocket's `closed` flag; reload history after lost updates. Semantics: [docs/pine.md](../docs/pine.md#realtime). The chart draws status lines, panes and axis labels itself; the host only needs the dialog, the editor and the settings form.
 
 ```ts
 import init, { createChart, compilePine, listBuiltinIndicators, builtinIndicatorSource } from "./wasm-pkg/candela_wasm.js";
