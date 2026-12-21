@@ -141,6 +141,22 @@ pub struct Chart {
     history: HistoryState,
     /// Data pushed for the indicators' `request.*` calls.
     requests: RequestStore,
+    /// Price scale state last returned by [`Chart::take_price_scale_change`].
+    scale_reported: Option<PriceScaleState>,
+}
+
+/// Mode, inversion and auto-scale of the chart's price scales, as a host shows them (the
+/// `%` / `log` / `auto` buttons). See [`Chart::price_scale_state`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PriceScaleState {
+    /// Mode of the main pane's scale.
+    pub mode: PriceScaleMode,
+    /// Whether the main pane's scale is upside down.
+    pub inverted: bool,
+    /// Whether the main pane's range follows the visible bars.
+    pub auto_scale: bool,
+    /// Auto-scale of every pane, main pane first (`pane_auto_scale[0] == auto_scale`).
+    pub pane_auto_scale: Vec<bool>,
 }
 
 impl Chart {
@@ -180,6 +196,7 @@ impl Chart {
             indicator_clock: None,
             history: HistoryState::default(),
             requests: RequestStore::new(),
+            scale_reported: None,
         };
         chart.relayout();
         chart
@@ -199,7 +216,7 @@ impl Chart {
         self.history = HistoryState::default();
         self.time.set_bar_count(self.bars.len());
         self.time.scroll_to_latest();
-        self.price.set_auto_scale(true);
+        self.auto_scale_all();
         self.sync_indicators(BarsChange::All);
         self.relayout();
     }
@@ -942,15 +959,15 @@ impl Chart {
         self.relayout();
     }
 
-    /// Pans by `dx`, `dy` pixels (vertical only when auto-scale is off).
+    /// Pans by `dx`, `dy` pixels. A vertical move turns the main pane's auto-scale off.
     pub fn pan(&mut self, dx: f64, dy: f64) {
         self.time.pan(dx);
         self.price.pan(dy);
         self.relayout();
     }
 
-    /// Pans the time scale by `dx` and pane `pane`'s price scale by `dy` (vertical only
-    /// when that pane's auto-scale is off).
+    /// Pans the time scale by `dx` and pane `pane`'s price scale by `dy` (a vertical move
+    /// turns that pane's auto-scale off).
     pub fn pan_pane(&mut self, pane: usize, dx: f64, dy: f64) {
         self.time.pan(dx);
         if let Some(scale) = self.pane_price_scale_mut(pane) {
@@ -959,15 +976,15 @@ impl Chart {
         self.relayout();
     }
 
-    /// Fits all bars into the pane.
+    /// Fits all bars into the pane, auto-scale on in every pane.
     pub fn fit(&mut self) {
         self.time.fit();
-        self.price.set_auto_scale(true);
+        self.auto_scale_all();
         self.relayout();
     }
 
-    /// Shows the bars from `from` (UTC ms) up to the latest one, auto-scale on (range
-    /// buttons such as "1M" or "YTD"). Falls back to [`Chart::fit`] when `from` is before
+    /// Shows the bars from `from` (UTC ms) up to the latest one, auto-scale on in every
+    /// pane (range buttons such as "1M" or "YTD"). Falls back to [`Chart::fit`] when `from` is before
     /// the first loaded bar.
     pub fn show_since(&mut self, from: TimestampMs) {
         let first = self.bars.partition_point(|b| b.time < from);
@@ -976,15 +993,48 @@ impl Chart {
             return;
         }
         self.time.fit_last(self.bars.len() - first);
-        self.price.set_auto_scale(true);
+        self.auto_scale_all();
         self.relayout();
     }
 
-    /// Default spacing, latest bar in view, auto-scale on (`Alt+R`).
+    /// Default spacing, latest bar in view, auto-scale on in every pane (`Alt+R`).
     pub fn reset_view(&mut self) {
         self.time.reset();
-        self.price.set_auto_scale(true);
+        self.auto_scale_all();
         self.relayout();
+    }
+
+    fn auto_scale_all(&mut self) {
+        self.price.set_auto_scale(true);
+        for p in &mut self.sub_panes {
+            p.price.set_auto_scale(true);
+        }
+    }
+
+    /// Mode, inversion and auto-scale of the price scales.
+    pub fn price_scale_state(&self) -> PriceScaleState {
+        PriceScaleState {
+            mode: self.price.mode(),
+            inverted: self.price.inverted(),
+            auto_scale: self.price.auto_scale(),
+            pane_auto_scale: std::iter::once(self.price.auto_scale())
+                .chain(self.sub_panes.iter().map(|p| p.price.auto_scale()))
+                .collect(),
+        }
+    }
+
+    /// The price scale state if it changed since the last call (the first call always
+    /// returns it). Changes from any source count: user gestures (a vertical drag turns
+    /// auto-scale off, a double click on the price axis turns it on), shortcuts and host
+    /// calls. Hosts poll this once per frame to keep their `%` / `log` / `auto` buttons in
+    /// step with the chart.
+    pub fn take_price_scale_change(&mut self) -> Option<PriceScaleState> {
+        let now = self.price_scale_state();
+        if self.scale_reported.as_ref() == Some(&now) {
+            return None;
+        }
+        self.scale_reported = Some(now.clone());
+        Some(now)
     }
 
     /// Scrolls the latest bar back into its default position.
@@ -1568,6 +1618,91 @@ pub(crate) mod tests {
         assert!(c.set_indicator_visible(id, false));
         assert!(!c.indicator(id).unwrap().visible());
         assert!(!c.set_indicator_visible(IndicatorId(999), true));
+    }
+
+    #[test]
+    fn indicator_pane_drag_turns_its_auto_scale_off() {
+        let mut c = chart(300);
+        c.add_indicator(RSI, BTreeMap::new()).unwrap();
+        let p1 = c.layout().panes[1].rect;
+        let y = p1.y + p1.h / 2.0;
+        let at = |y: f64| PointerEvent {
+            x: 200.0,
+            y,
+            ..Default::default()
+        };
+        c.pointer_down(at(y));
+        c.pointer_move(at(y + 30.0));
+        c.pointer_up(at(y + 30.0));
+        assert!(!c.pane_price_scale(1).unwrap().auto_scale());
+        assert!(c.price_scale().auto_scale(), "the main pane is untouched");
+        let state = c.price_scale_state();
+        assert_eq!(state.pane_auto_scale, vec![true, false]);
+        // Alt+R and the range buttons restore every pane
+        c.pan(0.0, 50.0);
+        assert!(!c.price_scale().auto_scale());
+        c.apply(Action::ResetView);
+        assert_eq!(c.price_scale_state().pane_auto_scale, vec![true, true]);
+        c.scale_pane_price(1, 2.0);
+        c.show_since(c.bars()[150].time);
+        assert_eq!(c.price_scale_state().pane_auto_scale, vec![true, true]);
+        c.scale_pane_price(1, 2.0);
+        c.fit();
+        assert_eq!(c.price_scale_state().pane_auto_scale, vec![true, true]);
+    }
+
+    #[test]
+    fn price_scale_changes_are_reported_once() {
+        let mut c = chart(300);
+        let first = c.take_price_scale_change().unwrap();
+        assert_eq!(
+            first,
+            PriceScaleState {
+                mode: PriceScaleMode::Normal,
+                inverted: false,
+                auto_scale: true,
+                pane_auto_scale: vec![true],
+            }
+        );
+        assert_eq!(c.take_price_scale_change(), None);
+        c.pan(30.0, 0.0); // horizontal only: nothing to report
+        assert_eq!(c.take_price_scale_change(), None);
+        c.pan(0.0, 30.0);
+        assert!(!c.take_price_scale_change().unwrap().auto_scale);
+        c.apply(Action::ToggleLog);
+        c.apply(Action::ToggleInvert);
+        let s = c.take_price_scale_change().unwrap();
+        assert_eq!(s.mode, PriceScaleMode::Logarithmic);
+        assert!(s.inverted);
+        c.set_auto_scale(true);
+        c.set_auto_scale(false);
+        assert_eq!(c.take_price_scale_change(), None, "net change only");
+        c.add_indicator(RSI, BTreeMap::new()).unwrap();
+        assert_eq!(
+            c.take_price_scale_change().unwrap().pane_auto_scale,
+            vec![false, true]
+        );
+    }
+
+    #[test]
+    fn mode_switches_keep_a_manual_range() {
+        let mut c = chart(300);
+        c.scale_price(1.5);
+        let range = c.price_scale().price_range();
+        c.apply(Action::TogglePercent);
+        let (lo, hi) = c.price_scale().price_range();
+        assert!((lo - range.0).abs() < 1e-6 && (hi - range.1).abs() < 1e-6);
+        c.apply(Action::ToggleLog);
+        assert_eq!(c.price_scale().mode(), PriceScaleMode::Logarithmic);
+        let (lo, hi) = c.price_scale().price_range();
+        assert!((lo - range.0).abs() < 1e-6 && (hi - range.1).abs() < 1e-6);
+        assert!(!c.price_scale().auto_scale());
+        // with auto-scale on, a mode switch refits the visible bars
+        c.set_auto_scale(true);
+        let auto_log = c.price_scale().price_range();
+        c.set_price_scale_mode(PriceScaleMode::Normal);
+        c.set_price_scale_mode(PriceScaleMode::Logarithmic);
+        assert_eq!(c.price_scale().price_range(), auto_log);
     }
 
     #[test]
