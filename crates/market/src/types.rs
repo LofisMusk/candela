@@ -1,6 +1,6 @@
 //! Request, response and capability types of the provider contract.
 
-use candela_model::{Bar, Quote, Symbol, Tick, Timeframe, TimestampMs};
+use candela_model::{Bar, Instrument, Quote, Symbol, Tick, Timeframe, TimestampMs};
 use serde::{Deserialize, Serialize};
 
 /// How fresh a provider's real-time data is.
@@ -40,6 +40,36 @@ pub struct Capabilities {
     pub quotes: bool,
     /// History depth limits, if any (smallest `up_to` first).
     pub history_limits: Vec<HistoryLimit>,
+}
+
+impl Capabilities {
+    /// The earliest instant from which the provider has bars of `target` for
+    /// `instrument`, or `None` when its history of that timeframe is not
+    /// limited by age (daily bars, providers without `history_limits`).
+    ///
+    /// The limit is the one of the native timeframe the target is built from
+    /// ([`crate::source_timeframe`]): a 3-minute chart on Yahoo is built from
+    /// 1-minute bars, so it is as deep as those. Mirrors the providers' own
+    /// clamp, `now - (max_age_days - 1)` days.
+    pub fn history_start(
+        &self,
+        target: Timeframe,
+        instrument: &Instrument,
+        now: TimestampMs,
+    ) -> Option<TimestampMs> {
+        if self.history_limits.is_empty() || !target.is_intraday() {
+            return None;
+        }
+        let source = crate::source_timeframe(target, &self.native_timeframes, instrument, now)
+            .unwrap_or(target);
+        let limit = self
+            .history_limits
+            .iter()
+            .filter(|l| l.up_to.nominal_ms() >= source.nominal_ms())
+            .min_by_key(|l| l.up_to.nominal_ms())?;
+        let days = i64::from(limit.max_age_days.max(1)) - 1;
+        Some(now - days * 86_400_000)
+    }
 }
 
 /// A history query.

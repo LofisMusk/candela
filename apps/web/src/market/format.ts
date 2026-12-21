@@ -67,6 +67,58 @@ export function splitSymbol(symbol: string): { provider: string; ticker: string 
     : { provider: symbol.slice(0, i), ticker: symbol.slice(i + 1) };
 }
 
+/** Data providers that prefix symbols, with their display names. */
+const PROVIDER_NAMES: Record<string, string> = {
+  BINANCE: "Binance",
+  ALPACA: "Alpaca",
+  YAHOO: "Yahoo",
+  DATABENTO: "Databento",
+  COINBASE: "Coinbase",
+};
+
+/**
+ * The data provider a symbol names, for display: `YAHOO:NQ=F` → `Yahoo`.
+ * Undefined for exchange symbols (`CME:NQ1!`, `NASDAQ:AAPL`), which the
+ * server merges from several providers (docs/data-providers.md).
+ */
+export function symbolSource(symbol: string): string | undefined {
+  return PROVIDER_NAMES[splitSymbol(symbol).provider];
+}
+
+/**
+ * Where a symbol trades, for display: the prefix of an exchange symbol
+ * (`CME:NQ1!` → `CME`), else the instrument's exchange (`NASDAQ` for
+ * `YAHOO:AAPL`), else the provider's name.
+ */
+export function symbolExchange(symbol: string, exchange?: string): string {
+  const { provider } = splitSymbol(symbol);
+  if (!(provider in PROVIDER_NAMES)) return provider;
+  return exchange || symbolSource(symbol) || provider;
+}
+
+/**
+ * The exchange and, for provider symbols, the provider, for one line of
+ * text: `["NASDAQ", "Yahoo"]`, `["CME"]`; the provider is left out when it
+ * is the exchange (`BINANCE:BTCUSDT` → `["BINANCE"]`).
+ */
+export function symbolVenue(symbol: string, exchange?: string): string[] {
+  const shown = symbolExchange(symbol, exchange);
+  const source = symbolSource(symbol);
+  return source && source.toLowerCase() !== shown.toLowerCase()
+    ? [shown, source]
+    : [shown];
+}
+
+/**
+ * Index of the first provider symbol in search results that start with
+ * exchange symbols (the server lists those first); -1 when the list has no
+ * exchange symbols or no provider symbols, so no divider is needed.
+ */
+export function providerSectionStart(symbols: readonly string[]): number {
+  const i = symbols.findIndex((s) => symbolSource(s) !== undefined);
+  return i > 0 ? i : -1;
+}
+
 /** Decimals needed to show prices at `tickSize` (0.01 → 2, 0.00001 → 5, 0.25 → 2). */
 export function decimalsForTick(tickSize: number | undefined): number {
   if (!tickSize || !Number.isFinite(tickSize) || tickSize <= 0) return 2;

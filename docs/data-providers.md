@@ -20,6 +20,16 @@ Candidates for later: Finnhub, Twelve Data, Tiingo, Polygon/Massive free tiers, 
 - **US stocks real-time:** IEX-only prices via Alpaca. Accurate enough for charting, but not the full consolidated market.
 - **History:** better than expected: daily bars go back decades (Yahoo), intraday stocks to 2016 (Alpaca), crypto to listing (Binance).
 
+## Exchange symbols (one symbol per market)
+
+Users pick **markets**, not providers: `CME:NQ1!` is the Nasdaq-100 E-mini front month whichever provider serves it. Decided by the owner (Dec 2026): futures and US stocks get exchange symbols; the provider symbols stay available and are listed after them in search.
+
+- **Names.** Futures: `<EXCHANGE>:<ROOT><n>!`, the n-th continuous contract (calendar roll): `CME:NQ1!` front month, `CME:NQ2!` the next, `COMEX:GC1!`, `NYMEX:CL1!`, `CBOT:ZN1!`. The prefix must be the product's exchange (`CME:GC1!` is unknown: gold is COMEX); roots and exchanges come from the Databento catalog. US stocks and ETFs: `NASDAQ:AAPL`, `NYSE:BRK.B`, `ARCA:SPY`, `AMEX:…`, `BATS:…` (Nasdaq-style share classes). Any of these prefixes names the same stock; search uses the listing exchange. Code: `candela_market::exchange`.
+- **Recent bars and live data** come from the provider with the freshest free data: Yahoo for front-month futures (`NQ=F`, delayed); for stocks the user's own Alpaca keys when stored, else Yahoo. That provider's stream also carries the live updates, labelled with the exchange symbol.
+- **Older bars** come from [Databento](#databento-server-wide-history), where the recent provider's history of the requested timeframe ends: Yahoo keeps 1m bars for about 30 days, ≤ 30m and 90m for 60, 60m for 730 (`Capabilities::history_start`). The switch happens a day inside that window, at the open of the bar containing that instant, so no bar is built from two sources. Daily and longer bars have no age limit on Yahoo or Alpaca and never switch. A server without a Databento key serves exchange symbols from the free provider alone (as deep as it goes).
+- **Second and later months** (`NQ2!`) have no Yahoo series: they come from Databento alone (history only, no live updates) and are refused (`422 unsupported`) and not offered in search without a Databento key.
+- **Metadata** (`GET /symbols/resolve`): futures take the catalog's (real tick size, Chicago time, Globex or grains hours, name "E-mini Nasdaq-100 Futures"); stocks the serving provider's, renamed to the exchange symbol and exchange.
+
 ## Databento (server-wide history)
 
 [Databento](https://databento.com) sells exchange-grade history by the byte. Candela uses it for **history only**, for CME futures and US stocks/ETFs, so that everyone on the server gets real minute bars where Yahoo has only weeks of intraday data. Crypto stays on Binance/Coinbase. Decided by the owner (Dec 2026).
@@ -34,7 +44,7 @@ Candidates for later: Finnhub, Twelve Data, Tiingo, Polygon/Massive free tiers, 
 
 Symbols: `DATABENTO:ES.c.0` (front month, calendar roll), `DATABENTO:ES.v.0` (volume roll), `DATABENTO:ES.n.0` (open-interest roll), `DATABENTO:ESZ6` (an outright, one-digit year), `DATABENTO:AAPL`, `DATABENTO:BRK.B`. The futures catalog (ES, MES, NQ, MNQ, RTY, M2K, YM, MYM, CL, MCL, NG, RB, HO, GC, MGC, SI, HG, PL, the Treasury futures, grains, the FX majors, BTC, MBT, ETH) lives in `crates/market/src/databento/catalog.rs` with tick sizes and hours.
 
-**Search and routing order.** `GET /symbols` asks Binance, Alpaca (with keys), Yahoo, then Databento (when configured), with exact ticker matches first across all of them. Databento adds the continuous front contracts (`ES.c.0`, `ES.v.0`) for a matching root or name, an outright for a contract code (`ESZ6`), and a US equity ticker after `symbology.resolve` confirms it (free, cached a day). Existing symbols are not re-routed: `ALPACA:AAPL` and `YAHOO:ES=F` work as before; Databento data is only used for `DATABENTO:` symbols.
+**Search and routing order.** `GET /symbols` lists [exchange symbols](#exchange-symbols-one-symbol-per-market) first: futures matching the query (`NQ1!`, a root or a name) plus one per market behind the providers' hits (Yahoo `NQ=F`, Databento `NQ.c.0`, Yahoo or Alpaca US stocks on a known exchange), exact matches first. Then come the providers' own symbols: Binance, Alpaca (with keys), Yahoo, then Databento (when configured), exact ticker matches first. Databento adds the continuous front contracts (`ES.c.0`, `ES.v.0`) for a matching root or name, an outright for a contract code (`ESZ6`), and a US equity ticker after `symbology.resolve` confirms it (free, cached a day). Provider symbols are not re-routed: `ALPACA:AAPL`, `YAHOO:ES=F` and `DATABENTO:ES.c.0` each use only their own provider (plus the Yahoo companion for Databento's recent bars).
 
 ## Provider contract (summary; full spec in `crates/market/AGENTS.md`)
 

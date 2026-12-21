@@ -1216,9 +1216,12 @@ export interface paths {
      * Find symbols across the providers available to the caller.
      * @description Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,
      *     plus Databento's catalog (CME futures, US equities) when the server has a
-     *     Databento key. Exact ticker matches come first, then providers in this
-     *     order: Binance, Alpaca, Yahoo, Databento. Providers that fail or time out
-     *     are skipped.
+     *     Databento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one
+     *     per market, merged from those providers), then each provider's own
+     *     symbols. Within both groups exact ticker matches come first, then
+     *     providers in this order: Binance, Alpaca, Yahoo, Databento. Providers that
+     *     fail or time out are skipped. With `provider`, only that provider's own
+     *     symbols.
      */
     get: operations["search_symbols"];
     put?: never;
@@ -2850,7 +2853,10 @@ export interface components {
     };
     /** @description A symbol's metadata and where its data comes from. */
     SymbolInfo: {
-      /** @description Metadata from `source` (its `symbol` is the source symbol). */
+      /**
+       * @description Metadata from `source` (its `symbol` is the source symbol), except for
+       *     exchange symbols (`CME:NQ1!`): their own name, exchange and symbol.
+       */
       instrument: components["schemas"]["Instrument"];
       /** @description Freshness of real-time data from `source`. */
       realtime: components["schemas"]["Realtime"];

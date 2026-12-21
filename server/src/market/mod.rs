@@ -7,6 +7,11 @@
 //! Yahoo's `X` instead (best-effort fallback); responses name the `source`.
 //! Cached bars are keyed by the source symbol, so users who fall back to Yahoo
 //! never read Alpaca data fetched with someone else's key.
+//!
+//! Exchange symbols (`CME:NQ1!`, `NASDAQ:AAPL`, see
+//! [`candela_market::exchange`]) merge providers: the recent bars and live
+//! updates come from Yahoo (or the user's Alpaca keys for stocks), and where
+//! that provider's history ends, Databento takes over ([`Merge`]).
 
 pub mod cache;
 pub mod credentials;
@@ -27,7 +32,12 @@ use axum::{
     Router,
     routing::{get, put},
 };
-use candela_market::{HistoryRequest, Provider, databento::Ticker, resample_session};
+use candela_market::{
+    HistoryRequest, Provider,
+    databento::Ticker,
+    exchange::{self, ExchangeSymbol},
+    resample_session,
+};
 use candela_model::{Bar, BarAligner, Instrument, Symbol, Timeframe, TimestampMs};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -79,6 +89,18 @@ pub struct Resolved {
     /// Set for `DATABENTO:` symbols: history is bought from Databento and
     /// cached; `provider` only relays real-time data.
     pub databento: Option<Arc<Route>>,
+    /// Set for exchange symbols: `source`/`provider` serve the recent part.
+    pub merged: Option<Arc<Merge>>,
+}
+
+/// How an exchange symbol is put together.
+pub struct Merge {
+    /// The requested symbol.
+    pub symbol: ExchangeSymbol,
+    /// Databento, for bars older than the recent provider keeps; `None` when
+    /// the server has no Databento key (or the symbol is Databento-only:
+    /// then the [`Resolved`] itself is the Databento route).
+    pub older: Option<Resolved>,
 }
 
 type KeyedCache = HashMap<(Uuid, &'static str), Option<Arc<dyn Provider>>>;
@@ -178,6 +200,7 @@ impl Gateway {
                     provider: self.shared(id)?,
                     owner: Owner::Shared,
                     databento: None,
+                    merged: None,
                 })
             }
             ALPACA => match self.keyed_provider(db, user, ALPACA).await? {
@@ -186,6 +209,7 @@ impl Gateway {
                     provider,
                     owner: Owner::User(user),
                     databento: None,
+                    merged: None,
                 }),
                 None => {
                     let ticker = providers::alpaca_to_yahoo(symbol.ticker());
@@ -195,10 +219,12 @@ impl Gateway {
                         provider: self.shared(YAHOO)?,
                         owner: Owner::Shared,
                         databento: None,
+                        merged: None,
                     })
                 }
             },
             DATABENTO => self.resolve_databento(user, symbol).await,
+            p if exchange::is_exchange(p) => self.resolve_exchange(db, user, symbol).await,
             COINBASE => Err(ApiError::Validation(vec![FieldError {
                 field: "symbol",
                 message: "the Coinbase provider is not available yet".into(),
@@ -206,7 +232,8 @@ impl Gateway {
             other => Err(ApiError::Validation(vec![FieldError {
                 field: "symbol",
                 message: format!(
-                    "unknown provider `{other}` (expected BINANCE, ALPACA, YAHOO or DATABENTO)"
+                    "unknown prefix `{other}` (expected an exchange such as CME or NASDAQ, \
+                     or a provider: BINANCE, ALPACA, YAHOO, DATABENTO)"
                 ),
             }])),
         }
@@ -222,12 +249,17 @@ impl Gateway {
             )
         })?;
         let ticker = Ticker::parse(symbol.ticker())?;
-        let now = now_ms();
         if let Some(t) = ticker.equity()
-            && !svc.equity_exists(t, now).await?
+            && !svc.equity_exists(t, now_ms()).await?
         {
             return Err(ApiError::UnknownSymbol);
         }
+        self.databento_route(&svc, user, ticker)
+    }
+
+    /// The Databento route of a (checked) ticker.
+    fn databento_route(&self, svc: &Databento, user: Uuid, ticker: Ticker) -> ApiResult<Resolved> {
+        let now = now_ms();
         let instrument = ticker.instrument();
         let companion = match ticker.yahoo_ticker(databento::year(now)) {
             Some(y) => Some(Resolved {
@@ -235,6 +267,7 @@ impl Gateway {
                 provider: self.shared(YAHOO)?,
                 owner: Owner::Shared,
                 databento: None,
+                merged: None,
             }),
             None => None,
         };
@@ -256,6 +289,84 @@ impl Gateway {
                 companion,
                 user,
             })),
+            merged: None,
+        })
+    }
+
+    /// An exchange symbol: the recent provider (Yahoo for futures; for stocks
+    /// the user's Alpaca keys, else Yahoo) with Databento behind it. Second
+    /// and later futures months have no Yahoo series and come from Databento
+    /// alone.
+    async fn resolve_exchange(
+        &self,
+        db: &PgPool,
+        user: Uuid,
+        symbol: &Symbol,
+    ) -> ApiResult<Resolved> {
+        let ex = ExchangeSymbol::parse(symbol)?;
+        let older = match &self.databento {
+            Some(svc) => Some(self.databento_route(svc, user, ex.databento())?),
+            None => None,
+        };
+        let yahoo = |ticker: &str| -> ApiResult<Resolved> {
+            Ok(Resolved {
+                source: Symbol::new(YAHOO, ticker).map_err(|_| unknown_symbol_field())?,
+                provider: self.shared(YAHOO)?,
+                owner: Owner::Shared,
+                databento: None,
+                merged: None,
+            })
+        };
+        let recent = match (&ex, ex.alpaca_ticker()) {
+            (ExchangeSymbol::Stock { .. }, Some(ticker)) => {
+                match self.keyed_provider(db, user, ALPACA).await? {
+                    Some(provider) => Some(Resolved {
+                        source: Symbol::new(ALPACA, ticker).map_err(|_| unknown_symbol_field())?,
+                        provider,
+                        owner: Owner::User(user),
+                        databento: None,
+                        merged: None,
+                    }),
+                    None => ex.yahoo_ticker().map(|t| yahoo(&t)).transpose()?,
+                }
+            }
+            _ => ex.yahoo_ticker().map(|t| yahoo(&t)).transpose()?,
+        };
+        match (recent, older) {
+            (Some(mut recent), older) => {
+                recent.merged = Some(Arc::new(Merge { symbol: ex, older }));
+                Ok(recent)
+            }
+            (None, Some(mut only)) => {
+                only.merged = Some(Arc::new(Merge {
+                    symbol: ex,
+                    older: None,
+                }));
+                Ok(only)
+            }
+            (None, None) => Err(ApiError::Unsupported(format!(
+                "{symbol} needs Databento history, which this server does not have \
+                 (CANDELA_DATABENTO_API_KEY)"
+            ))),
+        }
+    }
+
+    /// Metadata of a resolved symbol as clients see it: the provider's,
+    /// renamed for exchange symbols (futures take the catalog's, which has
+    /// the real tick size).
+    pub async fn instrument(&self, resolved: &Resolved) -> ApiResult<Instrument> {
+        if let Some(merge) = &resolved.merged
+            && let Some(instrument) = merge.symbol.future_instrument()
+        {
+            return Ok(instrument);
+        }
+        let instrument = resolved
+            .provider
+            .instrument(resolved.source.ticker())
+            .await?;
+        Ok(match &resolved.merged {
+            Some(merge) => merge.symbol.adopt(instrument),
+            None => instrument,
         })
     }
 
@@ -271,15 +382,80 @@ impl Gateway {
         span: Span,
         now: TimestampMs,
     ) -> ApiResult<Vec<Bar>> {
-        match &resolved.databento {
-            Some(route) => {
+        match (&resolved.databento, &resolved.merged) {
+            (Some(route), _) => {
                 self.databento_history(db, route, timeframe, span, now)
                     .await
             }
-            None => {
+            (None, Some(merge)) => {
+                self.merged_history(db, resolved, merge, timeframe, span, now)
+                    .await
+            }
+            (None, None) => {
                 self.provider_history(db, resolved, timeframe, span, now)
                     .await
             }
+        }
+    }
+
+    /// `history` of an exchange symbol: the recent provider from the seam
+    /// on (where its history of `timeframe` is sure to exist, [`seam`]),
+    /// Databento before it. Without Databento, or for timeframes the recent
+    /// provider keeps without an age limit (daily and longer), only the
+    /// recent provider.
+    async fn merged_history(
+        &self,
+        db: &PgPool,
+        resolved: &Resolved,
+        merge: &Merge,
+        timeframe: Timeframe,
+        span: Span,
+        now: TimestampMs,
+    ) -> ApiResult<Vec<Bar>> {
+        let instrument = merge.symbol.databento().instrument();
+        let start = resolved
+            .provider
+            .capabilities()
+            .history_start(timeframe, &instrument, now);
+        let (Some(older), Some(start)) = (&merge.older, start) else {
+            return self
+                .provider_history(db, resolved, timeframe, span, now)
+                .await;
+        };
+        let seam = seam(timeframe, &instrument, start);
+        let mut out = Vec::new();
+        if span.from < seam
+            && let Some(route) = &older.databento
+            && self.older_exists(route, now).await?
+        {
+            out = self
+                .databento_history(
+                    db,
+                    route,
+                    timeframe,
+                    Span::new(span.from, span.to.min(seam)),
+                    now,
+                )
+                .await?;
+        }
+        if span.to > seam {
+            let recent = Span::new(span.from.max(seam), span.to);
+            out.extend(
+                self.provider_history(db, resolved, timeframe, recent, now)
+                    .await?,
+            );
+        }
+        Ok(out)
+    }
+
+    /// Whether Databento has the market behind an exchange symbol: futures
+    /// come from the catalog; stocks are checked with (free, cached)
+    /// symbology, so an unknown one simply has no older bars.
+    async fn older_exists(&self, route: &Route, now: TimestampMs) -> ApiResult<bool> {
+        match (route.ticker.equity(), &self.databento) {
+            (Some(t), Some(svc)) => Ok(svc.equity_exists(t, now).await?),
+            (Some(_), None) => Ok(false),
+            (None, _) => Ok(true),
         }
     }
 
@@ -527,6 +703,17 @@ impl Gateway {
             }
         }
     }
+}
+
+/// Where an exchange symbol switches from Databento to the recent provider:
+/// a day after `start` (the provider's history may begin a little later than
+/// it promises), moved back to the open of the bar containing it, so no bar
+/// is built from two sources.
+fn seam(timeframe: Timeframe, instrument: &Instrument, start: TimestampMs) -> TimestampMs {
+    let t = start + DAY;
+    BarAligner::for_instrument(timeframe, instrument)
+        .bar_time(t)
+        .unwrap_or(t)
 }
 
 fn unknown_symbol_field() -> ApiError {

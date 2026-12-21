@@ -20,7 +20,8 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use candela_market::{
-    Capabilities, EventStream, HistoryRequest, Provider, Realtime, StreamEvent, StreamRequest,
+    Capabilities, EventStream, HistoryLimit, HistoryRequest, Provider, Realtime, StreamEvent,
+    StreamRequest,
 };
 use candela_model::{Bar, Instrument, InstrumentKind, Session, Symbol, Tick, Timeframe, Timezone};
 use candela_server::{
@@ -52,6 +53,10 @@ pub struct MockProvider {
     streams: Mutex<Vec<(StreamRequest, Sender)>>,
     /// History per ticker (any timeframe); empty by default.
     history: Mutex<HashMap<String, Vec<Bar>>>,
+    /// Declared history depth (`Capabilities::history_limits`).
+    limits: Mutex<Vec<HistoryLimit>>,
+    /// What `search` returns, whatever the query.
+    hits: Mutex<Vec<Instrument>>,
 }
 
 impl MockProvider {
@@ -60,6 +65,8 @@ impl MockProvider {
             id,
             streams: Mutex::default(),
             history: Mutex::default(),
+            limits: Mutex::default(),
+            hits: Mutex::default(),
         })
     }
 
@@ -75,6 +82,16 @@ impl MockProvider {
     /// History served for `ticker` (oldest first), whatever the timeframe.
     pub fn set_history(&self, ticker: &str, bars: Vec<Bar>) {
         self.history.lock().unwrap().insert(ticker.to_owned(), bars);
+    }
+
+    /// Declares a history depth limit, as Yahoo does for intraday bars.
+    pub fn set_history_limits(&self, limits: Vec<HistoryLimit>) {
+        *self.limits.lock().unwrap() = limits;
+    }
+
+    /// Search results returned for every query.
+    pub fn set_search(&self, hits: Vec<Instrument>) {
+        *self.hits.lock().unwrap() = hits;
     }
 
     /// Sends a 1-minute bar (forming until a newer minute arrives) on every
@@ -131,12 +148,12 @@ impl Provider for MockProvider {
             needs_key: false,
             realtime: Realtime::Live,
             quotes: false,
-            history_limits: Vec::new(),
+            history_limits: self.limits.lock().unwrap().clone(),
         }
     }
 
     async fn search(&self, _query: &str) -> candela_market::Result<Vec<Instrument>> {
-        Ok(Vec::new())
+        Ok(self.hits.lock().unwrap().clone())
     }
 
     async fn instrument(&self, ticker: &str) -> candela_market::Result<Instrument> {

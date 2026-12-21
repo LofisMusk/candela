@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web";
 import { isApiError } from "../api";
 import type { Instrument } from "../api/types";
 import { searchSymbols } from "../market/api";
-import { splitSymbol } from "../market/format";
+import { providerSectionStart, splitSymbol, symbolSource } from "../market/format";
 import { addToWatchlist, watchlist } from "../state/workspace";
 import Icon from "./Icon";
 import "./symbol-search.css";
@@ -67,6 +67,10 @@ export default function SymbolSearch(props: SymbolSearchProps) {
     }),
   );
 
+  // Exchange symbols (CME:NQ1!) come first; a divider sets the providers' own
+  // symbols apart.
+  const providersFrom = () => providerSectionStart(results().map((r) => r.symbol));
+
   const pick = (i: number) => {
     const r = results()[i];
     if (r) props.onPick(r.symbol);
@@ -122,7 +126,7 @@ export default function SymbolSearch(props: SymbolSearchProps) {
               value={query()}
               onInput={(e) => setQuery(e.currentTarget.value.toUpperCase())}
               onKeyDown={onKey}
-              placeholder="Symbol, name or PROVIDER:TICKER"
+              placeholder="Symbol or name, e.g. NQ1! or AAPL"
               autocomplete="off"
               autocapitalize="characters"
               spellcheck={false}
@@ -146,38 +150,53 @@ export default function SymbolSearch(props: SymbolSearchProps) {
             <For each={results()}>
               {(r, i) => {
                 const { ticker } = splitSymbol(r.symbol);
+                const source = symbolSource(r.symbol);
                 const inList = () => watchlist().includes(r.symbol);
                 return (
-                  <li
-                    class="ss-row"
-                    classList={{ active: i() === active() }}
-                    role="option"
-                    aria-selected={i() === active()}
-                    onPointerMove={() => setActive(i())}
-                    onClick={() => pick(i())}
-                  >
-                    <span class="ss-badge">{ticker.slice(0, 1)}</span>
-                    <span class="ss-ticker">{ticker}</span>
-                    <span class="ss-name">{r.name}</span>
-                    <span class="ss-meta">
-                      {r.kind} · {r.exchange}
-                    </span>
-                    <button
-                      type="button"
-                      class="ss-icon-btn ss-add"
-                      disabled={inList()}
-                      aria-label={
-                        inList() ? "In watchlist" : `Add ${ticker} to watchlist`
-                      }
-                      title={inList() ? "In watchlist" : "Add to watchlist"}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        addToWatchlist(r.symbol);
-                      }}
+                  <>
+                    <Show when={i() === providersFrom()}>
+                      <li class="ss-section" role="presentation">
+                        By data source
+                      </li>
+                    </Show>
+                    <li
+                      class="ss-row"
+                      classList={{ active: i() === active() }}
+                      role="option"
+                      aria-selected={i() === active()}
+                      onPointerMove={() => setActive(i())}
+                      onClick={() => pick(i())}
                     >
-                      <Icon name={inList() ? "list" : "plus"} />
-                    </button>
-                  </li>
+                      <span class="ss-badge">{ticker.slice(0, 1)}</span>
+                      <span class="ss-ticker">
+                        {ticker}
+                        <Show when={source}>
+                          <span class="ss-source" title={`${source} data only`}>
+                            {source}
+                          </span>
+                        </Show>
+                      </span>
+                      <span class="ss-name">{r.name}</span>
+                      <span class="ss-meta">
+                        {r.kind} · {r.exchange}
+                      </span>
+                      <button
+                        type="button"
+                        class="ss-icon-btn ss-add"
+                        disabled={inList()}
+                        aria-label={
+                          inList() ? "In watchlist" : `Add ${ticker} to watchlist`
+                        }
+                        title={inList() ? "In watchlist" : "Add to watchlist"}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addToWatchlist(r.symbol);
+                        }}
+                      >
+                        <Icon name={inList() ? "list" : "plus"} />
+                      </button>
+                    </li>
+                  </>
                 );
               }}
             </For>
@@ -192,7 +211,8 @@ export default function SymbolSearch(props: SymbolSearchProps) {
           </Show>
           <Show when={query().trim() === ""}>
             <p class="ss-empty">
-              Type a ticker or a name. Binance and Yahoo need no API keys.
+              Type a ticker or a name. Futures are continuous contracts: NQ1! is the front
+              month, NQ2! the next.
             </p>
           </Show>
         </div>

@@ -57,6 +57,7 @@ server/migrations/ NNNN_description.sql (forward-only)
 - Done (Pine scripts and libraries): `migrations/0011_scripts.sql` (`pine_scripts`, `pine_libraries`, `pine_library_versions` with an update-refusing trigger, `alerts.libraries`); `/api/v1/scripts…` and `/api/v1/libraries…`, WebSocket `scripts_subscribe` → `scripts_changed`; Pine alerts store resolved library sources. See "Scripts notes". Client contract: [docs/api-scripts.md](../docs/api-scripts.md).
 - Done (pending sign-ups): `migrations/0010_pending_signups.sql` (email unique only among verified accounts); each sign-up is its own pending account, verifying one deletes the others. See "Pending sign-up notes". Client contract: [docs/api-auth.md](../docs/api-auth.md#pending-sign-ups).
 - Done (Databento history): `migrations/0012_databento.sql` (`databento_requests`: one row per billable request, micro-dollars); `market::databento` (gap planning, budget, single-flight, the `Relay` provider for live data); `DATABENTO:` symbols in `resolve`, `/bars`, `/symbols`; `GET /api/v1/admin/databento` (month-to-date spend, `CANDELA_ADMINS` only); new error codes `databento_budget_exceeded` (402) and `forbidden` (403). See "Databento notes". Client contract: [docs/api-market.md](../docs/api-market.md#databento).
+- Done (exchange symbols): `CME:NQ1!`, `NASDAQ:AAPL` in `resolve`, `/bars`, `/symbols` and the WebSocket. See "Exchange symbol notes". Client contract: [docs/api-market.md](../docs/api-market.md#exchange-symbols).
 - Not yet: an admin role beyond `CANDELA_ADMINS`, Coinbase adapter, verifying keys with the provider on save, single-flight for concurrent identical history fetches of the free providers, cache eviction (`bars_cache` grows with use), metrics.
 
 ## Web app notes
@@ -93,6 +94,14 @@ server/migrations/ NNNN_description.sql (forward-only)
 - **Lookback cap** (`lookback_cap`): one request serves at most 14 days (≤ 5m), 62 days (≤ 30m), 400 days (other intraday), 2 years (daily) or 4 years (weekly, monthly) before its `to`; older bars come with the next page. `last_bars` estimates the window from the session length (`calendar_ms_per_bar`) and widens at most once, to the cap.
 - Equity tickers are checked with `symbology.resolve` (free, cached a day) before resolving or appearing in search; futures come from the static catalog.
 - Tests: `market::databento` unit tests (plan, caps, rounding), `tests/databento.rs` (wiremock Databento: exact daily bars from bought minutes, request bodies, spend rows, cache hit with zero HTTP calls, budget refusal and admin usage, failed purchases not counted, ten concurrent requests buying once, empty days and pre-dataset ranges, companion tail, search/resolve, server without a key).
+
+## Exchange symbol notes
+
+- `Gateway::resolve_exchange` returns a normal `Resolved` for the recent provider (Yahoo `NQ=F`; for stocks the user's Alpaca instance, else Yahoo) with `merged: Some(Merge { symbol, older })`, where `older` is the Databento route (`None` without a key). Everything that only needs live data (WebSocket, paper feeds, alerts) therefore works unchanged: hub channels are per provider symbol and `forward` relabels events with the requested symbol. Second months have no recent provider: the `Resolved` is the Databento route itself, with `merged` set for the metadata.
+- `merged_history`: seam = `history_start` of the recent provider's capabilities + 1 day, moved to the open of the bar containing it (`seam`). `[from, seam)` from `databento_history` (stocks only after `equity_exists`), `[seam, to)` from `provider_history`. Daily and longer (no `history_start`) and servers without Databento use the recent provider alone. The Databento purchase is rounded to whole UTC days, so it may end up to a day after the seam; those bars are cached but not served for this symbol.
+- `Gateway::instrument` is what `resolve` returns: the catalog's for futures, else the provider's renamed (`ExchangeSymbol::adopt`). `ws.rs` keeps using the provider's own instrument for the hub.
+- Search (`handlers::exchange_hits`): futures from `search_futures(query)` plus one exchange symbol per provider hit (`of_instrument`), deduplicated, exact matches first, second months only with Databento; not with `provider=`.
+- Tests: `tests/exchange_symbols.rs` (seam with wiremock Databento and a mock Yahoo with a 30-day depth, no Databento call inside Yahoo's window or for daily bars, second months, resolve and errors, the no-Databento fallback, search order); `MockProvider::set_history_limits` / `set_search`.
 
 ## Paper trading notes
 

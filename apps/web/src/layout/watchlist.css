@@ -83,6 +83,16 @@
   font-size: 13px;
 }
 
+.wl-tag {
+  margin-left: 4px;
+  font-size: 10px;
+  color: var(--c-text-secondary);
+  border: 1px solid var(--c-border);
+  border-radius: 3px;
+  padding: 0 3px;
+  vertical-align: 1px;
+}
+
 .wl-delayed {
   margin-left: 4px;
   font-size: 10px;
