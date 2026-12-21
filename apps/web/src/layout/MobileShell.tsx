@@ -16,6 +16,8 @@ import { signOut } from "../auth/signOut";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import DrawingSheet from "../drawings/DrawingSheet";
+import { PriceScaleSheet } from "../chart/PriceScaleMenu";
+import { priceScale } from "../chart/priceScale";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
 import { activeTool, pickTool, textEditId } from "../drawings/store";
@@ -83,6 +85,7 @@ export default function MobileShell() {
   const [journal, setJournal] = createSignal(false);
   const [tester, setTester] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
+  const [scaleSheet, setScaleSheet] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
 
@@ -150,6 +153,21 @@ export default function MobileShell() {
           </Show>
           <main class="ms-chart">
             <ChartView onIndicatorTap={(uid) => setIndicatorMenu(uid)} />
+            <Show when={priceScale.ready()}>
+              <button
+                type="button"
+                class="ps-corner"
+                aria-label="Price scale settings"
+                onClick={() => setScaleSheet(true)}
+              >
+                <Show when={priceScale.state().mode !== "normal"}>
+                  <span class="on">
+                    {priceScale.state().mode === "log" ? "log" : "%"}
+                  </span>
+                </Show>
+                <span classList={{ on: priceScale.state().autoScale }}>auto</span>
+              </button>
+            </Show>
             <Show when={activeTool()}>
               {(t) => (
                 <div class="ms-tool-chip" role="status">
@@ -305,6 +323,9 @@ export default function MobileShell() {
             onClose={() => setSettingsFor(undefined)}
           />
         )}
+      </Show>
+      <Show when={scaleSheet()}>
+        <PriceScaleSheet onClose={() => setScaleSheet(false)} />
       </Show>
       <Show when={drawSheet()}>
         <DrawingSheet onClose={() => setDrawSheet(false)} />
