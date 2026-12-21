@@ -8,6 +8,9 @@
 
 mod coll;
 mod modules;
+mod request;
+
+pub(crate) use request::MAX_REQUESTS;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -124,6 +127,10 @@ pub(crate) struct Checker<'a> {
     declared: bool,
     /// First use of a `strategy.*` function or variable.
     strategy_used: Option<Span>,
+    /// `request.*` calls checked so far (limit: `request::MAX_REQUESTS`).
+    req_count: u32,
+    /// Inside the expression argument of a `request.*` call.
+    req_depth: u32,
 }
 
 /// Checks a parsed script and lowers it to a [`Program`].
@@ -159,6 +166,8 @@ pub(crate) fn check<'a>(
         inputs: Vec::new(),
         declared: false,
         strategy_used: None,
+        req_count: 0,
+        req_depth: 0,
     };
     let mut stmts = c.load_modules(script, libs);
     collect_reassigned(&script.stmts, &mut c.reassigned);
@@ -1496,6 +1505,9 @@ impl<'a> Checker<'a> {
             self.err(callee.span, "This expression cannot be called".to_owned());
             return None;
         };
+        if name == "request.security" || name == "request.security_lower_tf" {
+            return self.request_call(&name, args, span);
+        }
         if !type_args.is_empty() || ops::is_collection_fn(&name) {
             let lowered = self.lower_args(args)?;
             return self.coll_call(&name, type_args, lowered, span);

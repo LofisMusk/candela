@@ -27,6 +27,21 @@ pub fn run_pine_alerts(
     context_json: &str,
     now_ms: Option<f64>,
 ) -> Result<Value, String> {
+    run_pine_alerts_with(src, inputs_json, bars, context_json, now_ms, "")
+}
+
+/// [`run_pine_alerts`] with data for the script's `request.*` calls (`requestDataJson`,
+/// see [`crate::requests::RequestData`]; `""` = none). A run that fails because requested
+/// data is missing lists it in `missingRequests`.
+pub fn run_pine_alerts_with(
+    src: &str,
+    inputs_json: &str,
+    bars: &[Bar],
+    context_json: &str,
+    now_ms: Option<f64>,
+    request_data_json: &str,
+) -> Result<Value, String> {
+    let request_data = crate::requests::RequestData::parse(request_data_json)?;
     let program = match crate::api::compile(src) {
         Ok(p) => p,
         Err(diags) => {
@@ -53,6 +68,7 @@ pub fn run_pine_alerts(
         }
     }
     let mut rt = Runtime::new(program, host, Limits::default());
+    request_data.apply(&mut rt);
     let mut conditions = Vec::new();
     let mut events = Vec::new();
     for bar in bars {
@@ -69,7 +85,9 @@ pub fn run_pine_alerts(
                 if let Value::Object(m) = &mut d {
                     m.insert("barIndex".into(), json!(e.bar_index));
                 }
-                return Ok(json!({ "ok": false, "diagnostics": [d] }));
+                let mut v = json!({ "ok": false, "diagnostics": [d] });
+                crate::requests::add_missing(&mut v, &rt);
+                return Ok(v);
             }
         };
         if out.alert_conditions.iter().any(|&c| c) {
@@ -168,10 +186,18 @@ mod web {
         flat_bars: &[f64],
         script_context_json: &str,
         now_ms: Option<f64>,
+        request_data_json: Option<String>,
     ) -> Result<JsValue, JsError> {
         let bars = bars_from_flat(flat_bars).map_err(|e| JsError::new(&e))?;
-        let v = super::run_pine_alerts(source, inputs_json, &bars, script_context_json, now_ms)
-            .map_err(|e| JsError::new(&e))?;
+        let v = super::run_pine_alerts_with(
+            source,
+            inputs_json,
+            &bars,
+            script_context_json,
+            now_ms,
+            request_data_json.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| JsError::new(&e))?;
         js_sys::JSON::parse(&v.to_string()).map_err(|_| JsError::new("result is not valid JSON"))
     }
 

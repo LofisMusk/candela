@@ -1,9 +1,12 @@
 //! One task per active alert: subscribe, warm up, evaluate, record.
 
-use std::{sync::Weak, time::Duration};
+use std::{
+    sync::{Arc, Weak},
+    time::Duration,
+};
 
-use candela_model::{Bar, Instrument, InstrumentKind};
-use candela_pine::{HostContext, RuntimeError, SymInfo};
+use candela_model::{Bar, Instrument, InstrumentKind, Symbol};
+use candela_pine::{DataRequest, HostContext, RuntimeError, SymInfo};
 use tokio::{
     sync::{broadcast, oneshot},
     time::Instant,
@@ -13,6 +16,7 @@ use super::{
     AlertRow, Inner, Job, Notice,
     eval::{Evaluator, Fire, Gate, PineEval},
     model::{self, AlertCondition, PineTrigger, TriggerView},
+    requests::{self, Pending, SetupError},
 };
 use crate::{
     error::ApiError,
@@ -38,6 +42,9 @@ enum Outcome {
     Resubscribe,
     /// Something failed that may work later.
     Retry(String),
+    /// The script reached `request.*` series that were not loaded: start
+    /// over at once and load them too.
+    Reload,
 }
 
 /// Runs `job` until `stop` fires (dropped by [`super::Alerts::sync`]) or
@@ -48,8 +55,11 @@ pub(super) async fn run(inner: Weak<Inner>, job: Job, task: u64, mut stop: onesh
         None => return,
     };
     let mut delay = retry_min;
+    // `request.*` series found while running (not by the first-bar
+    // discovery); every new session loads them up front.
+    let mut known = Vec::new();
     loop {
-        let outcome = session(&inner, &job, &mut stop).await;
+        let outcome = session(&inner, &job, &mut stop, &mut known).await;
         let wait = match outcome {
             Outcome::Stopped => return,
             Outcome::Stop => break,
@@ -57,6 +67,7 @@ pub(super) async fn run(inner: Weak<Inner>, job: Job, task: u64, mut stop: onesh
                 delay = retry_min;
                 retry_min
             }
+            Outcome::Reload => Duration::ZERO,
             Outcome::Retry(reason) => {
                 tracing::warn!(alert = %job.id, symbol = %job.symbol, %reason, "alert retrying");
                 let wait = delay;
@@ -78,6 +89,15 @@ pub(super) async fn run(inner: Weak<Inner>, job: Job, task: u64, mut stop: onesh
 /// chart (`apps/web/src/chart/scriptContext.ts`), so a script computes the
 /// same values on the server.
 pub(crate) fn host_context(job: &Job, instrument: &Instrument) -> HostContext {
+    HostContext {
+        syminfo: syminfo(&job.symbol, instrument),
+        timeframe: job.timeframe.to_string(),
+        inputs: Default::default(),
+    }
+}
+
+/// `syminfo.*` of `symbol` (also for symbols requested with `request.*`).
+pub(crate) fn syminfo(symbol: &Symbol, instrument: &Instrument) -> SymInfo {
     let kind = match instrument.kind {
         InstrumentKind::Perpetual => "crypto".to_owned(),
         other => serde_json::to_value(other)
@@ -93,33 +113,29 @@ pub(crate) fn host_context(job: &Job, instrument: &Instrument) -> HostContext {
             .to_owned()
     };
     let defaults = SymInfo::default();
-    HostContext {
-        syminfo: SymInfo {
-            ticker: job.symbol.ticker().to_owned(),
-            prefix: if instrument.exchange.is_empty() {
-                job.symbol.provider().to_owned()
-            } else {
-                instrument.exchange.clone()
-            },
-            description: instrument.name.clone(),
-            currency: if instrument.currency.is_empty() {
-                defaults.currency
-            } else {
-                instrument.currency.clone()
-            },
-            basecurrency: instrument.base_currency.clone().unwrap_or_default(),
-            kind,
-            mintick: if instrument.tick_size > 0.0 {
-                instrument.tick_size
-            } else {
-                defaults.mintick
-            },
-            pointvalue: 1.0,
-            timezone: text("timezone"),
-            session: text("session"),
+    SymInfo {
+        ticker: symbol.ticker().to_owned(),
+        prefix: if instrument.exchange.is_empty() {
+            symbol.provider().to_owned()
+        } else {
+            instrument.exchange.clone()
         },
-        timeframe: job.timeframe.to_string(),
-        inputs: Default::default(),
+        description: instrument.name.clone(),
+        currency: if instrument.currency.is_empty() {
+            defaults.currency
+        } else {
+            instrument.currency.clone()
+        },
+        basecurrency: instrument.base_currency.clone().unwrap_or_default(),
+        kind,
+        mintick: if instrument.tick_size > 0.0 {
+            instrument.tick_size
+        } else {
+            defaults.mintick
+        },
+        pointvalue: 1.0,
+        timezone: text("timezone"),
+        session: text("session"),
     }
 }
 
@@ -187,6 +203,31 @@ async fn sleep_until_ms(at: Option<i64>) {
             tokio::time::sleep_until(Instant::now() + Duration::from_millis(left)).await;
         }
         None => std::future::pending().await,
+    }
+}
+
+/// After a runtime error: adds the `request.*` series the script reached
+/// without data to `known`; `true` if there were new ones (start over and
+/// load them).
+fn late_requests(eval: &mut Evaluator, known: &mut Vec<DataRequest>) -> bool {
+    let Some(rt) = eval.pine_runtime() else {
+        return false;
+    };
+    let missing = rt.missing_requests();
+    let before = known.len();
+    requests::merge(known, &missing);
+    known.len() > before
+}
+
+/// Handles an event of the requested series' feeds; `Some` ends the session.
+fn feed_event(event: Option<requests::Event>, pending: &mut Pending) -> Option<Outcome> {
+    match event? {
+        requests::Event::Bar(update) => {
+            pending.push(update);
+            None
+        }
+        // A requested series with a hole: warm up again, like the chart's own.
+        requests::Event::Gap | requests::Event::Closed => Some(Outcome::Resubscribe),
     }
 }
 
@@ -271,7 +312,12 @@ async fn with_eval<T: Send + 'static>(
 }
 
 /// One subscription: resolve, subscribe, warm up, then evaluate live bars.
-async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()>) -> Outcome {
+async fn session(
+    inner: &Weak<Inner>,
+    job: &Job,
+    stop: &mut oneshot::Receiver<()>,
+    known: &mut Vec<DataRequest>,
+) -> Outcome {
     let Some(alerts) = inner.upgrade() else {
         return Outcome::Stop;
     };
@@ -325,9 +371,23 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
             Err(ApiError::Unsupported(_)) => Vec::new(),
             Err(err) => return Outcome::Retry(err.to_string()),
         };
+        // Other symbols and timeframes (`request.*`), before the warm-up.
+        let mut eval = eval;
+        let start = history.first().map(|b| b.time);
+        let feeds = match requests::setup(&alerts, job, &mut eval, known, start).await {
+            Ok(feeds) => feeds,
+            Err(SetupError::Pause(reason)) => {
+                alerts.pause_with_error(job, reason).await;
+                return Outcome::Stop;
+            }
+            Err(SetupError::Retry(reason)) => return Outcome::Retry(reason),
+        };
         match with_eval(eval, move |e| e.warm(&history, now)).await {
-            Some((eval, Ok(()))) => eval,
-            Some((_, Err(err))) => {
+            Some((eval, Ok(()))) => (eval, feeds),
+            Some((mut eval, Err(err))) => {
+                if late_requests(&mut eval, known) {
+                    return Outcome::Reload;
+                }
                 alerts.pause_with_error(job, runtime_error(&err)).await;
                 return Outcome::Stop;
             }
@@ -335,6 +395,9 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
         }
     };
     drop(alerts);
+    let (eval, mut feeds) = eval;
+    let names = Arc::new(feeds.names());
+    let mut pending = Pending::default();
 
     let mut eval = Some(eval);
     // Pine state depends on every bar: updates lost to a lag, or bars the
@@ -375,6 +438,17 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
                 return Outcome::Stop;
             }
             event = rx.recv() => take(event, &mut batch),
+            event = feeds.recv() => {
+                if let Some(outcome) = feed_event(event, &mut pending) {
+                    return outcome;
+                }
+            }
+        }
+        // Requested updates received so far run before the chart's.
+        while let Some(event) = feeds.try_recv() {
+            if let Some(outcome) = feed_event(Some(event), &mut pending) {
+                return outcome;
+            }
         }
         loop {
             use broadcast::error::{RecvError, TryRecvError};
@@ -408,7 +482,13 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
         } else {
             batch
         };
-        let Some((back, (fires, error))) = with_eval(current, move |e| evaluate(e, &batch)).await
+        let updates = pending.take();
+        let names = names.clone();
+        let Some((back, (fires, error))) = with_eval(current, move |e| {
+            requests::apply(e, &names, &updates);
+            evaluate(e, &batch)
+        })
+        .await
         else {
             return Outcome::Retry("evaluation task failed".into());
         };
@@ -427,6 +507,9 @@ async fn session(inner: &Weak<Inner>, job: &Job, stop: &mut oneshot::Receiver<()
             }
         }
         if let Some(err) = error {
+            if eval.as_mut().is_some_and(|e| late_requests(e, known)) {
+                return Outcome::Reload;
+            }
             alerts.pause_with_error(job, runtime_error(&err)).await;
             return Outcome::Stop;
         }

@@ -1,7 +1,7 @@
 // The strategy tester contract of candela-wasm (crates/AGENTS.md, "TypeScript
 // contract: strategies" and "trading overlays"). Numbers are plain numbers in
 // the account currency; `null` is undefined (e.g. no losing trades).
-import type { PineDiagnostic } from "../pine/types";
+import type { DataRequest, PineDiagnostic } from "../pine/types";
 
 export interface StrategyProps {
   initialCapital: number;
@@ -123,7 +123,13 @@ export interface StrategyReport {
 }
 
 export type RunStrategyResult =
-  { ok: true; report: StrategyReport } | { ok: false; diagnostics: PineDiagnostic[] };
+  | { ok: true; report: StrategyReport }
+  | {
+      ok: false;
+      diagnostics: PineDiagnostic[];
+      /** Requested series that were not passed in `requestDataJson`. */
+      missingRequests?: DataRequest[];
+    };
 
 export interface TradeMarkerJson {
   time: number;

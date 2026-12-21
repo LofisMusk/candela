@@ -19,11 +19,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::requests::{RequestStore, SeriesKey, key_of, loading_text, merge_request};
 use candela_model::Bar;
 use candela_pine::drawing::Drawings;
 use candela_pine::{
-    ChartContext, Diagnostic, HostContext, InputKind, Limits, LineIndex, Lit, LogEvent, OutputKind,
-    PlotInfo, Program, Runtime, ScriptInfo, ScriptOutput, compile,
+    ChartContext, DataRequest, Diagnostic, HostContext, InputKind, Limits, LineIndex, Lit,
+    LogEvent, OutputKind, PlotInfo, Program, Runtime, ScriptInfo, ScriptOutput, compile,
 };
 
 /// Identifier of an indicator on a chart (unique for the chart's lifetime).
@@ -528,6 +529,10 @@ pub struct Indicator {
     drawings: Drawings,
     /// [`Runtime::drawings_revision`] that `drawings` was taken at.
     drawings_rev: Option<u64>,
+    /// Series the script requests (`request.security`), as far as known.
+    requests: Vec<DataRequest>,
+    /// Requested series that are not loaded yet: the script waits for them.
+    waiting: Vec<DataRequest>,
 }
 
 /// Most `log.*()` messages kept per indicator.
@@ -586,6 +591,56 @@ impl Indicator {
             live_logs: Vec::new(),
             drawings: Drawings::default(),
             drawings_rev: None,
+            requests: Vec::new(),
+            waiting: Vec::new(),
+        }
+    }
+
+    /// Series the script requests with `request.security` / `request.security_lower_tf`
+    /// (found by a dry run, plus any found while running). Keep these loaded and live.
+    pub fn requests(&self) -> &[DataRequest] {
+        &self.requests
+    }
+
+    /// Requested series that are not loaded yet; the script runs once they are pushed.
+    pub fn pending_requests(&self) -> &[DataRequest] {
+        &self.waiting
+    }
+
+    /// Status-line text while the script waits for requested data
+    /// (`Loading BINANCE:ETHUSDT (1D)…`).
+    pub fn loading(&self) -> Option<String> {
+        loading_text(&self.waiting)
+    }
+
+    /// Whether the script uses (or waits for) a requested series.
+    pub(crate) fn uses_series(&self, key: &SeriesKey) -> bool {
+        self.requests
+            .iter()
+            .chain(&self.waiting)
+            .any(|r| r.symbol == key.0 && r.timeframe == key.1)
+    }
+
+    /// A live update of a requested series: passes it to the runtime and recalculates the
+    /// latest chart bar (unconfirmed, unless its close already ran) so the change shows
+    /// without waiting for a chart tick.
+    pub(crate) fn request_bar_updated(
+        &mut self,
+        key: &SeriesKey,
+        bar: &Bar,
+        confirmed: bool,
+        bars: &[Bar],
+    ) {
+        let Some(rt) = self.runtime.as_mut() else {
+            return;
+        };
+        rt.update_request_bar(&key.0, &key.1, bar, confirmed);
+        let n = bars.len();
+        // A last bar whose close already ran keeps its value (closed bars never rerun).
+        let last_open = rt.bar_count() < n as i64;
+        if n > 0 && last_open && self.len + 1 >= n {
+            self.step(bars, n - 1, false);
+            self.refresh_drawings();
         }
     }
 
@@ -771,7 +826,8 @@ impl Indicator {
         &self.drawings
     }
 
-    /// Brings the results in line with `bars` after `change`.
+    /// Brings the results in line with `bars` after `change` (no requested data).
+    #[cfg(test)]
     pub(crate) fn sync(
         &mut self,
         bars: &[Bar],
@@ -780,7 +836,22 @@ impl Indicator {
         chart: &ChartContext,
         clock: Option<IndicatorClock>,
     ) {
-        self.sync_bars(bars, change, host, chart, clock);
+        static NONE: RequestStore = RequestStore::new();
+        self.sync_with(bars, change, host, chart, clock, &NONE);
+    }
+
+    /// Brings the results in line with `bars` after `change`; `requests` holds the data
+    /// pushed for `request.*` calls.
+    pub(crate) fn sync_with(
+        &mut self,
+        bars: &[Bar],
+        change: BarsChange,
+        host: &HostContext,
+        chart: &ChartContext,
+        clock: Option<IndicatorClock>,
+        requests: &RequestStore,
+    ) {
+        self.sync_bars(bars, change, host, chart, clock, requests);
         self.refresh_drawings();
     }
 
@@ -803,12 +874,13 @@ impl Indicator {
         host: &HostContext,
         chart: &ChartContext,
         clock: Option<IndicatorClock>,
+        requests: &RequestStore,
     ) {
         match change {
-            BarsChange::All => self.recompute(bars, host, chart, clock),
+            BarsChange::All => self.recompute(bars, host, chart, clock, requests),
             BarsChange::Last { .. } | BarsChange::Appended { .. } if self.runtime.is_none() => {
-                if self.error.is_none() {
-                    self.recompute(bars, host, chart, clock);
+                if self.error.is_none() && self.waiting.is_empty() {
+                    self.recompute(bars, host, chart, clock, requests);
                 }
             }
             BarsChange::Last { closed } => {
@@ -849,6 +921,7 @@ impl Indicator {
         host: &HostContext,
         chart: &ChartContext,
         clock: Option<IndicatorClock>,
+        requests: &RequestStore,
     ) {
         let mut host = host.clone();
         host.inputs = self.inputs.clone();
@@ -866,14 +939,27 @@ impl Indicator {
             rt.set_clock(Box::new(c));
         }
         self.input_values = rt.input_values();
-        self.runtime = Some(rt);
-        // History sees the time of the (re)calculation, live updates their own.
-        self.set_now(clock);
+        requests.load_into(&mut rt);
+        self.requests = rt.requests();
+        self.waiting = self
+            .requests
+            .iter()
+            .filter(|r| !requests.has(&key_of(r)))
+            .cloned()
+            .collect();
         self.drawings = Drawings::default();
         self.drawings_rev = None;
         self.error = None;
         self.len = 0;
         self.data.iter_mut().for_each(OutputData::clear);
+        if !self.waiting.is_empty() {
+            // Runs once the host pushed the data (`Chart::set_request_bars`).
+            self.runtime = None;
+            return;
+        }
+        self.runtime = Some(rt);
+        // History sees the time of the (re)calculation, live updates their own.
+        self.set_now(clock);
         let start = clock.map(|c| c());
         let last = bars.len().saturating_sub(1);
         for (i, _) in bars.iter().enumerate() {
@@ -891,8 +977,9 @@ impl Indicator {
                 break;
             }
         }
-        if let Some(rt) = &self.runtime {
+        if let Some(rt) = self.runtime.as_mut() {
             self.outputs = rt.plots().iter().map(OutputDesc::from_plot).collect();
+            self.requests = rt.requests();
         }
     }
 
@@ -936,6 +1023,17 @@ impl Indicator {
                 true
             }
             Err(e) => {
+                let missing = rt.missing_requests();
+                if !missing.is_empty() {
+                    // A request only reached on some bars: wait for its data, then rerun.
+                    for r in &missing {
+                        merge_request(&mut self.requests, r);
+                    }
+                    self.waiting = missing;
+                    self.refresh_drawings();
+                    self.runtime = None;
+                    return false;
+                }
                 let d = Diagnostic {
                     span: e.span,
                     message: e.message,

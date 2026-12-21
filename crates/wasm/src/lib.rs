@@ -41,6 +41,7 @@
 pub mod alerts;
 pub mod api;
 pub mod drawings;
+pub mod requests;
 pub mod strategy;
 pub mod trading;
 

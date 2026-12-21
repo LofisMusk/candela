@@ -15,18 +15,25 @@ import {
   untrack,
 } from "solid-js";
 import { chartSeries, seriesVersion } from "../chart/series";
+import { flattenBars, getBars } from "../market/api";
 import { scriptContext } from "../chart/scriptContext";
 import { quotes } from "../market/quotes";
 import { inputsJson, validOverrides } from "../pine/inputs";
 import type { ChartIndicator, IndicatorRef } from "../pine/storage";
 import { chartIndicators, pineEngine } from "../pine/store";
-import type { PineDiagnostic } from "../pine/types";
+import type { DataRequest, PineDiagnostic } from "../pine/types";
 import { symbol, timeframe } from "../state/workspace";
 import { scriptKindCache } from "./format";
+import { RequestDataCache } from "./requestData";
 import type { StrategyReport, TradeMarkerJson } from "./types";
 
 /** Re-run this long after the last change (typing in the inputs form, history pages). */
 const DEBOUNCE_MS = 250;
+
+/** Series of `request.security` calls, loaded for the backtest. */
+const requestData = new RequestDataCache((q) =>
+  getBars(q).then((r) => flattenBars(r.bars)),
+);
 
 export function refSource(ref: IndicatorRef): string | undefined {
   return ref.kind === "builtin"
@@ -100,7 +107,8 @@ const root = createRoot(() => {
     const sameSeries = prev.symbol === sym && prev.timeframe === tf;
     // Keep the last report on screen while re-running the same series.
     if (!sameSeries) setResult({ status: "waiting", symbol: sym, timeframe: tf });
-    const timer = setTimeout(() => {
+    let cancelled = false;
+    const run = async () => {
       if (!engine) {
         setResult({
           status: "error",
@@ -122,7 +130,8 @@ const root = createRoot(() => {
         setResult({ status: "error", error: "The strategy's source is not available." });
         return;
       }
-      const bars = chartSeries.bars();
+      // A copy: loading requested series is async and live bars change the buffer.
+      const bars = chartSeries.bars().slice();
       const base = {
         symbol: sym,
         timeframe: tf,
@@ -133,23 +142,47 @@ const root = createRoot(() => {
       try {
         const compiled = engine.compilePine(source);
         const overrides = compiled.ok ? validOverrides(compiled.inputs, inputs) : {};
-        const t0 = performance.now();
-        const run = engine.runStrategy(source, inputsJson(overrides), bars, ctx);
-        const took = performance.now() - t0;
+        const json = inputsJson(overrides);
+        // request.security: load the requested series first (and those found
+        // only while running, reported as missingRequests), then run again.
+        const found = engine.pineRequests(source, json, ctx, base.lastTime);
+        let requests: DataRequest[] = found.ok ? found.requests : [];
+        let data = "";
+        let took = 0;
+        let res: ReturnType<typeof engine.runStrategy> | undefined;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (requests.length) {
+            const series = await requestData.load(requests, base.firstTime);
+            if (cancelled) return;
+            data = JSON.stringify({ series });
+          }
+          const t0 = performance.now();
+          res = engine.runStrategy(source, json, bars, ctx, data);
+          took = performance.now() - t0;
+          const missing = res.ok ? [] : (res.missingRequests ?? []);
+          if (!missing.length) break;
+          requests = [...requests, ...missing];
+        }
+        if (!res) return;
         setResult(
-          run.ok
-            ? { status: "ok", report: run.report, took, ...base }
-            : { status: "error", diagnostics: run.diagnostics, ...base },
+          res.ok
+            ? { status: "ok", report: res.report, took, ...base }
+            : { status: "error", diagnostics: res.diagnostics, ...base },
         );
       } catch (err) {
+        if (cancelled) return;
         setResult({
           status: "error",
           error: err instanceof Error ? err.message : String(err),
           ...base,
         });
       }
-    }, DEBOUNCE_MS);
-    onCleanup(() => clearTimeout(timer));
+    };
+    const timer = setTimeout(() => void run(), DEBOUNCE_MS);
+    onCleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+    });
   });
 
   /** Trade markers of the active strategy (none while it is hidden or has no report). */
