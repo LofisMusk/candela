@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pine_libraries (owner_id, name, latest) VALUES ($1, $2, 1)\n                   RETURNING latest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "latest",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "latest"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5662a960be2832ead680b4f882df5386ca208e33431dacad9144c744854bd4ed"
+}

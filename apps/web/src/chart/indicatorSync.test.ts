@@ -145,4 +145,26 @@ describe("IndicatorSync", () => {
     expect(chart.calls).toEqual([]);
     expect(sync.views().a?.diagnostics?.[0]?.message).toMatch(/not available/);
   });
+
+  it("retries failed indicators when library sources arrive", () => {
+    const chart = new FakeChart();
+    let revision = 0;
+    const sync = new IndicatorSync(
+      chart,
+      (r) => (r.kind === "builtin" ? sources[r.id] : r.source),
+      () => revision,
+    );
+    const bad = {
+      uid: "x",
+      ref: { kind: "script" as const, source: "bad" },
+      inputs: {},
+      visible: true,
+    };
+    sync.sync([bad]);
+    sync.sync([bad]);
+    expect(chart.calls).toEqual(["add bad "]);
+    revision = 1;
+    sync.sync([bad]);
+    expect(chart.calls).toEqual(["add bad ", "add bad "]);
+  });
 });

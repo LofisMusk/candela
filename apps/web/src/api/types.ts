@@ -134,3 +134,16 @@ export type CreateAlert = Schemas["CreateAlert"];
 export type UpdateAlert = Schemas["UpdateAlert"];
 export type PineTrigger = Schemas["PineTrigger"];
 export type DeliveryReport = Schemas["Report"];
+
+// Pine scripts and libraries (docs/api-scripts.md).
+export type Script = Schemas["Script"];
+export type ScriptSummary = Schemas["ScriptSummary"];
+export type ScriptList = Schemas["ScriptList"];
+export type ScriptKind = Schemas["ScriptKind"];
+export type ScriptLibrary = Schemas["ScriptLibrary"];
+export type Library = Schemas["Library"];
+export type LibraryList = Schemas["LibraryList"];
+export type LibraryDetail = Schemas["LibraryDetail"];
+export type LibraryVersion = Schemas["LibraryVersion"];
+export type LibraryExport = Schemas["LibraryExport"];
+export type ResolveResult = Schemas["ResolveResult"];

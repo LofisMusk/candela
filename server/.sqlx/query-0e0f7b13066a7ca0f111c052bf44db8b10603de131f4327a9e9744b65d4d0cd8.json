@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pine_libraries l SET published = $4, updated_at = now()\n           FROM users u\n           WHERE u.id = l.owner_id AND l.owner_id = $1\n             AND lower(u.username) = lower($2) AND l.name = $3\n           RETURNING l.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0e0f7b13066a7ca0f111c052bf44db8b10603de131f4327a9e9744b65d4d0cd8"
+}

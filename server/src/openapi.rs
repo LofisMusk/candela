@@ -9,7 +9,7 @@ use utoipa::{
     },
 };
 
-use crate::{alerts, auth, drawings, error, journal, market, paper, push, ws};
+use crate::{alerts, auth, drawings, error, journal, market, paper, push, scripts, ws};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -80,6 +80,16 @@ use crate::{alerts, auth, drawings, error, journal, market, paper, push, ws};
         drawings::get_symbol,
         drawings::put_symbol,
         drawings::delete_symbol,
+        scripts::list_scripts,
+        scripts::get_script,
+        scripts::put_script,
+        scripts::delete_script,
+        scripts::libraries::publish_version,
+        scripts::libraries::list_libraries,
+        scripts::libraries::get_library,
+        scripts::libraries::update_library,
+        scripts::libraries::get_version,
+        scripts::libraries::resolve,
         push::handlers::get_settings,
         push::handlers::update_settings,
         push::handlers::rotate_ntfy_topic,
@@ -112,6 +122,8 @@ use crate::{alerts, auth, drawings, error, journal, market, paper, push, ws};
         (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
         (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),
         (name = "drawings", description = "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"),
+        (name = "scripts", description = "Pine scripts of the user, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-scripts.md)"),
+        (name = "libraries", description = "Pine libraries: immutable published versions, visibility to other users, import resolution (docs/api-scripts.md)"),
         (name = "notifications", description = "Notification channels (ntfy, Web Push, UnifiedPush, email), push subscriptions and test notifications (docs/api-notifications.md)"),
         (name = "alerts", description = "Price and Pine alerts evaluated on the server, their trigger log; real-time notices over the WebSocket (docs/api-alerts.md)"),
         (name = "meta", description = "Server status"),

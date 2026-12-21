@@ -1,0 +1,7 @@
+//@version=6
+indicator("pinned versions")
+import alice/Geo/1 as v1
+import alice/Geo/2 as v2
+
+plot(v1.mid(10, 20), "v1")
+plot(v2.mid(10, 20), "v2")

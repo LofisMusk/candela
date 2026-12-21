@@ -22,6 +22,8 @@ Expose `ChartSurface::new(raw_window_handle | platform-specific handle, size, sc
 
 ## Status
 
+- `Chart::add_indicator_program(source, program, inputs)` adds a program the host compiled itself (candela-wasm compiles with Pine library sources through `candela_pine::compile_with`); `add_indicator` compiles without libraries and calls it.
+
 First session done (chart core):
 - **Model** (no GPU, unit-tested): `TimeScale` (logical bar index <-> x, bar spacing, right offset, zoom around a point, pan, fit, clamping; follows new bars unless scrolled back), `PriceScale` (normal/log/percent via internal coordinates, invert, auto-scale with margins, manual scale/pan, nice ticks), `Layout` (main pane + volume overlay in its bottom 20%, price and time axes, hit-testing), crosshair snapped to bars with price/time labels, last price label, status line (OHLC of the hovered bar), time ticks weighted by calendar boundaries (UTC for now).
 - **Input** (`input.rs`, `keymap.rs`): `pointer_down/move/up/cancel/leave`, `wheel`, `pinch`, `key`, `tick`/`next_deadline` (long press; the chart never reads a clock). Mouse drag pans, axis drags scale, the wheel zooms around the cursor; touch: one-finger pan, two-finger pinch, long-press crosshair. The keymap covers the navigation shortcuts of keybindings.md (not yet verified per platform; no rebinding yet).

@@ -138,10 +138,11 @@ fn evaluator(
             inputs,
             trigger,
         } => {
-            let spec = model::compile_pine(source, inputs, trigger).map_err(|errs| {
-                let first = errs.first().map(|e| e.message.clone()).unwrap_or_default();
-                format!("the script no longer compiles: {first}")
-            })?;
+            let spec =
+                model::compile_pine(source, inputs, trigger, &job.libraries).map_err(|errs| {
+                    let first = errs.first().map(|e| e.message.clone()).unwrap_or_default();
+                    format!("the script no longer compiles: {first}")
+                })?;
             let info = spec.program.info();
             let what = match trigger {
                 PineTrigger::AlertCondition { id } => info

@@ -15,6 +15,8 @@
 //!   and state; see `docs/api-paper.md`.
 //! - **Drawings** (`drawings_subscribe`) push `drawings_changed` after every
 //!   write to the user's drawings; see `docs/api-drawings.md`.
+//! - **Scripts** (`scripts_subscribe`) push `scripts_changed` after every
+//!   write to the user's Pine scripts; see `docs/api-scripts.md`.
 //! - **Alerts** (`alerts_subscribe`) push `alert_triggered`, `alert_state`
 //!   and `alert_deleted`; see `docs/api-alerts.md`.
 
@@ -53,6 +55,7 @@ use crate::{
         now_ms,
     },
     paper::{AccountView, Push},
+    scripts::ScriptsChanged,
 };
 
 /// Time allowed for the first `auth` message.
@@ -115,6 +118,16 @@ pub enum ClientMessage {
     },
     /// Stop `drawings_changed` messages.
     DrawingsUnsubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// Start `scripts_changed` messages for every script of the user.
+    ScriptsSubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// Stop `scripts_changed` messages.
+    ScriptsUnsubscribe {
         #[serde(default)]
         id: Option<u64>,
     },
@@ -237,6 +250,25 @@ pub enum ServerMessage {
     /// `dropped` notifications were lost (slow connection): compare every
     /// symbol's version with `GET /drawings`.
     DrawingsLagged {
+        dropped: u64,
+    },
+    ScriptsSubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    ScriptsUnsubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    /// A script was written or deleted (by any client of the user, this one
+    /// included): `version` is the new version.
+    ScriptsChanged {
+        #[serde(flatten)]
+        change: ScriptsChanged,
+    },
+    /// `dropped` notifications were lost (slow connection): compare every
+    /// script's version with `GET /scripts`.
+    ScriptsLagged {
         dropped: u64,
     },
     AlertsSubscribed {
@@ -380,6 +412,8 @@ struct Connection {
     accounts: HashSet<Uuid>,
     /// Drawing changes of this user (after `drawings_subscribe`).
     drawing_changes: Option<broadcast::Receiver<DrawingsChanged>>,
+    /// Script changes of this user (after `scripts_subscribe`).
+    script_changes: Option<broadcast::Receiver<ScriptsChanged>>,
     /// Alert notices of this user (after `alerts_subscribe`).
     alert_notices: Option<broadcast::Receiver<Notice>>,
 }
@@ -414,6 +448,7 @@ impl Connection {
             pushes: None,
             accounts: HashSet::new(),
             drawing_changes: None,
+            script_changes: None,
             alert_notices: None,
         }
     }
@@ -468,6 +503,7 @@ impl Connection {
                 Some((symbol, id, fwd)) = self.events_rx.recv() => self.on_forward(symbol, id, fwd).await,
                 push = next_push(&mut self.pushes) => self.on_push(push).await,
                 change = next_change(&mut self.drawing_changes) => self.on_drawings(change).await,
+                change = next_change(&mut self.script_changes) => self.on_scripts(change).await,
                 notice = next_notice(&mut self.alert_notices) => self.on_alert(notice).await,
                 () = tokio::time::sleep_until(self.deadline) => {
                     let (code, message) = if self.user.is_some() {
@@ -585,6 +621,20 @@ impl Connection {
                 };
                 self.send(&reply).await
             }
+            ClientMessage::ScriptsSubscribe { id } => {
+                if self.script_changes.is_none() {
+                    self.script_changes = Some(self.state.scripts.subscribe(user));
+                }
+                self.send(&ServerMessage::ScriptsSubscribed { id }).await
+            }
+            ClientMessage::ScriptsUnsubscribe { id } => {
+                let reply = if self.script_changes.take().is_some() {
+                    ServerMessage::ScriptsUnsubscribed { id }
+                } else {
+                    ServerMessage::error(id, "not_subscribed", "not subscribed to scripts")
+                };
+                self.send(&reply).await
+            }
             ClientMessage::DrawingsUnsubscribe { id } => {
                 let reply = if self.drawing_changes.take().is_some() {
                     ServerMessage::DrawingsUnsubscribed { id }
@@ -628,6 +678,24 @@ impl Connection {
                 // The notifier forgot the channel; listen on a new one.
                 self.drawing_changes = self.user.map(|u| self.state.drawings.subscribe(u));
                 ServerMessage::DrawingsLagged { dropped: 0 }
+            }
+        };
+        self.send(&msg).await
+    }
+
+    async fn on_scripts(
+        &mut self,
+        change: Result<ScriptsChanged, broadcast::error::RecvError>,
+    ) -> Flow {
+        let msg = match change {
+            Ok(change) => ServerMessage::ScriptsChanged { change },
+            Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                ServerMessage::ScriptsLagged { dropped }
+            }
+            Err(broadcast::error::RecvError::Closed) => {
+                // The notifier forgot the channel; listen on a new one.
+                self.script_changes = self.user.map(|u| self.state.scripts.subscribe(u));
+                ServerMessage::ScriptsLagged { dropped: 0 }
             }
         };
         self.send(&msg).await
@@ -950,10 +1018,10 @@ async fn next_push(
     }
 }
 
-/// The next drawings notification, or never without a receiver.
-async fn next_change(
-    rx: &mut Option<broadcast::Receiver<DrawingsChanged>>,
-) -> Result<DrawingsChanged, broadcast::error::RecvError> {
+/// The next drawings or scripts notification, or never without a receiver.
+async fn next_change<T: Clone>(
+    rx: &mut Option<broadcast::Receiver<T>>,
+) -> Result<T, broadcast::error::RecvError> {
     match rx {
         Some(rx) => rx.recv().await,
         None => std::future::pending().await,
@@ -1048,6 +1116,11 @@ mod tests {
         assert_eq!(m, ClientMessage::DrawingsSubscribe { id: Some(4) });
         let m: ClientMessage = serde_json::from_str(r#"{"op":"drawings_unsubscribe"}"#).unwrap();
         assert_eq!(m, ClientMessage::DrawingsUnsubscribe { id: None });
+        let m: ClientMessage =
+            serde_json::from_str(r#"{"op":"scripts_subscribe","id":6}"#).unwrap();
+        assert_eq!(m, ClientMessage::ScriptsSubscribe { id: Some(6) });
+        let m: ClientMessage = serde_json::from_str(r#"{"op":"scripts_unsubscribe"}"#).unwrap();
+        assert_eq!(m, ClientMessage::ScriptsUnsubscribe { id: None });
         let m: ClientMessage = serde_json::from_str(r#"{"op":"alerts_subscribe","id":5}"#).unwrap();
         assert_eq!(m, ClientMessage::AlertsSubscribe { id: Some(5) });
         let m: ClientMessage = serde_json::from_str(r#"{"op":"alerts_unsubscribe"}"#).unwrap();
@@ -1157,6 +1230,17 @@ mod tests {
         assert_eq!(
             json(ServerMessage::DrawingsLagged { dropped: 3 }),
             json!({"type": "drawings_lagged", "dropped": 3})
+        );
+        let m = ServerMessage::ScriptsChanged {
+            change: ScriptsChanged {
+                id: "a1".into(),
+                version: 2,
+                deleted: false,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&m).unwrap(),
+            json!({"type": "scripts_changed", "id": "a1", "version": 2, "deleted": false})
         );
         let alert_id = Uuid::nil();
         assert_eq!(

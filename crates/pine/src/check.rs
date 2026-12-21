@@ -7,6 +7,7 @@
 //! call site gets its own runtime state.
 
 mod coll;
+mod modules;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -37,6 +38,8 @@ pub struct Program {
     pub(crate) udts: Vec<UdtInfo>,
     /// Member titles of each enum, by enum id.
     pub(crate) enums: Vec<Vec<Arc<str>>>,
+    /// Source ranges of imported libraries and the `import` each maps to.
+    pub(crate) libs: Vec<modules::LibSpan>,
 }
 
 impl Program {
@@ -52,7 +55,13 @@ impl Program {
 
     /// Maps a span of the compiled (upgraded) source to the original one.
     pub(crate) fn orig(&self, s: crate::Span) -> crate::Span {
+        let s = modules::LibSpan::map(&self.libs, s);
         self.map.as_ref().map_or(s, |m| m.span(s))
+    }
+
+    /// Whether spans from the runtime need [`Program::orig`].
+    pub(crate) fn maps_spans(&self) -> bool {
+        self.map.is_some() || !self.libs.is_empty()
     }
 }
 
@@ -91,7 +100,20 @@ pub(crate) struct Checker<'a> {
     /// User functions and methods by name (several = overloads).
     user_fns: HashMap<String, Vec<&'a ast::FnDef>>,
     types: coll::Types,
-    is_library: bool,
+    /// The module being checked: 0 = the script, `i + 1` = `libs[i]`.
+    module: u32,
+    mods: Vec<modules::ModC>,
+    /// Module of every user function definition (by address).
+    def_module: HashMap<usize, u32>,
+    /// Keys of exported functions, types, enums and constants.
+    exported: HashSet<String>,
+    /// Library globals importing scripts cannot use, with the reason.
+    unavailable: HashMap<String, String>,
+    libs: &'a [crate::libraries::Loaded],
+    /// Length of the script's own source; larger spans are library code.
+    main_len: u32,
+    /// > 0 while checking code that must follow the export rules.
+    export_rules: u32,
     instances: HashMap<(String, usize, Vec<QType>), (u32, QType)>,
     fns: Vec<Option<FnIr>>,
     ctxs: Vec<FnCtx>,
@@ -105,13 +127,25 @@ pub(crate) struct Checker<'a> {
 }
 
 /// Checks a parsed script and lowers it to a [`Program`].
-pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Diagnostic>) {
+pub(crate) fn check<'a>(
+    src: &'a str,
+    main_len: usize,
+    script: &'a ast::Script,
+    libs: &'a crate::libraries::LoadedSet,
+) -> (Option<Program>, Vec<Diagnostic>) {
     let mut c = Checker {
         src,
         diags: Vec::new(),
         user_fns: HashMap::new(),
         types: coll::Types::default(),
-        is_library: script.kind() == Some(ast::ScriptKind::Library),
+        module: 0,
+        mods: Vec::new(),
+        def_module: HashMap::new(),
+        exported: HashSet::new(),
+        unavailable: HashMap::new(),
+        libs: &libs.libs,
+        main_len: u32::try_from(main_len).unwrap_or(u32::MAX),
+        export_rules: 0,
         instances: HashMap::new(),
         fns: Vec::new(),
         ctxs: vec![FnCtx {
@@ -126,9 +160,9 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
         declared: false,
         strategy_used: None,
     };
+    let mut stmts = c.load_modules(script, libs);
     collect_reassigned(&script.stmts, &mut c.reassigned);
     c.register_types(&script.stmts);
-    let mut stmts = Vec::new();
     for s in &script.stmts {
         if let Some((st, _)) = c.stmt(s) {
             stmts.push(st);
@@ -137,8 +171,12 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
     if !c.declared && c.diags.is_empty() {
         c.err(
             Span::default(),
-            "Script must have an 'indicator()' or 'strategy()' declaration statement".to_owned(),
+            "Script must have an 'indicator()', 'strategy()' or 'library()' declaration statement"
+                .to_owned(),
         );
+    }
+    if c.mods[0].is_library && c.declared {
+        c.check_exports(script);
     }
     if let Some(span) = c.strategy_used
         && c.declared
@@ -163,6 +201,7 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
     if !diags.is_empty() {
         return (None, diags);
     }
+    let libs = c.lib_spans();
     let fns = c.fns.into_iter().flatten().collect();
     let prog = Program {
         main,
@@ -172,6 +211,7 @@ pub(crate) fn check(src: &str, script: &ast::Script) -> (Option<Program>, Vec<Di
         map: None,
         udts: c.types.udt_infos(),
         enums: c.types.enum_titles(),
+        libs,
     };
     (Some(prog), diags)
 }
@@ -365,7 +405,8 @@ fn output_params(kind: OutputKind) -> (&'static [&'static str], &'static [&'stat
 
 impl<'a> Checker<'a> {
     fn err(&mut self, span: Span, message: String) {
-        self.diags.push(Diagnostic { span, message });
+        let d = self.locate(span, message);
+        self.diags.push(d);
     }
 
     fn ctx(&mut self) -> &mut FnCtx {
@@ -394,19 +435,21 @@ impl<'a> Checker<'a> {
         if name.name == "_" {
             return;
         }
+        let key = self.key(&name.name);
         let scope = self.ctx().scopes.last_mut();
         if let Some(scope) = scope {
-            if scope.contains_key(&name.name) {
+            if scope.contains_key(&key) {
                 let msg = format!("'{}' is already defined", name.name);
                 self.err(name.span, msg);
                 return;
             }
-            scope.insert(name.name.clone(), sym);
+            scope.insert(key, sym);
         }
     }
 
     /// Finds a user variable: `(symbol, is_global_from_function)`.
     fn lookup(&self, name: &str) -> Option<(Sym, bool)> {
+        let name = &*self.key(name);
         let ctx = self.ctxs.last()?;
         for scope in ctx.scopes.iter().rev() {
             if let Some(s) = scope.get(name) {
@@ -444,7 +487,7 @@ impl<'a> Checker<'a> {
                         f.name.span,
                         "Functions can only be declared in the global scope".to_owned(),
                     );
-                } else if f.export && !self.is_library {
+                } else if f.export && !self.mods[self.module as usize].is_library {
                     self.err(
                         f.name.span,
                         "'export' is only allowed in libraries".to_owned(),
@@ -462,20 +505,20 @@ impl<'a> Checker<'a> {
                     );
                     self.err(f.name.span, msg);
                 } else {
-                    self.user_fns
-                        .entry(f.name.name.clone())
-                        .or_default()
-                        .push(f);
+                    self.register_fn(f);
                 }
                 None
             }
             // Registered before the statements (`register_types`).
             StmtKind::TypeDef(_) | StmtKind::EnumDef(_) => None,
             StmtKind::Import(_) => {
-                self.err(
-                    s.span,
-                    "Importing libraries is not supported yet".to_owned(),
-                );
+                if !self.at_global_scope() {
+                    self.err(
+                        s.span,
+                        "'import' is only allowed in the global scope".to_owned(),
+                    );
+                }
+                // Resolved before checking (`load_modules`).
                 None
             }
             StmtKind::Break | StmtKind::Continue => {
@@ -503,11 +546,8 @@ impl<'a> Checker<'a> {
     }
 
     fn var_decl(&mut self, d: &'a ast::VarDecl) -> Option<(Stmt, Option<QType>)> {
-        if d.export && !self.is_library {
-            self.err(
-                d.name.span,
-                "'export' is only allowed in libraries".to_owned(),
-            );
+        if d.export {
+            self.check_export_const(d);
         }
         let (init, iqt) = self.expr(&d.init)?;
         let declared = match &d.ty {
@@ -553,7 +593,7 @@ impl<'a> Checker<'a> {
             Some(ast::DeclMode::Varip) => Mode::Varip,
             None => Mode::Normal,
         };
-        let reassigned = self.reassigned.contains(&d.name.name);
+        let reassigned = self.reassigned.contains(&self.key(&d.name.name));
         let explicit = d.qualifier.map(Qual::from);
         let mut qual = if mode != Mode::Normal || reassigned {
             Qual::Series
@@ -621,7 +661,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let ty = if ty == Ty::Na { Ty::Float } else { ty };
-            let qual = if self.reassigned.contains(&name.name) {
+            let qual = if self.reassigned.contains(&self.key(&name.name)) {
                 Qual::Series
             } else {
                 qt.qual
@@ -792,6 +832,9 @@ impl<'a> Checker<'a> {
             ExprKind::Ident(name) => self.ident(name, e.span),
             ExprKind::Field { base, field } => {
                 if let Some(path) = dotted(e) {
+                    if let Some((m, rest)) = self.alias_target(&path) {
+                        return self.imported_value(m, rest, e.span);
+                    }
                     let head = path.split('.').next().unwrap_or("");
                     if let Some(v) = registry().vars.get(path.as_str())
                         && self.lookup(head).is_none()
@@ -802,7 +845,7 @@ impl<'a> Checker<'a> {
                         return Some(self.builtin_var(v));
                     }
                     let is_value = self.lookup(head).is_some()
-                        || self.types.enum_ids.contains_key(head)
+                        || self.types.enum_ids.contains_key(&self.key(head))
                         || !matches!(base.kind, ExprKind::Ident(_));
                     if !is_value {
                         let msg = crate::builtins_ext::unsupported_var(&path)
@@ -1282,7 +1325,7 @@ impl<'a> Checker<'a> {
         if let Some(v) = reg.vars.get(name) {
             return Some(self.builtin_var(v));
         }
-        if reg.fns.contains_key(name) || self.user_fns.contains_key(name) {
+        if reg.fns.contains_key(name) || self.user_fns.contains_key(&self.key(name)) {
             self.err(span, format!("'{name}' is a function; call it with '()'"));
         } else if reg.is_namespace(name) {
             self.err(span, format!("'{name}' is a namespace, not a value"));
@@ -1440,7 +1483,7 @@ impl<'a> Checker<'a> {
                         && !registry()
                             .fns
                             .contains_key(format!("{p}.{}", field.name).as_str());
-                    (local && !self.types.udt_ids.contains_key(&p)) || builtin_value
+                    (local && !self.types.udt_ids.contains_key(&self.key(&p))) || builtin_value
                 }
                 None => true,
             };
@@ -1458,8 +1501,14 @@ impl<'a> Checker<'a> {
             return self.coll_call(&name, type_args, lowered, span);
         }
         let lowered = self.lower_args(args)?;
+        if let Some((m, rest)) = self.alias_target(&name) {
+            return self.imported_call(m, rest, lowered, callee.span, span);
+        }
+        if name == "library" {
+            return self.library_decl(lowered, span);
+        }
         if let Some((ty_name, func)) = name.rsplit_once('.')
-            && let Some(res) = self.udt_static(ty_name, func, lowered.clone(), span)
+            && let Some(res) = self.udt_static(&self.key(ty_name), func, lowered.clone(), span)
         {
             return res;
         }
@@ -1474,8 +1523,8 @@ impl<'a> Checker<'a> {
         if name == "input.enum" {
             return self.input_enum(lowered, span);
         }
-        if let Some((idx, def)) = self.pick_user_fn(&name, &lowered) {
-            return self.user_call(&name, idx, def, lowered, span);
+        if let Some((idx, def)) = self.pick_user_fn(&self.key(&name), &lowered) {
+            return self.user_call(&self.key(&name), idx, def, lowered, span);
         }
         if let Some(overloads) = registry().fns.get(name.as_str()) {
             return self.builtin_call(&name, overloads, lowered, span);
@@ -1502,14 +1551,7 @@ impl<'a> Checker<'a> {
     }
 
     fn unknown_fn(&mut self, name: &str, callee_span: Span, span: Span) {
-        if name == "library" {
-            self.err(
-                span,
-                "'library()' scripts are not supported yet; only indicators and strategies run \
-                 in this version"
-                    .to_owned(),
-            );
-        } else if let Some(what) =
+        if let Some(what) =
             unsupported_strategy_fn(name).or_else(|| crate::builtins_ext::unsupported(name))
         {
             self.err(span, what);
@@ -1532,7 +1574,7 @@ impl<'a> Checker<'a> {
         };
         let mine = sig(f);
         self.user_fns
-            .get(&f.name.name)
+            .get(&self.key(&f.name.name))
             .is_some_and(|defs| defs.iter().any(|d| sig(d) == mine))
     }
 
@@ -1641,6 +1683,16 @@ impl<'a> Checker<'a> {
                 ))
             }
             Impl::Out(kind) => self.output(kind, sig, bound, span),
+            Impl::Input(_) if self.input_forbidden() => {
+                self.err(
+                    span,
+                    format!(
+                        "Library functions cannot use inputs ('{}'); pass the value as a parameter",
+                        sig.name
+                    ),
+                );
+                None
+            }
             Impl::Input(kind) => self.input(kind, sig, bound, span),
             Impl::Indicator | Impl::Strategy => {
                 if !self.at_global_scope() {
@@ -2211,7 +2263,7 @@ impl<'a> Checker<'a> {
                 Some(a) => a,
                 None => match &p.default {
                     Some(d) => {
-                        let (e, q) = self.expr(d)?;
+                        let (e, q) = self.with_module(self.def_mod(def), |c| c.expr(d))?;
                         (e, q, d.span)
                     }
                     None => {
@@ -2222,7 +2274,7 @@ impl<'a> Checker<'a> {
                 },
             };
             let declared = match &p.ty {
-                Some(t) => Some(self.type_ref(t)?),
+                Some(t) => Some(self.with_module(self.def_mod(def), |c| c.type_ref(t))?),
                 None => None,
             };
             let ty = match declared {
@@ -2263,7 +2315,7 @@ impl<'a> Checker<'a> {
         let (func, ret) = match self.instances.get(&cache_key) {
             Some(x) => x.clone(),
             None => {
-                let x = self.instantiate(name, def, key)?;
+                let x = self.with_module(self.def_mod(def), |c| c.instantiate(name, def, key))?;
                 self.instances.insert(cache_key, x.clone());
                 x
             }

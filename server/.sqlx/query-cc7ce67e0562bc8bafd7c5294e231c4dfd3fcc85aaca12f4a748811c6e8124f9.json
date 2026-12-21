@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT latest, published FROM pine_libraries WHERE owner_id = $1 AND name = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "latest",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "latest"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "published",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "pine_libraries",
+            "name": "published"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "cc7ce67e0562bc8bafd7c5294e231c4dfd3fcc85aaca12f4a748811c6e8124f9"
+}

@@ -33,7 +33,14 @@ import {
   loadSymbolDrawings,
   pollDrawings,
 } from "../drawings/store";
-import { EngineMissingError, loadPine, mountChart, type MountedChart } from "./engine";
+import {
+  EngineMissingError,
+  loadPine,
+  mountChart,
+  type MountedChart,
+  type PineEngine,
+} from "./engine";
+import { ensureLibraries, librariesRevision } from "../pine/libraries";
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
 import { scriptContext } from "./scriptContext";
@@ -64,6 +71,7 @@ export default function ChartView(props: ChartViewProps) {
   let canvas!: HTMLCanvasElement;
   const [mounted, setMounted] = createSignal<MountedChart>();
   const [sync, setSync] = createSignal<IndicatorSync>();
+  const [pine, setPine] = createSignal<PineEngine>();
   const [failure, setFailure] = createSignal<string>();
   const [loading, setLoading] = createSignal(false);
   const [olderLoading, setOlderLoading] = createSignal(false);
@@ -121,7 +129,8 @@ export default function ChartView(props: ChartViewProps) {
         if (disposed) return m.dispose();
         const sourceOf = (ref: IndicatorRef) =>
           ref.kind === "builtin" ? pine.builtinIndicatorSource(ref.id) : ref.source;
-        const s = new IndicatorSync(m.chart, sourceOf);
+        const s = new IndicatorSync(m.chart, sourceOf, librariesRevision);
+        setPine(pine);
         setSync(s);
         setLogReader(() => (uid: string) => s.logs(uid));
         unbindDrawings = bindDrawings(m.chart, m.invalidate);
@@ -214,11 +223,21 @@ export default function ChartView(props: ChartViewProps) {
 
   // Indicators: the store's list, re-applied on every change and every mount.
   createEffect(
-    on([mounted, sync, () => JSON.stringify(chartIndicators())], ([m, s]) => {
-      if (!m || !s) return;
-      if (s.sync(chartIndicatorsSnapshot())) m.invalidate();
-      refreshViews();
-    }),
+    on(
+      [mounted, sync, () => JSON.stringify(chartIndicators()), librariesRevision],
+      ([m, s]) => {
+        if (!m || !s) return;
+        const list = chartIndicatorsSnapshot();
+        const engine = pine();
+        if (engine)
+          void ensureLibraries(
+            engine,
+            list.map((i) => (i.ref.kind === "script" ? i.ref.source : undefined)),
+          );
+        if (s.sync(list)) m.invalidate();
+        refreshViews();
+      },
+    ),
   );
 
   /**

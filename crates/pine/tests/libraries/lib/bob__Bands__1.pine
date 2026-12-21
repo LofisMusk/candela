@@ -1,0 +1,16 @@
+//@version=6
+// A library importing another library.
+library("Bands")
+
+import alice/Geo/1 as geo
+
+export type Band
+    geo.Level upper
+    geo.Level lower
+
+export band(float basis, float width) =>
+    Band.new(geo.Level.new(basis + width), geo.Level.new(basis - width))
+
+export method width(Band b) => b.upper.price - b.lower.price
+
+export centre(Band b) => geo.mid(b.upper.price, b.lower.price)

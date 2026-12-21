@@ -1,0 +1,7 @@
+//@version=6
+// A library runs its demo code when added to a chart.
+library("GeoDemo", overlay = true)
+
+export mid(float a, float b) => (a + b) / 2
+
+plot(mid(high, low), "Mid")

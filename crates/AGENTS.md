@@ -67,7 +67,7 @@ interface PineInput {
 }
 type PineScriptKind = "indicator" | "strategy" | "library";   // the declaration statement
 interface PineScriptInfo {
-  kind: "indicator" | "strategy";        // compiled scripts are never libraries (not supported yet)
+  kind: PineScriptKind;                  // a library on the chart runs its own demo code
   title: string; shortTitle: string; overlay: boolean;
   precision: number | null; format: string;            // "inherit" | "price" | "volume" | "percent" | ...
   inputs: PineInput[];
@@ -77,7 +77,8 @@ interface PineScriptInfo {
 }
 interface PineAlertCondition { id: number; title: string; message: string }   // message: template with {{...}} placeholders
 type PineCompileResult =
-  | ({ ok: true; diagnostics: []; upgraded: boolean } & PineScriptInfo)   // upgraded: a v4/v5 script ran through upgradePine
+  | ({ ok: true; diagnostics: []; upgraded: boolean;   // upgraded: a v4/v5 script ran through upgradePine
+       library?: PineLibraryInfo } & PineScriptInfo)   // library: set for library() scripts
   | { ok: false; kind: PineScriptKind | null; diagnostics: PineDiagnostic[] };
                                         // kind still read from the declaration; null if none parsed
 interface IndicatorState extends PineScriptInfo {
@@ -90,8 +91,18 @@ interface IndicatorState extends PineScriptInfo {
   logCount: number;                       // log.* messages kept for indicatorLogs()
 }
 
+interface PineLibraryInfo { title: string; overlay: boolean; dynamicRequests: boolean;
+  exports: { kind: "function" | "method" | "type" | "enum" | "constant"; name: string;
+             signature: string; doc: string }[] }   // signature e.g. "mid(float a, float b)", doc from //@function
+
 // free functions
 compilePine(source: string): PineCompileResult;   // v4/v5 are upgraded first; positions refer to the original source
+// library sources `import` resolves to in every later compile (compilePine, addIndicator, runStrategy,
+// runPineAlerts): { "owner/Name/version": source }; replaces the previous set; throws for bad JSON/paths
+setPineLibraries(json: string): number;
+// the import statements of a source (also one that does not compile)
+pineImports(source: string): { path: string; owner: string; name: string; version: number; alias: string;
+                               line: number; column: number; from: number; to: number }[];
 // v4/v5 → v6 source upgrade ("Show upgraded code"); a v6 script comes back unchanged (changed: false)
 upgradePine(source: string): { ok: true; fromVersion: number; changed: boolean; source: string;
                                changes: { message: string; line: number; column: number; from: number; to: number }[] }

@@ -1,0 +1,6 @@
+//@version=6
+indicator("v5 library")
+import carol/Old/1 as old
+
+plot(old.spread(high, low), "spread")
+plot(old.count(close > open), "up bars")

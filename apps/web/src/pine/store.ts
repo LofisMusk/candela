@@ -1,16 +1,29 @@
-// App state for Pine: the user's scripts and the indicators on the chart
-// (persisted, see storage.ts), plus what the mounted chart reports about them
-// (titles, inputs, errors). The chart is a projection of this store: ChartView
-// re-applies the list whenever it changes or the chart is mounted again.
+// App state for Pine: the user's scripts (synced with the server, see sync.ts,
+// cached per user), the indicators on the chart (localStorage, see storage.ts),
+// plus what the mounted chart reports about them (titles, inputs, errors). The
+// chart is a projection of this store: ChartView re-applies the list whenever
+// it changes or the chart is mounted again.
 import {
   createEffect,
   createMemo,
   createResource,
   createRoot,
   createSignal,
+  on,
 } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
+import { webLock } from "../api/client";
+import { serverKey } from "../api/server";
+import { currentUser } from "../auth/session";
 import { loadPine } from "../chart/engine";
+import { marketStream } from "../market/stream";
+import { scriptsHttp } from "./scriptsApi";
+import {
+  ScriptsSync,
+  importLegacyScripts,
+  type LocalScript,
+  type ScriptsProblem,
+} from "./sync";
 import {
   DEFAULT_WORKSPACE,
   PINE_STORAGE_KEY,
@@ -78,7 +91,144 @@ globalThis.addEventListener?.("storage", (e: StorageEvent) => {
 
 const ws = DEFAULT_WORKSPACE;
 
-export const userScripts = (): UserScript[] => data.scripts;
+// ---- the user's scripts ----
+
+/** Per-user cache of the synced scripts (offline use, other tabs). */
+export const SCRIPTS_CACHE_KEY = "candela.pine.scripts.v1";
+const cacheKey = (userId: string) => serverKey(`${SCRIPTS_CACHE_KEY}.${userId}`);
+
+function readCache(userId: string): LocalScript[] {
+  try {
+    const raw = storage?.getItem(cacheKey(userId));
+    const v: unknown = raw ? JSON.parse(raw) : undefined;
+    if (
+      typeof v !== "object" ||
+      v === null ||
+      !Array.isArray((v as { scripts?: unknown }).scripts)
+    )
+      return [];
+    return (v as { scripts: LocalScript[] }).scripts.filter(
+      (s) => typeof s?.id === "string" && typeof s.source === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeCache(userId: string, list: LocalScript[]) {
+  try {
+    storage?.setItem(cacheKey(userId), JSON.stringify({ version: 1, scripts: list }));
+  } catch {
+    // full or blocked: memory only
+  }
+}
+
+const [scriptState, setScriptState] = createStore<{ user?: string; list: LocalScript[] }>(
+  {
+    list: [],
+  },
+);
+const [scriptsProblem, setScriptsProblem] = createSignal<ScriptsProblem>();
+/** Why scripts are not synced right now (shown in the editor and the scripts screen). */
+export { scriptsProblem };
+
+let sync: ScriptsSync | undefined;
+let stopStream: (() => void) | undefined;
+let syncGen = 0;
+
+function setList(list: LocalScript[]) {
+  setScriptState("list", reconcile(list, { key: "id" }));
+  if (scriptState.user) writeCache(scriptState.user, list);
+}
+
+const state = {
+  all: () => structuredClone(unwrap(scriptState.list)),
+  get: (id: string) => {
+    const s = scriptState.list.find((x) => x.id === id);
+    return s ? structuredClone(unwrap(s)) : undefined;
+  },
+  set: (script: LocalScript) => {
+    const list = unwrap(scriptState.list);
+    const i = list.findIndex((x) => x.id === script.id);
+    setList(i < 0 ? [...list, script] : list.map((x, j) => (j === i ? script : x)));
+  },
+  remove: (id: string) => setList(unwrap(scriptState.list).filter((x) => x.id !== id)),
+};
+
+function startScripts(userId: string) {
+  stopScripts();
+  const gen = ++syncGen;
+  setScriptState({ user: userId, list: readCache(userId) });
+  // Locked so two tabs signing in at once do not both import the old store.
+  void webLock("candela.pine.import", async () => {
+    const legacy = loadPineData(storage).data.scripts;
+    if (legacy.length === 0 || gen !== syncGen) return;
+    setList(importLegacyScripts(legacy, readCache(userId)));
+    // Moved into this user's scripts: the old store keeps only the chart.
+    setData("scripts", []);
+    if (writable) savePineData(storage, { ...unwrap(data), scripts: [] });
+  })
+    .catch((err: unknown) => console.warn("pine: importing old scripts failed", err))
+    .then(() => {
+      if (gen !== syncGen) return;
+      const s = new ScriptsSync({
+        http: scriptsHttp,
+        state,
+        newId,
+        problem: setScriptsProblem,
+      });
+      sync = s;
+      stopStream = marketStream.subscribeScripts((m) => {
+        if (m.type === "scripts_changed") void s.changed(m.id, m.version, m.deleted);
+        else if (m.type === "scripts_subscribed" || m.type === "scripts_lagged")
+          void s.resync();
+      });
+      void s.start();
+    });
+}
+
+function stopScripts() {
+  syncGen++;
+  sync?.dispose();
+  sync = undefined;
+  stopStream?.();
+  stopStream = undefined;
+  setScriptsProblem(undefined);
+  setScriptState({ user: undefined, list: [] });
+}
+
+createRoot(() =>
+  createEffect(
+    on(currentUser, (user) => {
+      if (user?.id === scriptState.user) return;
+      if (user) startScripts(user.id);
+      else stopScripts();
+    }),
+  ),
+);
+
+// Back online or in the foreground: compare versions and save what is unsaved.
+globalThis.addEventListener?.("online", () => void sync?.resync());
+globalThis.document?.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void sync?.resync();
+});
+// Another tab of the same user changed the scripts.
+globalThis.addEventListener?.("storage", (e: StorageEvent) => {
+  const user = scriptState.user;
+  if (!user || e.key !== cacheKey(user)) return;
+  setScriptState("list", reconcile(readCache(user), { key: "id" }));
+});
+
+/** The user's scripts (deleted ones whose delete is still unsent are left out). */
+export const userScripts = (): LocalScript[] =>
+  scriptState.list.filter((s) => !s.deleted);
+
+/** The script with its sync state (for publishing: needs a saved server version). */
+export const scriptSyncState = (id: string | undefined) =>
+  id ? scriptState.list.find((s) => s.id === id) : undefined;
+
+/** Sends unsaved scripts now (e.g. before publishing a library version). */
+export const flushScripts = (): Promise<void> => sync?.flush() ?? Promise.resolve();
 export const chartIndicators = (): ChartIndicator[] => data.charts[ws] ?? [];
 /** Plain copy of the chart's indicators (for the engine sync). */
 export const chartIndicatorsSnapshot = (): ChartIndicator[] =>
@@ -129,46 +279,56 @@ export const scriptOnChart = (scriptId: string): boolean =>
   chartIndicators().some((i) => i.ref.kind === "script" && i.ref.scriptId === scriptId);
 
 export function scriptById(id: string | undefined): UserScript | undefined {
-  return id ? data.scripts.find((s) => s.id === id) : undefined;
+  return id ? userScripts().find((s) => s.id === id) : undefined;
 }
 
 /** Creates or updates a user script. */
 export function saveScript(s: { id?: string; name: string; source: string }): UserScript {
   const now = Date.now();
-  const existing = scriptById(s.id);
-  if (existing) {
-    setData("scripts", (list) =>
-      list.map((x) =>
-        x.id === existing.id ? { ...x, name: s.name, source: s.source, updated: now } : x,
-      ),
-    );
-    return { ...existing, name: s.name, source: s.source, updated: now };
+  const existing = state.get(s.id ?? "");
+  if (existing && !existing.deleted) {
+    const next = { ...existing, name: s.name, source: s.source, updated: now };
+    state.set(next);
+    sync?.edited(next.id);
+    return next;
   }
-  const created: UserScript = {
+  const created: LocalScript = {
     id: newId(),
     name: s.name,
     source: s.source,
     created: now,
     updated: now,
   };
-  setData("scripts", (list) => [...list, created]);
+  state.set(created);
+  sync?.edited(created.id);
   return created;
 }
 
 export function renameScript(id: string, name: string): void {
-  setData("scripts", (list) =>
-    list.map((x) => (x.id === id ? { ...x, name, updated: Date.now() } : x)),
-  );
+  const s = state.get(id);
+  if (!s) return;
+  state.set({ ...s, name, updated: Date.now() });
+  sync?.edited(id);
 }
 
 /** Deletes the script; indicators made from it stay on the chart (they keep a copy). */
 export function deleteScript(id: string): void {
-  setData("scripts", (list) => list.filter((x) => x.id !== id));
+  const s = state.get(id);
+  if (!s) return;
+  if (!s.synced) state.remove(id);
+  else {
+    state.set({ ...s, deleted: true, updated: Date.now() });
+    sync?.edited(id);
+  }
 }
 
 /** A name not used by another script: "RSI", "RSI (2)", ... */
 export function uniqueScriptName(base: string, exceptId?: string): string {
-  const taken = new Set(data.scripts.filter((s) => s.id !== exceptId).map((s) => s.name));
+  const taken = new Set(
+    userScripts()
+      .filter((s) => s.id !== exceptId)
+      .map((s) => s.name),
+  );
   const name = base.trim() || "Untitled script";
   if (!taken.has(name)) return name;
   for (let i = 2; ; i++) if (!taken.has(`${name} (${i})`)) return `${name} (${i})`;

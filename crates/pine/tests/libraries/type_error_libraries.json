@@ -1,0 +1,32 @@
+[
+  {
+    "column": 1,
+    "line": 4,
+    "message": "The namespace 'g' is already used by another import; add 'as <alias>'"
+  },
+  {
+    "column": 6,
+    "line": 6,
+    "message": "'half' is not exported by the library 'alice/Geo/1'"
+  },
+  {
+    "column": 6,
+    "line": 7,
+    "message": "'SCALE' is not exported by the library 'alice/Geo/1'"
+  },
+  {
+    "column": 6,
+    "line": 8,
+    "message": "'len' of the library 'alice/Geo/1' cannot be used by importing scripts: it depends on an input"
+  },
+  {
+    "column": 6,
+    "line": 9,
+    "message": "The library 'alice/Geo/1' has no exported function 'nope'"
+  },
+  {
+    "column": 8,
+    "line": 11,
+    "message": "Could not find method 'nope' for a value of type 'alice/Geo/1.Level'"
+  }
+]

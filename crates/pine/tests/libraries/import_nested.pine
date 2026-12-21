@@ -1,0 +1,15 @@
+//@version=6
+indicator("nested imports")
+import bob/Bands/1 as bands
+import alice/Geo/1 as geo
+
+b = bands.band(close, ta.atr(3))
+plot(b.width(), "width")
+plot(bands.centre(b), "centre")
+// The same library version through two paths is one library: same types.
+geo.Level up = b.upper
+plot(up.dist(close), "upper distance")
+
+// Own names never collide with library names.
+mid(x) => x * 3
+plot(mid(1), "own mid")

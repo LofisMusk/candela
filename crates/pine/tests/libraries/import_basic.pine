@@ -1,0 +1,13 @@
+//@version=6
+indicator("import basic", overlay = true)
+import alice/Geo/1 as g
+
+lvl = g.Level.new(close[1], 0.5)
+plot(g.mid(high, low), "mid")
+plot(lvl.dist(close), "method syntax")
+plot(g.dist(lvl, high), "function syntax")
+plot(g.LOOKBACK, "constant")
+d = g.trend(close, g.LOOKBACK)
+plot(d == g.Dir.up ? 1 : d == g.Dir.down ? -1 : 0, "enum")
+plot(g.midAvg(0, 3), "stateful")
+plot(g.midAvg(0, 6), "stateful, second call site")

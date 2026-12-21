@@ -16,6 +16,7 @@ import {
   saveScript,
   scriptById,
   scriptOnChart,
+  scriptsProblem,
   uniqueScriptName,
   updateScriptOnChart,
   userScripts,
@@ -162,6 +163,9 @@ export default function ScriptsScreen(props: {
           </div>
           <Show when={message()}>
             {(m) => <p class={`sc-msg ${m().error ? "error" : ""}`}>{m().text}</p>}
+          </Show>
+          <Show when={scriptsProblem()}>
+            {(p) => <p class="sc-msg error">Scripts not synced: {p().message}</p>}
           </Show>
           <Switch>
             <Match when={mode().kind === "list"}>

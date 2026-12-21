@@ -304,12 +304,12 @@ pub fn validate(drawings: Vec<Value>) -> ApiResult<Value> {
 
 // ---- Conditional requests ----
 
-fn etag(version: i64) -> String {
+pub(crate) fn etag(version: i64) -> String {
     format!("\"{version}\"")
 }
 
 /// The version named by `If-Match` (one quoted version, as sent in `ETag`).
-fn if_match(headers: &HeaderMap) -> ApiResult<i64> {
+pub(crate) fn if_match(headers: &HeaderMap) -> ApiResult<i64> {
     let raw = headers
         .get(header::IF_MATCH)
         .ok_or(ApiError::PreconditionRequired)?;
@@ -327,7 +327,7 @@ fn if_match(headers: &HeaderMap) -> ApiResult<i64> {
         })
 }
 
-fn if_none_match(headers: &HeaderMap, version: i64) -> bool {
+pub(crate) fn if_none_match(headers: &HeaderMap, version: i64) -> bool {
     let tag = etag(version);
     headers
         .get_all(header::IF_NONE_MATCH)
