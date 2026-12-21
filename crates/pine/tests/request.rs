@@ -10,7 +10,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use candela_model::Bar;
-use candela_pine::{ChartContext, HostContext, Limits, Runtime, ScriptOutput, SymInfo, compile};
+use candela_pine::{
+    ChartContext, HostContext, LibraryPath, Limits, Runtime, ScriptOutput, SymInfo, compile,
+    compile_with,
+};
 
 const T0: i64 = 1_704_067_200_000;
 const H: i64 = 3_600_000;
@@ -497,4 +500,28 @@ fn a_helper_function_is_one_request_per_call_site() {
     assert_series(&p[0], &[NA, NA, NA, NA, 4., 4., 4., 4.]);
     assert_series(&p[1], &[NA, NA, NA, NA, 5., 5., 5., 5.]);
     assert_series(&p[2], &[NA, NA, 2., 2., 4., 4., 6., 6.]);
+}
+
+#[test]
+fn requests_work_with_libraries() {
+    // A library function that requests, and a requested expression that
+    // calls a library function.
+    let lib = "//@version=6\nlibrary(\"Mtf\")\n\
+               export htf(simple string tf, float src) => request.security(syminfo.tickerid, tf, src)\n\
+               export double(float x) => x * 2\n";
+    let libs =
+        std::collections::HashMap::from([(LibraryPath::new("me", "Mtf", 1), lib.to_owned())]);
+    let src = script(
+        "import me/Mtf/1 as m\n\
+         plot(m.htf(\"240\", close))\n\
+         plot(request.security(syminfo.tickerid, \"240\", m.double(close)))",
+    );
+    let prog = compile_with(&src, &libs).unwrap_or_else(|d| panic!("compile failed: {d:#?}"));
+    let mut rt = Runtime::new(prog, host("60"), Limits::default());
+    let reqs = rt.requests();
+    assert_eq!(reqs.len(), 1, "one series for both calls: {reqs:?}");
+    load(&mut rt, 8);
+    let p = plots(&rt.run_history(&hourly(8, 1.0)).unwrap());
+    assert_series(&p[0], &[NA, NA, NA, 4., 4., 4., 4., 8.]);
+    assert_series(&p[1], &[NA, NA, NA, 8., 8., 8., 8., 16.]);
 }
