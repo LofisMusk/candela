@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use axum::{Json, extract::State};
-use candela_market::{Provider, Realtime};
+use candela_market::{Provider, Realtime, exchange::ExchangeSymbol};
 use candela_model::{Bar, Instrument, Symbol, Timeframe, TimestampMs};
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
@@ -205,9 +205,12 @@ pub struct SearchQuery {
 ///
 /// Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,
 /// plus Databento's catalog (CME futures, US equities) when the server has a
-/// Databento key. Exact ticker matches come first, then providers in this
-/// order: Binance, Alpaca, Yahoo, Databento. Providers that fail or time out
-/// are skipped.
+/// Databento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one
+/// per market, merged from those providers), then each provider's own
+/// symbols. Within both groups exact ticker matches come first, then
+/// providers in this order: Binance, Alpaca, Yahoo, Databento. Providers that
+/// fail or time out are skipped. With `provider`, only that provider's own
+/// symbols.
 #[utoipa::path(get, path = "/api/v1/symbols", tag = "market", operation_id = "search_symbols",
     security(("bearer" = [])),
     params(SearchQuery),
@@ -293,8 +296,50 @@ pub async fn search(
     hits.extend(databento);
     // Stable: keeps each provider's ranking within the two groups.
     hits.sort_by_key(|i| !i.symbol.ticker().eq_ignore_ascii_case(query));
-    hits.truncate(SEARCH_LIMIT);
-    Ok(Json(hits))
+    let mut out = if only.is_none() {
+        exchange_hits(query, &hits, state.market.databento.is_some())
+    } else {
+        Vec::new()
+    };
+    out.extend(hits);
+    out.truncate(SEARCH_LIMIT);
+    Ok(Json(out))
+}
+
+/// One exchange symbol per market found by the query or the providers' hits,
+/// exact matches (`NQ1!` or `NQ` for `NQ1!`, `AAPL`) first. Second and later
+/// futures months are offered only with Databento (they have no Yahoo series).
+fn exchange_hits(query: &str, hits: &[Instrument], databento: bool) -> Vec<Instrument> {
+    let mut out: Vec<Instrument> = Vec::new();
+    let mut push = |instrument: Instrument| {
+        if !out.iter().any(|i| i.symbol == instrument.symbol) {
+            out.push(instrument);
+        }
+    };
+    for ex in ExchangeSymbol::search_futures(query) {
+        if let Some(i) = ex.future_instrument() {
+            push(i);
+        }
+    }
+    for hit in hits {
+        if let Some(ex) = ExchangeSymbol::of_instrument(hit) {
+            push(
+                ex.future_instrument()
+                    .unwrap_or_else(|| ex.adopt(hit.clone())),
+            );
+        }
+    }
+    out.retain(|i| {
+        databento || !matches!(ExchangeSymbol::parse(&i.symbol), Ok(ExchangeSymbol::Future { rank, .. }) if rank > 1)
+    });
+    let exact = |i: &Instrument| {
+        let t = i.symbol.ticker();
+        t.eq_ignore_ascii_case(query)
+            || t.strip_suffix("1!")
+                .is_some_and(|root| root.eq_ignore_ascii_case(query))
+    };
+    out.sort_by_key(|i| !exact(i));
+    out
 }
 
 /// Databento catalog hits: futures from the static catalog, a stock ticker
@@ -369,7 +414,8 @@ pub struct SymbolInfo {
     /// Freshness of real-time data from `source`.
     #[schema(value_type = RealtimeSchema)]
     pub realtime: Realtime,
-    /// Metadata from `source` (its `symbol` is the source symbol).
+    /// Metadata from `source` (its `symbol` is the source symbol), except for
+    /// exchange symbols (`CME:NQ1!`): their own name, exchange and symbol.
     #[schema(value_type = InstrumentSchema)]
     pub instrument: Instrument,
 }
@@ -398,10 +444,7 @@ pub async fn resolve(
         .market
         .resolve(&state.db, user.user_id, &symbol)
         .await?;
-    let instrument = resolved
-        .provider
-        .instrument(resolved.source.ticker())
-        .await?;
+    let instrument = state.market.instrument(&resolved).await?;
     Ok(Json(SymbolInfo {
         symbol: symbol.to_string(),
         source: resolved.source.to_string(),

@@ -720,10 +720,12 @@ async fn search_and_resolve(pool: PgPool) {
         .iter()
         .map(|i| i["symbol"].as_str().unwrap())
         .collect();
-    // Exact ticker matches first; Alpaca is skipped without keys.
+    // Exchange symbols first (CME Bitcoin futures), then exact ticker
+    // matches; Alpaca is skipped without keys.
     assert_eq!(
         symbols,
         [
+            "CME:BTC1!",
             "BINANCE:BTC",
             "YAHOO:BTC",
             "BINANCE:BTCUSDT",
