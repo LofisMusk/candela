@@ -353,6 +353,12 @@ fn compile_errors() {
             "plot(request.financial(syminfo.tickerid, \"EBITDA\", \"FQ\"))",
             "no data source",
         ),
+        // `ticker.*` accept series strings (v6), but a series id is still a
+        // dynamic request.
+        (
+            "t = ticker.new(\"X\", close > open ? \"TEST\" : \"OTHER\")\nplot(request.security(t, \"60\", close))",
+            "dynamic requests",
+        ),
     ];
     for (body, want) in cases {
         let d = compile(&script(body)).unwrap_err();
@@ -541,4 +547,23 @@ fn udt_field_defaults_are_read_in_the_requested_context() {
     assert_series(&p[0], &[NA, NA, NA, 0., 0., 0., 0., 1.]);
     assert_series(&p[1], &[NA, NA, NA, 4., 4., 4., 4., 8.]);
     assert_series(&p[2], &[0., 1., 2., 3., 4., 5., 6., 7.]);
+}
+
+#[test]
+fn ticker_and_timeframe_helpers_accept_series_strings() {
+    let p = run(
+        "t = ticker.new(\"X\", bar_index % 2 == 0 ? \"TEST\" : \"OTHER\")\n\
+         plot(t == \"X:TEST\" ? 1 : 0)\n\
+         plot(ticker.standard(ticker.heikinashi(t)) == t ? 1 : 0)\n\
+         plot(timeframe.in_seconds(bar_index % 2 == 0 ? \"60\" : \"1D\"))\n\
+         plot(timeframe.change(bar_index < 4 ? \"1D\" : \"240\") ? 1 : 0)\n\
+         plot(request.security(ticker.new(\"X\", \"OTHER\"), \"240\", close))",
+        8,
+    );
+    assert_series(&p[0], &[1., 0., 1., 0., 1., 0., 1., 0.]);
+    assert_series(&p[1], &[1.; 8]);
+    let d = 86_400.;
+    assert_series(&p[2], &[3600., d, 3600., d, 3600., d, 3600., d]);
+    assert_series(&p[3], &[1., 0., 0., 0., 1., 0., 0., 0.]);
+    assert_series(&p[4], &[NA, NA, NA, 40., 40., 40., 40., 80.]);
 }
