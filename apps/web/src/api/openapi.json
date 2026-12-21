@@ -4530,7 +4530,7 @@
       "get": {
         "tags": ["market"],
         "summary": "Find symbols across the providers available to the caller.",
-        "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,\nplus Databento's catalog (CME futures, US equities) when the server has a\nDatabento key. Exact ticker matches come first, then providers in this\norder: Binance, Alpaca, Yahoo, Databento. Providers that fail or time out\nare skipped.",
+        "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,\nplus Databento's catalog (CME futures, US equities) when the server has a\nDatabento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one\nper market, merged from those providers), then each provider's own\nsymbols. Within both groups exact ticker matches come first, then\nproviders in this order: Binance, Alpaca, Yahoo, Databento. Providers that\nfail or time out are skipped. With `provider`, only that provider's own\nsymbols.",
         "operationId": "search_symbols",
         "parameters": [
           {
@@ -6976,7 +6976,7 @@
         "properties": {
           "instrument": {
             "$ref": "#/components/schemas/Instrument",
-            "description": "Metadata from `source` (its `symbol` is the source symbol)."
+            "description": "Metadata from `source` (its `symbol` is the source symbol), except for\nexchange symbols (`CME:NQ1!`): their own name, exchange and symbol."
           },
           "realtime": {
             "$ref": "#/components/schemas/Realtime",

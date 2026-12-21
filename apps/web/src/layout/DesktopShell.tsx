@@ -34,6 +34,8 @@ import {
   formatVolume,
   parseTimeframe,
   splitSymbol,
+  symbolExchange,
+  symbolSource,
   timeframeLabel,
 } from "../market/format";
 import { change, quotes } from "../market/quotes";
@@ -408,6 +410,9 @@ export default function DesktopShell() {
         >
           <Icon name="search" />
           <span>{ticker()}</span>
+          <Show when={symbolSource(symbol())}>
+            {(source) => <small class="ds-symbol-source">{source()}</small>}
+          </Show>
         </button>
         <ToolButton icon="plus-circle" label="Compare or add symbol" disabled />
         <Sep />
@@ -814,7 +819,9 @@ function Details(): JSX.Element {
         <span class="wl-badge">{splitSymbol(symbol()).ticker.slice(0, 1)}</span>
         <b>{splitSymbol(symbol()).ticker}</b>
         <span class="muted">
-          {[q()?.exchange, q()?.kind].filter(Boolean).join(" · ")}
+          {[symbolExchange(symbol(), q()?.exchange), q()?.kind, symbolSource(symbol())]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </div>
       <Show when={q()?.name}>

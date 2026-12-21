@@ -1,6 +1,13 @@
 import { For, Show, onCleanup } from "solid-js";
 import { change, quotes, watchQuote } from "../market/quotes";
-import { formatChange, formatPercent, formatPrice, splitSymbol } from "../market/format";
+import {
+  formatChange,
+  formatPercent,
+  formatPrice,
+  splitSymbol,
+  symbolExchange,
+  symbolSource,
+} from "../market/format";
 import {
   isSection,
   removeFromWatchlist,
@@ -59,6 +66,13 @@ function TableRow(props: { symbol: string }) {
       <td>
         <span class="wl-badge">{ticker.slice(0, 1)}</span>
         {ticker}
+        <Show when={symbolSource(props.symbol)}>
+          {(source) => (
+            <span class="wl-tag" title={`${source()} data only`}>
+              {source()}
+            </span>
+          )}
+        </Show>
         <Show when={q()?.delayedMinutes}>
           <span class="wl-delayed" title={`${q()?.delayedMinutes} min delayed`}>
             D
@@ -127,7 +141,14 @@ function ListRow(props: {
         <span class="wl-badge large">{ticker.slice(0, 1)}</span>
         <span class="wl-list-name">
           <b>{ticker}</b>
-          <span>{q()?.name ?? splitSymbol(props.symbol).provider}</span>
+          <span>
+            {[
+              q()?.name ?? symbolExchange(props.symbol, q()?.exchange),
+              symbolSource(props.symbol),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
         </span>
         <span class="wl-list-last">
           {q()?.last !== undefined ? formatPrice(q()!.last!, q()!.decimals) : "—"}

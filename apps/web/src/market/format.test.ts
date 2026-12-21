@@ -6,7 +6,10 @@ import {
   formatPrice,
   formatVolume,
   parseTimeframe,
+  providerSectionStart,
   splitSymbol,
+  symbolExchange,
+  symbolSource,
   timeframeLabel,
 } from "./format";
 
@@ -48,6 +51,31 @@ describe("splitSymbol", () => {
       ticker: "BTCUSDT.P",
     });
     expect(splitSymbol("AAPL")).toEqual({ provider: "", ticker: "AAPL" });
+  });
+});
+
+describe("symbol display", () => {
+  it("names the provider of provider symbols only", () => {
+    expect(symbolSource("YAHOO:NQ=F")).toBe("Yahoo");
+    expect(symbolSource("DATABENTO:NQ.c.0")).toBe("Databento");
+    expect(symbolSource("CME:NQ1!")).toBeUndefined();
+    expect(symbolSource("NASDAQ:AAPL")).toBeUndefined();
+  });
+
+  it("shows the exchange", () => {
+    expect(symbolExchange("CME:NQ1!", "ignored")).toBe("CME");
+    expect(symbolExchange("NYSE:BRK.B")).toBe("NYSE");
+    expect(symbolExchange("YAHOO:AAPL", "NASDAQ")).toBe("NASDAQ");
+    expect(symbolExchange("BINANCE:BTCUSDT")).toBe("Binance");
+  });
+
+  it("finds where provider symbols start in search results", () => {
+    expect(
+      providerSectionStart(["CME:NQ1!", "NASDAQ:AAPL", "YAHOO:NQ=F", "DATABENTO:NQ.c.0"]),
+    ).toBe(2);
+    expect(providerSectionStart(["YAHOO:NQ=F", "BINANCE:BTC"])).toBe(-1);
+    expect(providerSectionStart(["CME:NQ1!"])).toBe(-1);
+    expect(providerSectionStart([])).toBe(-1);
   });
 });
 
