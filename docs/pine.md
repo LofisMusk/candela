@@ -100,7 +100,7 @@ For a chart bar with open time `o` and close time `c` (session-aware: daily and 
 
 ### Ticker ids
 
-- `syminfo.tickerid` is `PREFIX:TICKER`; with modifiers it becomes `={"symbol":"PREFIX:TICKER",...}`. `ticker.new`, `ticker.modify`, `ticker.standard` (drops modifiers), `ticker.inherit` and `ticker.heikinashi` build these ids. A plain `"TICKER"` uses the chart's prefix.
+- `syminfo.tickerid` is `PREFIX:TICKER`; with modifiers it becomes `={"symbol":"PREFIX:TICKER",...}`. `ticker.new`, `ticker.modify`, `ticker.standard` (drops modifiers), `ticker.inherit` and `ticker.heikinashi` build these ids. They accept `series` strings (v6); the id is `simple` when every argument is, so only such ids can be requested. `timeframe.in_seconds` and `timeframe.change` accept `series` timeframes too. A plain `"TICKER"` uses the chart's prefix.
 - `ticker.heikinashi` is computed from the requested bars on our side (the data comes from the provider as plain candles).
 - `session`, `adjustment`, `backadjustment` and `settlement_as_close` are kept in the id but do not change the data yet (the gateway has one series per symbol).
 - `ticker.renko`, `ticker.kagi`, `ticker.linebreak` and `ticker.pointfigure` are a compile error ("not supported yet").
@@ -289,7 +289,7 @@ Numbers use the shortest form that reads back exactly (`100.7`, `1961`, `0.33333
 
 ## Collections, types, methods and enums
 
-Implemented in `crates/pine/src/collections/` (heap, operation table, execution, linear algebra) and `crates/pine/src/check/coll.rs` (type checking). Tests: `tests/collections.rs` (exact values) and the runtime goldens `run_arrays`, `run_matrix`, `run_maps`, `run_udt`, `run_enums_methods`, `run_pivot_array`, `run_rolling_window`, `run_zone_tracker`, `type_error_collections`.
+Implemented in `crates/pine/src/collections/` (heap, operation table, execution, linear algebra) and `crates/pine/src/check/coll.rs` (type checking). Tests: `tests/collections.rs` (exact values) and the runtime goldens `run_arrays`, `run_matrix`, `run_maps`, `run_udt`, `run_enums_methods`, `run_pivot_array`, `run_rolling_window`, `run_zone_tracker`, `run_udt_series_defaults`, `type_error_collections`; field defaults in `tests/udt_defaults.rs`.
 
 ### Supported
 
@@ -299,13 +299,14 @@ Implemented in `crates/pine/src/collections/` (heap, operation table, execution,
 - **`str.split(string, separator)`** returns an `array<string>`; an empty separator splits into characters, and an `na` string gives an `na` array.
 - **Method syntax** for every collection function (`a.push(x)`), for built-in namespaces with a receiver type (`s.length()` on strings), and on built-in variables (`close.f()`).
 - **`for x in arr`**, **`for [i, x] in arr`**, **`for [k, v] in m`** (maps) and **`for row in mat`** (rows as new arrays). The loop walks a snapshot taken when it starts.
-- **User-defined types:** `type` with field types and constant defaults, `T.new(...)` (positional or named arguments; missing fields take their default or `na`), field access and assignment (`p.x := 1`, `p.x += 1`), nested and self-referential types, `na` objects, `obj.copy()` / `T.copy(obj)` (shallow), objects in collections, `varip` fields.
+- **User-defined types:** `type` with field types and default values (a literal, a constant, or a built-in variable such as `bar_index`, `time` or `close`; see [Semantics](#semantics)), `T.new(...)` (positional or named arguments; missing fields take their default or `na`), field access and assignment (`p.x := 1`, `p.x += 1`), nested and self-referential types, `na` objects, `obj.copy()` / `T.copy(obj)` (shallow), objects in collections, `varip` fields.
 - **Methods:** `method` on user and built-in types, overloads selected by the parameter types (exact match first, then `int`→`float` promotion), user methods that override a built-in method name. User functions can be overloaded the same way.
 - **Enums:** `enum` with optional titles, `Enum.member`, comparison, `switch`, enum map keys, `str.tostring(member)` (the title, or the member name if none), `input.enum(Enum.member, ...)` (shown to hosts as a string input whose options are the member titles).
 - **`export`** of types, enums, functions and methods from libraries (see [Libraries](#libraries)).
 
 ### Semantics
 
+- **Field defaults.** As in the v6 manual, a field's default is "only a literal value or a compatible built-in variable". A literal or constant expression is folded once. A built-in variable (`int loc = bar_index`, `int t = time`, `float c = close`, `string s = syminfo.ticker`) is read each time `T.new()` leaves that field out, in the bar and context that create the object: inside functions, methods and loops, inside `request.security` (the requested bar), and on realtime ticks (rolled back with the object). An explicit argument replaces the default, which is then not read. `copy()` copies the stored values, so a copy keeps the creating bar's `loc`. Stateful variables such as `ta.obv` get one state per `T.new` call site, like a `ta.*` call written there. An `int` variable may fill a `float` field. Function calls (`ta.sma(close, 10)`, user functions, `input.*`), user variables and other expressions (`close[1]`, `high - low`) are compile errors that say what is allowed.
 - **Reference semantics.** Collections and objects are references: assigning one to another variable or passing it to a function shares it. `a[1]` on a collection variable is the reference the variable held on the previous bar, so for a `var` collection it is the same object.
 - **Rollback.** Collections and objects created or changed during an unconfirmed (realtime) update are discarded when the next tick arrives, like `var` variables. `varip` collections, and `varip` fields of objects, keep their tick updates.
 - **Indices.** Negative indices count from the end (`a.get(-1)` is the last element). Out-of-range access is a runtime error: `Index 5 is out of bounds. Array size is 3`. Using an `na` collection is a runtime error (`Cannot call array methods when the ID of array is 'na'`), and so is reading a field of an `na` object.
