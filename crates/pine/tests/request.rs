@@ -525,3 +525,20 @@ fn requests_work_with_libraries() {
     assert_series(&p[0], &[NA, NA, NA, 4., 4., 4., 4., 8.]);
     assert_series(&p[1], &[NA, NA, NA, 8., 8., 8., 8., 16.]);
 }
+
+#[test]
+fn udt_field_defaults_are_read_in_the_requested_context() {
+    // `loc = bar_index` and `c = close` read the 4-hour bar when the object
+    // is created inside the request.
+    let p = run(
+        "type Blk\n    int loc = bar_index\n    float c = close\n\
+         mk() => Blk.new()\n\
+         plot(request.security(syminfo.tickerid, \"240\", Blk.new().loc))\n\
+         plot(request.security(syminfo.tickerid, \"240\", mk().c))\n\
+         plot(Blk.new().loc)",
+        8,
+    );
+    assert_series(&p[0], &[NA, NA, NA, 0., 0., 0., 0., 1.]);
+    assert_series(&p[1], &[NA, NA, NA, 4., 4., 4., 4., 8.]);
+    assert_series(&p[2], &[0., 1., 2., 3., 4., 5., 6., 7.]);
+}

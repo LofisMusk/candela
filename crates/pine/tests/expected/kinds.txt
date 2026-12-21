@@ -22,6 +22,7 @@ run_rsi: indicator
 run_sma_cross: indicator
 run_supertrend_var: indicator
 run_udt: indicator
+run_udt_series_defaults: indicator
 run_user_function: indicator
 run_zone_tracker: indicator
 strategy: strategy
