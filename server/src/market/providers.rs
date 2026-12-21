@@ -19,6 +19,7 @@ use utoipa::ToSchema;
 pub const ALPACA: &str = "ALPACA";
 pub const BINANCE: &str = "BINANCE";
 pub const COINBASE: &str = "COINBASE";
+pub const DATABENTO: &str = candela_market::databento::DATABENTO;
 pub const YAHOO: &str = "YAHOO";
 
 /// Static facts about a provider the server knows.
@@ -55,6 +56,14 @@ pub const PROVIDERS: &[ProviderInfo] = &[
         name: "Yahoo Finance",
         accepts_keys: false,
         requires_keys: false,
+        available: true,
+    },
+    ProviderInfo {
+        id: DATABENTO,
+        name: "Databento (server-wide, history)",
+        accepts_keys: false,
+        requires_keys: false,
+        // Listed as available only when the server has a key (`list_providers`).
         available: true,
     },
     ProviderInfo {

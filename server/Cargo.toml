@@ -21,6 +21,7 @@ path = "src/main.rs"
 [dependencies]
 candela-model.workspace = true
 candela-market.workspace = true
+async-trait.workspace = true
 candela-paper.workspace = true
 candela-pine.workspace = true
 rust_decimal.workspace = true
@@ -57,7 +58,6 @@ uuid = { version = "1", features = ["v4", "serde"] }
 webauthn-rs = { version = "0.6.3", features = ["conditional-ui"] }
 
 [dev-dependencies]
-async-trait.workspace = true
 http-body-util = "0.1"
 tokio-tungstenite.workspace = true
 webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }

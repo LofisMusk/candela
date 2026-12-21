@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE databento_requests\n                 SET status = 'failed', cost_micros = CASE WHEN $2 THEN cost_micros ELSE 0 END\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7dfff193a87ed8224d9dd310c8da4c505185380f570ad94295b16d1e5a2a6cd"
+}

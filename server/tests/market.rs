@@ -361,7 +361,7 @@ async fn credentials_crud_masks_and_encrypts(pool: PgPool) {
         .iter()
         .map(|p| p["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["BINANCE", "ALPACA", "YAHOO", "COINBASE"]);
+    assert_eq!(ids, ["BINANCE", "ALPACA", "YAHOO", "DATABENTO", "COINBASE"]);
     assert!(
         list.as_array()
             .unwrap()

@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT symbol, quoted_micros, cost_micros, status, records FROM databento_requests",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "symbol",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "databento_requests",
+            "name": "symbol"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "quoted_micros",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "databento_requests",
+            "name": "quoted_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "cost_micros",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "databento_requests",
+            "name": "cost_micros"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "databento_requests",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "records",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "databento_requests",
+            "name": "records"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "9fa3a219d10b152ced6a7a66e78677c3f8df9b4c4665840d1564932ab146d07c"
+}

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT to_char(date_trunc('month', now() AT TIME ZONE 'UTC'),\n                          'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"month!\",\n                  COALESCE(SUM(cost_micros), 0)::bigint AS \"spent!\",\n                  COUNT(*) AS \"requests!\",\n                  COALESCE(SUM(bytes), 0)::bigint AS \"bytes!\"\n           FROM databento_requests\n           WHERE created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "spent!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "requests!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fc0306485d7463855b93e0c934af85cb646a84f61d5c6ee54cd08ec535e951cf"
+}

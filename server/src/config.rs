@@ -232,6 +232,36 @@ pub struct Config {
     /// where the native sign-in page may send its one-time code. Compared as
     /// exact strings.
     pub native_redirect_uris: Vec<String>,
+    /// Databento history (`CANDELA_DATABENTO_*`); `None` without an API key.
+    pub databento: Option<DatabentoSettings>,
+    /// `CANDELA_ADMINS` (comma-separated usernames, compared case-insensitively),
+    /// default none: accounts that may read server-wide data such as the
+    /// Databento spend. Stored lower-cased.
+    pub admins: Vec<String>,
+}
+
+/// Databento, the server-wide paid history source.
+#[derive(Clone)]
+pub struct DatabentoSettings {
+    /// `CANDELA_DATABENTO_API_KEY`. Never logged.
+    pub api_key: String,
+    /// `CANDELA_DATABENTO_MONTHLY_BUDGET_USD` (default 10), in micro-dollars.
+    pub monthly_budget_micros: i64,
+    /// `CANDELA_DATABENTO_EQUITY_DATASET`, default `EQUS.MINI`.
+    pub equity_dataset: String,
+    /// `CANDELA_DATABENTO_URL`, default `https://hist.databento.com`.
+    pub url: Url,
+}
+
+impl fmt::Debug for DatabentoSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DatabentoSettings")
+            .field("api_key", &"<redacted>")
+            .field("monthly_budget_micros", &self.monthly_budget_micros)
+            .field("equity_dataset", &self.equity_dataset)
+            .field("url", &self.url.as_str())
+            .finish()
+    }
 }
 
 impl fmt::Debug for Config {
@@ -254,6 +284,8 @@ impl fmt::Debug for Config {
             .field("attachment_quota_bytes", &self.attachment_quota_bytes)
             .field("push", &self.push)
             .field("native_redirect_uris", &self.native_redirect_uris)
+            .field("databento", &self.databento)
+            .field("admins", &self.admins)
             .finish()
     }
 }
@@ -410,6 +442,15 @@ impl Config {
         let allow_private_endpoints =
             parse_bool(&get, "CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", &mut errors);
         let ntfy = parse_ntfy(&get, &mut errors);
+        let databento = parse_databento(&get, &mut errors);
+        let admins: Vec<String> = get("CANDELA_ADMINS")
+            .map(|raw| {
+                raw.split(',')
+                    .map(|u| u.trim().to_lowercase())
+                    .filter(|u| !u.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
         let vapid_private_key = parse_vapid(&get, &mut errors);
         let vapid_subject = match get("CANDELA_VAPID_SUBJECT").map(|s| s.trim().to_owned()) {
             None => public_url
@@ -482,6 +523,8 @@ impl Config {
                     allow_private_endpoints,
                 },
                 native_redirect_uris,
+                databento,
+                admins,
             }),
             _ => Err(ConfigError(errors)),
         }
@@ -717,6 +760,61 @@ fn parse_http_url(raw: &str) -> Result<Url, String> {
     }
 }
 
+/// Default `CANDELA_DATABENTO_MONTHLY_BUDGET_USD`.
+pub const DEFAULT_DATABENTO_BUDGET_USD: f64 = 10.0;
+/// Largest accepted monthly budget (a typo guard).
+const MAX_DATABENTO_BUDGET_USD: f64 = 100_000.0;
+
+fn parse_databento(
+    get: &impl Fn(&str) -> Option<String>,
+    errors: &mut Vec<String>,
+) -> Option<DatabentoSettings> {
+    let api_key = get("CANDELA_DATABENTO_API_KEY")?.trim().to_owned();
+    let budget = match get("CANDELA_DATABENTO_MONTHLY_BUDGET_USD") {
+        None => DEFAULT_DATABENTO_BUDGET_USD,
+        Some(raw) => match raw.trim().parse::<f64>() {
+            Ok(v) if v.is_finite() && (0.0..=MAX_DATABENTO_BUDGET_USD).contains(&v) => v,
+            _ => {
+                errors.push(format!(
+                    "CANDELA_DATABENTO_MONTHLY_BUDGET_USD must be a number of US dollars between 0 and {MAX_DATABENTO_BUDGET_USD}"
+                ));
+                return None;
+            }
+        },
+    };
+    let equity_dataset = get("CANDELA_DATABENTO_EQUITY_DATASET")
+        .map(|d| d.trim().to_ascii_uppercase())
+        .unwrap_or_else(|| candela_market::databento::DEFAULT_EQUITY_DATASET.to_owned());
+    let valid_dataset = equity_dataset.split_once('.').is_some_and(|(a, b)| {
+        !a.is_empty()
+            && !b.is_empty()
+            && equity_dataset
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'.')
+    });
+    if !valid_dataset {
+        errors.push("CANDELA_DATABENTO_EQUITY_DATASET must be a dataset id like EQUS.MINI".into());
+        return None;
+    }
+    if api_key.len() < 8 || api_key.chars().any(char::is_whitespace) {
+        errors.push("CANDELA_DATABENTO_API_KEY does not look like a Databento key (db-…)".into());
+        return None;
+    }
+    let url = match get("CANDELA_DATABENTO_URL") {
+        None => Url::parse("https://hist.databento.com").ok()?,
+        Some(raw) => parse_http_url(&raw)
+            .map_err(|e| errors.push(format!("CANDELA_DATABENTO_URL {e}")))
+            .ok()?,
+    };
+    Some(DatabentoSettings {
+        api_key,
+        // Exact: at most 1e11 micro-dollars.
+        monthly_budget_micros: (budget * 1e6).round() as i64,
+        equity_dataset,
+        url,
+    })
+}
+
 fn parse_ntfy(
     get: &impl Fn(&str) -> Option<String>,
     errors: &mut Vec<String>,
@@ -877,6 +975,42 @@ mod tests {
             "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         ),
     ];
+
+    #[test]
+    fn databento_is_off_without_a_key_and_validated_with_one() {
+        let cfg = load(MINIMAL).unwrap();
+        assert!(cfg.databento.is_none());
+        assert!(cfg.admins.is_empty());
+
+        let mut vars = MINIMAL.to_vec();
+        vars.push(("CANDELA_DATABENTO_API_KEY", "db-0123456789abcdef"));
+        vars.push(("CANDELA_ADMINS", " Alice, bob ,,"));
+        let cfg = load(&vars).unwrap();
+        let db = cfg.databento.clone().unwrap();
+        assert_eq!(db.monthly_budget_micros, 10_000_000);
+        assert_eq!(db.equity_dataset, "EQUS.MINI");
+        assert_eq!(db.url.as_str(), "https://hist.databento.com/");
+        assert_eq!(cfg.admins, ["alice", "bob"]);
+        assert!(!format!("{cfg:?}").contains("0123456789abcdef"));
+
+        vars.push(("CANDELA_DATABENTO_MONTHLY_BUDGET_USD", "2.5"));
+        vars.push(("CANDELA_DATABENTO_EQUITY_DATASET", "xnas.itch"));
+        let db = load(&vars).unwrap().databento.unwrap();
+        assert_eq!(db.monthly_budget_micros, 2_500_000);
+        assert_eq!(db.equity_dataset, "XNAS.ITCH");
+
+        for (key, bad) in [
+            ("CANDELA_DATABENTO_MONTHLY_BUDGET_USD", "-1"),
+            ("CANDELA_DATABENTO_MONTHLY_BUDGET_USD", "ten"),
+            ("CANDELA_DATABENTO_EQUITY_DATASET", "EQUS"),
+            ("CANDELA_DATABENTO_URL", "ftp://x"),
+        ] {
+            let mut v = MINIMAL.to_vec();
+            v.push(("CANDELA_DATABENTO_API_KEY", "db-0123456789abcdef"));
+            v.push((key, bad));
+            assert!(load(&v).is_err(), "{key}={bad} accepted");
+        }
+    }
 
     #[test]
     fn minimal_config_uses_defaults() {

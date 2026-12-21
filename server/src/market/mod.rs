@@ -11,6 +11,7 @@
 pub mod cache;
 pub mod credentials;
 pub mod crypto;
+pub mod databento;
 mod handlers;
 pub mod hub;
 pub mod live;
@@ -26,7 +27,7 @@ use axum::{
     Router,
     routing::{get, put},
 };
-use candela_market::{HistoryRequest, Provider};
+use candela_market::{HistoryRequest, Provider, databento::Ticker, resample_session};
 use candela_model::{Bar, BarAligner, Instrument, Symbol, Timeframe, TimestampMs};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -36,6 +37,7 @@ pub use handlers::*;
 use self::{
     cache::Span,
     crypto::SecretBox,
+    databento::{DATABENTO, DAY, Databento, Relay, Route},
     hub::{Hub, HubConfig, Owner},
     live::{LiveBars, Seed, SeedKind},
     providers::{ALPACA, BINANCE, COINBASE, ProviderFactory, YAHOO},
@@ -64,6 +66,7 @@ pub fn router() -> Router<AppState> {
         .route("/bars", get(handlers::bars))
         .route("/symbols", get(handlers::search))
         .route("/symbols/resolve", get(handlers::resolve))
+        .route("/admin/databento", get(handlers::databento_usage))
 }
 
 /// A symbol mapped to the provider instance that serves it.
@@ -73,6 +76,9 @@ pub struct Resolved {
     pub source: Symbol,
     pub provider: Arc<dyn Provider>,
     pub owner: Owner,
+    /// Set for `DATABENTO:` symbols: history is bought from Databento and
+    /// cached; `provider` only relays real-time data.
+    pub databento: Option<Arc<Route>>,
 }
 
 type KeyedCache = HashMap<(Uuid, &'static str), Option<Arc<dyn Provider>>>;
@@ -84,6 +90,8 @@ pub struct Gateway {
     /// Per-user instances of keyed providers (`None`: the user has no key).
     keyed: Mutex<KeyedCache>,
     pub hub: Hub,
+    /// Databento history (`CANDELA_DATABENTO_API_KEY`), if configured.
+    pub databento: Option<Arc<Databento>>,
 }
 
 impl Gateway {
@@ -97,7 +105,14 @@ impl Gateway {
             secrets: SecretBox::new(secret_key),
             keyed: Mutex::default(),
             hub: Hub::new(hub_config),
+            databento: None,
         }
+    }
+
+    /// Enables Databento history.
+    pub fn with_databento(mut self, databento: Option<Databento>) -> Self {
+        self.databento = databento.map(Arc::new);
+        self
     }
 
     pub fn secrets(&self) -> &SecretBox {
@@ -162,6 +177,7 @@ impl Gateway {
                     source: symbol.clone(),
                     provider: self.shared(id)?,
                     owner: Owner::Shared,
+                    databento: None,
                 })
             }
             ALPACA => match self.keyed_provider(db, user, ALPACA).await? {
@@ -169,6 +185,7 @@ impl Gateway {
                     source: symbol.clone(),
                     provider,
                     owner: Owner::User(user),
+                    databento: None,
                 }),
                 None => {
                     let ticker = providers::alpaca_to_yahoo(symbol.ticker());
@@ -177,24 +194,173 @@ impl Gateway {
                         source,
                         provider: self.shared(YAHOO)?,
                         owner: Owner::Shared,
+                        databento: None,
                     })
                 }
             },
+            DATABENTO => self.resolve_databento(user, symbol).await,
             COINBASE => Err(ApiError::Validation(vec![FieldError {
                 field: "symbol",
                 message: "the Coinbase provider is not available yet".into(),
             }])),
             other => Err(ApiError::Validation(vec![FieldError {
                 field: "symbol",
-                message: format!("unknown provider `{other}` (expected BINANCE, ALPACA or YAHOO)"),
+                message: format!(
+                    "unknown provider `{other}` (expected BINANCE, ALPACA, YAHOO or DATABENTO)"
+                ),
             }])),
         }
     }
 
+    /// A `DATABENTO:` symbol: catalog metadata, the Yahoo market that shows it
+    /// live, and Databento for history. US equity tickers are checked with
+    /// Databento's (free) symbology first.
+    async fn resolve_databento(&self, user: Uuid, symbol: &Symbol) -> ApiResult<Resolved> {
+        let svc = self.databento.clone().ok_or_else(|| {
+            ApiError::Unsupported(
+                "Databento is not configured on this server (CANDELA_DATABENTO_API_KEY)".into(),
+            )
+        })?;
+        let ticker = Ticker::parse(symbol.ticker())?;
+        let now = now_ms();
+        if let Some(t) = ticker.equity()
+            && !svc.equity_exists(t, now).await?
+        {
+            return Err(ApiError::UnknownSymbol);
+        }
+        let instrument = ticker.instrument();
+        let companion = match ticker.yahoo_ticker(databento::year(now)) {
+            Some(y) => Some(Resolved {
+                source: Symbol::new(YAHOO, &y).map_err(|_| unknown_symbol_field())?,
+                provider: self.shared(YAHOO)?,
+                owner: Owner::Shared,
+                databento: None,
+            }),
+            None => None,
+        };
+        let relay = Relay {
+            instrument: instrument.clone(),
+            companion: companion
+                .as_ref()
+                .map(|c| (c.provider.clone(), c.source.ticker().to_owned())),
+        };
+        let dataset = ticker.dataset(svc.equity_dataset()).to_owned();
+        Ok(Resolved {
+            source: instrument.symbol.clone(),
+            provider: Arc::new(relay),
+            owner: Owner::Shared,
+            databento: Some(Arc::new(Route {
+                ticker,
+                dataset,
+                instrument,
+                companion,
+                user,
+            })),
+        })
+    }
+
     /// Bars of `resolved` opening in `span`, oldest first: cached closed bars
     /// plus whatever the cache lacks, fetched from the provider. Newly fetched
-    /// closed bars are cached.
+    /// closed bars are cached. `DATABENTO:` symbols are built from cached and
+    /// bought minutes (see [`databento`]).
     pub async fn history(
+        &self,
+        db: &PgPool,
+        resolved: &Resolved,
+        timeframe: Timeframe,
+        span: Span,
+        now: TimestampMs,
+    ) -> ApiResult<Vec<Bar>> {
+        match &resolved.databento {
+            Some(route) => {
+                self.databento_history(db, route, timeframe, span, now)
+                    .await
+            }
+            None => {
+                self.provider_history(db, resolved, timeframe, span, now)
+                    .await
+            }
+        }
+    }
+
+    /// `history` of a `DATABENTO:` symbol: minutes before the boundary from
+    /// the cache (buying missing days), newer minutes from the companion,
+    /// resampled with the instrument's session. At most
+    /// [`databento::lookback_cap`] before `span.to` is served.
+    async fn databento_history(
+        &self,
+        db: &PgPool,
+        route: &Route,
+        timeframe: Timeframe,
+        span: Span,
+        now: TimestampMs,
+    ) -> ApiResult<Vec<Bar>> {
+        let Some(svc) = &self.databento else {
+            return Err(ApiError::Unsupported(
+                "Databento is not configured on this server".into(),
+            ));
+        };
+        if span.is_empty() {
+            return Ok(Vec::new());
+        }
+        if matches!(timeframe, Timeframe::Seconds(_)) {
+            return Err(ApiError::Unsupported(
+                "Databento history has 1-minute resolution; pick 1 minute or longer".into(),
+            ));
+        }
+        let aligner = BarAligner::for_instrument(timeframe, &route.instrument);
+        let start = aligner
+            .bar_time(span.from)
+            .unwrap_or(span.from)
+            .min(span.from);
+        // Overnight sessions open the day before their trading date.
+        let first = if timeframe.is_intraday() {
+            start
+        } else {
+            start - DAY
+        };
+        let cutoff = span.to - databento::lookback_cap(timeframe);
+        // A bar opening at or after `cutoff` has all its minutes from here on.
+        let from = first.max(cutoff - DAY).max(0);
+        let keep_from = span.from.max(cutoff);
+
+        let (range, boundary) = match svc.available(&route.dataset).await {
+            Ok(r) => (Some(r), databento::floor_day(r.end.min(now))),
+            Err(err) => {
+                tracing::warn!(error = %err, dataset = %route.dataset, "Databento range unavailable");
+                (None, from)
+            }
+        };
+        let mut minutes = Vec::new();
+        let bought = Span::new(from, span.to.min(boundary));
+        if let Some(range) = range
+            && !bought.is_empty()
+        {
+            minutes = svc.minutes(db, route, bought, range, boundary).await?;
+        }
+        let tail = Span::new(from.max(boundary), span.to.min(now + 1));
+        if let Some(companion) = &route.companion
+            && !tail.is_empty()
+        {
+            match self
+                .provider_history(db, companion, Timeframe::Minutes(1), tail, now)
+                .await
+            {
+                Ok(bars) => minutes.extend(bars),
+                Err(err) if !minutes.is_empty() => {
+                    tracing::debug!(error = %err, "no recent minutes for a Databento symbol");
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        minutes.sort_by_key(|b| b.time);
+        minutes.dedup_by_key(|b| b.time);
+        let mut out = resample_session(&minutes, &route.instrument, timeframe);
+        out.retain(|b| b.time >= keep_from && b.time < span.to);
+        Ok(out)
+    }
+
+    async fn provider_history(
         &self,
         db: &PgPool,
         resolved: &Resolved,
@@ -268,6 +434,28 @@ impl Gateway {
         now: TimestampMs,
     ) -> ApiResult<Vec<Bar>> {
         let limit_i = i64::try_from(limit).unwrap_or(i64::MAX);
+        if let Some(route) = &resolved.databento {
+            // One estimated window, widened once at most to the lookback cap:
+            // every widening could buy history.
+            let cap = databento::lookback_cap(timeframe);
+            let est = databento::calendar_ms_per_bar(timeframe, &route.instrument)
+                .saturating_mul(limit_i)
+                .saturating_mul(5)
+                / 4
+                + 3 * DAY;
+            let len = est.min(cap);
+            let mut out = self
+                .history(db, resolved, timeframe, Span::new(to - len, to), now)
+                .await?;
+            if out.len() < limit && len < cap {
+                out = self
+                    .history(db, resolved, timeframe, Span::new(to - cap, to), now)
+                    .await?;
+            }
+            let excess = out.len().saturating_sub(limit);
+            out.drain(..excess);
+            return Ok(out);
+        }
         let mut len = timeframe.nominal_ms().saturating_mul(limit_i);
         let mut upper = to;
         let mut out: Vec<Bar> = Vec::new();
