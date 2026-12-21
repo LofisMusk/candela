@@ -1,9 +1,9 @@
 //! WebAssembly bindings for the Candela web app.
 //!
 //! Currently exposes the chart (`createChart` → `CandelaChart`, including drawing tools
-//! in `drawings.rs` and trading overlays in `trading.rs`). Everything is compiled only
-//! for `wasm32`; on other targets the crate is empty so `cargo build --workspace` stays
-//! cheap. Build with `cargo build -p candela-wasm --target wasm32-unknown-unknown` and run
+//! in `drawings.rs`, trading overlays in `trading.rs` and price scale controls in
+//! `scale.rs`). Everything is compiled only for `wasm32`; on other targets the crate is
+//! empty so `cargo build --workspace` stays cheap. Build with `cargo build -p candela-wasm --target wasm32-unknown-unknown` and run
 //! `wasm-bindgen --target web` on the output (the web app's build does this).
 //!
 //! Minimal browser glue (the web app owns the real wiring):
@@ -42,6 +42,7 @@ pub mod alerts;
 pub mod api;
 pub mod drawings;
 pub mod requests;
+pub mod scale;
 pub mod strategy;
 pub mod trading;
 

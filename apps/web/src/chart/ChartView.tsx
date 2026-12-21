@@ -48,6 +48,7 @@ import { scriptContext } from "./scriptContext";
 import { LiveFeed } from "./liveFeed";
 import { chartSeries, seriesChanged } from "./series";
 import { lineError, useTradingLines } from "../paper/linesSync";
+import { priceScale } from "./priceScale";
 import { strategyMarkers } from "../strategy/store";
 import "./chart.css";
 
@@ -57,10 +58,16 @@ export interface ChartViewProps {
   /** A click or tap on an indicator's status line (client coordinates). */
   onIndicatorTap?: (uid: string, clientX: number, clientY: number) => void;
   /**
-   * Right click on the chart (desktop): client coordinates and the price at the
-   * pointer when the engine can tell (else undefined).
+   * Right click on the chart (desktop): client coordinates, the price at the
+   * pointer when the engine can tell (else undefined), and whether it was on a
+   * price axis (the scale menu) rather than a pane.
    */
-  onContextMenu?: (clientX: number, clientY: number, price: number | undefined) => void;
+  onContextMenu?: (
+    clientX: number,
+    clientY: number,
+    price: number | undefined,
+    onPriceAxis: boolean,
+  ) => void;
 }
 
 /**
@@ -112,6 +119,7 @@ export default function ChartView(props: ChartViewProps) {
   onMount(() => {
     let disposed = false;
     let unbindDrawings: (() => void) | undefined;
+    let unbindScale: (() => void) | undefined;
     Promise.all([
       mountChart(canvas, {
         afterRender: () => {
@@ -119,6 +127,7 @@ export default function ChartView(props: ChartViewProps) {
           requestFeed.poll();
           pollDrawings();
           pollTradingLines();
+          priceScale.poll();
         },
         onTap: (x, y, e) => {
           const m = mounted();
@@ -127,12 +136,13 @@ export default function ChartView(props: ChartViewProps) {
           if (uid) props.onIndicatorTap?.(uid, e.clientX, e.clientY);
         },
         onContextMenu: props.onContextMenu
-          ? (_x, y, e) => {
+          ? (x, y, e) => {
               const p = mounted()?.chart.priceAt?.(y);
               props.onContextMenu?.(
                 e.clientX,
                 e.clientY,
                 p !== undefined && Number.isFinite(p) ? p : undefined,
+                priceScale.onPriceAxis(x, y),
               );
             }
           : undefined,
@@ -148,6 +158,7 @@ export default function ChartView(props: ChartViewProps) {
         setSync(s);
         setLogReader(() => (uid: string) => s.logs(uid));
         unbindDrawings = bindDrawings(m.chart, m.invalidate);
+        unbindScale = priceScale.bind(m.chart, m.invalidate);
         setMounted(m);
       })
       .catch((err: unknown) => {
@@ -160,6 +171,7 @@ export default function ChartView(props: ChartViewProps) {
     onCleanup(() => {
       disposed = true;
       unbindDrawings?.();
+      unbindScale?.();
       pager.dispose();
       requestFeed.dispose();
       sync()?.clear();

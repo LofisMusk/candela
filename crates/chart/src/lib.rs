@@ -38,8 +38,8 @@ pub mod trading;
 pub use candela_model::Bar;
 pub use candela_pine::{DataRequest, Lit, SymInfo};
 pub use chart::{
-    Chart, Crosshair, HISTORY_MARGIN_BARS, LastPrice, PRICE_TICK_SPACING, TIME_TICK_SPACING,
-    ValueFormat, format_compact,
+    Chart, Crosshair, HISTORY_MARGIN_BARS, LastPrice, PRICE_TICK_SPACING, PriceScaleState,
+    TIME_TICK_SPACING, ValueFormat, format_compact,
 };
 pub use drawings::{
     Drawing, DrawingChanges, DrawingFormatError, DrawingKind, DrawingPoint, DrawingStyle,

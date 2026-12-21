@@ -2,13 +2,18 @@
 //! the chart turns them into pan, zoom, scale and crosshair changes.
 //!
 //! Gestures:
-//! - **Mouse / pen:** hover moves the crosshair; drag in the pane pans (vertically too when
-//!   auto-scale is off); drag on the price axis scales prices; drag on the time axis zooms;
-//!   the wheel zooms around the cursor (horizontal wheel or `Shift`+wheel pans); the wheel
-//!   over the price axis scales prices.
+//! - **Mouse / pen:** hover moves the crosshair; drag in the pane pans; drag on the price
+//!   axis scales prices; drag on the time axis zooms; the wheel zooms around the cursor
+//!   (horizontal wheel or `Shift`+wheel pans); the wheel over the price axis scales prices.
 //! - **Touch:** one finger pans; two fingers pinch-zoom around their midpoint and pan; a
 //!   long press (500 ms within 8 px) shows the crosshair, which then follows the finger and
 //!   stays after lifting it; a tap hides it again.
+//! - **Auto-scale:** a pane's price range follows its visible bars until the user moves it:
+//!   dragging that pane vertically (once the drag has moved [`AUTO_SCALE_RELEASE_MOUSE`] /
+//!   [`AUTO_SCALE_RELEASE_TOUCH`] px up or down, so a sideways drag with some wobble keeps
+//!   auto-scale), dragging its price axis or scrolling over it turns that pane's auto-scale
+//!   off. A double click (double tap) on the price axis turns it back on. Two-finger pinches
+//!   move prices only while auto-scale is already off.
 //!
 //! - **Drawings and trading lines:** on the price pane, a press goes to the drawing tools
 //!   (see [`crate::drawings`]) when a tool is active, a drawing is being created or `Shift`
@@ -34,6 +39,17 @@ pub const TOUCH_SEPARATOR_HIT: f64 = 12.0;
 pub const WHEEL_ZOOM_SPEED: f64 = 0.002;
 /// Sensitivity of axis drags (`factor = exp(d * AXIS_DRAG_SPEED)`).
 pub const AXIS_DRAG_SPEED: f64 = 0.005;
+/// Vertical distance (logical px) a mouse drag in an auto-scaling pane must cover before it
+/// turns auto-scale off and moves prices.
+pub const AUTO_SCALE_RELEASE_MOUSE: f64 = 8.0;
+/// Same as [`AUTO_SCALE_RELEASE_MOUSE`] for a finger, which wobbles more.
+pub const AUTO_SCALE_RELEASE_TOUCH: f64 = 24.0;
+/// Longest time between the two presses of a double click (or double tap) on the price axis.
+pub const DOUBLE_CLICK_MS: f64 = 400.0;
+/// How far apart (logical px) the two presses of a double click may be (mouse, pen).
+pub const DOUBLE_CLICK_SLOP: f64 = 6.0;
+/// Same as [`DOUBLE_CLICK_SLOP`] for a double tap.
+pub const DOUBLE_TAP_SLOP: f64 = 24.0;
 
 /// The kind of device behind a pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -132,8 +148,9 @@ enum Gesture {
     Idle,
     /// Touch down, waiting to become a pan, tap or long press.
     Pending { id: u64 },
-    /// Dragging a pane (vertical moves go to that pane's scale).
-    Pan { id: u64, pane: usize },
+    /// Dragging a pane (vertical moves go to that pane's scale). `held` is the vertical
+    /// movement not applied yet because the pane is still auto-scaling.
+    Pan { id: u64, pane: usize, held: f64 },
     /// Dragging a pane's price axis.
     PriceAxis { id: u64, pane: usize },
     /// Dragging the separator above a pane.
@@ -157,6 +174,8 @@ pub struct InputState {
     gesture: Gesture,
     /// Crosshair was summoned by a long press and stays until a tap.
     pub(crate) touch_crosshair: bool,
+    /// Last press on a price axis: (time, x, y, pane), for double clicks.
+    axis_press: Option<(f64, f64, f64, usize)>,
 }
 
 impl InputState {
@@ -173,6 +192,13 @@ impl InputState {
 
 fn dist(a: &Contact, b: &Contact) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
+}
+
+fn auto_scale_release(kind: PointerKind) -> f64 {
+    match kind {
+        PointerKind::Touch => AUTO_SCALE_RELEASE_TOUCH,
+        PointerKind::Mouse | PointerKind::Pen => AUTO_SCALE_RELEASE_MOUSE,
+    }
 }
 
 impl Chart {
@@ -209,8 +235,17 @@ impl Chart {
             self.input.gesture = Gesture::Drawing { id: ev.id };
             return;
         }
+        if let HitArea::PriceAxis(pane) = hit
+            && self.price_axis_double_press(&ev, pane)
+        {
+            return;
+        }
         self.input.gesture = match hit {
-            HitArea::Pane(pane) => Gesture::Pan { id: ev.id, pane },
+            HitArea::Pane(pane) => Gesture::Pan {
+                id: ev.id,
+                pane,
+                held: 0.0,
+            },
             HitArea::PriceAxis(pane) => Gesture::PriceAxis { id: ev.id, pane },
             HitArea::Separator(pane) => Gesture::Separator { id: ev.id, pane },
             HitArea::TimeAxis => Gesture::TimeAxis { id: ev.id },
@@ -229,6 +264,9 @@ impl Chart {
                 self.input.gesture = if let Some((pane, _)) = sep {
                     Gesture::Separator { id: ev.id, pane }
                 } else if let HitArea::PriceAxis(pane) = hit {
+                    if self.price_axis_double_press(&ev, pane) {
+                        return;
+                    }
                     Gesture::PriceAxis { id: ev.id, pane }
                 } else if hit == HitArea::Pane(0)
                     && !self.drawing_engaged(false)
@@ -282,19 +320,23 @@ impl Chart {
                     self.drawing_pan_started();
                     self.trading_touch_cleared();
                     let pane = self.layout.pane_at_y(prev.down_y).unwrap_or(0);
-                    self.input.gesture = Gesture::Pan { id, pane };
-                    self.pan(ev.x - prev.down_x, ev.y - prev.down_y);
+                    self.input.gesture = Gesture::Pan {
+                        id,
+                        pane,
+                        held: 0.0,
+                    };
+                    self.pan_gesture(ev.kind, ev.x - prev.down_x, ev.y - prev.down_y);
                 } else if ev.time_ms - prev.down_time >= LONG_PRESS_MS {
                     self.long_press(id, ev.x, ev.y);
                 }
             }
-            Gesture::Pan { id, pane } if id == ev.id => {
-                self.pan_pane(pane, dx, dy);
+            Gesture::Pan { id, .. } if id == ev.id => {
+                self.pan_gesture(ev.kind, dx, dy);
                 if ev.kind != PointerKind::Touch {
                     self.set_crosshair(ev.x, ev.y);
                 }
             }
-            Gesture::PriceAxis { id, pane } if id == ev.id => {
+            Gesture::PriceAxis { id, pane } if id == ev.id && dy != 0.0 => {
                 self.scale_pane_price(pane, (dy * AXIS_DRAG_SPEED).exp());
             }
             Gesture::Separator { id, pane } if id == ev.id => {
@@ -314,7 +356,9 @@ impl Chart {
                 let old_mid = ((pa.x + pb.x) / 2.0, (pa.y + pb.y) / 2.0);
                 let new_mid = ((ca.x + cb.x) / 2.0, (ca.y + cb.y) / 2.0);
                 self.time.pan(new_mid.0 - old_mid.0);
-                self.price.pan(new_mid.1 - old_mid.1);
+                if !self.price.auto_scale() {
+                    self.price.pan(new_mid.1 - old_mid.1);
+                }
                 if old_d > 1.0 && new_d > 1.0 {
                     self.time.zoom(new_mid.0, new_d / old_d);
                 }
@@ -342,6 +386,49 @@ impl Chart {
                 }
             }
         }
+    }
+
+    /// Applies a drag of the current [`Gesture::Pan`] by (`dx`, `dy`). While the pane
+    /// auto-scales, vertical movement is held back until it reaches the release distance,
+    /// then applied in full (auto-scale off), so the content catches up with the pointer.
+    fn pan_gesture(&mut self, kind: PointerKind, dx: f64, dy: f64) {
+        let Gesture::Pan { id, pane, held } = self.input.gesture else {
+            return;
+        };
+        let auto = self.pane_price_scale(pane).is_some_and(|s| s.auto_scale());
+        let (apply, held) = if !auto {
+            (dy, 0.0)
+        } else if (held + dy).abs() >= auto_scale_release(kind) {
+            (held + dy, 0.0)
+        } else {
+            (0.0, held + dy)
+        };
+        self.input.gesture = Gesture::Pan { id, pane, held };
+        self.pan_pane(pane, dx, apply);
+    }
+
+    /// Recognises the second press of a double click (tap) on pane `pane`'s price axis and
+    /// turns that pane's auto-scale back on. Returns `true` if it did (the press starts no
+    /// gesture then).
+    fn price_axis_double_press(&mut self, ev: &PointerEvent, pane: usize) -> bool {
+        let slop = match ev.kind {
+            PointerKind::Touch => DOUBLE_TAP_SLOP,
+            PointerKind::Mouse | PointerKind::Pen => DOUBLE_CLICK_SLOP,
+        };
+        let double = self.input.axis_press.is_some_and(|(t, x, y, p)| {
+            p == pane
+                && ev.time_ms - t <= DOUBLE_CLICK_MS
+                && ev.time_ms >= t
+                && (ev.x - x).hypot(ev.y - y) <= slop
+        });
+        if double {
+            self.input.axis_press = None;
+            self.input.gesture = Gesture::Idle;
+            self.set_pane_auto_scale(pane, true);
+        } else {
+            self.input.axis_press = Some((ev.time_ms, ev.x, ev.y, pane));
+        }
+        double
     }
 
     /// A pointer was released.
@@ -378,7 +465,11 @@ impl Chart {
                 let other = if a == ev.id { b } else { a };
                 self.input.gesture = if let Some(c) = self.input.contact(other) {
                     let pane = self.layout.pane_at_y(c.y).unwrap_or(0);
-                    Gesture::Pan { id: other, pane }
+                    Gesture::Pan {
+                        id: other,
+                        pane,
+                        held: 0.0,
+                    }
                 } else {
                     Gesture::Idle
                 };
@@ -579,13 +670,102 @@ mod tests {
         let mut c = chart(500);
         let ro = c.time_scale().right_offset();
         c.pointer_down(mouse(400.0, 300.0));
-        c.pointer_move(mouse(460.0, 320.0));
-        c.pointer_up(mouse(460.0, 320.0));
+        c.pointer_move(mouse(460.0, 305.0)); // vertical wobble below the release distance
+        c.pointer_up(mouse(460.0, 305.0));
         assert!((c.time_scale().right_offset() - (ro - 10.0)).abs() < 1e-9);
         assert!(c.price_scale().auto_scale());
         // after release, moving only moves the crosshair
         c.pointer_move(mouse(100.0, 100.0));
         assert!((c.time_scale().right_offset() - (ro - 10.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn vertical_drag_turns_auto_scale_off_and_moves_prices() {
+        let mut c = chart(500);
+        let price = c.price_scale().y_to_price(300.0);
+        c.pointer_down(mouse(400.0, 300.0));
+        c.pointer_move(mouse(400.0, 305.0));
+        assert!(
+            c.price_scale().auto_scale(),
+            "held back below the release distance"
+        );
+        assert_eq!(c.price_scale().price_to_y(price), 300.0);
+        c.pointer_move(mouse(400.0, 330.0));
+        assert!(!c.price_scale().auto_scale());
+        // the whole vertical distance applies: the price under the pointer stays under it
+        assert!((c.price_scale().price_to_y(price) - 330.0).abs() < 1e-6);
+        c.pointer_move(mouse(400.0, 280.0));
+        assert!((c.price_scale().price_to_y(price) - 280.0).abs() < 1e-6);
+        c.pointer_up(mouse(400.0, 280.0));
+        // a new data load (symbol change) turns it back on
+        let bars = c.bars().to_vec();
+        c.set_bars(bars);
+        assert!(c.price_scale().auto_scale());
+    }
+
+    #[test]
+    fn touch_swipe_with_wobble_keeps_auto_scale() {
+        let mut c = chart(500);
+        c.pointer_down(touch(1, 400.0, 300.0, 0.0));
+        c.pointer_move(touch(1, 340.0, 312.0, 16.0));
+        c.pointer_move(touch(1, 280.0, 318.0, 32.0));
+        c.pointer_up(touch(1, 280.0, 318.0, 48.0));
+        assert!(c.price_scale().auto_scale());
+        // a deliberate vertical swipe releases it
+        c.pointer_down(touch(2, 400.0, 300.0, 1000.0));
+        c.pointer_move(touch(2, 402.0, 340.0, 1016.0));
+        assert!(!c.price_scale().auto_scale());
+    }
+
+    #[test]
+    fn double_click_on_price_axis_restores_auto_scale() {
+        let mut c = chart(300);
+        let x = c.layout().price_axis.x + 10.0;
+        let at = |y: f64, t: f64| ev(1, PointerKind::Mouse, x, y, t);
+        c.pointer_down(at(200.0, 0.0));
+        c.pointer_move(at(260.0, 10.0));
+        c.pointer_up(at(260.0, 20.0));
+        assert!(!c.price_scale().auto_scale());
+        // two presses too slow: no double click
+        c.pointer_down(at(260.0, 1000.0));
+        c.pointer_up(at(260.0, 1050.0));
+        c.pointer_down(at(260.0, 1600.0));
+        c.pointer_up(at(260.0, 1650.0));
+        assert!(!c.price_scale().auto_scale());
+        // quick second press
+        c.pointer_down(at(261.0, 1800.0));
+        assert!(c.price_scale().auto_scale());
+        // a jittery move during the second click does not scale again
+        c.pointer_move(at(262.0, 1810.0));
+        c.pointer_up(at(262.0, 1820.0));
+        assert!(c.price_scale().auto_scale());
+        // a resting finger on the axis (move with dy = 0) does not turn it off
+        c.pointer_down(touch(5, x, 100.0, 5000.0));
+        c.pointer_move(touch(5, x + 3.0, 100.0, 5016.0));
+        c.pointer_up(touch(5, x + 3.0, 100.0, 5032.0));
+        assert!(c.price_scale().auto_scale());
+    }
+
+    #[test]
+    fn double_tap_on_price_axis_restores_auto_scale() {
+        let mut c = chart(300);
+        let x = c.layout().price_axis.x + 10.0;
+        c.wheel(x, 200.0, 0.0, 40.0, Modifiers::default());
+        assert!(!c.price_scale().auto_scale());
+        c.pointer_down(touch(1, x, 200.0, 0.0));
+        c.pointer_up(touch(1, x, 200.0, 80.0));
+        c.pointer_down(touch(2, x + 10.0, 212.0, 250.0));
+        c.pointer_up(touch(2, x + 10.0, 212.0, 300.0));
+        assert!(c.price_scale().auto_scale());
+    }
+
+    #[test]
+    fn pinch_moves_prices_only_without_auto_scale() {
+        let mut c = chart(500);
+        c.pointer_down(touch(1, 300.0, 300.0, 0.0));
+        c.pointer_down(touch(2, 400.0, 300.0, 10.0));
+        c.pointer_move(touch(2, 400.0, 360.0, 20.0));
+        assert!(c.price_scale().auto_scale());
     }
 
     #[test]

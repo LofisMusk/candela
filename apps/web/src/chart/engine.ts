@@ -8,6 +8,7 @@
 // mirror the generated candela_wasm.d.ts; Pine results (typed `any` there) are
 // cast to the contract in ../pine/types.ts.
 import type { DrawingApi } from "../drawings/types";
+import type { PriceScaleApi } from "./priceScale";
 import type { TradingLineEvent } from "../paper/lines";
 import type { RunStrategyResult, TradeMarkerJson } from "../strategy/types";
 import type {
@@ -23,7 +24,8 @@ import type {
   PineDrawings,
 } from "../pine/types";
 
-export interface CandelaChart extends DrawingApi {
+// Price scale: crates/AGENTS.md, "TypeScript contract: price scale" (priceScale.ts).
+export interface CandelaChart extends DrawingApi, PriceScaleApi {
   free(): void;
   addIndicator(source: string, inputsJson: string): AddIndicatorResult;
   removeIndicator(id: number): boolean;
@@ -361,8 +363,10 @@ export async function mountChart(
     );
   });
   on("pointermove", (e) => {
-    // Coalesced events keep fast drags smooth without extra frames.
-    for (const p of e.getCoalescedEvents?.() ?? [e]) {
+    // Coalesced events keep fast drags smooth without extra frames. The list
+    // can be empty (untrusted events, some browsers): then use the event itself.
+    const coalesced = e.getCoalescedEvents?.() ?? [];
+    for (const p of coalesced.length ? coalesced : [e]) {
       chart.pointerMove(
         p.pointerId,
         p.pointerType,

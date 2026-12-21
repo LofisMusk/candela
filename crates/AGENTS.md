@@ -409,6 +409,53 @@ runStrategy(source: string, inputsJson: string, flatBars: Float64Array, contextJ
 
 Compile errors, a script that is not a `strategy()`, and runtime errors (with `barIndex`) come back as `ok: false`; only malformed JSON or a bar array whose length is not a multiple of 6 throws. Definitions of every metric: [docs/pine.md](../docs/pine.md#strategy-tester-report).
 
+### TypeScript contract: price scale
+
+Bindings in `src/scale.rs` (JSON conversions unit-tested natively). The mode and inversion apply to the main (price) pane; auto-scale exists per pane (`0` = price pane, then indicator panes top to bottom). Coordinates are CSS pixels.
+
+```ts
+type PriceScaleMode = "normal" | "log" | "percent";
+interface PriceScaleState {
+  mode: PriceScaleMode;
+  inverted: boolean;
+  autoScale: boolean;          // price pane
+  paneAutoScale: boolean[];    // every pane, price pane first (paneAutoScale[0] === autoScale)
+}
+type ChartHit =
+  | { area: "pane" | "priceAxis" | "separator"; pane: number }   // separator: the one above `pane`
+  | { area: "timeAxis" | "none" };
+
+// CandelaChart
+setPriceScaleMode(mode: PriceScaleMode): void;   // throws for unknown names
+priceScaleMode(): PriceScaleMode;
+setAutoScale(auto: boolean): void;   autoScale(): boolean;      // price pane; off keeps the current range
+setPaneAutoScale(pane: number, auto: boolean): void;            // unknown panes are ignored
+setInverted(inverted: boolean): void; inverted(): boolean;
+priceScaleState(): PriceScaleState;
+takePriceScaleChange(): PriceScaleState | undefined;   // changed since the last call (first call: always); poll per frame
+hitAt(x: number, y: number): ChartHit;                 // e.g. a price-axis context menu
+```
+
+Behaviour the host relies on:
+- **The chart changes auto-scale itself.** Dragging a pane vertically (once the drag has moved 8 px with a mouse, 24 px with a finger), dragging its price axis or scrolling over it turns that pane's auto-scale off; a double click (double tap) on a price axis turns it back on; `Alt+R` / `resetView()`, `fit()`, `showSince()` (range buttons) and `setBars()` turn it on in every pane. `key()` handles `Alt+L` (log), `Alt+P` (percent) and `Alt+I` (invert) too. So poll `takePriceScaleChange()` each frame (it reports net changes from any source, the host's own calls included) and drive the `%` / `log` / `auto` buttons from it rather than from local state.
+- `log` and `percent` are exclusive (a mode, not flags); toggling a button off means `"normal"`. A manual range is kept across mode switches (in prices); switching a manual range that reaches zero or below to `log` turns auto-scale on instead. With auto-scale on, a switch refits the visible bars.
+- `percent` is relative to the first visible bar's close (it follows scrolling, as on the big platforms).
+- Auto-scale is not meant to be persisted: new bars turn it on. Mode and inversion are layout settings the host stores and re-applies after `createChart`.
+
+```ts
+chart.setPriceScaleMode(saved.mode); chart.setInverted(saved.inverted);
+const frame = (t: number) => {
+  chart.tick(t); chart.render();
+  const s = chart.takePriceScaleChange();
+  if (s) { buttons.percent.active = s.mode === "percent"; buttons.log.active = s.mode === "log";
+           buttons.auto.active = s.autoScale; save({ mode: s.mode, inverted: s.inverted }); }
+  requestAnimationFrame(frame);
+};
+buttons.log.onclick = () => chart.setPriceScaleMode(chart.priceScaleMode() === "log" ? "normal" : "log");
+buttons.auto.onclick = () => chart.setAutoScale(!chart.autoScale());
+canvas.oncontextmenu = e => { if (chart.hitAt(e.offsetX, e.offsetY).area === "priceAxis") openScaleMenu(e); };
+```
+
 ### TypeScript contract: trading overlays
 
 Bindings in `src/trading.rs` (JSON conversions unit-tested natively). Coordinates are CSS pixels, times UTC milliseconds, prices and quantities plain `number`s (convert the paper API's decimal strings with `Number(...)`). The chart never talks to the server: it draws what the host sets and reports what the user did.

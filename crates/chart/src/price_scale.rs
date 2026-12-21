@@ -109,10 +109,15 @@ impl PriceScale {
         self.base_value
     }
 
-    /// Switches the mode, keeping the visible prices when auto-scale is off.
+    /// Switches the mode, keeping the visible prices when auto-scale is off. A manual range
+    /// that reaches zero or below cannot be shown logarithmically: switching to the
+    /// logarithmic mode then turns auto-scale back on (the chart refits on its next layout).
     pub fn set_mode(&mut self, mode: PriceScaleMode) {
         let (lo, hi) = self.price_range();
         self.mode = mode;
+        if mode == PriceScaleMode::Logarithmic && !(lo > 0.0 && hi > 0.0) {
+            self.auto_scale = true;
+        }
         self.set_internal_range(self.to_internal(lo), self.to_internal(hi));
     }
 
@@ -229,11 +234,13 @@ impl PriceScale {
         self.set_internal_range(centre - half, centre + half);
     }
 
-    /// Moves the content `dy` pixels down. Does nothing while auto-scale is on.
+    /// Moves the content `dy` pixels down and turns auto-scale off (a zero move changes
+    /// nothing, so horizontal-only pans keep auto-scale).
     pub fn pan(&mut self, dy: f64) {
-        if self.auto_scale || !dy.is_finite() {
+        if dy == 0.0 || !dy.is_finite() {
             return;
         }
+        self.auto_scale = false;
         let (top, bottom) = self.usable();
         let mut delta = dy / (bottom - top) * (self.max - self.min);
         if self.inverted {
@@ -408,10 +415,47 @@ mod tests {
     }
 
     #[test]
+    fn pan_turns_auto_scale_off() {
+        let mut s = scale();
+        s.pan(0.0); // no vertical move: auto-scale stays
+        assert!(s.auto_scale());
+        s.pan(100.0);
+        assert!(!s.auto_scale());
+        assert!(close(s.price_to_y(150.0), 350.0));
+    }
+
+    #[test]
+    fn log_switch_with_non_positive_range_falls_back_to_auto() {
+        let mut s = scale();
+        s.pan(-1000.0); // content far up: the range is now -150..-50
+        assert!(s.price_range().1 < 0.0);
+        s.set_mode(PriceScaleMode::Logarithmic);
+        assert!(s.auto_scale());
+        s.fit_prices(100.0, 200.0);
+        assert!(close(s.price_to_y(200.0), 50.0));
+    }
+
+    #[test]
+    fn mode_round_trips_keep_manual_range() {
+        let mut s = scale();
+        s.set_base_value(120.0);
+        s.scale_range(1.5);
+        let range = s.price_range();
+        for mode in [
+            PriceScaleMode::Percentage,
+            PriceScaleMode::Logarithmic,
+            PriceScaleMode::Normal,
+        ] {
+            s.set_mode(mode);
+            assert!(!s.auto_scale());
+            let (lo, hi) = s.price_range();
+            assert!(close(lo, range.0) && close(hi, range.1), "{mode:?}");
+        }
+    }
+
+    #[test]
     fn scale_and_pan() {
         let mut s = scale();
-        s.pan(100.0); // ignored while auto-scaling
-        assert!(close(s.price_to_y(150.0), 250.0));
         s.scale_range(2.0);
         assert!(!s.auto_scale());
         let (lo, hi) = s.price_range();

@@ -15,7 +15,9 @@ Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on m
 | Invert scale | `Alt+I` |
 | Log scale toggle | `Alt+L` |
 | Percent scale toggle | `Alt+P` |
-| Auto-scale toggle | price scale context menu (no default shortcut; `Alt+A` is "add alert") |
+| Auto-scale toggle | `auto` button, price scale context menu (no default shortcut; `Alt+A` is "add alert") |
+| Fit prices again (auto-scale on) | double-click (double-tap) the price scale |
+| Move prices (auto-scale off) | drag the chart up or down, drag or scroll on the price scale |
 | Go to date | `Alt+G` |
 | Zoom in / out | `Mod+↑` / `Mod+↓`, mouse wheel, pinch |
 | Scroll | `←` / `→`, drag |

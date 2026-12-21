@@ -56,6 +56,8 @@ import type { PaperSide } from "../api/types";
 import OrderTicket from "../paper/OrderTicket";
 import AlertsPanel from "../alerts/AlertsPanel";
 import ChartContextMenu from "../alerts/ChartContextMenu";
+import PriceScaleMenu from "../chart/PriceScaleMenu";
+import { priceScale } from "../chart/priceScale";
 import { alertDialog, claimAlertsPanelRequest, openCreateAlert } from "../alerts/store";
 import { loadAccounts } from "../paper/store";
 import "./DesktopShell.css";
@@ -173,6 +175,7 @@ export default function DesktopShell() {
     "watchlist",
   );
   const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number; price?: number }>();
+  const [scaleMenu, setScaleMenu] = createSignal<{ x: number; y: number }>();
   /** Alert to highlight in the panel (opened from a toast or a notification). */
   const [alertHighlight, setAlertHighlight] = createSignal<string>();
   createEffect(() => {
@@ -468,9 +471,11 @@ export default function DesktopShell() {
               setIndicatorMenu(undefined);
               setIndicatorMenu({ uid, x, y });
             }}
-            onContextMenu={(x, y, price) => {
+            onContextMenu={(x, y, price, onPriceAxis) => {
               setCtxMenu(undefined);
-              setCtxMenu({ x, y, price });
+              setScaleMenu(undefined);
+              if (onPriceAxis) setScaleMenu({ x, y });
+              else setCtxMenu({ x, y, price });
             }}
           />
           <StyleBar />
@@ -502,13 +507,37 @@ export default function DesktopShell() {
           <span class="ds-spacer" />
           <span class="muted ds-clock">{clock()} (UTC)</span>
           <Sep />
-          <button type="button" class="ds-btn small" disabled title={SOON}>
+          <button
+            type="button"
+            class="ds-btn small"
+            classList={{ active: priceScale.state().mode === "percent" }}
+            aria-pressed={priceScale.state().mode === "percent"}
+            disabled={!priceScale.ready()}
+            title="Percent scale (Alt+P)"
+            onClick={() => priceScale.toggleMode("percent")}
+          >
             %
           </button>
-          <button type="button" class="ds-btn small" disabled title={SOON}>
+          <button
+            type="button"
+            class="ds-btn small"
+            classList={{ active: priceScale.state().mode === "log" }}
+            aria-pressed={priceScale.state().mode === "log"}
+            disabled={!priceScale.ready()}
+            title="Logarithmic scale (Alt+L)"
+            onClick={() => priceScale.toggleMode("log")}
+          >
             log
           </button>
-          <button type="button" class="ds-btn small active" disabled title="Auto scale">
+          <button
+            type="button"
+            class="ds-btn small"
+            classList={{ active: priceScale.state().autoScale }}
+            aria-pressed={priceScale.state().autoScale}
+            disabled={!priceScale.ready()}
+            title="Auto scale: fit the visible bars (double-click the price scale to turn it back on)"
+            onClick={() => priceScale.toggleAuto()}
+          >
             auto
           </button>
         </div>
@@ -730,6 +759,11 @@ export default function DesktopShell() {
         )}
       </Show>
 
+      <Show when={scaleMenu()}>
+        {(m) => (
+          <PriceScaleMenu x={m().x} y={m().y} onClose={() => setScaleMenu(undefined)} />
+        )}
+      </Show>
       <Show when={ctxMenu()}>
         {(m) => (
           <ChartContextMenu
