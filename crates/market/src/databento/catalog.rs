@@ -228,7 +228,8 @@ const MONTH_NAMES: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-fn product(root: &str) -> Option<&'static Product> {
+/// The catalog entry of a Globex root (`ES`).
+pub fn product(root: &str) -> Option<&'static Product> {
     PRODUCTS.iter().find(|p| p.root == root)
 }
 
@@ -413,7 +414,7 @@ fn expand_year(year: i32, digit: u8) -> i32 {
 }
 
 /// `AAPL`, `BRK.B`: 1–5 letters, optionally `.` and a share class.
-fn is_equity_ticker(s: &str) -> bool {
+pub(crate) fn is_equity_ticker(s: &str) -> bool {
     let (head, class) = match s.split_once('.') {
         Some((h, c)) => (h, Some(c)),
         None => (s, None),

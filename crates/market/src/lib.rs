@@ -12,6 +12,7 @@
 pub mod alpaca;
 pub mod binance;
 pub mod databento;
+pub mod exchange;
 pub mod yahoo;
 
 mod error;

@@ -251,6 +251,10 @@ impl Provider for Yahoo {
                     up_to: Timeframe::Minutes(60),
                     max_age_days: 730,
                 },
+                HistoryLimit {
+                    up_to: Timeframe::Minutes(90),
+                    max_age_days: 60,
+                },
             ],
         }
     }
@@ -625,6 +629,43 @@ impl SearchQuote {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_start_matches_the_interval_limits() {
+        let caps = Yahoo::new().capabilities();
+        let es = crate::databento::Ticker::parse("ES.c.0")
+            .unwrap()
+            .instrument();
+        let aapl = crate::databento::Ticker::parse("AAPL")
+            .unwrap()
+            .instrument();
+        let now = 1_797_811_200_000; // 2026-12-21
+        let days = |d: i64| Some(now - (d - 1) * 86_400_000);
+        for (tf, _, age, _) in NATIVE {
+            let want = age.map(|a| now - (i64::from(a) - 1) * 86_400_000);
+            assert_eq!(caps.history_start(*tf, &es, now), want, "{tf}");
+        }
+        // Built from a native timeframe: as deep as that one.
+        assert_eq!(
+            caps.history_start(Timeframe::Minutes(3), &es, now),
+            days(30)
+        );
+        assert_eq!(
+            caps.history_start(Timeframe::Minutes(45), &es, now),
+            days(60)
+        );
+        assert_eq!(
+            caps.history_start(Timeframe::Minutes(240), &es, now),
+            days(730)
+        );
+        // Stock hours open at 09:30: 60-minute bars come from 30-minute ones.
+        assert_eq!(
+            caps.history_start(Timeframe::Minutes(60), &aapl, now),
+            days(60)
+        );
+        assert_eq!(caps.history_start(Timeframe::Days(1), &es, now), None);
+        assert_eq!(caps.history_start(Timeframe::Weeks(1), &es, now), None);
+    }
 
     #[test]
     fn encodes_special_tickers() {
