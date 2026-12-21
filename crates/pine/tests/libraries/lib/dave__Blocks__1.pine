@@ -1,0 +1,19 @@
+//@version=6
+//@description Order-block records whose fields default to the creating bar (Candela test library).
+library("Blocks", overlay = true)
+
+//@type A price zone remembered from the bar that created it.
+export type Zone
+    float top = high
+    float btm = low
+    int   loc = bar_index
+    int   t = time
+    bool  broken = false
+
+//@function A zone from the current bar.
+export make() => Zone.new()
+
+//@function Bars since the zone was created.
+export method age(Zone self) => bar_index - self.loc
+
+plot(close)

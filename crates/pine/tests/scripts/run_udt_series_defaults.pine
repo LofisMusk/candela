@@ -1,0 +1,33 @@
+//@version=6
+indicator("UDT series defaults", overlay = true)
+
+// Field defaults that are built-in variables are read when an object is
+// created, on the bar that creates it.
+type ob
+    float top = na
+    float btm = na
+    int   loc = bar_index
+    bool  breaker = false
+    int   t = time
+    float c = close
+
+newBlock() => ob.new(high, low)
+
+var blocks = array.new<ob>()
+if bar_index % 5 == 0
+    blocks.push(newBlock())
+if blocks.size() > 3
+    blocks.shift()
+
+var ob first = ob.new()
+o = ob.new(loc = 0)
+
+plot(blocks.size(), "blocks")
+plot(blocks.last().loc, "last loc")
+plot(blocks.first().loc, "first loc")
+plot(blocks.last().c, "last close")
+plot(bar_index - blocks.last().loc, "age")
+plot(first.loc, "var loc")
+plot(first.t == time[bar_index] ? 1 : 0, "var time")
+plot(o.loc, "explicit loc")
+plot(o.c, "default close")

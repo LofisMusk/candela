@@ -25,7 +25,20 @@ pub(super) struct FieldC {
     pub name: String,
     pub ty: Ty,
     pub varip: bool,
-    pub default: Value,
+    pub default: FieldDefault,
+}
+
+/// The default value of a field, used by `T.new(...)` when the field is not
+/// given. Pine allows "only a literal value or a compatible built-in
+/// variable"; the variable is read each time an object is created.
+#[derive(Clone, Debug)]
+pub(super) enum FieldDefault {
+    /// A literal or a constant expression, folded at compile time.
+    Lit(Value),
+    /// A built-in variable (`bar_index`, `time`, `close`, `syminfo.ticker`,
+    /// …). It is lowered again at every `T.new` call site, so stateful
+    /// variables (`ta.obv`) get a state of their own in the calling frame.
+    Var { name: &'static str, ty: Ty },
 }
 
 /// An enum: member names and titles, in declaration order.
@@ -149,32 +162,9 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let default = match &f.default {
-                None => Value::Na,
-                Some(d) => match self.expr(d) {
-                    Some((Expr::Lit(v), q)) if q.qual == Qual::Const && ty.accepts(&q.ty) => {
-                        match coerce(Expr::Lit(v), &q.ty, &ty) {
-                            Expr::Lit(v) => v,
-                            _ => Value::Na,
-                        }
-                    }
-                    Some((_, q)) if !ty.accepts(&q.ty) => {
-                        let msg = format!(
-                            "The default value of field '{}' has type '{}' but the field is '{ty}'",
-                            f.name.name, q.ty
-                        );
-                        self.err(d.span, msg);
-                        continue;
-                    }
-                    Some(_) => {
-                        self.err(
-                            d.span,
-                            format!(
-                                "The default value of field '{}' must be a constant",
-                                f.name.name
-                            ),
-                        );
-                        continue;
-                    }
+                None => FieldDefault::Lit(Value::Na),
+                Some(d) => match self.field_default(&f.name.name, d, &ty) {
+                    Some(d) => d,
                     None => continue,
                 },
             };
@@ -186,6 +176,97 @@ impl<'a> Checker<'a> {
             });
         }
         self.types.udts[id as usize].fields = fields;
+    }
+
+    /// Checks the default value `d` of field `field` of type `ty`.
+    fn field_default(&mut self, field: &str, d: &'a ast::Expr, ty: &Ty) -> Option<FieldDefault> {
+        // A built-in variable, unless a user symbol shadows its first part.
+        let var = dotted(d).and_then(|path| {
+            let head = path.split('.').next().unwrap_or("");
+            if self.lookup(head).is_some() {
+                return None;
+            }
+            registry()
+                .vars
+                .get_key_value(path.as_str())
+                .map(|(&name, v)| (name, v.qt.ty.clone()))
+        });
+        // Types are registered before any variable exists, so a user variable
+        // would read as "undeclared": say what is allowed instead.
+        if let ExprKind::Ident(name) = &d.kind
+            && var.is_none()
+            && !registry().fns.contains_key(name.as_str())
+        {
+            self.err(
+                d.span,
+                format!(
+                    "The default value of field '{field}' cannot be the variable '{name}': use a literal or a built-in variable such as 'bar_index', 'time' or 'close'"
+                ),
+            );
+            return None;
+        }
+        // Calls of user functions (not known yet either) and of non-constant
+        // built-ins: constant built-in calls (`color.new(color.red, 50)`)
+        // still fold to literals below.
+        let call_error = |c: &mut Self| {
+            c.err(
+                d.span,
+                format!(
+                    "The default value of field '{field}' cannot be the result of a function call: use a literal or a built-in variable such as 'bar_index', 'time' or 'close'"
+                ),
+            );
+        };
+        if let ExprKind::Call { callee, .. } = &d.kind
+            && !dotted(callee).is_some_and(|n| registry().fns.contains_key(n.as_str()))
+        {
+            call_error(self);
+            return None;
+        }
+        let (e, q) = self.expr(d)?;
+        if !ty.accepts(&q.ty) {
+            let msg = format!(
+                "The default value of field '{field}' has type '{}' but the field is '{ty}'",
+                q.ty
+            );
+            self.err(d.span, msg);
+            return None;
+        }
+        if let Expr::Lit(v) = &e
+            && q.qual == Qual::Const
+        {
+            return Some(match coerce(Expr::Lit(v.clone()), &q.ty, ty) {
+                Expr::Lit(v) => FieldDefault::Lit(v),
+                _ => FieldDefault::Lit(Value::Na),
+            });
+        }
+        if let Some((name, vty)) = var {
+            return Some(FieldDefault::Var { name, ty: vty });
+        }
+        if matches!(d.kind, ExprKind::Call { .. }) {
+            call_error(self);
+            return None;
+        }
+        self.err(
+            d.span,
+            format!(
+                "The default value of field '{field}' cannot be an expression: use a literal or a built-in variable such as 'bar_index', 'time' or 'close'"
+            ),
+        );
+        None
+    }
+
+    /// The expression `T.new(...)` uses for field `f` when it is not given.
+    fn field_default_expr(&mut self, f: &FieldC) -> Expr {
+        match &f.default {
+            FieldDefault::Lit(v) => Expr::Lit(v.clone()),
+            FieldDefault::Var { name, ty } => match registry().vars.get(name) {
+                Some(v) => {
+                    let (e, _) = self.builtin_var(v);
+                    coerce(e, ty, &f.ty)
+                }
+                None => Expr::Lit(Value::Na),
+            },
+        }
     }
 
     fn enum_members(&mut self, e: &'a ast::EnumDef) {
@@ -640,7 +721,10 @@ impl<'a> Checker<'a> {
         let args = vals
             .into_iter()
             .zip(&udt.fields)
-            .map(|(v, f)| v.unwrap_or_else(|| Expr::Lit(f.default.clone())))
+            .map(|(v, f)| match v {
+                Some(v) => v,
+                None => self.field_default_expr(f),
+            })
             .collect();
         Some(Some((
             Expr::New { ty: id, args },

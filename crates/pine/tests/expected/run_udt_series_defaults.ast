@@ -1,0 +1,123 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:49
+  callee: Ident indicator @2:1..2:10
+  arg: Str "UDT series defaults" @2:11..2:32
+  arg overlay: Bool true @2:44..2:48
+TypeDef ob @6:1..12:20
+  field: Field float top @7:5..7:19
+    default: Na @7:17..7:19
+  field: Field float btm @8:5..8:19
+    default: Na @8:17..8:19
+  field: Field int loc @9:5..9:26
+    default: Ident bar_index @9:17..9:26
+  field: Field bool breaker @10:5..10:26
+    default: Bool false @10:21..10:26
+  field: Field int t @11:5..11:19
+    default: Ident time @11:15..11:19
+  field: Field float c @12:5..12:20
+    default: Ident close @12:15..12:20
+FnDef newBlock @14:1..14:32
+  body: Block @14:15..14:32
+    Call @14:15..14:32
+      callee: Field new @14:15..14:21
+        base: Ident ob @14:15..14:17
+      arg: Ident high @14:22..14:26
+      arg: Ident low @14:28..14:31
+VarDecl var blocks @16:1..16:29
+  init: Call<ob> @16:14..16:29
+    callee: Field new @16:14..16:23
+      base: Ident array @16:14..16:19
+If @17:1..18:28
+  cond: Binary == @17:4..17:22
+    lhs: Binary % @17:4..17:17
+      lhs: Ident bar_index @17:4..17:13
+      rhs: Int 5 @17:16..17:17
+    rhs: Int 0 @17:21..17:22
+  then: Block @18:5..18:28
+    Call @18:5..18:28
+      callee: Field push @18:5..18:16
+        base: Ident blocks @18:5..18:11
+      arg: Call @18:17..18:27
+        callee: Ident newBlock @18:17..18:25
+If @19:1..20:19
+  cond: Binary > @19:4..19:21
+    lhs: Call @19:4..19:17
+      callee: Field size @19:4..19:15
+        base: Ident blocks @19:4..19:10
+    rhs: Int 3 @19:20..19:21
+  then: Block @20:5..20:19
+    Call @20:5..20:19
+      callee: Field shift @20:5..20:17
+        base: Ident blocks @20:5..20:11
+VarDecl var ob first @22:1..22:24
+  init: Call @22:16..22:24
+    callee: Field new @22:16..22:22
+      base: Ident ob @22:16..22:18
+VarDecl o @23:1..23:20
+  init: Call @23:5..23:20
+    callee: Field new @23:5..23:11
+      base: Ident ob @23:5..23:7
+    arg loc: Int 0 @23:18..23:19
+Call @25:1..25:30
+  callee: Ident plot @25:1..25:5
+  arg: Call @25:6..25:19
+    callee: Field size @25:6..25:17
+      base: Ident blocks @25:6..25:12
+  arg: Str "blocks" @25:21..25:29
+Call @26:1..26:36
+  callee: Ident plot @26:1..26:5
+  arg: Field loc @26:6..26:23
+    base: Call @26:6..26:19
+      callee: Field last @26:6..26:17
+        base: Ident blocks @26:6..26:12
+  arg: Str "last loc" @26:25..26:35
+Call @27:1..27:38
+  callee: Ident plot @27:1..27:5
+  arg: Field loc @27:6..27:24
+    base: Call @27:6..27:20
+      callee: Field first @27:6..27:18
+        base: Ident blocks @27:6..27:12
+  arg: Str "first loc" @27:26..27:37
+Call @28:1..28:36
+  callee: Ident plot @28:1..28:5
+  arg: Field c @28:6..28:21
+    base: Call @28:6..28:19
+      callee: Field last @28:6..28:17
+        base: Ident blocks @28:6..28:12
+  arg: Str "last close" @28:23..28:35
+Call @29:1..29:43
+  callee: Ident plot @29:1..29:5
+  arg: Binary - @29:6..29:35
+    lhs: Ident bar_index @29:6..29:15
+    rhs: Field loc @29:18..29:35
+      base: Call @29:18..29:31
+        callee: Field last @29:18..29:29
+          base: Ident blocks @29:18..29:24
+  arg: Str "age" @29:37..29:42
+Call @30:1..30:27
+  callee: Ident plot @30:1..30:5
+  arg: Field loc @30:6..30:15
+    base: Ident first @30:6..30:11
+  arg: Str "var loc" @30:17..30:26
+Call @31:1..31:53
+  callee: Ident plot @31:1..31:5
+  arg: Ternary @31:6..31:40
+    cond: Binary == @31:6..31:32
+      lhs: Field t @31:6..31:13
+        base: Ident first @31:6..31:11
+      rhs: Index @31:17..31:32
+        base: Ident time @31:17..31:21
+        offset: Ident bar_index @31:22..31:31
+    then: Int 1 @31:35..31:36
+    else: Int 0 @31:39..31:40
+  arg: Str "var time" @31:42..31:52
+Call @32:1..32:28
+  callee: Ident plot @32:1..32:5
+  arg: Field loc @32:6..32:11
+    base: Ident o @32:6..32:7
+  arg: Str "explicit loc" @32:13..32:27
+Call @33:1..33:27
+  callee: Ident plot @33:1..33:5
+  arg: Field c @33:6..33:9
+    base: Ident o @33:6..33:7
+  arg: Str "default close" @33:11..33:26

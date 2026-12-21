@@ -1,0 +1,17 @@
+//@version=6
+indicator("import series defaults", overlay = true)
+import dave/Blocks/1 as blk
+
+var blk.Zone first = blk.make()
+var zones = array.new<blk.Zone>()
+if bar_index % 10 == 0
+    zones.push(blk.Zone.new())
+z = blk.Zone.new(btm = 0)
+plot(first.loc, "first loc")
+plot(first.age(), "first age")
+plot(zones.size(), "zones")
+plot(zones.last().loc, "last zone loc")
+plot(zones.last().top, "last zone top")
+plot(z.top, "here top")
+plot(z.btm, "explicit btm")
+plot(z.t == time ? 1 : 0, "time default")

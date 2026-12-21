@@ -1,0 +1,93 @@
+//@version=6
+// compat: runs
+// Order blocks that turn into breaker blocks once price closes through them.
+// Blocks are records whose position fields default to the bar that creates
+// them (series field defaults), kept in arrays with a box each.
+indicator("Breaker Blocks", overlay = true, max_boxes_count = 100)
+
+swingLen = input.int(5, "Swing length", minval = 2)
+maxBlocks = input.int(6, "Blocks per side", minval = 1)
+showBreakers = input.bool(true, "Show breakers")
+
+type ob
+    float top = na
+    float btm = na
+    int   loc = bar_index
+    int   t = time
+    float origin = close
+    bool  breaker = false
+    int   breakLoc = na
+    box   bx = na
+
+// Draws or refreshes the block's box.
+method draw(ob self, color col) =>
+    if na(self.bx)
+        self.bx := box.new(self.loc, self.top, bar_index, self.btm, border_color = col, bgcolor = color.new(col, 85))
+    else
+        self.bx.set_right(bar_index)
+        self.bx.set_border_color(col)
+        self.bx.set_bgcolor(color.new(col, 85))
+    self
+
+// Walks the blocks of one side: a close through a block makes it a breaker,
+// a close back through a breaker removes it.
+update(array<ob> blocks, bool bull, color live, color brk) =>
+    int removed = 0
+    if blocks.size() > 0
+        for i = blocks.size() - 1 to 0
+            b = blocks.get(i)
+            crossed = bull ? close < b.btm : close > b.top
+            back = bull ? close > b.top : close < b.btm
+            if not b.breaker and crossed
+                b.breaker := true
+                b.breakLoc := bar_index
+            else if b.breaker and back
+                b.bx.delete()
+                blocks.remove(i)
+                removed += 1
+                continue
+            if not b.breaker or showBreakers
+                b.draw(b.breaker ? brk : live)
+            else if not na(b.bx)
+                b.bx.delete()
+                b.bx := na
+    removed
+
+var bullBlocks = array.new<ob>()
+var bearBlocks = array.new<ob>()
+
+ph = ta.pivothigh(high, swingLen, swingLen)
+pl = ta.pivotlow(low, swingLen, swingLen)
+
+// A swing low starts a bullish block on the last down candle around it;
+// `loc`, `t` and `origin` come from this bar unless given.
+if not na(pl)
+    blk = ob.new(top = high[swingLen], btm = low[swingLen], loc = bar_index - swingLen)
+    bullBlocks.unshift(blk)
+if not na(ph)
+    blk = ob.new(high[swingLen], low[swingLen])
+    blk.loc -= swingLen
+    bearBlocks.unshift(blk)
+
+while bullBlocks.size() > maxBlocks
+    old = bullBlocks.pop()
+    old.bx.delete()
+while bearBlocks.size() > maxBlocks
+    old = bearBlocks.pop()
+    old.bx.delete()
+
+removedBull = update(bullBlocks, true, color.teal, color.orange)
+removedBear = update(bearBlocks, false, color.maroon, color.blue)
+
+breakers = 0
+for b in bullBlocks
+    breakers += b.breaker ? 1 : 0
+for b in bearBlocks
+    breakers += b.breaker ? 1 : 0
+
+newest = bullBlocks.size() > 0 ? bullBlocks.first() : na
+plot(bullBlocks.size() + bearBlocks.size(), "Blocks", display = display.data_window)
+plot(breakers, "Breakers", display = display.data_window)
+plot(na(newest) ? na : bar_index - newest.loc, "Newest bull block age", display = display.data_window)
+plot(na(newest) ? na : newest.origin, "Close when found", color = color.gray, style = plot.style_circles)
+plotshape(removedBull + removedBear > 0, "Breaker failed", shape.xcross, location.abovebar, color.red, size = size.tiny)

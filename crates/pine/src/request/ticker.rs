@@ -264,34 +264,35 @@ fn heikinashi(a: &[Value]) -> R {
     Ok(Value::str(&t.encode()))
 }
 
-/// Registry rows for `ticker.*` (merged by `builtins::build`).
+/// Registry rows for `ticker.*` (merged by `builtins::build`). Arguments may
+/// be `series` (v6); the result is as `simple` as the arguments, so ids built
+/// from `simple` strings still work in non-dynamic requests.
 pub(crate) fn rows() -> Vec<Row> {
     use Impl::Pure;
-    let mods = "simple string session = na, simple string adjustment = na, \
-                simple string backadjustment = na, simple string settlement_as_close = na";
+    let mods = "string session = na, string adjustment = na, \
+                string backadjustment = na, string settlement_as_close = na";
     let new_sig: &'static str =
-        Box::leak(format!("simple string prefix, simple string ticker, {mods}").into_boxed_str());
-    let modify_sig: &'static str =
-        Box::leak(format!("simple string tickerid, {mods}").into_boxed_str());
+        Box::leak(format!("string prefix, string ticker, {mods}").into_boxed_str());
+    let modify_sig: &'static str = Box::leak(format!("string tickerid, {mods}").into_boxed_str());
     vec![
-        ("ticker.new", new_sig, "simple string", Pure(new)),
-        ("ticker.modify", modify_sig, "simple string", Pure(modify)),
+        ("ticker.new", new_sig, "string", Pure(new)),
+        ("ticker.modify", modify_sig, "string", Pure(modify)),
         (
             "ticker.standard",
-            "simple string symbol = syminfo.tickerid",
-            "simple string",
+            "string symbol = syminfo.tickerid",
+            "string",
             Pure(standard),
         ),
         (
             "ticker.inherit",
-            "simple string from_tickerid, simple string symbol",
-            "simple string",
+            "string from_tickerid, string symbol",
+            "string",
             Pure(inherit),
         ),
         (
             "ticker.heikinashi",
-            "simple string symbol",
-            "simple string",
+            "string symbol",
+            "string",
             Pure(heikinashi),
         ),
     ]

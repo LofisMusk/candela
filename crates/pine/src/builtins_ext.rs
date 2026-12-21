@@ -63,8 +63,8 @@ pub(crate) fn rows() -> Vec<Row> {
         // ---- timeframe ----
         (
             "timeframe.in_seconds",
-            "simple string timeframe = timeframe.period",
-            "simple int",
+            "string timeframe = timeframe.period",
+            "int",
             Pure(h::tf_in_seconds),
         ),
         (
@@ -75,7 +75,7 @@ pub(crate) fn rows() -> Vec<Row> {
         ),
         (
             "timeframe.change",
-            "simple string timeframe",
+            "string timeframe",
             "series bool",
             spec(E::TfChange),
         ),
