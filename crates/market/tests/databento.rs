@@ -9,7 +9,6 @@ use candela_market::databento::{
 };
 use candela_market::{Error, RateLimit, RetryPolicy};
 use candela_model::Bar;
-use chrono::NaiveDate;
 use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -128,6 +127,8 @@ async fn symbology_resolve_reports_unknown_tickers() {
     Mock::given(method("POST"))
         .and(path("/v0/symbology.resolve"))
         .and(body_string_contains("symbols=AAPL"))
+        .and(body_string_contains("start_date=2026-12-01"))
+        .and(body_string_contains("end_date=2026-12-21"))
         .respond_with(ResponseTemplate::new(200).set_body_string(
             r#"{"result":{"AAPL":[{"d0":"2026-12-01","d1":"2026-12-21","s":"38"}]},
                 "not_found":[],"partial":[],"status":0}"#,
@@ -143,8 +144,8 @@ async fn symbology_resolve_reports_unknown_tickers() {
         )
         .mount(&server)
         .await;
-    let d = |s| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
-    let (from, to) = (d("2026-12-01"), d("2026-12-21"));
+    // 2026-12-01 .. 2026-12-21
+    let (from, to) = (1_796_083_200_000, 1_797_811_200_000);
     assert!(
         db.symbol_exists("EQUS.MINI", "AAPL", SType::RawSymbol, from, to)
             .await

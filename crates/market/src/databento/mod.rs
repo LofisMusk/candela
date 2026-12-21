@@ -231,16 +231,22 @@ impl Databento {
         })
     }
 
-    /// Whether `symbol` names an instrument between `from` and `to`
+    /// Whether `symbol` names an instrument on some UTC date in `[from, to)`
     /// (`symbology.resolve`, free).
     pub async fn symbol_exists(
         &self,
         dataset: &str,
         symbol: &str,
         stype_in: SType,
-        from: NaiveDate,
-        to: NaiveDate,
+        from: TimestampMs,
+        to: TimestampMs,
     ) -> Result<bool> {
+        let day = |t: TimestampMs| {
+            DateTime::from_timestamp_millis(t)
+                .map(|d| d.date_naive().to_string())
+                .ok_or_else(|| Error::Unsupported(format!("time {t} out of range")))
+        };
+        let (from, to) = (day(from)?, day(to)?);
         #[derive(Deserialize)]
         struct Resp {
             #[serde(default)]
@@ -253,8 +259,8 @@ impl Databento {
             ("symbols", symbol.to_owned()),
             ("stype_in", stype_in.as_str().to_owned()),
             ("stype_out", "instrument_id".to_owned()),
-            ("start_date", from.to_string()),
-            ("end_date", to.to_string()),
+            ("start_date", from),
+            ("end_date", to),
         ];
         let body = self
             .send(Method::POST, "symbology.resolve", |b| b.form(&form))
