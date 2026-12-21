@@ -31,7 +31,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `int`, `float`, `bool`, `color`, `string` and their casts | done |  |
 | `line`, `label`, `box`, `table`, `polyline`, `linefill`, `chart.point` types | done | `max_*_count` limits with oldest-first deletion; see [pine.md](pine.md#drawing-objects) |
 | `array<T>`, `matrix<T>`, `map<K, V>`, `T[]` | done | element types may be user-defined types and other collections; see [pine.md](pine.md#collections-types-methods-and-enums) |
-| `type`, `method`, `enum` | done | methods and functions can be overloaded |
+| `type`, `method`, `enum` | done | methods and functions can be overloaded; field defaults may be built-in variables (`int loc = bar_index`), read at each `T.new()` |
 | `na`, `true`, `false`, `#RRGGBB[AA]` | done |  |
 | History `x[n]`, tuples, user functions | done |  |
 

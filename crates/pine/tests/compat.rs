@@ -286,6 +286,24 @@ fn session_stats_logs_on_the_last_bar() {
 }
 
 #[test]
+fn breaker_blocks_track_blocks_from_their_creating_bar() {
+    let src = fs::read_to_string(dir("compat").join("breaker_blocks.pine")).unwrap();
+    let r = run("breaker_blocks", &src);
+    let series =
+        |p: usize| -> Vec<f64> { r.outputs.iter().map(|o| o.plots[p].values[0]).collect() };
+    let (blocks, breakers, age) = (series(0), series(1), series(2));
+    assert!(blocks.iter().any(|&b| b > 0.0), "no block found");
+    assert!(breakers.iter().any(|&b| b > 0.0), "no block ever broke");
+    assert!(r.objects > 0, "no box drawn");
+    // `loc` of a bull block is the pivot bar (5 bars before the bar that
+    // found it), so its age is at least 5.
+    assert!(
+        age.iter().filter(|a| a.is_finite()).all(|&a| a >= 5.0),
+        "{age:?}"
+    );
+}
+
+#[test]
 fn upgraded_scripts_report_original_positions() {
     let src = fs::read_to_string(dir("compat").join("squeeze_v4.pine")).unwrap();
     let up = candela_pine::upgrade(&src).unwrap();
