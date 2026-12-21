@@ -8,6 +8,41 @@
     "version": "0.0.1"
   },
   "paths": {
+    "/api/v1/admin/databento": {
+      "get": {
+        "tags": ["market"],
+        "summary": "Month-to-date Databento spend (admins only).",
+        "description": "Admins are the usernames in `CANDELA_ADMINS`. Works with Databento off too\n(`enabled: false`, nothing spent).",
+        "operationId": "get_databento_usage",
+        "responses": {
+          "200": {
+            "description": "Spend this month",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DatabentoUsage" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`: not an admin",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/alerts": {
       "get": {
         "tags": ["alerts"],
@@ -1531,6 +1566,14 @@
           },
           "401": {
             "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "402": {
+            "description": "`databento_budget_exceeded`: buying this history from Databento would exceed the server's monthly budget",
             "content": {
               "application/problem+json": {
                 "schema": { "$ref": "#/components/schemas/Problem" }
@@ -4487,7 +4530,7 @@
       "get": {
         "tags": ["market"],
         "summary": "Find symbols across the providers available to the caller.",
-        "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys.\nExact ticker matches come first, then each provider's own ranking.\nProviders that fail or time out are skipped.",
+        "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,\nplus Databento's catalog (CME futures, US equities) when the server has a\nDatabento key. Exact ticker matches come first, then providers in this\norder: Binance, Alpaca, Yahoo, Databento. Providers that fail or time out\nare skipped.",
         "operationId": "search_symbols",
         "parameters": [
           {
@@ -4981,6 +5024,54 @@
             "type": "integer",
             "format": "int64",
             "description": "Unix epoch milliseconds (UTC)."
+          }
+        }
+      },
+      "DatabentoUsage": {
+        "type": "object",
+        "description": "Month-to-date spend.",
+        "required": [
+          "enabled",
+          "month_start",
+          "budget_usd",
+          "spent_usd",
+          "remaining_usd",
+          "requests",
+          "bytes"
+        ],
+        "properties": {
+          "budget_usd": {
+            "type": "number",
+            "format": "double",
+            "description": "`CANDELA_DATABENTO_MONTHLY_BUDGET_USD`."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes received this month."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether Databento is configured (`CANDELA_DATABENTO_API_KEY`)."
+          },
+          "month_start": {
+            "type": "string",
+            "description": "First instant of the current month (UTC), RFC 3339."
+          },
+          "remaining_usd": {
+            "type": "number",
+            "format": "double",
+            "description": "`budget_usd - spent_usd`, never negative."
+          },
+          "requests": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Billable requests this month (failed ones included)."
+          },
+          "spent_usd": {
+            "type": "number",
+            "format": "double",
+            "description": "Spent this month (requests in flight count with their quote)."
           }
         }
       },

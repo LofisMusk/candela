@@ -2,6 +2,27 @@
 // Do not edit by hand.
 
 export interface paths {
+  "/api/v1/admin/databento": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Month-to-date Databento spend (admins only).
+     * @description Admins are the usernames in `CANDELA_ADMINS`. Works with Databento off too
+     *     (`enabled: false`, nothing spent).
+     */
+    get: operations["get_databento_usage"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/alerts": {
     parameters: {
       query?: never;
@@ -1193,9 +1214,11 @@ export interface paths {
     };
     /**
      * Find symbols across the providers available to the caller.
-     * @description Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys.
-     *     Exact ticker matches come first, then each provider's own ranking.
-     *     Providers that fail or time out are skipped.
+     * @description Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,
+     *     plus Databento's catalog (CME futures, US equities) when the server has a
+     *     Databento key. Exact ticker matches come first, then providers in this
+     *     order: Binance, Alpaca, Yahoo, Databento. Providers that fail or time out
+     *     are skipped.
      */
     get: operations["search_symbols"];
     put?: never;
@@ -1518,6 +1541,38 @@ export interface components {
        * @description Unix epoch milliseconds (UTC).
        */
       updated_at: number;
+    };
+    /** @description Month-to-date spend. */
+    DatabentoUsage: {
+      /**
+       * Format: double
+       * @description `CANDELA_DATABENTO_MONTHLY_BUDGET_USD`.
+       */
+      budget_usd: number;
+      /**
+       * Format: int64
+       * @description Bytes received this month.
+       */
+      bytes: number;
+      /** @description Whether Databento is configured (`CANDELA_DATABENTO_API_KEY`). */
+      enabled: boolean;
+      /** @description First instant of the current month (UTC), RFC 3339. */
+      month_start: string;
+      /**
+       * Format: double
+       * @description `budget_usd - spent_usd`, never negative.
+       */
+      remaining_usd: number;
+      /**
+       * Format: int64
+       * @description Billable requests this month (failed ones included).
+       */
+      requests: number;
+      /**
+       * Format: double
+       * @description Spent this month (requests in flight count with their quote).
+       */
+      spent_usd: number;
     };
     /**
      * @description What happened on one channel.
@@ -2957,6 +3012,44 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  get_databento_usage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Spend this month */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatabentoUsage"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `forbidden`: not an admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   list_alerts: {
     parameters: {
       query?: never;
@@ -4506,6 +4599,15 @@ export interface operations {
       };
       /** @description `unauthorized` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `databento_budget_exceeded`: buying this history from Databento would exceed the server's monthly budget */
+      402: {
         headers: {
           [name: string]: unknown;
         };

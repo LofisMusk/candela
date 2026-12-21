@@ -187,6 +187,80 @@ describe("HistoryPager", () => {
   });
 });
 
+describe("HistoryPager permanent failures", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stops paging and reports the error until the next reset", async () => {
+    const calls: Call[] = [];
+    const fetchOlder = vi.fn(
+      (to: number, limit: number, signal: AbortSignal) =>
+        new Promise<Float64Array>((resolve, reject) => {
+          calls.push({ to, limit, signal, resolve, reject });
+        }),
+    );
+    const errors: unknown[] = [];
+    const budget = new Error("budget");
+    const pager = new HistoryPager({
+      fetchOlder,
+      retryMs: 100,
+      isPermanent: (e) => e === budget,
+      onError: (e) => errors.push(e),
+    });
+    const chart = new FakeChart(1000);
+    pager.reset(chart);
+    chart.wantMore();
+    pager.poll();
+    calls[0]!.reject(budget);
+    await flush();
+    expect(pager.blocked).toBe(true);
+    expect(errors).toEqual([budget]);
+    vi.advanceTimersByTime(60_000);
+    expect(chart.failed).toBe(0); // no retry
+
+    chart.wantMore();
+    pager.poll();
+    expect(calls).toHaveLength(1);
+
+    pager.reset(chart); // symbol, timeframe or reload
+    expect(pager.blocked).toBe(false);
+    expect(errors).toEqual([budget, undefined]);
+    chart.wantMore();
+    pager.poll();
+    expect(calls).toHaveLength(2);
+  });
+
+  it("retries failures that are not permanent", async () => {
+    const calls: Call[] = [];
+    const fetchOlder = vi.fn(
+      (to: number, limit: number, signal: AbortSignal) =>
+        new Promise<Float64Array>((resolve, reject) => {
+          calls.push({ to, limit, signal, resolve, reject });
+        }),
+    );
+    const onError = vi.fn();
+    const pager = new HistoryPager({
+      fetchOlder,
+      retryMs: 100,
+      isPermanent: () => false,
+      onError,
+    });
+    const chart = new FakeChart(1000);
+    pager.reset(chart);
+    chart.wantMore();
+    pager.poll();
+    calls[0]!.reject(new Error("502"));
+    await flush();
+    vi.advanceTimersByTime(100);
+    expect(chart.failed).toBe(1);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
 describe("onlyBefore", () => {
   it("keeps the array when every bar is older", () => {
     const b = bars(1, 2);

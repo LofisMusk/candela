@@ -3,7 +3,9 @@
 // one page at a time, hands it to `prependBars`, and stops at the start of the
 // history (an empty page). Failures go back to the chart through
 // `historyRequestFailed()` after a growing delay, so a server that keeps failing
-// is not hammered on every frame.
+// is not hammered on every frame. A failure that `isPermanent` accepts (e.g. the
+// server's Databento budget is used up) stops paging until the next `reset` and
+// goes to `onError`, so the host can say why no older bars come.
 
 /** The part of CandelaChart the pager drives. */
 export interface HistoryTarget {
@@ -27,6 +29,10 @@ export interface HistoryPagerOptions {
   onChange?: () => void;
   /** Called with true while a request is in flight. */
   onBusy?: (busy: boolean) => void;
+  /** A failure that retrying cannot fix: stop paging until the next reset. */
+  isPermanent?: (err: unknown) => boolean;
+  /** Called with a permanent failure, and with `undefined` when a reset clears it. */
+  onError?: (err: unknown) => void;
   /** Delay before reporting the first failure; doubles up to `maxRetryMs`. */
   retryMs?: number;
   maxRetryMs?: number;
@@ -42,6 +48,8 @@ export class HistoryPager {
   private generation = 0;
   /** The start of the history was reached for the current series. */
   done = false;
+  /** A permanent failure stopped paging for the current series. */
+  blocked = false;
 
   constructor(private readonly opts: HistoryPagerOptions) {}
 
@@ -51,6 +59,10 @@ export class HistoryPager {
     if (target) this.target = target;
     this.done = false;
     this.failures = 0;
+    if (this.blocked) {
+      this.blocked = false;
+      this.opts.onError?.(undefined);
+    }
   }
 
   /** Stops the in-flight request and any pending retry. */
@@ -72,7 +84,7 @@ export class HistoryPager {
     const target = this.target;
     if (!target) return;
     const before = target.wantsHistoryBefore();
-    if (before === undefined) return;
+    if (before === undefined || this.blocked) return;
     if (this.done || this.busy || this.retryTimer !== undefined) {
       // Already at the start, or one request at a time: tell the chart it can ask
       // again later rather than leaving it waiting forever.
@@ -99,9 +111,15 @@ export class HistoryPager {
         if (added === 0) this.done = true;
         this.opts.onChange?.();
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (gen !== this.generation) return;
         this.finish();
+        if (this.opts.isPermanent?.(err)) {
+          this.blocked = true;
+          this.opts.onError?.(err);
+          this.opts.onChange?.();
+          return;
+        }
         const delay = Math.min(
           (this.opts.retryMs ?? 1000) * 2 ** this.failures,
           this.opts.maxRetryMs ?? 30_000,

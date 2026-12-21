@@ -56,3 +56,16 @@ export function formatAgo(ms: number, now: number): string {
   if (days < 7) return `${days} days ago`;
   return formatDate(ms);
 }
+
+/** Month-to-date Databento spend (`GET /api/v1/admin/databento`), e.g. "$2.41 of $10.00 · 12 requests". */
+export function databentoSpend(u: {
+  enabled: boolean;
+  budget_usd: number;
+  spent_usd: number;
+  requests: number;
+}): string {
+  if (!u.enabled) return "Not configured";
+  const usd = (v: number) => `$${v.toFixed(2)}`;
+  const n = u.requests === 1 ? "1 request" : `${u.requests} requests`;
+  return `${usd(u.spent_usd)} of ${usd(u.budget_usd)} · ${n}`;
+}
