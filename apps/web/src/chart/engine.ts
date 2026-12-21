@@ -363,8 +363,10 @@ export async function mountChart(
     );
   });
   on("pointermove", (e) => {
-    // Coalesced events keep fast drags smooth without extra frames.
-    for (const p of e.getCoalescedEvents?.() ?? [e]) {
+    // Coalesced events keep fast drags smooth without extra frames. The list
+    // can be empty (untrusted events, some browsers): then use the event itself.
+    const coalesced = e.getCoalescedEvents?.() ?? [];
+    for (const p of coalesced.length ? coalesced : [e]) {
       chart.pointerMove(
         p.pointerId,
         p.pointerType,
