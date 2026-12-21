@@ -4,7 +4,7 @@ Market data reaches clients only through the server: provider keys, the bar cach
 
 ## Symbols and data sources
 
-Symbols are `PROVIDER:TICKER`: `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` (perpetual), `ALPACA:AAPL`, `YAHOO:ES=F`. Timeframes use Pine notation: `1S`, `30S`, `1`, `5`, `60`, `240`, `1D`, `1W`, `1M`. Bar times follow [data-providers.md](data-providers.md#bar-time-conventions).
+Symbols are `EXCHANGE:TICKER` for [exchange symbols](#exchange-symbols) (`CME:NQ1!`, `NASDAQ:AAPL`: one per market, merged from several providers) or `PROVIDER:TICKER` for one provider's data: `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` (perpetual), `ALPACA:AAPL`, `YAHOO:ES=F`. Timeframes use Pine notation: `1S`, `30S`, `1`, `5`, `60`, `240`, `1D`, `1W`, `1M`. Bar times follow [data-providers.md](data-providers.md#bar-time-conventions).
 
 - Binance and Yahoo need no key; their data is shared by all users.
 - Alpaca uses **the user's own key**. A user without Alpaca keys who asks for `ALPACA:X` gets Yahoo's `X` instead (share classes map `BRK.B` → `BRK-B`). Every response names the `source` actually used, so the UI can show "Yahoo (delayed)" next to the symbol.
@@ -43,7 +43,7 @@ Bars are oldest first; the last one may still be forming. Closed bars are cached
 
 ## Symbols
 
-- `GET /symbols?q=apple[&provider=YAHOO]`: up to 50 instruments from Binance, Yahoo and (with keys) Alpaca. Exact ticker matches first. Providers that fail or time out (8 s) are skipped; only if all fail is the answer `502`.
+- `GET /symbols?q=apple[&provider=YAHOO]`: up to 50 instruments. [Exchange symbols](#exchange-symbols) first (exact matches first), then the providers' own symbols from Binance, Alpaca (with keys), Yahoo and Databento (when configured), exact ticker matches first. With `provider`, only that provider's own symbols. Providers that fail or time out (8 s) are skipped; only if all fail is the answer `502`.
 - `GET /symbols/resolve?symbol=ALPACA:AAPL`: `{ symbol, source, realtime, instrument }`. `realtime` is `{ "type": "live" }` or `{ "type": "delayed", "minutes": 15 }`; `instrument` holds name, kind, exchange, currency, tick size, timezone and session of the source.
 
 Instrument JSON:
@@ -52,6 +52,16 @@ Instrument JSON:
 { "symbol": "BINANCE:BTCUSDT", "name": "Bitcoin / TetherUS", "kind": "crypto", "exchange": "BINANCE",
   "currency": "USDT", "base_currency": "BTC", "tick_size": 0.01, "timezone": "UTC", "session": "24x7" }
 ```
+
+## Exchange symbols
+
+One symbol per market; background and routing in [data-providers.md](data-providers.md#exchange-symbols-one-symbol-per-market).
+
+- Futures: `CME:NQ1!` (front month), `CME:NQ2!` (second), `COMEX:GC1!`, `NYMEX:CL1!`, `CBOT:ZN1!`, … (calendar roll, ranks 1–9). US stocks and ETFs: `NASDAQ:AAPL`, `NYSE:BRK.B`, `ARCA:SPY` (prefixes `NASDAQ`, `NYSE`, `AMEX`, `ARCA`, `BATS`).
+- `GET /symbols/resolve`: `symbol` and `instrument.symbol` are the exchange symbol, `instrument.exchange` its prefix; `source` names the provider serving recent bars and live updates (`YAHOO:NQ=F`, `ALPACA:AAPL` with the user's keys, else `YAHOO:AAPL`; `DATABENTO:NQ.c.1` for second months), `realtime` that provider's.
+- `GET /bars`: one series. Bars newer than the recent provider's history depth for the timeframe come from it, older ones from Databento (bought and cached as for `DATABENTO:` symbols, so `402 databento_budget_exceeded` can answer a request that reaches far back). Without a Databento key, the free provider alone.
+- WebSocket: subscribe with the exchange symbol; events carry it.
+- Errors: `404 unknown_symbol` for an unknown root or a product on another exchange (`CME:GC1!`), `422 unsupported` for second and later months without Databento.
 
 ## Databento
 

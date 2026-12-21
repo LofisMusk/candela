@@ -43,6 +43,8 @@ CANDELA_LIVE_TESTS=1 cargo test -p candela-market --test live -- --ignored      
 
 Done (Databento): `databento` module, **not** a `Provider` (every billable call is explicit): `Databento` client (`metadata.get_cost`, `timeseries.get_range` for `ohlcv-1m` only, `metadata.get_dataset_range`, `symbology.resolve`), a small uncompressed-DBN decoder (`databento::dbn`, OHLCV records only; `encode_ohlcv` builds test fixtures), and `databento::catalog` (tickers `ES.c.0`/`ES.v.0`/`ES.n.0`, outrights `ESZ6`, US equities `AAPL`/`BRK.B`; static CME product table with tick sizes and Globex/grains hours; the Yahoo ticker that shows the market live). `resample_session()` builds every timeframe from 1-minute bars inside the regular session (CME daily roll 17:00 CT, US equities 09:30–16:00). Budget, caching and routing live in the server (`server/src/market/databento.rs`). Tests: `tests/databento.rs` (wiremock).
 
+Done (exchange symbols): `exchange::ExchangeSymbol` names one market across providers (`CME:NQ1!`, `NASDAQ:AAPL`): parsing, the Databento/Yahoo/Alpaca tickers behind it, catalog metadata, mapping providers' search hits back (`of_instrument`, `canonical_exchange` for Yahoo's and Alpaca's exchange names), futures search. `Capabilities::history_start` gives the earliest instant a provider has bars of a timeframe (from `history_limits`), which the server uses as the switch to Databento.
+
 Next: wire into the server gateway (bar cache, WS fan-out, reconnect with backoff), Coinbase, per-user key storage.
 
 ## Gotchas
