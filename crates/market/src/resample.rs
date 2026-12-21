@@ -137,6 +137,23 @@ pub fn resample(bars: &[Bar], aligner: &BarAligner) -> Vec<Bar> {
     out
 }
 
+/// Resamples 1-minute bars (sorted oldest first) of one instrument to
+/// `target`, keeping only minutes inside the instrument's regular session.
+///
+/// [`resample`] already drops out-of-session bars for intraday targets; for
+/// daily and longer ones the aligner falls back to the calendar date, which
+/// would fold pre- and post-market trading into a stock's daily bar. Daily
+/// bars built here therefore match the exchange's session: the regular
+/// 09:30–16:00 session for US equities, the 17:00 CT roll for CME Globex.
+pub fn resample_session(minutes: &[Bar], instrument: &Instrument, target: Timeframe) -> Vec<Bar> {
+    let in_session: Vec<Bar> = minutes
+        .iter()
+        .filter(|b| instrument.is_open_at(b.time))
+        .copied()
+        .collect();
+    resample(&in_session, &BarAligner::for_instrument(target, instrument))
+}
+
 /// Picks the largest of a provider's `natives` from which `target` can be
 /// built for `instrument` (exact match preferred).
 ///
@@ -397,6 +414,67 @@ mod tests {
             out[1],
             bar(d0 + 7 * DAY_MS, 107.0, 108.0, 106.0, 107.5, 10.0)
         );
+    }
+
+    #[test]
+    fn cme_daily_rolls_at_1700_central() {
+        let es = instrument("America/Chicago", "1700-1600:23456");
+        let utc_mon = 1_764_547_200_000; // 2025-12-01T00:00Z
+        let h = 60 * MIN;
+        let src = [
+            // Sunday 17:00 CT: first minute of Monday's session.
+            bar(utc_mon - h, 6800.0, 6801.0, 6799.0, 6800.5, 100.0),
+            // Monday 15:59 CT: last minute of Monday's session.
+            bar(
+                utc_mon + 21 * h + 59 * MIN,
+                6810.0,
+                6812.25,
+                6795.5,
+                6811.0,
+                50.0,
+            ),
+            // Monday 16:30 CT: maintenance break, not in any session.
+            bar(utc_mon + 22 * h + 30 * MIN, 1.0, 9999.0, 0.25, 1.0, 7.0),
+            // Monday 17:00 CT: Tuesday's session.
+            bar(utc_mon + 23 * h, 6812.0, 6815.0, 6811.75, 6814.0, 20.0),
+        ];
+        let out = resample_session(&src, &es, tf("1D"));
+        // Daily bars are stamped 00:00 CT of the trading date (06:00Z).
+        let mon_ct = utc_mon + 6 * h;
+        assert_eq!(
+            out,
+            vec![
+                bar(mon_ct, 6800.0, 6812.25, 6795.5, 6811.0, 150.0),
+                bar(mon_ct + DAY_MS, 6812.0, 6815.0, 6811.75, 6814.0, 20.0),
+            ]
+        );
+        // The same minutes as a 4-hour series: Monday's session opens a bucket
+        // at 17:00 CT Sunday, the break minute is dropped.
+        let four = resample_session(&src, &es, tf("240"));
+        assert_eq!(four.len(), 3);
+        assert_eq!(four[0].time, utc_mon - h);
+        assert_eq!(four[2].time, utc_mon + 23 * h);
+    }
+
+    #[test]
+    fn us_daily_uses_the_regular_session_only() {
+        let aapl = instrument("America/New_York", "0930-1600:23456");
+        let t0900 = 1_764_597_600_000; // 2025-12-01 09:00 EST
+        let src = [
+            bar(t0900, 280.0, 290.0, 270.0, 285.0, 1000.0), // pre-market
+            bar(t0900 + 30 * MIN, 281.0, 282.5, 280.5, 282.0, 300.0), // 09:30
+            bar(t0900 + 419 * MIN, 283.0, 284.0, 279.75, 283.5, 200.0), // 15:59
+            bar(t0900 + 420 * MIN, 284.0, 299.0, 260.0, 286.0, 900.0), // 16:00 post-market
+        ];
+        let out = resample_session(&src, &aapl, tf("1D"));
+        // Stamped 00:00 ET (05:00Z) of the trading date.
+        assert_eq!(
+            out,
+            vec![bar(1_764_565_200_000, 281.0, 284.0, 279.75, 283.5, 500.0)]
+        );
+        // Weekly from the same minutes: Monday 00:00 ET.
+        let week = resample_session(&src, &aapl, tf("1W"));
+        assert_eq!(week, out);
     }
 
     #[test]

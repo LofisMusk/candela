@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkPasskeyName,
+  databentoSpend,
   formatAgo,
   formatDate,
   sectionId,
@@ -55,5 +56,21 @@ describe("dates", () => {
     expect(formatAgo(now - 4 * 86400_000, now)).toBe("4 days ago");
     expect(formatAgo(now - 10 * 86400_000, now)).toBe("3 Dec 2026");
     expect(formatAgo(now + 5000, now)).toBe("just now");
+  });
+});
+
+describe("databentoSpend", () => {
+  it("formats the month-to-date spend", () => {
+    expect(
+      databentoSpend({ enabled: true, budget_usd: 10, spent_usd: 2.4061, requests: 12 }),
+    ).toBe("$2.41 of $10.00 · 12 requests");
+    expect(
+      databentoSpend({ enabled: true, budget_usd: 5, spent_usd: 0, requests: 1 }),
+    ).toBe("$0.00 of $5.00 · 1 request");
+  });
+  it("says when Databento is off", () => {
+    expect(
+      databentoSpend({ enabled: false, budget_usd: 10, spent_usd: 0, requests: 0 }),
+    ).toBe("Not configured");
   });
 });

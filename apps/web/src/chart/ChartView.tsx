@@ -83,6 +83,7 @@ export default function ChartView(props: ChartViewProps) {
   const [failure, setFailure] = createSignal<string>();
   const [loading, setLoading] = createSignal(false);
   const [olderLoading, setOlderLoading] = createSignal(false);
+  const [olderError, setOlderError] = createSignal<string>();
   const [dataError, setDataError] = createSignal<string>();
 
   // The series older pages are fetched for; set when a series (re)loads.
@@ -95,6 +96,9 @@ export default function ChartView(props: ChartViewProps) {
       mounted()?.invalidate();
     },
     onBusy: setOlderLoading,
+    // Retrying cannot help until the month (and the budget) starts over.
+    isPermanent: (err) => isApiError(err, "databento_budget_exceeded"),
+    onError: (err) => setOlderError(isApiError(err) ? err.message : undefined),
   });
 
   const refreshViews = () => {
@@ -387,6 +391,11 @@ export default function ChartView(props: ChartViewProps) {
       <Show when={olderLoading()}>
         <div class="chart-older" role="status">
           Loading older bars…
+        </div>
+      </Show>
+      <Show when={!olderLoading() && olderError()}>
+        <div class="chart-older chart-line-error" role="status">
+          No older bars: {olderError()}
         </div>
       </Show>
     </div>

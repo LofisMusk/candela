@@ -48,6 +48,7 @@ use crate::{alerts, auth, drawings, error, journal, market, paper, push, scripts
         market::bars,
         market::search,
         market::resolve,
+        market::databento_usage,
         ws::handler,
         paper::handlers::list_accounts,
         paper::handlers::create_account,

@@ -1,12 +1,18 @@
 import { useNavigate } from "@solidjs/router";
-import { Show } from "solid-js";
+import { createResource, Show } from "solid-js";
+import { api } from "../api";
 import { currentServerLabel, SERVER_PICKER } from "../api/server";
 import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
-import { formatDate } from "./model";
+import { databentoSpend, formatDate } from "./model";
+
+/** Month-to-date Databento spend; only `CANDELA_ADMINS` may read it (others get 403: no row). */
+const loadDatabentoUsage = () =>
+  api.get("/api/v1/admin/databento").catch(() => undefined);
 
 export default function AccountSection(props: { touch: boolean }) {
   const navigate = useNavigate();
+  const [databento] = createResource(loadDatabentoUsage);
   const onSignOut = () => {
     navigate("/", { replace: true });
     void signOut();
@@ -40,6 +46,16 @@ export default function AccountSection(props: { touch: boolean }) {
             <div class="st-row">
               <span>Member since</span>
               <span class="st-value">{formatDate(u().created_at)}</span>
+            </div>
+          )}
+        </Show>
+        <Show when={databento()}>
+          {(u) => (
+            <div class="st-row">
+              <span>Databento this month</span>
+              <span class="st-value" title="Server-wide history purchases (admins only)">
+                {databentoSpend(u())}
+              </span>
             </div>
           )}
         </Show>

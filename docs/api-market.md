@@ -8,6 +8,7 @@ Symbols are `PROVIDER:TICKER`: `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` (perpetual
 
 - Binance and Yahoo need no key; their data is shared by all users.
 - Alpaca uses **the user's own key**. A user without Alpaca keys who asks for `ALPACA:X` gets Yahoo's `X` instead (share classes map `BRK.B` → `BRK-B`). Every response names the `source` actually used, so the UI can show "Yahoo (delayed)" next to the symbol.
+- `DATABENTO:` symbols (CME futures, US stocks) exist when the server has a Databento key; see [Databento](#databento).
 - `COINBASE:` symbols are rejected (`validation_failed`) until the adapter lands; keys can already be stored.
 
 Market error codes, in addition to the auth ones: `not_found` (404), `unknown_symbol` (404), `unsupported` (422, the provider cannot serve this timeframe or range; see `detail`), `provider_unauthorized` (403, the provider rejected the user's key: ask them to check it in Settings), `provider_error` (502, see `detail`), `provider_rate_limited` (503, with `Retry-After`).
@@ -51,6 +52,16 @@ Instrument JSON:
 { "symbol": "BINANCE:BTCUSDT", "name": "Bitcoin / TetherUS", "kind": "crypto", "exchange": "BINANCE",
   "currency": "USDT", "base_currency": "BTC", "tick_size": 0.01, "timezone": "UTC", "session": "24x7" }
 ```
+
+## Databento
+
+Server-wide, paid history for CME futures and US stocks; background in [data-providers.md](data-providers.md#databento-server-wide-history).
+
+- Symbols: `DATABENTO:ES.c.0` (front month, calendar roll), `.v.0` (volume roll), `.n.0` (open-interest roll), `.c.1` (second month), `DATABENTO:ESZ6` (outright), `DATABENTO:AAPL`. They appear in `GET /symbols` after the other providers. `GET /symbols/resolve` returns `source` = the symbol itself and `realtime` of the Yahoo companion (`delayed`), or `{ "type": "delayed", "minutes": 1440 }` with no live updates for contracts without one (`ES.c.1`).
+- `GET /bars` works as for every symbol. History up to the last closed UTC day comes from Databento minute bars (bought on first use, then cached for everyone), the most recent bars from Yahoo. One request reaches at most 14 days (≤ 5m), 62 days (≤ 30m), 400 days (other intraday), 2 years (daily) or 4 years (weekly/monthly) before its `to`; page further back as usual.
+- `402 databento_budget_exceeded`: buying the missing bars would exceed this month's budget; `detail` says how much is left. Retrying does not help until the next month (UTC), so stop paging and show the title ("Databento budget for this month used up"). Bars already cached are still served.
+- `422 unsupported` for every `DATABENTO:` symbol when the server has no key; `GET /providers` lists `DATABENTO` with `available: false` then (it never takes user keys).
+- `GET /admin/databento` (admins only, `CANDELA_ADMINS`; others `403 forbidden`): `{ enabled, month_start, budget_usd, spent_usd, remaining_usd, requests, bytes }` for the current UTC month. Purchases in flight count with their quote.
 
 ## Real time: WebSocket `/api/v1/ws`
 

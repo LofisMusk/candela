@@ -140,7 +140,8 @@ pub async fn list_providers(
         .map(|p| ProviderEntry {
             id: p.id.to_owned(),
             name: p.name.to_owned(),
-            available: p.available,
+            available: p.available
+                && (p.id != providers::DATABENTO || state.market.databento.is_some()),
             accepts_keys: p.accepts_keys,
             requires_keys: p.requires_keys,
             credentials: rows

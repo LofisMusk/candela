@@ -41,6 +41,8 @@ Done (first session): `Provider` trait, rate limiting, shared resampler; adapter
 CANDELA_LIVE_TESTS=1 cargo test -p candela-market --test live -- --ignored        # + ALPACA_KEY_ID / ALPACA_SECRET_KEY for Alpaca
 ```
 
+Done (Databento): `databento` module, **not** a `Provider` (every billable call is explicit): `Databento` client (`metadata.get_cost`, `timeseries.get_range` for `ohlcv-1m` only, `metadata.get_dataset_range`, `symbology.resolve`), a small uncompressed-DBN decoder (`databento::dbn`, OHLCV records only; `encode_ohlcv` builds test fixtures), and `databento::catalog` (tickers `ES.c.0`/`ES.v.0`/`ES.n.0`, outrights `ESZ6`, US equities `AAPL`/`BRK.B`; static CME product table with tick sizes and Globex/grains hours; the Yahoo ticker that shows the market live). `resample_session()` builds every timeframe from 1-minute bars inside the regular session (CME daily roll 17:00 CT, US equities 09:30–16:00). Budget, caching and routing live in the server (`server/src/market/databento.rs`). Tests: `tests/databento.rs` (wiremock).
+
 Next: wire into the server gateway (bar cache, WS fan-out, reconnect with backoff), Coinbase, per-user key storage.
 
 ## Gotchas
@@ -52,4 +54,5 @@ Next: wire into the server gateway (bar cache, WS fan-out, reconnect with backof
 - **Alpaca hour bars are clock-aligned** (09:00, 10:00), but our stock bars open at 09:30. The planner therefore builds 60m/120m/240m stock bars from 30-minute bars. Extended-hours bars are dropped for intraday timeframes (regular session only).
 - **Yahoo:** needs a browser-like `User-Agent`; reports CME futures in New York time, while we use `America/Chicago` + `1700-1600:23456` (daily bars are re-stamped by trading date). Intraday depth: 1m ≈ 30 days (fetched in 7-day chunks), ≤ 30m and 90m ≈ 60 days, 60m ≈ 730 days; older ranges return what exists. Search hits carry inferred timezone/currency only; call `instrument()` for exact metadata. `tick_size` comes from `priceHint`, so it may be finer than the real tick (ES reports 0.01, real tick 0.25). "Real-time" is a 15-second poll; quotes are not available.
 - **Weekly/monthly bars** are always built from daily bars (except Binance, whose `1w`/`1M` match our conventions), so that every provider stamps them the same way.
+- **Databento:** HTTP Basic with the key as user name and an empty password; `POST` form bodies for `get_range`/`get_cost`/`symbology.resolve`, `GET` for `get_dataset_range`. We request `encoding=dbn&compression=none` (billing is by uncompressed DBN size: 56 bytes per OHLCV record) and send `start`/`end` as UNIX nanoseconds. A 4xx is never retried; 429/5xx are (nothing is billed for an error status). No bar exists for a minute without trades. `ohlcv-1d` is stamped by UTC date, which is why we never buy it.
 - **History bounds:** `history_with` refuses requests that would need more than 500,000 source bars; the gateway should page by screen.

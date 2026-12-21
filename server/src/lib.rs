@@ -120,7 +120,14 @@ impl AppState {
         hub: HubConfig,
     ) -> anyhow::Result<Self> {
         let jwt = JwtKeys::new(&config.jwt_secret)?;
-        let market = Arc::new(Gateway::new(providers, &config.secret_key, hub));
+        let market = Arc::new(
+            Gateway::new(providers, &config.secret_key, hub).with_databento(
+                config
+                    .databento
+                    .as_ref()
+                    .map(market::databento::Databento::new),
+            ),
+        );
         let paper = paper::Paper::new(db.clone(), market.clone());
         paper.start();
         let attachments = journal::storage::Store::open(&config.data_dir)?;

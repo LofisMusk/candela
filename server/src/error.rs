@@ -76,6 +76,13 @@ pub enum ApiError {
     ProviderRateLimited,
     #[error("The data provider failed")]
     Provider(String),
+    /// Buying this history from Databento would exceed the server's monthly
+    /// budget (`CANDELA_DATABENTO_MONTHLY_BUDGET_USD`).
+    #[error("Databento budget for this month used up")]
+    DatabentoBudgetExceeded(String),
+    /// The caller may not use this endpoint (e.g. not in `CANDELA_ADMINS`).
+    #[error("You may not do this")]
+    Forbidden,
     #[error("This name is already in use")]
     NameTaken,
     #[error("Limit reached")]
@@ -131,9 +138,10 @@ impl ApiError {
             Self::InvalidCredentials | Self::Unauthorized | Self::InvalidToken => {
                 StatusCode::UNAUTHORIZED
             }
-            Self::EmailNotVerified | Self::RegistrationClosed | Self::OriginNotAllowed => {
-                StatusCode::FORBIDDEN
-            }
+            Self::EmailNotVerified
+            | Self::RegistrationClosed
+            | Self::OriginNotAllowed
+            | Self::Forbidden => StatusCode::FORBIDDEN,
             Self::UsernameTaken | Self::NameTaken | Self::PasskeyExists | Self::LastCredential => {
                 StatusCode::CONFLICT
             }
@@ -155,6 +163,7 @@ impl ApiError {
             Self::ProviderUnauthorized => StatusCode::FORBIDDEN,
             Self::ProviderRateLimited => StatusCode::SERVICE_UNAVAILABLE,
             Self::Provider(_) => StatusCode::BAD_GATEWAY,
+            Self::DatabentoBudgetExceeded(_) => StatusCode::PAYMENT_REQUIRED,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -177,6 +186,8 @@ impl ApiError {
             Self::ProviderUnauthorized => "provider_unauthorized",
             Self::ProviderRateLimited => "provider_rate_limited",
             Self::Provider(_) => "provider_error",
+            Self::DatabentoBudgetExceeded(_) => "databento_budget_exceeded",
+            Self::Forbidden => "forbidden",
             Self::NameTaken => "name_taken",
             Self::LimitReached(_) => "limit_reached",
             Self::InsufficientFunds => "insufficient_funds",
@@ -206,6 +217,7 @@ impl ApiError {
         match self {
             Self::Unsupported(msg)
             | Self::Provider(msg)
+            | Self::DatabentoBudgetExceeded(msg)
             | Self::LimitReached(msg)
             | Self::OrderRejected(msg)
             | Self::TooLarge(msg)

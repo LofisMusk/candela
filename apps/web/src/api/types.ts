@@ -73,6 +73,8 @@ export type ErrorCode =
   | "passkey_exists"
   | "last_credential"
   | "passkeys_unavailable"
+  | "databento_budget_exceeded"
+  | "forbidden"
   | "network";
 
 // Market data (docs/api-market.md).

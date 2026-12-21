@@ -121,6 +121,7 @@ fn parse_timeframe(raw: &str, errors: &mut Vec<FieldError>) -> Option<Timeframe>
         (status = 403, description = "`provider_unauthorized`: the provider rejected the user's key", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`unknown_symbol`", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`validation_failed` or `unsupported`", body = Problem, content_type = "application/problem+json"),
+        (status = 402, description = "`databento_budget_exceeded`: buying this history from Databento would exceed the server's monthly budget", body = Problem, content_type = "application/problem+json"),
         (status = 502, description = "`provider_error`", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "`provider_rate_limited` (with `Retry-After`)", body = Problem, content_type = "application/problem+json"),
     ))]
@@ -202,9 +203,11 @@ pub struct SearchQuery {
 
 /// Find symbols across the providers available to the caller.
 ///
-/// Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys.
-/// Exact ticker matches come first, then each provider's own ranking.
-/// Providers that fail or time out are skipped.
+/// Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,
+/// plus Databento's catalog (CME futures, US equities) when the server has a
+/// Databento key. Exact ticker matches come first, then providers in this
+/// order: Binance, Alpaca, Yahoo, Databento. Providers that fail or time out
+/// are skipped.
 #[utoipa::path(get, path = "/api/v1/symbols", tag = "market", operation_id = "search_symbols",
     security(("bearer" = [])),
     params(SearchQuery),
@@ -238,7 +241,7 @@ pub async fn search(
     let mut targets: Vec<std::sync::Arc<dyn Provider>> = Vec::new();
     for info in PROVIDERS
         .iter()
-        .filter(|p| p.available && only.is_none_or(|o| o == p.id))
+        .filter(|p| p.available && p.id != providers::DATABENTO && only.is_none_or(|o| o == p.id))
     {
         let instance = if info.requires_keys {
             state
@@ -260,6 +263,19 @@ pub async fn search(
     }))
     .await;
 
+    let databento = match &state.market.databento {
+        Some(svc) if only.is_none_or(|o| o == providers::DATABENTO) => {
+            match tokio::time::timeout(SEARCH_TIMEOUT, databento_search(svc, query)).await {
+                Ok(hits) => hits,
+                Err(_) => {
+                    tracing::warn!("Databento symbol check timed out");
+                    Vec::new()
+                }
+            }
+        }
+        _ => Vec::new(),
+    };
+
     let mut hits = Vec::new();
     let mut failures = 0;
     for (provider, result) in targets.iter().zip(results) {
@@ -271,13 +287,66 @@ pub async fn search(
             }
         }
     }
-    if hits.is_empty() && failures > 0 && failures == targets.len() {
+    if hits.is_empty() && databento.is_empty() && failures > 0 && failures == targets.len() {
         return Err(ApiError::Provider("every provider failed".into()));
     }
+    hits.extend(databento);
     // Stable: keeps each provider's ranking within the two groups.
     hits.sort_by_key(|i| !i.symbol.ticker().eq_ignore_ascii_case(query));
     hits.truncate(SEARCH_LIMIT);
     Ok(Json(hits))
+}
+
+/// Databento catalog hits: futures from the static catalog, a stock ticker
+/// only after Databento's (free) symbology confirmed it.
+async fn databento_search(svc: &super::Databento, query: &str) -> Vec<Instrument> {
+    let mut out = Vec::new();
+    for ticker in candela_market::databento::catalog::search(query) {
+        if let Some(t) = ticker.equity() {
+            match svc.equity_exists(t, now_ms()).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(err) => {
+                    tracing::warn!(error = %err, "Databento symbol check failed");
+                    continue;
+                }
+            }
+        }
+        out.push(ticker.instrument());
+    }
+    out
+}
+
+/// Month-to-date Databento spend (admins only).
+///
+/// Admins are the usernames in `CANDELA_ADMINS`. Works with Databento off too
+/// (`enabled: false`, nothing spent).
+#[utoipa::path(get, path = "/api/v1/admin/databento", tag = "market", operation_id = "get_databento_usage",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Spend this month", body = super::databento::DatabentoUsage),
+        (status = 401, description = "`unauthorized`", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "`forbidden`: not an admin", body = Problem, content_type = "application/problem+json"),
+    ))]
+pub async fn databento_usage(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> ApiResult<Json<super::databento::DatabentoUsage>> {
+    let username = sqlx::query_scalar!(
+        "SELECT username FROM users WHERE id = $1 AND email_verified_at IS NOT NULL",
+        user.user_id
+    )
+    .fetch_optional(&state.db)
+    .await?;
+    let admin = username.is_some_and(|u| state.config.admins.contains(&u.to_lowercase()));
+    if !admin {
+        return Err(ApiError::Forbidden);
+    }
+    let usage = match &state.market.databento {
+        Some(svc) => svc.usage(&state.db).await?,
+        None => super::databento::usage(&state.db, None).await?,
+    };
+    Ok(Json(usage))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
