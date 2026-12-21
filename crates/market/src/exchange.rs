@@ -180,7 +180,8 @@ impl ExchangeSymbol {
                 } else {
                     ticker.to_owned()
                 };
-                catalog::is_equity_ticker(&ticker).then_some(Self::Stock { exchange, ticker })
+                (catalog::is_equity_ticker(&ticker) && !is_mutual_fund(&ticker))
+                    .then_some(Self::Stock { exchange, ticker })
             }
             _ => None,
         }
@@ -225,6 +226,12 @@ impl fmt::Display for ExchangeSymbol {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.symbol().fmt(f)
     }
+}
+
+/// US mutual funds (`VFIAX`, `NQVRX`: five letters ending in X) are priced
+/// once a day and not exchange-traded, so they get no exchange symbol.
+fn is_mutual_fund(ticker: &str) -> bool {
+    ticker.len() == 5 && ticker.ends_with('X') && ticker.bytes().all(|b| b.is_ascii_uppercase())
 }
 
 /// `NQ1!` → (NQ, 1).
@@ -359,6 +366,15 @@ mod tests {
         );
         yahoo.exchange = "OTC".into();
         assert_eq!(ExchangeSymbol::of_instrument(&yahoo), None);
+        // Mutual funds are not exchange-traded.
+        yahoo.symbol = sym("YAHOO:NQVRX");
+        yahoo.exchange = "NAS".into();
+        assert_eq!(ExchangeSymbol::of_instrument(&yahoo), None);
+        yahoo.symbol = sym("YAHOO:QQQ");
+        assert_eq!(
+            ExchangeSymbol::of_instrument(&yahoo).unwrap().to_string(),
+            "NASDAQ:QQQ"
+        );
 
         let mut fut = Ticker::parse("NQ.v.1").unwrap().instrument();
         assert_eq!(

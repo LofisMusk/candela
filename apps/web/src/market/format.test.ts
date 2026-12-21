@@ -10,6 +10,7 @@ import {
   splitSymbol,
   symbolExchange,
   symbolSource,
+  symbolVenue,
   timeframeLabel,
 } from "./format";
 
@@ -67,6 +68,13 @@ describe("symbol display", () => {
     expect(symbolExchange("NYSE:BRK.B")).toBe("NYSE");
     expect(symbolExchange("YAHOO:AAPL", "NASDAQ")).toBe("NASDAQ");
     expect(symbolExchange("BINANCE:BTCUSDT")).toBe("Binance");
+  });
+
+  it("names the exchange and the provider once each", () => {
+    expect(symbolVenue("YAHOO:AAPL", "NASDAQ")).toEqual(["NASDAQ", "Yahoo"]);
+    expect(symbolVenue("BINANCE:BTCUSDT", "BINANCE")).toEqual(["BINANCE"]);
+    expect(symbolVenue("BINANCE:BTCUSDT")).toEqual(["Binance"]);
+    expect(symbolVenue("CME:NQ1!", "CME")).toEqual(["CME"]);
   });
 
   it("finds where provider symbols start in search results", () => {

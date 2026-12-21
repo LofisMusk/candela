@@ -9,12 +9,7 @@ import {
 } from "solid-js";
 import { isApiError } from "../api";
 import { flattenBars, getBars } from "../market/api";
-import {
-  splitSymbol,
-  symbolExchange,
-  symbolSource,
-  timeframeLabel,
-} from "../market/format";
+import { splitSymbol, symbolVenue, timeframeLabel } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { marketStream } from "../market/stream";
 import type { IndicatorRef } from "../pine/storage";
@@ -228,13 +223,9 @@ export default function ChartView(props: ChartViewProps) {
     const sym = symbol();
     const q = quotes[sym];
     const { ticker } = splitSymbol(sym);
-    const exchange = symbolExchange(sym, q?.exchange);
-    const source = symbolSource(sym);
-    const via = source && source !== exchange ? ` · ${source}` : "";
+    const venue = symbolVenue(sym, q?.exchange).join(" · ");
     const delayed = q?.delayedMinutes ? ` · ${q.delayedMinutes} min delayed` : "";
-    m.chart.setTitle(
-      `${ticker} · ${timeframeLabel(timeframe())} · ${exchange}${via}${delayed}`,
-    );
+    m.chart.setTitle(`${ticker} · ${timeframeLabel(timeframe())} · ${venue}${delayed}`);
     m.chart.setPricePrecision(q ? q.decimals : null);
     m.invalidate();
   });

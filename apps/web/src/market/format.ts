@@ -97,6 +97,19 @@ export function symbolExchange(symbol: string, exchange?: string): string {
 }
 
 /**
+ * The exchange and, for provider symbols, the provider, for one line of
+ * text: `["NASDAQ", "Yahoo"]`, `["CME"]`; the provider is left out when it
+ * is the exchange (`BINANCE:BTCUSDT` → `["BINANCE"]`).
+ */
+export function symbolVenue(symbol: string, exchange?: string): string[] {
+  const shown = symbolExchange(symbol, exchange);
+  const source = symbolSource(symbol);
+  return source && source.toLowerCase() !== shown.toLowerCase()
+    ? [shown, source]
+    : [shown];
+}
+
+/**
  * Index of the first provider symbol in search results that start with
  * exchange symbols (the server lists those first); -1 when the list has no
  * exchange symbols or no provider symbols, so no divider is needed.

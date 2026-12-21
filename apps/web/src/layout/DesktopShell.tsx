@@ -34,8 +34,8 @@ import {
   formatVolume,
   parseTimeframe,
   splitSymbol,
-  symbolExchange,
   symbolSource,
+  symbolVenue,
   timeframeLabel,
 } from "../market/format";
 import { change, quotes } from "../market/quotes";
@@ -804,6 +804,11 @@ export default function DesktopShell() {
 /** Selected symbol under the watchlist: price, change, day range, volume. */
 function Details(): JSX.Element {
   const q = () => quotes[symbol()];
+  // "NASDAQ · stock · Yahoo": exchange, kind, then the provider of provider symbols.
+  const subtitle = () => {
+    const [exchange, source] = symbolVenue(symbol(), q()?.exchange);
+    return [exchange, q()?.kind, source].filter(Boolean).join(" · ");
+  };
   const ch = () => change(q());
   const tone = () => (ch() ? (ch()!.abs >= 0 ? "up" : "down") : "");
   const rangePos = () => {
@@ -818,11 +823,7 @@ function Details(): JSX.Element {
       <div class="ds-details-title">
         <span class="wl-badge">{splitSymbol(symbol()).ticker.slice(0, 1)}</span>
         <b>{splitSymbol(symbol()).ticker}</b>
-        <span class="muted">
-          {[symbolExchange(symbol(), q()?.exchange), q()?.kind, symbolSource(symbol())]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
+        <span class="muted">{subtitle()}</span>
       </div>
       <Show when={q()?.name}>
         <div class="muted">{q()?.name}</div>
