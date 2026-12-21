@@ -29,6 +29,7 @@ Edit `.env`:
 - `CANDELA_NATIVE_REDIRECT_URIS` (default `candela://auth`): comma-separated redirect URIs the native apps' passkey sign-in may return to, compared exactly. Leave it alone unless you build an app with another callback (e.g. a loopback `http://127.0.0.1:<port>/…` for a desktop app).
 - `CANDELA_TRUST_PROXY`: `true` when the server is only reachable through your reverse proxy (the compose file binds it to `127.0.0.1`), so rate limiting sees real client IPs from `X-Forwarded-For`. Leave it `false` if clients can reach port 8080 directly.
 - `CANDELA_ATTACHMENT_MAX_SIZE` (default `10MiB`) and `CANDELA_ATTACHMENT_QUOTA` (default `1GiB` per user): limits for journal screenshots. Sizes are bytes or a number with `KiB`/`MiB`/`GiB` (or decimal `KB`/`MB`/`GB`).
+- `CANDELA_DATABENTO_API_KEY`, `CANDELA_DATABENTO_MONTHLY_BUDGET_USD`, `CANDELA_DATABENTO_EQUITY_DATASET`, `CANDELA_ADMINS`: optional paid history for CME futures and US stocks; see [Databento](#databento-optional-paid-history).
 - SMTP settings: `SMTP_HOST`, `SMTP_TLS` (`starttls`, `tls` or `none`), `SMTP_PORT` (defaults to 587, or 465 with `tls`), `SMTP_USER` + `SMTP_PASSWORD` (both or neither), `SMTP_FROM`. Without `SMTP_HOST` the server writes every email, including verification and reset links, to its log at info level: handy for a first test, but anyone who can read the log can take over accounts.
 
 The server checks all variables at startup and lists every missing or invalid one before exiting.
@@ -224,6 +225,17 @@ Users pick their channels in Settings → Notifications; the client contract is 
 - **UnifiedPush distributors:** users install a distributor (e.g. the ntfy app, pointed at your ntfy server or ntfy.sh) and pick it in the Candela app; no extra server setup is needed.
 - **Endpoint safety:** the server only sends to `https` endpoints on public addresses and never follows redirects, so a user cannot make it call into your network. The hosts in `CANDELA_NTFY_URL`/`CANDELA_NTFY_PUBLIC_URL` are exempt (a self-hosted ntfy as UnifiedPush distributor). For a LAN-only setup with other private distributors, `CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS=true` turns the check off; only do that if you trust every user.
 - **Email** is an opt-in channel per user (off by default, never a fallback) and uses the SMTP settings above.
+
+## Databento (optional, paid history)
+
+Candela can buy CME futures and US stock minute bars from [Databento](https://databento.com) for everyone on the server ([why and how](data-providers.md#databento-server-wide-history)). It is off unless you set a key:
+
+- `CANDELA_DATABENTO_API_KEY`: your Databento API key (one for the whole server; users never see it). New Databento accounts come with free credit.
+- `CANDELA_DATABENTO_MONTHLY_BUDGET_USD` (default `10`): the most the server spends per UTC calendar month. Each purchase is quoted first (free) and refused when it does not fit; users then see "Databento budget for this month used up". `0` allows only what is already cached.
+- `CANDELA_DATABENTO_EQUITY_DATASET` (default `EQUS.MINI`): the dataset for US stocks, e.g. `XNAS.ITCH` for Nasdaq-only history back to 2018.
+- `CANDELA_ADMINS`: comma-separated usernames who see the month-to-date spend in Settings → Account. Every purchase is also a row in `databento_requests`.
+
+Bought bars are cached in PostgreSQL forever (`bars_cache`, symbols `DATABENTO:*`): keep them in your backups, or the server buys them again.
 
 ## Using the hosted web app on GitHub Pages
 

@@ -1,6 +1,6 @@
 # Market data providers
 
-Candela uses **free** data. Each user enters their **own** API keys in Settings → Data providers. Keys are stored encrypted on the server, which uses them to fetch data for that user. Shared server-wide keys are possible as an admin option but are **not** the default: exchange data licenses usually forbid redistribution.
+Candela uses **free** data. Each user enters their **own** API keys in Settings → Data providers. Keys are stored encrypted on the server, which uses them to fetch data for that user. Shared server-wide keys are **not** the default: exchange data licenses usually forbid redistribution. The one exception is [Databento](#databento-server-wide-history), a paid source of CME futures and US stock history the operator may enable with one server-wide key and a monthly budget.
 
 ## v1 providers (decided; Coinbase follows)
 
@@ -9,6 +9,7 @@ Candela uses **free** data. Each user enters their **own** API keys in Settings 
 | **Binance** | Crypto spot + USDⓈ-M perpetual and dated futures | No (public market data) | Yes (WebSocket) | Full, all intervals | Not available in some regions (e.g. binance.com in the US); fall back to Coinbase there. Perpetuals are `BINANCE:BTCUSDT.P`. |
 | **Coinbase** (Advanced Trade) | Crypto spot | No for public market data | Yes | Candles with pagination | Planned after v1. |
 | **Alpaca** (free "Basic" plan) | US stocks and ETFs | Yes (free account) | Yes, IEX exchange only (not the full consolidated tape) | Since 2016; we request the IEX feed | Volume reflects IEX only. One stream connection per key. |
+| **Databento** (server-wide, optional) | CME futures, US stocks and ETFs | One server-wide key in `.env` (paid, monthly budget) | No (recent bars and live from Yahoo) | Minute bars bought on demand and cached; see [below](#databento-server-wide-history) | Off without `CANDELA_DATABENTO_API_KEY`. |
 | **Yahoo Finance** (unofficial) | Stocks worldwide, indices, futures (CME/CBOT/NYMEX/COMEX), FX | No | Delayed (often 10–20 min for futures); polled every 15 s | Daily: decades; intraday: 1m ≈ 30 days, ≤ 30m ≈ 60 days, 60m ≈ 2 years | Unofficial and may break or rate-limit at any time; best-effort fallback only. |
 
 Candidates for later: Finnhub, Twelve Data, Tiingo, Polygon/Massive free tiers, Kraken, Bybit, OKX.
@@ -18,6 +19,22 @@ Candidates for later: Finnhub, Twelve Data, Tiingo, Polygon/Massive free tiers, 
 - **US futures (CME group):** there is no official free real-time or delayed API. Yahoo is the practical option (delayed).
 - **US stocks real-time:** IEX-only prices via Alpaca. Accurate enough for charting, but not the full consolidated market.
 - **History:** better than expected: daily bars go back decades (Yahoo), intraday stocks to 2016 (Alpaca), crypto to listing (Binance).
+
+## Databento (server-wide history)
+
+[Databento](https://databento.com) sells exchange-grade history by the byte. Candela uses it for **history only**, for CME futures and US stocks/ETFs, so that everyone on the server gets real minute bars where Yahoo has only weeks of intraday data. Crypto stays on Binance/Coinbase. Decided by the owner (Dec 2026).
+
+- **One server-wide key** (`CANDELA_DATABENTO_API_KEY` in the server's `.env`): a deliberate exception to "each user brings their own keys", because it is paid per request and a small group shares one account. No key = the provider is off (`DATABENTO:` symbols answer `422 unsupported`, nothing else changes). The key is never logged or returned.
+- **Monthly budget** (`CANDELA_DATABENTO_MONTHLY_BUDGET_USD`, default 10, UTC calendar months). Before every billable request the server asks `metadata.get_cost` (free) and refuses when the quote is more than what is left; the web app then shows "Databento budget for this month used up" (`402 databento_budget_exceeded`). Every purchase is recorded (`databento_requests`: quote, actual cost, bytes, user), and admins (`CANDELA_ADMINS`) see the month-to-date spend in Settings → Account (`GET /api/v1/admin/databento`).
+- **Datasets.** CME Globex futures: `GLBX.MDP3`. US stocks and ETFs: `EQUS.MINI` (configurable with `CANDELA_DATABENTO_EQUITY_DATASET`). Why `EQUS.MINI`: it is Databento's consolidated US equities product with `ohlcv-1m` bars, and the cheapest one that covers every US venue. `EQUS.SUMMARY` has daily bars only (stamped by UTC date, which we cannot use), `XNAS.ITCH` goes back further (May 2018) but holds Nasdaq trades only, and `EQUS.SIP` is the full tape at a higher price with gaps before mid-2026. The catch: `EQUS.MINI` history is shorter (it starts around 2023; check Databento's dataset page, not verified here), so older equity bars still come from Alpaca/Yahoo. An operator who wants Nasdaq-only history back to 2018 can set `XNAS.ITCH`.
+- **Only `ohlcv-1m` is bought.** Every other timeframe is resampled on the server from those minutes with the instrument's regular session: CME bars roll at 17:00 Chicago time (Globex `1700-1600`, grains `1900-0745,0830-1320`), US equities use 09:30–16:00 New York; daily bars follow the [bar time conventions](#bar-time-conventions). Databento's own `ohlcv-1d` is stamped by UTC date, so it is never used.
+- **Cache.** Minutes are cached in `bars_cache` like any other source and shared by everyone; whole UTC days are marked complete (days without trades too, so holidays are never bought twice). A gap is bought in day-aligned chunks of at most 31 days; concurrent requests for one symbol wait for a single purchase. Only closed days are bought: up to the start of the UTC day in which the dataset's available range ends (`metadata.get_dataset_range`).
+- **Lookback cap per request**, so one scroll cannot spend the budget: 14 days of minutes for ≤ 5-minute charts, 62 days for ≤ 30-minute, 400 days for other intraday, 2 years for daily and 4 years for weekly/monthly before the request's `to`. Scrolling further back buys the next page. Chosen by the implementer; tell the owner if they hurt.
+- **Recent bars and live data come from Yahoo** (the "companion"): `ES=F` for front-month continuous contracts, `ESZ26.CME` for outrights, the stock ticker for equities. So **futures are live only as Yahoo's delayed quote** (often 10–20 min, polled every 15 s); Databento's live feed is out of scope. Non-front continuous contracts (`ES.c.1`) have history only. Equities use Yahoo rather than the user's Alpaca keys, because Alpaca allows one stream per key and that stream already serves `ALPACA:` symbols.
+
+Symbols: `DATABENTO:ES.c.0` (front month, calendar roll), `DATABENTO:ES.v.0` (volume roll), `DATABENTO:ES.n.0` (open-interest roll), `DATABENTO:ESZ6` (an outright, one-digit year), `DATABENTO:AAPL`, `DATABENTO:BRK.B`. The futures catalog (ES, MES, NQ, MNQ, RTY, M2K, YM, MYM, CL, MCL, NG, RB, HO, GC, MGC, SI, HG, PL, the Treasury futures, grains, the FX majors, BTC, MBT, ETH) lives in `crates/market/src/databento/catalog.rs` with tick sizes and hours.
+
+**Search and routing order.** `GET /symbols` asks Binance, Alpaca (with keys), Yahoo, then Databento (when configured), with exact ticker matches first across all of them. Databento adds the continuous front contracts (`ES.c.0`, `ES.v.0`) for a matching root or name, an outright for a contract code (`ESZ6`), and a US equity ticker after `symbology.resolve` confirms it (free, cached a day). Existing symbols are not re-routed: `ALPACA:AAPL` and `YAHOO:ES=F` work as before; Databento data is only used for `DATABENTO:` symbols.
 
 ## Provider contract (summary; full spec in `crates/market/AGENTS.md`)
 
