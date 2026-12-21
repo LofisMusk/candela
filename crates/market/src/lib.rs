@@ -11,6 +11,7 @@
 
 pub mod alpaca;
 pub mod binance;
+pub mod databento;
 pub mod yahoo;
 
 mod error;
@@ -26,7 +27,7 @@ use futures_util::stream::BoxStream;
 
 pub use error::{Error, Result};
 pub use rate_limit::{RateLimit, RetryPolicy, TokenBucket};
-pub use resample::{BarBuilder, resample, source_timeframe};
+pub use resample::{BarBuilder, resample, resample_session, source_timeframe};
 pub use types::{Capabilities, HistoryLimit, HistoryRequest, Realtime, StreamEvent, StreamRequest};
 
 /// Maximum results returned by catalog searches.
