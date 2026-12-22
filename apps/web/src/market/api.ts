@@ -8,12 +8,15 @@ export interface BarsQuery {
   timeframe: string;
   /** Last `limit` bars opening before `to` (default now). */
   to?: number;
+  /** With `to`: every bar opening in `[from, to)` instead of the last `limit`. */
+  from?: number;
   limit?: number;
   signal?: AbortSignal;
 }
 
 export function getBars(q: BarsQuery): Promise<BarsResponse> {
   const params = new URLSearchParams({ symbol: q.symbol, timeframe: q.timeframe });
+  if (q.from !== undefined) params.set("from", String(q.from));
   if (q.to !== undefined) params.set("to", String(q.to));
   if (q.limit !== undefined) params.set("limit", String(q.limit));
   return api.request("get", `/api/v1/bars?${params}`, undefined, { signal: q.signal });

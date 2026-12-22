@@ -46,6 +46,20 @@ export class BarSeries {
     return n;
   }
 
+  /** Adds newer bars (paging forward); only those after the last bar count. */
+  append(flat: Float64Array): number {
+    const last = this.length ? this.data[(this.length - 1) * STRIDE]! : -Infinity;
+    const end = flat.length - (flat.length % STRIDE);
+    let i = 0;
+    while (i < end && flat[i]! <= last) i += STRIDE;
+    if (i >= end) return 0;
+    const next = new Float64Array(this.data.length + end - i);
+    next.set(this.data);
+    next.set(flat.subarray(i, end), this.data.length);
+    this.data = next;
+    return (end - i) / STRIDE;
+  }
+
   /**
    * The live bar: replaces the last bar with the same time or appends a newer
    * one. Returns "update", "append", or "ignored" (older than the last bar).

@@ -39,6 +39,11 @@ pub const TOUCH_SEPARATOR_HIT: f64 = 12.0;
 pub const WHEEL_ZOOM_SPEED: f64 = 0.002;
 /// Sensitivity of axis drags (`factor = exp(d * AXIS_DRAG_SPEED)`).
 pub const AXIS_DRAG_SPEED: f64 = 0.005;
+/// Price zoom per pixel of a price axis drag (`exp(dy * speed)`): 100 px change the range
+/// by about a fifth.
+pub const PRICE_AXIS_DRAG_SPEED: f64 = 0.002;
+/// Price zoom per pixel of wheel movement over a price axis: about 8 % per wheel notch.
+pub const PRICE_AXIS_WHEEL_SPEED: f64 = 0.0007;
 /// Vertical distance (logical px) a mouse drag in an auto-scaling pane must cover before it
 /// turns auto-scale off and moves prices.
 pub const AUTO_SCALE_RELEASE_MOUSE: f64 = 8.0;
@@ -337,7 +342,7 @@ impl Chart {
                 }
             }
             Gesture::PriceAxis { id, pane } if id == ev.id && dy != 0.0 => {
-                self.scale_pane_price(pane, (dy * AXIS_DRAG_SPEED).exp());
+                self.scale_pane_price(pane, (dy * PRICE_AXIS_DRAG_SPEED).exp());
             }
             Gesture::Separator { id, pane } if id == ev.id => {
                 self.drag_separator(pane, dy);
@@ -519,18 +524,24 @@ impl Chart {
     }
 
     /// Wheel or trackpad scroll at (x, y). Deltas are in pixels (positive `dy` = scroll
-    /// down = zoom out). Browsers report trackpad pinch as `Ctrl`+wheel, which zooms too.
+    /// down = zoom out). The wheel zooms with the right edge fixed, so history stretches
+    /// to the left; with `Ctrl` or `Cmd` it zooms around the pointer. Browsers report a
+    /// trackpad pinch as `Ctrl`+wheel, so that one follows the pointer too.
     pub fn wheel(&mut self, x: f64, y: f64, dx: f64, dy: f64, mods: Modifiers) {
         if !(dx.is_finite() && dy.is_finite()) {
             return;
         }
         match self.layout.hit(x, y) {
-            HitArea::PriceAxis(pane) => self.scale_pane_price(pane, (dy * WHEEL_ZOOM_SPEED).exp()),
+            HitArea::PriceAxis(pane) => {
+                self.scale_pane_price(pane, (dy * PRICE_AXIS_WHEEL_SPEED).exp());
+            }
             HitArea::Pane(_) | HitArea::TimeAxis => {
                 if mods.shift && dx == 0.0 {
                     self.pan(-dy, 0.0);
                 } else if dy.abs() >= dx.abs() {
-                    self.zoom(x, (-dy * WHEEL_ZOOM_SPEED).exp());
+                    let at_pointer = mods.ctrl || mods.meta;
+                    let anchor = if at_pointer { x } else { self.layout.pane.w };
+                    self.zoom(anchor, (-dy * WHEEL_ZOOM_SPEED).exp());
                 } else {
                     self.pan(-dx, 0.0);
                 }
@@ -791,12 +802,25 @@ mod tests {
     }
 
     #[test]
-    fn wheel_zooms_around_cursor_and_pans() {
+    fn wheel_keeps_the_right_edge_and_pans() {
         let mut c = chart(500);
         let x = 300.0;
+        // Also when scrolled back into history.
+        c.pan(900.0, 0.0);
+        let edge = c.layout().pane.w;
+        let at_edge = c.time_scale().x_to_index(edge);
+        for dy in [-100.0, 240.0] {
+            c.wheel(x, 200.0, 0.0, dy, Modifiers::default());
+            assert!((c.time_scale().x_to_index(edge) - at_edge).abs() < 1e-6);
+        }
+        assert!(c.time_scale().bar_spacing() < 6.0);
+        // Ctrl (and a trackpad pinch) zooms at the pointer.
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
         let idx = c.time_scale().x_to_index(x);
-        c.wheel(x, 200.0, 0.0, -100.0, Modifiers::default());
-        assert!(c.time_scale().bar_spacing() > 6.0);
+        c.wheel(x, 200.0, 0.0, -100.0, ctrl);
         assert!((c.time_scale().x_to_index(x) - idx).abs() < 1e-6);
         let ro = c.time_scale().right_offset();
         c.wheel(x, 200.0, 50.0, 0.0, Modifiers::default());

@@ -16,6 +16,24 @@ pub const STATUS_INSET: f64 = 8.0;
 /// Vertical distance between status lines (logical px).
 pub const STATUS_ROW_HEIGHT: f64 = 20.0;
 
+/// Title of the volume overlay's status line.
+pub const VOLUME_TITLE: &str = "Volume";
+
+/// The status line of the volume overlay, below the main series line.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VolumeLegend {
+    /// Area covered by the line (logical px), for hit testing.
+    pub rect: Rect,
+    /// Vertical centre of the text.
+    pub y: f64,
+    /// Volume of the hovered (or latest) bar; empty while hidden.
+    pub value: String,
+    /// Colour of the value (that bar's direction).
+    pub color: Color,
+    /// Whether the overlay is shown.
+    pub visible: bool,
+}
+
 /// One coloured value in a status line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegendValue {
@@ -74,7 +92,8 @@ pub fn pine_color(c: u32) -> Color {
 }
 
 impl Chart {
-    /// Bar whose values the status lines show: the hovered bar, else the latest.
+    /// Bar whose values the status lines show: the hovered bar, else the latest (in a
+    /// window of history: the last one on screen).
     pub fn status_index(&self) -> Option<usize> {
         let last = self.bars.len().checked_sub(1)?;
         Some(
@@ -82,14 +101,51 @@ impl Chart {
                 .as_ref()
                 .and_then(|c| usize::try_from(c.bar_index).ok())
                 .filter(|&i| i <= last)
-                .unwrap_or(last),
+                .unwrap_or_else(|| match self.time.visible_range() {
+                    Some((_, end)) if self.newer_available() => end.min(last),
+                    _ => last,
+                }),
         )
+    }
+
+    /// The volume overlay's status line, unless it was removed from the chart.
+    pub fn volume_legend(&self) -> Option<VolumeLegend> {
+        if !self.volume_listed {
+            return None;
+        }
+        let pane = self.layout.panes.first()?.rect;
+        let bar = self.status_index().map(|i| self.bars[i]);
+        let value = match bar {
+            Some(b) if self.volume_visible => crate::chart::format_compact(b.volume),
+            _ => String::new(),
+        };
+        let mut width = text_width(VOLUME_TITLE, STATUS_FONT_SIZE);
+        if !value.is_empty() {
+            width += STATUS_FONT_SIZE * 0.602 + text_width(&value, STATUS_FONT_SIZE);
+        }
+        let y = pane.y + STATUS_INSET + STATUS_FONT_SIZE / 2.0 + STATUS_ROW_HEIGHT;
+        Some(VolumeLegend {
+            rect: Rect::new(
+                STATUS_INSET - 4.0,
+                y - STATUS_ROW_HEIGHT / 2.0,
+                (width + 8.0).min(pane.w),
+                STATUS_ROW_HEIGHT,
+            ),
+            y,
+            value,
+            color: match bar {
+                Some(b) if b.close < b.open => self.theme.down,
+                _ => self.theme.up,
+            },
+            visible: self.volume_visible,
+        })
     }
 
     /// Status lines of all indicators, top to bottom per pane.
     pub fn legend(&self) -> Vec<LegendEntry> {
         let mut out = Vec::with_capacity(self.indicators.len());
-        let mut overlay_row = 1.0; // row 0 is the main series
+        // Row 0 is the main series, then the volume overlay.
+        let mut overlay_row = if self.volume_listed { 2.0 } else { 1.0 };
         for ind in &self.indicators {
             let Some(pane) = self.indicator_pane(ind.id()) else {
                 continue;
@@ -306,6 +362,24 @@ mod tests {
         c.set_indicator_visible(a, false);
         assert!(c.legend()[0].values.is_empty());
         assert!(!c.legend()[0].visible);
+    }
+
+    #[test]
+    fn volume_line_can_be_hidden_and_removed() {
+        let mut c = chart(200);
+        c.add_indicator(OVERLAY, BTreeMap::new()).unwrap();
+        let v = c.volume_legend().unwrap();
+        assert!(v.visible && !v.value.is_empty());
+        let below = c.legend()[0].y;
+        assert!((below - v.y - STATUS_ROW_HEIGHT).abs() < 1e-9);
+
+        c.set_volume_visible(false);
+        let hidden = c.volume_legend().unwrap();
+        assert!(!hidden.visible && hidden.value.is_empty());
+
+        c.set_volume_listed(false);
+        assert_eq!(c.volume_legend(), None);
+        assert_eq!(c.legend()[0].y, v.y, "the next line moves up");
     }
 
     #[test]

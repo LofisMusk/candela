@@ -9,7 +9,7 @@
 
 use crate::chart::Chart;
 use crate::layout::{AXIS_FONT_SIZE, LABEL_PADDING_X, Rect, STATUS_FONT_SIZE, text_width};
-use crate::legend::{STATUS_INSET, legend_width};
+use crate::legend::{STATUS_INSET, VOLUME_TITLE, legend_width};
 use crate::theme::Color;
 
 /// Opacity of volume columns.
@@ -283,6 +283,7 @@ impl Chart {
         if let Some((from, to)) = self.time.visible_range() {
             let wick = p.line_width();
             let body = self.body_width(&p);
+            let draw_volume = self.volume_listed && self.volume_visible && self.volume_max > 0.0;
             let vol_h = l.volume.h;
             let vol_bottom = p.px(l.volume.bottom());
             for (i, b) in self.bars[from..=to].iter().enumerate() {
@@ -291,7 +292,7 @@ impl Chart {
                 let up = b.close >= b.open;
                 let series_color = if up { theme.up } else { theme.down };
                 let color = self.bar_color(index).unwrap_or(series_color);
-                if self.volume_visible && self.volume_max > 0.0 && b.volume.is_finite() {
+                if draw_volume && b.volume.is_finite() {
                     let h = (b.volume / self.volume_max * vol_h * p.s).round().max(1.0);
                     let x0 = cx - (body / 2.0).floor();
                     let c = series_color.with_alpha(VOLUME_ALPHA);
@@ -625,6 +626,27 @@ impl Chart {
         let theme = &self.theme;
         let size = STATUS_FONT_SIZE;
         let gap = size * 0.602;
+        if let Some(v) = self.volume_legend() {
+            let color = if v.visible {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            };
+            let title = VOLUME_TITLE.to_owned();
+            p.text(
+                layer,
+                title,
+                STATUS_INSET,
+                v.y,
+                size,
+                color,
+                TextAlign::Left,
+            );
+            if !v.value.is_empty() {
+                let x = STATUS_INSET + text_width(VOLUME_TITLE, size) + gap;
+                p.text(layer, v.value, x, v.y, size, v.color, TextAlign::Left);
+            }
+        }
         for e in self.legend() {
             let Some(pl) = self.layout.panes.get(e.pane) else {
                 continue;

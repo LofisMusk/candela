@@ -45,6 +45,7 @@ pub mod requests;
 pub mod scale;
 pub mod strategy;
 pub mod trading;
+pub mod view;
 
 #[cfg(target_arch = "wasm32")]
 mod web;

@@ -1,15 +1,18 @@
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../ui/Icon";
+import { volumePref } from "../state/workspace";
 import { isStrategyRef, showTester } from "../strategy/store";
 import type { IndicatorRef } from "./storage";
 import {
+  VOLUME_UID,
   addChartIndicator,
   builtinIndicators,
   chartIndicators,
   indicatorTitle,
   indicatorViews,
   pineEngine,
+  setChartIndicatorVisible,
   userScripts,
 } from "./store";
 import "./pine.css";
@@ -35,6 +38,14 @@ interface Item {
   detail: string;
   ref: IndicatorRef;
 }
+
+/** The chart's own volume columns, listed with the built-ins. */
+const VOLUME_ITEM: Item = {
+  key: "volume",
+  title: "Volume (on the price chart)",
+  detail: "Volume",
+  ref: { kind: "builtin", id: VOLUME_UID },
+};
 
 const ALL = "All";
 const MINE = "My scripts";
@@ -76,14 +87,18 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
     return seen;
   });
 
-  const allBuiltins = createMemo<Item[]>(() =>
-    builtinIndicators().map((b) => ({
+  const allBuiltins = createMemo<Item[]>(() => {
+    const list = builtinIndicators().map((b): Item => ({
       key: `b:${b.id}`,
       title: b.title,
       detail: b.category,
       ref: { kind: "builtin", id: b.id },
-    })),
-  );
+    }));
+    // Next to the other volume indicators.
+    const at = list.findIndex((i) => i.detail === VOLUME_ITEM.detail);
+    list.splice(at < 0 ? list.length : at, 0, VOLUME_ITEM);
+    return list;
+  });
   const allScripts = createMemo<Item[]>(() =>
     userScripts()
       .slice()
@@ -127,17 +142,21 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
     return builtinItems().filter((i) => i.detail === category());
   });
 
-  const onChart = (ref: IndicatorRef) =>
-    chartIndicators().filter((c) =>
+  const onChart = (ref: IndicatorRef) => {
+    if (ref.kind === "builtin" && ref.id === VOLUME_UID)
+      return volumePref() === "removed" ? 0 : 1;
+    return chartIndicators().filter((c) =>
       ref.kind === "builtin"
         ? c.ref.kind === "builtin" && c.ref.id === ref.id
         : c.ref.kind === "script" && c.ref.scriptId === ref.scriptId,
     ).length;
+  };
 
   const showOnChart = () => !!props.onChartItem && !query() && category() === ON_CHART;
 
   const add = (i: Item | undefined) => {
     if (!i) return;
+    if (i === VOLUME_ITEM) return setChartIndicatorVisible(VOLUME_UID, true);
     // A script is added with its current source; later edits go through "Update on chart".
     addChartIndicator(i.ref.kind === "script" ? { ...i.ref } : i.ref);
     if (isStrategy(i)) showTester();
@@ -271,6 +290,20 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
             </nav>
             <Show when={showOnChart()}>
               <ul class="pd-list" aria-label="On the chart">
+                <Show when={volumePref() !== "removed"}>
+                  <li role="option" onClick={() => props.onChartItem?.(VOLUME_UID)}>
+                    <span
+                      class="pd-item-title"
+                      classList={{ muted: volumePref() === "hidden" }}
+                    >
+                      Volume
+                    </span>
+                    <span class="pd-item-detail">
+                      {volumePref() === "hidden" ? "hidden" : ""}
+                    </span>
+                    <Icon name="dots" />
+                  </li>
+                </Show>
                 <For each={chartIndicators()}>
                   {(ind) => (
                     <li role="option" onClick={() => props.onChartItem?.(ind.uid)}>
@@ -285,7 +318,7 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
                     </li>
                   )}
                 </For>
-                <Show when={chartIndicators().length === 0}>
+                <Show when={chartIndicators().length === 0 && volumePref() === "removed"}>
                   <li class="pd-empty" role="presentation">
                     No indicators on the chart yet.
                   </li>

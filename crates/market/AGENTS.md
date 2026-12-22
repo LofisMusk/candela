@@ -22,7 +22,7 @@ Tickers passed to a provider have no `PROVIDER:` prefix; events carry full `Symb
 
 Shared building blocks:
 - `http::Http`: GET + JSON with a `TokenBucket` (request weight per call) and `RetryPolicy` backoff on 429/418/5xx, honouring `Retry-After`; a 429 pauses the whole bucket.
-- `resample`: `BarBuilder` (incremental, from bars or trades; the latest source bar may be re-pushed to update it), `resample()` (batch), `source_timeframe()` (largest native timeframe that can build the target **and** lines up with the session grid), `history_with()` (the shared history pipeline every adapter uses) and `aggregate_stream()` (non-native bar streams).
+- `resample`: `BarBuilder` (incremental, from bars or trades; the latest source bar may be re-pushed to update it) and `resample()` (batch), both re-exported from `candela-model` so the web app can build previews with the same code; `source_timeframe()` (largest native timeframe that can build the target **and** lines up with the session grid), `history_with()` (the shared history pipeline every adapter uses) and `aggregate_stream()` (non-native bar streams).
 - Bar stamping conventions live in `candela_model::BarAligner` and are part of the wire format.
 
 ## Rules

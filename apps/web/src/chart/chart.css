@@ -250,3 +250,101 @@
 .ps-corner .on {
   color: var(--c-accent);
 }
+
+/* Above the other notes (trading line, drawings sync). */
+.chart-notice {
+  bottom: 102px;
+}
+
+/* Buttons of the status line under the mouse. */
+.lg-buttons {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  background: var(--c-bg-chart);
+}
+
+.lg-buttons button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-secondary);
+  cursor: pointer;
+}
+
+.lg-buttons button:hover,
+.lg-buttons button:focus-visible {
+  background: var(--c-bg-hover);
+  color: var(--c-text-primary);
+}
+
+/* Go to date. */
+.gd-fields {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  gap: var(--space-2);
+}
+
+.gd-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+}
+
+.fm .gd-fields input {
+  color: var(--c-text-primary);
+}
+
+/* Objects on the chart (right panel). */
+.ob-head {
+  padding: 10px 12px 4px;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+}
+
+.ob-row {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 6px 0 12px;
+}
+
+.ob-row:hover,
+.ob-row:focus-within,
+.ob-row.selected {
+  background: var(--c-bg-hover);
+}
+
+.ob-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ob-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-row.off .ob-name {
+  color: var(--c-text-secondary);
+}

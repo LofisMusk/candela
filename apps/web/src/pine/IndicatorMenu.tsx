@@ -2,8 +2,10 @@ import { Show, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../ui/Icon";
 import { hasAlertCalls } from "../alerts/model";
+import { volumePref } from "../state/workspace";
 import { openInEditor } from "./actions";
 import {
+  VOLUME_UID,
   chartIndicators,
   indicatorTitle,
   indicatorViews,
@@ -95,8 +97,35 @@ export default function IndicatorMenu(props: IndicatorMenuProps) {
     props.onEditor?.();
   };
 
+  const volumeItems = () => (
+    <>
+      <div class="pm-head">
+        <b>Volume</b>
+      </div>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={act(() =>
+          setChartIndicatorVisible(VOLUME_UID, volumePref() !== "shown"),
+        )}
+      >
+        <Icon name={volumePref() === "shown" ? "eye-off" : "eye"} />
+        {volumePref() === "shown" ? "Hide" : "Show"}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class="pm-danger"
+        onClick={act(() => removeChartIndicator(VOLUME_UID))}
+      >
+        <Icon name="trash" />
+        Remove
+      </button>
+    </>
+  );
+
   const items = () => (
-    <Show when={ind()}>
+    <Show when={ind()} fallback={props.uid === VOLUME_UID ? volumeItems() : undefined}>
       {(i) => (
         <>
           <div class="pm-head">

@@ -17,6 +17,7 @@ import { serverKey } from "../api/server";
 import { currentUser } from "../auth/session";
 import { loadPine } from "../chart/engine";
 import { marketStream } from "../market/stream";
+import { setVolumePref } from "../state/workspace";
 import { scriptsHttp } from "./scriptsApi";
 import {
   ScriptsSync,
@@ -237,6 +238,12 @@ export const chartIndicatorsSnapshot = (): ChartIndicator[] =>
 const setIndicators = (fn: (list: ChartIndicator[]) => ChartIndicator[]) =>
   setData("charts", ws, (list) => fn(list ?? []));
 
+/**
+ * Stands for the volume columns wherever an indicator uid is expected (status line
+ * buttons, menu, object list): they are drawn by the chart itself, not by a script.
+ */
+export const VOLUME_UID = "$volume";
+
 /** Adds an indicator to the chart; returns its uid. */
 export function addChartIndicator(
   ref: IndicatorRef,
@@ -248,10 +255,12 @@ export function addChartIndicator(
 }
 
 export function removeChartIndicator(uid: string): void {
+  if (uid === VOLUME_UID) return void setVolumePref("removed");
   setIndicators((list) => list.filter((i) => i.uid !== uid));
 }
 
 export function setChartIndicatorVisible(uid: string, visible: boolean): void {
+  if (uid === VOLUME_UID) return void setVolumePref(visible ? "shown" : "hidden");
   setIndicators((list) => list.map((i) => (i.uid === uid ? { ...i, visible } : i)));
 }
 

@@ -456,6 +456,34 @@ buttons.auto.onclick = () => chart.setAutoScale(!chart.autoScale());
 canvas.oncontextmenu = e => { if (chart.hitAt(e.offsetX, e.offsetY).area === "priceAxis") openScaleMenu(e); };
 ```
 
+### TypeScript contract: view and status lines
+
+Bindings in `src/view.rs` (JSON and preview unit-tested natively).
+
+```ts
+interface ViewEnd { time: number; live: boolean }   // last instant of the bar at the right edge; live = follows new bars
+type StatusRow = { rect: { x; y; w; h: number }; visible: boolean }
+  & ({ kind: "volume" } | { kind: "indicator"; id: number });
+
+// CandelaChart
+setNewerAvailable(newer: boolean): void;         // after setBars with bars that end before the present ("history window")
+wantsHistoryAfter(): number | undefined;         // time of the last bar, once per request; poll per frame
+appendBars(flat: Float64Array, reachedLatest: boolean): number;   // answers it; true ends the window
+newerRequestFailed(): void;
+takeLatestRequest(): boolean;                    // the user asked for the latest bar in a window: load it (take semantics)
+viewEnd(): ViewEnd | undefined;                  // undefined without bars
+scrollToViewEnd(time: number): void;             // counterpart of viewEnd, keeps the bar spacing
+centerOnTime(time: number): void;                // go to date
+setVolume(listed: boolean, visible: boolean): void;   // not listed = no status line either
+statusRows(): StatusRow[];                       // CSS px, for buttons next to a line
+priceAt(y: number): number;                      // price pane
+
+// module
+previewTimeframe(flat, base, target, timezone, session): Float64Array | undefined;   // candela_model::preview_timeframe
+```
+
+In a history window `updateLastBar` is ignored (it would leave a gap), there is no last price marker, and the status line shows the last bar on screen. `setBars` ends the window.
+
 ### TypeScript contract: trading overlays
 
 Bindings in `src/trading.rs` (JSON conversions unit-tested natively). Coordinates are CSS pixels, times UTC milliseconds, prices and quantities plain `number`s (convert the paper API's decimal strings with `Number(...)`). The chart never talks to the server: it draws what the host sets and reports what the user did.
