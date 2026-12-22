@@ -265,6 +265,10 @@ impl Builder {
         let raw = match self.kind.size()? {
             Size::Atr(_) => {
                 let atr = self.atr.as_mut()?.update((src.high, src.low, src.close));
+                // `max` would turn the `NaN` of the warm-up into one tick.
+                if !atr.is_finite() {
+                    return None;
+                }
                 (atr / self.mintick).round().max(1.0) * self.mintick
             }
             Size::Fixed(x) => x,
@@ -579,10 +583,22 @@ mod tests {
             .collect();
         let got = rows(kind, &bars);
         assert_eq!(got, [(240_000, 100.0, 104.0, 100.0, 104.0, 50.0)]);
+        // Moves before the first ATR make nothing, not bricks of one tick.
+        let bars: Vec<Bar> = [100.0, 104.0, 108.0]
+            .iter()
+            .enumerate()
+            .map(|(i, c)| bar(i as i64, *c, c + 2.0, c - 2.0, *c))
+            .collect();
+        let kind = Built::Renko {
+            size: Size::Atr(4),
+            wicks: false,
+            ohlc: false,
+        };
+        assert_eq!(rows(kind, &bars), []);
         // A far too small box is an error, not an endless run.
         let mut b = Builder::new(renko(0.001, false, false), 0.01);
         b.push(&bars[0]).unwrap();
-        assert!(b.push(&bars[4]).unwrap_err().contains("larger box size"));
+        assert!(b.push(&bars[2]).unwrap_err().contains("larger box size"));
     }
 
     #[test]
