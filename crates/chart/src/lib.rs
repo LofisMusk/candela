@@ -16,7 +16,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod appearance;
 mod chart;
+pub mod chart_type;
+mod displayed;
 pub mod drawings;
 mod font;
 pub mod indicator;
@@ -30,17 +33,20 @@ pub mod price_scale;
 pub mod render;
 pub mod requests;
 pub mod scene;
+mod series;
 pub mod theme;
 pub mod ticks;
 pub mod time_scale;
 pub mod trading;
 
+pub use appearance::Appearance;
 pub use candela_model::Bar;
 pub use candela_pine::{DataRequest, Lit, SymInfo};
 pub use chart::{
     Chart, Crosshair, HISTORY_MARGIN_BARS, LastPrice, PRICE_TICK_SPACING, PriceScaleState,
     TIME_TICK_SPACING, ValueFormat, ViewEnd, format_compact,
 };
+pub use chart_type::{BoxSize, ChartType};
 pub use drawings::{
     Drawing, DrawingChanges, DrawingFormatError, DrawingKind, DrawingPoint, DrawingStyle,
     MagnetMode, Measurement, ToolKind,
@@ -53,7 +59,7 @@ pub use legend::{AxisValueLabel, LegendEntry, LegendValue, VolumeLegend};
 pub use price_scale::{PriceScale, PriceScaleMode};
 pub use render::{ChartSurface, RenderError, Renderer};
 pub use scene::{Layer, RectPrim, Scene, TextAlign, TextPrim, Vertex};
-pub use theme::{Color, Theme, ThemeKind};
+pub use theme::{CandleColors, Color, Theme, ThemeKind};
 pub use time_scale::TimeScale;
 pub use trading::{
     BracketKind, MarkerKind, TradeMarker, TradeSide, TradingLine, TradingLineEvent, TradingLineKind,

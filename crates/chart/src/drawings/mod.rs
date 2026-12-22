@@ -41,7 +41,6 @@ pub use model::{
 };
 
 use crate::chart::Chart;
-use crate::time_scale::time_to_index;
 
 /// What changed since the last [`Chart::take_drawing_changes`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -476,10 +475,7 @@ impl Chart {
                 (a, b, false)
             }
         };
-        let bars = match (
-            time_to_index(&self.bars, from.time),
-            time_to_index(&self.bars, to.time),
-        ) {
+        let bars = match (self.index_at(from.time), self.index_at(to.time)) {
             (Some(a), Some(b)) => (b - a).round() as i64,
             _ => 0,
         };

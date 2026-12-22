@@ -5,7 +5,7 @@
 //!   to their indicator's pane; everything is clipped to that pane on the CPU.
 //! - **x:** `xloc.bar_index` values are chart bar indices (scripts run from the first loaded
 //!   bar, so Pine's `bar_index` is the chart index), `xloc.bar_time` values go through
-//!   [`time_to_index`] (extrapolated past both ends of the data).
+//!   [`Chart::index_at`] (extrapolated past both ends of the data).
 //! - **Order:** at the end of the indicator layer (above plots), per indicator back to
 //!   front: linefills, boxes, lines, polylines, labels. Tables of every indicator come last,
 //!   so they stay readable over everything the scripts draw. All text of a layer is drawn
@@ -36,7 +36,6 @@ use crate::plots::Mesh;
 use crate::price_scale::PriceScale;
 use crate::scene::{Layer, Painter, TextPrim};
 use crate::theme::Color;
-use crate::time_scale::time_to_index;
 
 pub(crate) use text::{TextBlock, font_size};
 
@@ -66,7 +65,7 @@ impl Frame<'_> {
         let x = x?;
         match xloc {
             XLoc::BarIndex => Some(x as f64),
-            XLoc::BarTime => time_to_index(self.bars, x),
+            XLoc::BarTime => self.chart.index_at(x),
         }
     }
 

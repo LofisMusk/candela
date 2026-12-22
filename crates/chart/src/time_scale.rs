@@ -235,23 +235,14 @@ fn clamp_spacing(spacing: f64) -> f64 {
     }
 }
 
-/// Typical distance between bars (the last interval), used to extrapolate times into the
-/// empty area right of the latest bar.
-fn bar_interval(bars: &[Bar]) -> Option<i64> {
-    match bars {
-        [.., a, b] if b.time > a.time => Some(b.time - a.time),
-        _ => None,
-    }
-}
-
-/// Time of the bar at `index`; indices past either end are extrapolated with the last bar
-/// interval. `None` when there are no bars (or a single bar and `index` is not `0`).
-pub fn index_to_time(bars: &[Bar], index: i64) -> Option<TimestampMs> {
+/// Time of the bar at `index`; indices past either end are extrapolated in steps of
+/// `interval`. `None` when there are no bars (or outside them without an interval).
+pub fn index_to_time(bars: &[Bar], interval: Option<i64>, index: i64) -> Option<TimestampMs> {
     let last = bars.len().checked_sub(1)? as i64;
     if (0..=last).contains(&index) {
         return Some(bars[index as usize].time);
     }
-    let interval = bar_interval(bars)?;
+    let interval = interval?;
     if index > last {
         Some(bars[last as usize].time + (index - last) * interval)
     } else {
@@ -260,18 +251,19 @@ pub fn index_to_time(bars: &[Bar], index: i64) -> Option<TimestampMs> {
 }
 
 /// Fractional logical index of time `t`: exact for a bar's open time, interpolated between
-/// bars and extrapolated outside the series. `bars` must be sorted by time.
-pub fn time_to_index(bars: &[Bar], t: TimestampMs) -> Option<f64> {
+/// bars and extrapolated outside the series in steps of `interval`. `bars` must be sorted
+/// by time.
+pub fn time_to_index(bars: &[Bar], interval: Option<i64>, t: TimestampMs) -> Option<f64> {
     let first = bars.first()?;
     let last = bars.len() - 1;
     match bars.binary_search_by_key(&t, |b| b.time) {
         Ok(i) => Some(i as f64),
         Err(0) => {
-            let interval = bar_interval(bars)?;
+            let interval = interval?;
             Some((t - first.time) as f64 / interval as f64)
         }
         Err(i) if i > last => {
-            let interval = bar_interval(bars)?;
+            let interval = interval?;
             Some(last as f64 + (t - bars[last].time) as f64 / interval as f64)
         }
         Err(i) => {
@@ -445,18 +437,18 @@ mod tests {
     #[test]
     fn time_index_mapping() {
         let b = bars(&[1000, 2000, 3000, 5000]);
-        assert_eq!(index_to_time(&b, 0), Some(1000));
-        assert_eq!(index_to_time(&b, 3), Some(5000));
-        assert_eq!(index_to_time(&b, 5), Some(9000));
-        assert_eq!(index_to_time(&b, -1), Some(-1000));
-        assert_eq!(time_to_index(&b, 2000), Some(1.0));
-        assert_eq!(time_to_index(&b, 4000), Some(2.5));
-        assert_eq!(time_to_index(&b, 9000), Some(5.0));
-        assert_eq!(time_to_index(&b, 0), Some(-0.5));
-        assert_eq!(index_to_time(&[], 0), None);
-        assert_eq!(time_to_index(&[], 0), None);
+        assert_eq!(index_to_time(&b, Some(2000), 0), Some(1000));
+        assert_eq!(index_to_time(&b, Some(2000), 3), Some(5000));
+        assert_eq!(index_to_time(&b, Some(2000), 5), Some(9000));
+        assert_eq!(index_to_time(&b, Some(2000), -1), Some(-1000));
+        assert_eq!(time_to_index(&b, Some(2000), 2000), Some(1.0));
+        assert_eq!(time_to_index(&b, Some(2000), 4000), Some(2.5));
+        assert_eq!(time_to_index(&b, Some(2000), 9000), Some(5.0));
+        assert_eq!(time_to_index(&b, Some(2000), 0), Some(-0.5));
+        assert_eq!(index_to_time(&[], None, 0), None);
+        assert_eq!(time_to_index(&[], None, 0), None);
         let one = bars(&[1000]);
-        assert_eq!(index_to_time(&one, 0), Some(1000));
-        assert_eq!(index_to_time(&one, 1), None);
+        assert_eq!(index_to_time(&one, None, 0), Some(1000));
+        assert_eq!(index_to_time(&one, None, 1), None);
     }
 }
