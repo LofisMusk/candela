@@ -34,6 +34,7 @@ import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog, { STRATEGIES } from "../pine/IndicatorsDialog";
+import TemplatesDialog from "../pine/TemplatesDialog";
 import { VOLUME_UID, chartIndicators, removeChartIndicator } from "../pine/store";
 import { testerRequest } from "../strategy/store";
 import {
@@ -205,6 +206,7 @@ export default function DesktopShell() {
   /** The chart type menu, by the button it belongs to. */
   const [typeMenu, setTypeMenu] = createSignal<HTMLButtonElement>();
   const [chartSettings, setChartSettings] = createSignal(false);
+  const [templates, setTemplates] = createSignal(false);
   const [shotMenu, setShotMenu] = createSignal<HTMLButtonElement>();
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
@@ -308,6 +310,7 @@ export default function DesktopShell() {
         settingsFor() ||
         dateDialog() ||
         chartSettings() ||
+        templates() ||
         textEditId() ||
         journalEdit() ||
         alertDialog()
@@ -505,7 +508,12 @@ export default function DesktopShell() {
           active={!!indicators()}
           onClick={() => setIndicators(true)}
         />
-        <ToolButton icon="grid" label="Indicator templates" disabled />
+        <ToolButton
+          icon="grid"
+          label="Indicator templates"
+          active={templates()}
+          onClick={() => setTemplates(true)}
+        />
         <Sep />
         <ToolButton
           icon="bell"
@@ -840,6 +848,9 @@ export default function DesktopShell() {
             openInEditor({ kind: "new" });
           }}
         />
+      </Show>
+      <Show when={templates()}>
+        <TemplatesDialog onClose={() => setTemplates(false)} />
       </Show>
       <Show when={dateDialog()}>
         <GoToDate onClose={() => setDateDialog(false)} />

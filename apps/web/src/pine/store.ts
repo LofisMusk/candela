@@ -4,6 +4,7 @@
 // chart is a projection of this store: ChartView re-applies the list whenever
 // it changes or the chart is mounted again.
 import {
+  batch,
   createEffect,
   createMemo,
   createResource,
@@ -18,7 +19,7 @@ import type { CommunityScript } from "../api/types";
 import { currentUser } from "../auth/session";
 import { loadPine } from "../chart/engine";
 import { marketStream } from "../market/stream";
-import { setVolumePref } from "../state/workspace";
+import { setVolumePref, volumePref } from "../state/workspace";
 import { takeVersion } from "./communityModel";
 import { scriptsHttp } from "./scriptsApi";
 import {
@@ -39,6 +40,7 @@ import {
   type PineData,
   type UserScript,
 } from "./storage";
+import { applyTemplate, type ApplyMode, type TemplateContent } from "./templates";
 import type { IndicatorState, PineDiagnostic, PineLog, PineValue } from "./types";
 
 const storage = (() => {
@@ -236,6 +238,19 @@ export const chartIndicators = (): ChartIndicator[] => data.charts[ws] ?? [];
 /** Plain copy of the chart's indicators (for the engine sync). */
 export const chartIndicatorsSnapshot = (): ChartIndicator[] =>
   structuredClone(unwrap(data.charts[ws] ?? []));
+
+/** Puts a template on the chart (all changes at once). */
+export function applyTemplateToChart(template: TemplateContent, mode: ApplyMode): void {
+  const next = applyTemplate(
+    { indicators: chartIndicatorsSnapshot(), volume: volumePref() },
+    template,
+    mode,
+  );
+  batch(() => {
+    setData("charts", ws, reconcile(next.indicators, { key: "uid" }));
+    setVolumePref(next.volume);
+  });
+}
 
 const setIndicators = (fn: (list: ChartIndicator[]) => ChartIndicator[]) =>
   setData("charts", ws, (list) => fn(list ?? []));

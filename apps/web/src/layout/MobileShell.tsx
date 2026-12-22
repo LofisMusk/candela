@@ -31,6 +31,7 @@ import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import { chartStrategies } from "../strategy/store";
 import IndicatorsDialog from "../pine/IndicatorsDialog";
+import TemplatesDialog from "../pine/TemplatesDialog";
 import ScriptsScreen from "../pine/ScriptsScreen";
 import TradeScreen from "../paper/TradeScreen";
 import { journalEdit } from "../journal/actions";
@@ -92,6 +93,7 @@ export default function MobileShell() {
   const [journal, setJournal] = createSignal(false);
   const [tester, setTester] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
+  const [templates, setTemplates] = createSignal(false);
   const [toolSheet, setToolSheet] = createSignal(false);
   const [dateSheet, setDateSheet] = createSignal(false);
   const [scaleSheet, setScaleSheet] = createSignal(false);
@@ -363,11 +365,19 @@ export default function MobileShell() {
       <Show when={dateSheet()}>
         <GoToDate sheet onClose={() => setDateSheet(false)} />
       </Show>
+      <Show when={templates()}>
+        <TemplatesDialog sheet onClose={() => setTemplates(false)} />
+      </Show>
       <Show when={toolSheet()}>
         <ChartToolsSheet
           tools={[
             { label: "Create alert…", icon: "bell", run: () => openCreateAlert() },
             { label: "Go to date…", icon: "cal", run: () => setDateSheet(true) },
+            {
+              label: "Indicator templates…",
+              icon: "grid",
+              run: () => setTemplates(true),
+            },
           ]}
           onClose={() => setToolSheet(false)}
         />
