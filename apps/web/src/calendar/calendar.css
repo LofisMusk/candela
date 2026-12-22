@@ -334,7 +334,7 @@
 }
 
 .cal.touch .cal-btn {
-  height: 36px;
+  height: 44px;
   padding: 0 var(--space-3);
   font-size: 14px;
 }
@@ -353,7 +353,7 @@
 }
 
 .cal.touch .cal-filters .seg button {
-  height: 36px;
+  height: 44px;
   padding: 0 var(--space-3);
   font-size: 14px;
 }
