@@ -285,7 +285,8 @@ export type PinePosition =
 export interface PineTextStyle {
   text: string;
   color: string | null;
-  size: PineTextSize;
+  /** A named size, or a number (`size = 14`). */
+  size: PineTextSize | number;
   halign: "left" | "center" | "right";
   valign: "top" | "center" | "bottom";
   wrap: "none" | "auto";

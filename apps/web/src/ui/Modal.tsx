@@ -20,6 +20,8 @@ export interface ModalProps {
   actions?: JSX.Element;
   children: JSX.Element;
   class?: string;
+  /** Does not darken the page: for settings that change what is behind the dialog. */
+  clear?: boolean;
 }
 
 export default function Modal(props: ModalProps) {
@@ -42,7 +44,11 @@ export default function Modal(props: ModalProps) {
     <Portal>
       <div
         class="pd-scrim"
-        classList={{ sheet: mode() === "sheet", full: mode() === "full" }}
+        classList={{
+          sheet: mode() === "sheet",
+          full: mode() === "full",
+          clear: props.clear,
+        }}
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) props.onClose();
         }}

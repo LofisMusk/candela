@@ -15,9 +15,12 @@ import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import ChartSettings from "../chart/ChartSettings";
+import { ChartTypeSheet } from "../chart/ChartTypeMenu";
 import GoToDate from "../chart/GoToDate";
 import DrawingSheet from "../drawings/DrawingSheet";
 import { PriceScaleSheet } from "../chart/PriceScaleMenu";
+import { chartTypeInfo } from "../chart/look";
 import { priceScale } from "../chart/priceScale";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
@@ -34,6 +37,8 @@ import { userScripts } from "../pine/store";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import {
   addToWatchlist,
+  chartBackgroundVar,
+  chartLook,
   setSymbol,
   setThemePref,
   setTimeframe,
@@ -88,6 +93,8 @@ export default function MobileShell() {
   const [drawSheet, setDrawSheet] = createSignal(false);
   const [dateSheet, setDateSheet] = createSignal(false);
   const [scaleSheet, setScaleSheet] = createSignal(false);
+  const [typeSheet, setTypeSheet] = createSignal(false);
+  const [chartSettings, setChartSettings] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
 
@@ -106,7 +113,11 @@ export default function MobileShell() {
   });
 
   return (
-    <div class="ms" classList={{ "full-chart": fullChart() }}>
+    <div
+      class="ms"
+      classList={{ "full-chart": fullChart() }}
+      style={fullChart() ? chartBackgroundVar() : undefined}
+    >
       <Switch>
         <Match when={tab() === "chart"}>
           <Show when={!fullChart()}>
@@ -123,8 +134,13 @@ export default function MobileShell() {
                 {timeframeLabel(timeframe())}
               </button>
               <span class="ms-spacer" />
-              <button type="button" class="ms-btn" aria-label="Chart type" disabled>
-                <Icon name="candles" />
+              <button
+                type="button"
+                class="ms-btn"
+                aria-label={`Chart type: ${chartTypeInfo(chartLook().type).label}`}
+                onClick={() => setTypeSheet(true)}
+              >
+                <Icon name={chartTypeInfo(chartLook().type).icon} />
               </button>
               <button
                 type="button"
@@ -153,7 +169,7 @@ export default function MobileShell() {
               </button>
             </header>
           </Show>
-          <main class="ms-chart">
+          <main class="ms-chart" style={chartBackgroundVar()}>
             <ChartView onIndicatorTap={(uid) => setIndicatorMenu(uid)} />
             <Show when={priceScale.ready()}>
               <button
@@ -241,6 +257,11 @@ export default function MobileShell() {
               onScripts={() => setScripts(true)}
               onJournal={() => setJournal(true)}
               onTester={() => setTester(true)}
+              onChartSettings={() => {
+                // The changes show on the chart.
+                setTab("chart");
+                setChartSettings(true);
+              }}
             />
           </main>
         </Match>
@@ -343,6 +364,15 @@ export default function MobileShell() {
       <Show when={scaleSheet()}>
         <PriceScaleSheet onClose={() => setScaleSheet(false)} />
       </Show>
+      <Show when={typeSheet()}>
+        <ChartTypeSheet
+          onClose={() => setTypeSheet(false)}
+          onSettings={() => setChartSettings(true)}
+        />
+      </Show>
+      <Show when={chartSettings()}>
+        <ChartSettings sheet onClose={() => setChartSettings(false)} />
+      </Show>
       <Show when={drawSheet()}>
         <DrawingSheet onClose={() => setDrawSheet(false)} />
       </Show>
@@ -431,6 +461,7 @@ function More(props: {
   onScripts: () => void;
   onJournal: () => void;
   onTester: () => void;
+  onChartSettings: () => void;
 }) {
   return (
     <div class="ms-more">
@@ -487,6 +518,14 @@ function More(props: {
             )}
           </For>
         </div>
+        <button
+          type="button"
+          class="ms-row ms-after-seg"
+          onClick={() => props.onChartSettings()}
+        >
+          <span>Chart settings</span>
+          <Icon name="chev" />
+        </button>
       </section>
       <Show when={canInstall() || iosCanAddToHomeScreen()}>
         <section>

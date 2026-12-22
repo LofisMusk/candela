@@ -22,6 +22,8 @@ import {
 } from "../pine/store";
 import { findRange } from "../market/ranges";
 import {
+  activeLook,
+  chartBackgroundVar,
   dateRequest,
   pendingRange,
   setPendingRange,
@@ -51,6 +53,7 @@ import { RequestFeed } from "./requests";
 import { scriptContext } from "./scriptContext";
 import LegendButtons from "./LegendButtons";
 import { LiveFeed } from "./liveFeed";
+import { chartTypeJson, chartTypeSuffix } from "./look";
 import { chartSeries, seriesChanged } from "./series";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { priceScale } from "./priceScale";
@@ -312,6 +315,24 @@ export default function ChartView(props: ChartViewProps) {
     m.invalidate();
   });
 
+  // Colours over the theme, and the chart type.
+  const appearance = createMemo(() => JSON.stringify(activeLook().appearance));
+  createEffect(() => {
+    const m = mounted();
+    if (!m) return;
+    m.chart.setAppearance(appearance());
+    m.invalidate();
+  });
+  const chartType = createMemo(() => chartTypeJson(activeLook()));
+  createEffect(() => {
+    const m = mounted();
+    if (!m) return;
+    m.chart.setChartType(chartType());
+    // Indicators run on the displayed bars.
+    refreshViews();
+    m.invalidate();
+  });
+
   // Status line title and price precision.
   createEffect(() => {
     const m = mounted();
@@ -321,7 +342,10 @@ export default function ChartView(props: ChartViewProps) {
     const { ticker } = splitSymbol(sym);
     const venue = symbolVenue(sym, q?.exchange).join(" · ");
     const delayed = q?.delayedMinutes ? ` · ${q.delayedMinutes} min delayed` : "";
-    m.chart.setTitle(`${ticker} · ${timeframeLabel(timeframe())} · ${venue}${delayed}`);
+    const type = chartTypeSuffix(activeLook().type);
+    m.chart.setTitle(
+      `${ticker} · ${timeframeLabel(timeframe())}${type} · ${venue}${delayed}`,
+    );
     m.chart.setPricePrecision(q ? q.decimals : null);
     m.invalidate();
   });
@@ -584,7 +608,7 @@ export default function ChartView(props: ChartViewProps) {
   );
 
   return (
-    <div class="chart-view">
+    <div class="chart-view" style={chartBackgroundVar()}>
       <canvas
         ref={canvas}
         class="chart-canvas"
