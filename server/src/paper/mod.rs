@@ -373,6 +373,23 @@ impl Paper {
         lock(&self.0.accounts).insert(id, slot);
     }
 
+    /// Starts the price feeds of an account that was inserted with open
+    /// positions, and returns its state.
+    pub(crate) async fn start_account(&self, user: Uuid, id: Uuid) -> ApiResult<AccountView> {
+        let (slot, mut live) = self.lock_account(user, id).await?;
+        self.sync_feeds(&slot, &mut live);
+        Ok(live.view(slot.id))
+    }
+
+    /// Swaps in an engine that continues this account's and whose new events
+    /// are persisted already. Watchers get the new state, not the events: an
+    /// import can have thousands of them.
+    pub(crate) fn replace_engine(&self, slot: &Slot, live: &mut Live, engine: Engine) {
+        live.engine = engine;
+        self.sync_feeds(slot, live);
+        self.push_state(slot, live, true);
+    }
+
     /// Forgets a deleted account: stops its feeds and tells its watchers.
     pub(crate) fn remove(&self, slot: &Slot, live: &mut Live) {
         live.gone = true;

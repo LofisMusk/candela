@@ -629,6 +629,68 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/imports/paper": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import a paper trading history. The orders go to a new account, or to the
+     *     account of an earlier import that the file continues; orders that were
+     *     imported before are never imported again.
+     */
+    post: operations["import_paper_history"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/paper/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview of an import: reads the file and says what importing it would do.
+     *     Changes nothing.
+     */
+    post: operations["preview_paper_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/watchlist": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Read a watchlist file: which entries have a symbol here. Changes nothing;
+     *     the client edits the watchlist. Symbols are mapped by name only, the data
+     *     provider is not asked whether it knows them.
+     */
+    post: operations["preview_watchlist_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/journal/attachments/usage": {
     parameters: {
       query?: never;
@@ -1773,6 +1835,18 @@ export interface components {
       status: string;
       version: string;
     };
+    /** @description Part of a file that was left out, with the reason. */
+    ImportSkippedLine: {
+      /**
+       * Format: int32
+       * @description 1-based line in the file.
+       */
+      line: number;
+      /** @description Why, in English. */
+      reason: string;
+      /** @description The entry or the symbol on that line, shortened. Untrusted text. */
+      text: string;
+    };
     /** @description Static instrument metadata. */
     Instrument: {
       /**
@@ -2409,6 +2483,11 @@ export interface components {
        *     reference fills by `(account, id)`.
        */
       id: number;
+      /**
+       * @description `true` for a fill read from another platform's trading history
+       *     (`POST /imports/paper`); omitted otherwise.
+       */
+      imported?: boolean;
       liquidation: boolean;
       /**
        * Format: int64
@@ -2434,6 +2513,134 @@ export interface components {
        */
       next_before?: number | null;
     };
+    /** @description An account named in an import report. */
+    PaperImportAccount: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    /** @description A position that is open after the import. */
+    PaperImportPosition: {
+      average_price: string;
+      /** @description Signed. */
+      quantity: string;
+      symbol: string;
+    };
+    /** @description What an import does, or did. */
+    PaperImportReport: {
+      account?: components["schemas"]["PaperImportAccount"] | null;
+      /**
+       * Format: int32
+       * @description Orders of the file that were imported before.
+       */
+      already_imported: number;
+      /** @description Balance after the last one. */
+      balance_after: string;
+      /** @description Balance before the first imported order. */
+      balance_before: string;
+      commission: string;
+      /** @description Why the file cannot be imported (`target` = `conflict`). */
+      conflict?: string | null;
+      /** @example USD */
+      currency: string;
+      /**
+       * Format: int64
+       * @description Execution time of the first and last imported order, UTC ms.
+       */
+      first_at?: number | null;
+      /** Format: int64 */
+      last_at?: number | null;
+      /** @description The highest leverage in the file. */
+      leverage: string;
+      /**
+       * Format: int32
+       * @description Orders without an execution (cancelled, rejected, still working). They
+       *     never changed the balance and are not imported.
+       */
+      not_executed: number;
+      /**
+       * Format: int32
+       * @description Orders imported.
+       */
+      orders: number;
+      /** @description Positions open afterwards; they get live prices. */
+      positions: components["schemas"]["PaperImportPosition"][];
+      realized_pnl: string;
+      skipped: components["schemas"]["ImportSkippedLine"][];
+      /**
+       * Format: int32
+       * @description Orders and lines left out or shortened; `skipped` lists the first 200.
+       */
+      skipped_total: number;
+      /** @description Symbols with imported orders, most orders first (at most 200). */
+      symbols: components["schemas"]["PaperImportSymbol"][];
+      target: components["schemas"]["PaperImportTarget"];
+      /** @description Things the reader had to assume, in English. */
+      warnings: string[];
+    };
+    /** @description An order history export. */
+    PaperImportRequest: {
+      /** @description The CSV file's text, at most 5 MiB and 20,000 rows. */
+      content: string;
+      /**
+       * @description Name of the new account, 1–64 characters. Needed for the import unless
+       *     the orders go to the account of an earlier import.
+       * @example Imported history
+       */
+      name?: string | null;
+      /**
+       * @description Balance before the first order of a new account. Default `"100000"`.
+       * @example 100000
+       */
+      starting_balance?: string | null;
+      /**
+       * @description IANA time zone the file's times are in: exports do not name it.
+       * @example Europe/Warsaw
+       */
+      timezone: string;
+    };
+    /** @description Result of an import. */
+    PaperImportResult: {
+      account?: components["schemas"]["PaperAccount"] | null;
+      report: components["schemas"]["PaperImportReport"];
+    };
+    /** @description One symbol of the file. */
+    PaperImportSymbol: {
+      /**
+       * @description Value of one unit per point of the price.
+       * @example 2
+       */
+      multiplier: string;
+      /**
+       * @description The multiplier was computed from the margins in the file: an unknown
+       *     contract, or a symbol quoted in another currency than the account's.
+       */
+      multiplier_from_file: boolean;
+      /**
+       * Format: int32
+       * @description Imported orders.
+       */
+      orders: number;
+      /** @description Sum of the realised P&L, before commission. */
+      realized_pnl: string;
+      /**
+       * @description As written in the file.
+       * @example CME_MINI:MNQ1!
+       */
+      source: string;
+      /** @description Another source of the same pair, not the venue in the file. */
+      substitute: boolean;
+      /**
+       * @description In the account.
+       * @example CME:MNQ1!
+       */
+      symbol: string;
+    };
+    /**
+     * @description Where the orders of a file go.
+     * @enum {string}
+     */
+    PaperImportTarget: "new_account" | "existing_account" | "nothing" | "conflict";
     /** @description Two orders, one cancels (reduces) the other. */
     PaperOcoRequest: {
       /** @description Exactly two orders. */
@@ -3178,6 +3385,57 @@ export interface components {
        * @example BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8
        */
       public_key: string;
+    };
+    /** @description One entry of a watchlist. */
+    WatchlistEntry:
+      | {
+          title: string;
+          /** @enum {string} */
+          type: "section";
+        }
+      | {
+          /**
+           * Format: int32
+           * @description 1-based line in the file.
+           */
+          line: number;
+          /**
+           * @description As written in the file.
+           * @example COINBASE:BTCUSD
+           */
+          source: string;
+          /** @description Another source of the same pair, not the venue in the file. */
+          substitute: boolean;
+          /**
+           * @description The symbol to add.
+           * @example YAHOO:BTC-USD
+           */
+          symbol: string;
+          /** @enum {string} */
+          type: "symbol";
+        };
+    /** @description A watchlist file. */
+    WatchlistFile: {
+      /**
+       * @description The file's text, at most 1 MiB and 2,000 entries.
+       * @example ###Indices,CME_MINI:NQ1!,NASDAQ:AAPL
+       */
+      content: string;
+    };
+    /**
+     * @description What a watchlist file holds. Nothing is stored: the client changes the
+     *     watchlist.
+     */
+    WatchlistImport: {
+      /**
+       * Format: int32
+       * @description Entries that name a symbol the file already had.
+       */
+      duplicates: number;
+      /** @description Entries in file order, sections included. */
+      entries: components["schemas"]["WatchlistEntry"][];
+      /** @description Entries without a counterpart here. */
+      skipped: components["schemas"]["ImportSkippedLine"][];
     };
   };
   responses: never;
@@ -5177,6 +5435,195 @@ export interface operations {
       };
       /** @description `precondition_required`: no `If-Match` */
       428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  import_paper_history: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperImportRequest"];
+      };
+    };
+    responses: {
+      /** @description What was imported. `account` is null when there was nothing to import or `report.target` is `conflict` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperImportResult"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `name_taken` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large` */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` as for the preview or for `name`, or `limit_reached` (20 accounts per user) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  preview_paper_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperImportRequest"];
+      };
+    };
+    responses: {
+      /** @description What the import would do */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperImportReport"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large` */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: not an order history (field `content`), or a bad time zone or balance */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  preview_watchlist_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WatchlistFile"];
+      };
+    };
+    responses: {
+      /** @description Entries of the file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WatchlistImport"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large` */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: more than 2,000 entries */
+      422: {
         headers: {
           [name: string]: unknown;
         };

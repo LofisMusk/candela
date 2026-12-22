@@ -1,0 +1,159 @@
+/* Settings > Import. Rows and groups come from settings.css. */
+.im {
+  max-width: 680px;
+}
+
+.im-drop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px dashed var(--c-border);
+  border-radius: var(--radius-control);
+}
+
+.im-drop.over {
+  border-color: var(--c-accent);
+  background: var(--c-bg-hover);
+}
+
+.im-part {
+  margin-top: var(--space-6);
+}
+
+.im-file {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.im-hint,
+.im-done,
+.im-warn {
+  margin: var(--space-3) 0;
+}
+
+.im-done {
+  color: var(--c-up);
+}
+
+.im-warn {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--c-accent);
+}
+
+.im-report.stale {
+  opacity: 0.5;
+}
+
+.im-actions {
+  margin-top: var(--space-3);
+}
+
+.im-choice {
+  justify-content: flex-start;
+  cursor: pointer;
+}
+
+.im-choice input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--c-accent);
+}
+
+.im-field .st-input {
+  flex: 0 1 240px;
+}
+
+.im-status {
+  flex: none;
+  font-size: 12px;
+}
+
+.im-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+.im-list {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.im-details {
+  margin: var(--space-3) 0;
+}
+
+.im-details summary {
+  padding: var(--space-1) 0;
+  cursor: pointer;
+}
+
+.im-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.im-table th,
+.im-table td {
+  padding: 4px var(--space-2);
+  border-bottom: 1px solid var(--c-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.im-table th {
+  font-weight: 400;
+  color: var(--c-text-secondary);
+}
+
+.im-table .n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.im-head td {
+  color: var(--c-text-secondary);
+}
+
+.im-wrap {
+  min-width: 110px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- phones ---------- */
+.st-mobile .im .pd-btn {
+  min-height: 44px;
+}
+
+.st-mobile .im-field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.st-mobile .im-field .st-input {
+  flex: none;
+  width: 100%;
+  height: 44px;
+}
+
+.st-mobile .im-details summary {
+  min-height: 44px;
+  padding: 12px 0;
+}
+
+.st-mobile .im-choice input {
+  width: 20px;
+  height: 20px;
+}
+
+.st-mobile .im-list {
+  max-height: none;
+}
+
+.st-mobile .im-table {
+  font-size: 13px;
+}

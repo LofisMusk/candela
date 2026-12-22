@@ -9,7 +9,9 @@ use utoipa::{
     },
 };
 
-use crate::{alerts, auth, drawings, error, journal, logos, market, paper, push, scripts, ws};
+use crate::{
+    alerts, auth, drawings, error, imports, journal, logos, market, paper, push, scripts, ws,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -68,6 +70,9 @@ use crate::{alerts, auth, drawings, error, journal, logos, market, paper, push, 
         paper::handlers::close_position,
         paper::handlers::list_fills,
         paper::handlers::list_events,
+        imports::preview_watchlist,
+        imports::paper::preview,
+        imports::paper::import,
         journal::list,
         journal::create,
         journal::get_one,
@@ -127,6 +132,7 @@ use crate::{alerts, auth, drawings, error, journal, logos, market, paper, push, 
         (name = "auth", description = "Accounts, sign-in and tokens"),
         (name = "market", description = "Market data: provider keys, history, symbols, logos and the real-time WebSocket"),
         (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
+        (name = "imports", description = "Data from files exported from another platform: watchlists and paper trading history (docs/api-paper.md)"),
         (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),
         (name = "drawings", description = "Chart drawings per symbol, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-drawings.md)"),
         (name = "scripts", description = "Pine scripts of the user, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-scripts.md)"),

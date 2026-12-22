@@ -88,9 +88,53 @@ Error codes added for these endpoints: `name_taken` (409), `limit_reached` (422,
 | `GET /paper/accounts/{id}/fills?before&limit` | `200 { fills: [{ seq, time, fill }], next_before? }` |
 | `GET /paper/accounts/{id}/events?before&limit` | `200 { events: [PaperEventRecord], next_before? }` |
 
-Newest first, `limit` default 100, max 500. Pass `next_before` as `before` for the next (older) page; it is absent on the last page. Fills survive resets.
+Newest first, `limit` default 100, max 500. Pass `next_before` as `before` for the next (older) page; it is absent on the last page. Fills survive resets. Fills with `"imported": true` came from a file ([Import](#import)); the field is absent otherwise.
 
 The event log is the account's complete history (the server rebuilds accounts from it). Every record is `{ seq, time, event }` with `event.type` one of: `account_opened`, `config_changed`, `account_reset`, `balance_adjusted` (`amount` negative for withdrawals), `symbol_registered`, `order_accepted` (`order`), `order_modified`, `order_triggered`, `order_cancelled` (`reason`: `user`, `oco`, `expired`, `insufficient_margin`, `shorting_disabled`, `position_closed`, `liquidation`), `filled` (`fill`), `liquidated`. An order history UI folds `order_accepted` … `order_cancelled`/`filled` by `order_id`.
+
+## Import
+
+Trades and symbols a user exported from TradingView themselves, as files. The server reads what it is sent and never contacts the other platform. Tag `imports` in the OpenAPI document. Pine scripts need no endpoint: see [api-scripts.md](api-scripts.md#importing-files-web-app).
+
+| Request | Success |
+|---|---|
+| `POST /imports/watchlist` `{ content }` | `200 WatchlistImport`; changes nothing, the client puts the entries into its list |
+| `POST /imports/paper/preview` `PaperImportRequest` | `200 PaperImportReport`; changes nothing |
+| `POST /imports/paper` `PaperImportRequest` | `200 { report, account }`; `account` is the `PaperAccount` with the trades, `null` when nothing was imported |
+
+Unusable content is `422` (`field: "content"`), a file over the limit `413 too_large`, an account name in use `409 name_taken`. A bad line never fails the request: it is in `skipped` as `{ line, text, reason }` (`text` is untrusted, show it as text).
+
+### Watchlist
+
+`EXCHANGE:TICKER` entries separated by commas, semicolons or line breaks, `###Title` for sections; at most 1 MiB and 2000 entries. `entries` keeps the order: `{ type: "section", title }` or `{ type: "symbol", line, source, symbol, substitute }`. `duplicates` counts repeated symbols. `substitute: true` means the exchange has no provider here and another source of the same pair is used (`COINBASE:BTCUSD` → `YAHOO:BTC-USD`, until there is a Coinbase provider). Symbols are mapped by rules (`server/src/imports/symbols.rs`); the server does not ask a provider whether each exists.
+
+### Paper trading history
+
+`PaperImportRequest` is `{ content, timezone, name?, starting_balance? }`: the CSV text, the IANA zone its times are in, and the name and balance (default `"100000"`) of a new account. The file's times carry no zone, so the user has to choose it. At most 5 MiB and 20 000 rows.
+
+**Format.** The *order history* export. Columns are found by name in any order: `Symbol`, `Side`, `Quantity`/`Qty`, `Fill price`, `Closing time` and `Status` matter most; `Type`, `Commission`, `Placing time`, `Order ID`, `Leverage` and `Margin` are used when present. Comma, semicolon or tab, both decimal styles, ISO and day/month dates. What had to be assumed (decimal comma, month first) is in `warnings`. The balance history, positions and journal exports are recognised and refused with a hint.
+
+**How sure this is.** TradingView documents the export but not its columns. The layout comes from exports in public repositories (2023 to mid-2026) and was not confirmed against an export of our own. Whether column names are translated in other languages is unknown; only the English ones are read.
+
+**What happens** (`report.target`):
+
+- `new_account`: the usual case. The filled orders become an account of their own, opened at the first order, with the file's currency and highest leverage. Accounts in use are never touched.
+- `existing_account`: the file continues an earlier import (it contains some of its orders, the account has only imported trades, the new orders are later). The new ones are added there.
+- `nothing`: everything was imported before, or there is no filled order.
+- `conflict`: some orders are in an account that was traded in or reset since, or lie in between. `conflict` says what to do; nothing is imported.
+
+**Rules.**
+
+- Trades keep the time, price, quantity and commission of the file (no commission = 0). No slippage, margin check or liquidation is applied. Their fills have `"imported": true`, in the history and in the event log.
+- Importing twice adds nothing, also when two requests run at once. An order is recognised by its id, symbol, side and quantity, or by its whole row when the file has no ids. Deleting the account forgets its orders.
+- Cancelled, rejected and working orders are only counted (`not_executed`).
+- A line that closes a position opened before the file starts is skipped; so is one with a time in the future (check the zone).
+- Open positions stay open and get live prices. In a symbol without live prices the open position is left out, its closed trades stay.
+- Unknown symbols keep the name from the file. Two symbols of the file never share a substitute, so their positions do not net out.
+- Futures use the contract value (`multiplier`) from a table, else the one implied by the file's margin and leverage (`multiplier_from_file`). The latter also converts symbols quoted in another currency, at one rate; `warnings` says so.
+- `realized_pnl`, `commission`, `balance_before`/`balance_after` are of the orders in this import.
+
+After an import into an existing account, connected clients get the `account` push but no `account_events`: reload the history.
 
 ## Real-time updates (WebSocket)
 

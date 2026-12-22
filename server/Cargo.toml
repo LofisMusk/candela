@@ -60,6 +60,7 @@ resvg = { version = "0.51", default-features = false }
 
 [dev-dependencies]
 http-body-util = "0.1"
+rust_decimal_macros.workspace = true
 tokio-tungstenite.workspace = true
 webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
 wiremock.workspace = true

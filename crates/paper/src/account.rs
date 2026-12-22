@@ -287,6 +287,11 @@ impl Account {
         self.specs.get(&key(symbol)).copied().unwrap_or_default()
     }
 
+    /// Whether a spec was registered for `symbol`.
+    pub(crate) fn knows(&self, symbol: &Symbol) -> bool {
+        self.specs.contains_key(&key(symbol))
+    }
+
     /// Sequence number of the last applied event.
     pub fn last_seq(&self) -> u64 {
         self.last_seq

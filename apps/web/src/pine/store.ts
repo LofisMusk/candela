@@ -319,6 +319,23 @@ export function saveScript(s: { id?: string; name: string; source: string }): Us
   return created;
 }
 
+/** Creates several scripts at once (one cache write); names must be unique already. */
+export function createScripts(
+  items: readonly { name: string; source: string }[],
+): string[] {
+  const now = Date.now();
+  const created = items.map((s): LocalScript => ({
+    id: newId(),
+    name: s.name,
+    source: s.source,
+    created: now,
+    updated: now,
+  }));
+  setList([...unwrap(scriptState.list), ...created]);
+  for (const s of created) sync?.edited(s.id);
+  return created.map((s) => s.id);
+}
+
 export function renameScript(id: string, name: string): void {
   const s = state.get(id);
   if (!s) return;

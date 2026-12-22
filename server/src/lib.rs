@@ -15,6 +15,7 @@ pub mod drawings;
 pub mod email;
 pub mod error;
 pub mod extract;
+pub mod imports;
 pub mod journal;
 pub mod logos;
 pub mod market;
@@ -210,6 +211,7 @@ pub fn router(state: AppState) -> Router {
         .merge(market::router())
         .merge(logos::router())
         .merge(paper::router())
+        .merge(imports::router())
         .merge(journal::router(max_attachment))
         .merge(drawings::router())
         .merge(scripts::router())

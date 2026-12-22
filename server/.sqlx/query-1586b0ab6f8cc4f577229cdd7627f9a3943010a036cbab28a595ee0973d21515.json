@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max(time) AS \"time\" FROM paper_events WHERE account_id = $1 AND event ->> 'type' = 'filled'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "time",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1586b0ab6f8cc4f577229cdd7627f9a3943010a036cbab28a595ee0973d21515"
+}
