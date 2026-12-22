@@ -16,6 +16,8 @@ import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { canInstall, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import GoToDate from "../chart/GoToDate";
+import ObjectList from "../chart/ObjectList";
 import DrawingToolbar from "../drawings/DrawingToolbar";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
@@ -172,10 +174,11 @@ export default function DesktopShell() {
     y: number;
   }>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
+  const [dateDialog, setDateDialog] = createSignal(false);
   /** Right panel: the watchlist, the order ticket or the alerts. */
-  const [rightPanel, setRightPanel] = createSignal<"watchlist" | "order" | "alerts">(
-    "watchlist",
-  );
+  const [rightPanel, setRightPanel] = createSignal<
+    "watchlist" | "order" | "alerts" | "objects"
+  >("watchlist");
   const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number; price?: number }>();
   const [scaleMenu, setScaleMenu] = createSignal<{ x: number; y: number }>();
   /** Alert to highlight in the panel (opened from a toast or a notification). */
@@ -260,6 +263,7 @@ export default function DesktopShell() {
         search() ||
         indicators() ||
         settingsFor() ||
+        dateDialog() ||
         textEditId() ||
         journalEdit() ||
         alertDialog()
@@ -277,6 +281,20 @@ export default function DesktopShell() {
       ) {
         e.preventDefault();
         openCreateAlert();
+        return;
+      }
+      // Alt+G: go to date.
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        e.code === "KeyG" &&
+        !inField &&
+        !t?.isContentEditable
+      ) {
+        e.preventDefault();
+        setDateDialog(true);
         return;
       }
       // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
@@ -476,6 +494,7 @@ export default function DesktopShell() {
               setIndicatorMenu(undefined);
               setIndicatorMenu({ uid, x, y });
             }}
+            onIndicatorSettings={setSettingsFor}
             onContextMenu={(x, y, price, onPriceAxis) => {
               setCtxMenu(undefined);
               setScaleMenu(undefined);
@@ -509,6 +528,16 @@ export default function DesktopShell() {
               </button>
             )}
           </For>
+          <Sep />
+          <button
+            type="button"
+            class="ds-btn small"
+            aria-label="Go to date"
+            title="Go to date (Alt+G)"
+            onClick={() => setDateDialog(true)}
+          >
+            <Icon name="cal" size={16} />
+          </button>
           <span class="ds-spacer" />
           <span class="muted ds-clock">{clock()} (UTC)</span>
           <Sep />
@@ -558,6 +587,16 @@ export default function DesktopShell() {
               setAlertHighlight(a.id);
             }}
           />
+        </aside>
+      </Show>
+      <Show when={rightPanel() === "objects"}>
+        <aside class="ds-panel" aria-label="Objects on the chart">
+          <div class="ds-panel-head">
+            <span>Objects on the chart</span>
+          </div>
+          <div class="ds-panel-body">
+            <ObjectList onSettings={setSettingsFor} />
+          </div>
         </aside>
       </Show>
       <Show
@@ -630,7 +669,14 @@ export default function DesktopShell() {
             setRightPanel(rightPanel() === "alerts" ? "watchlist" : "alerts")
           }
         />
-        <ToolButton icon="layers" label="Object tree" disabled />
+        <ToolButton
+          icon="layers"
+          label="Objects on the chart"
+          active={rightPanel() === "objects"}
+          onClick={() =>
+            setRightPanel(rightPanel() === "objects" ? "watchlist" : "objects")
+          }
+        />
         <ToolButton
           icon="book"
           label="Journal"
@@ -744,6 +790,9 @@ export default function DesktopShell() {
             openInEditor({ kind: "new" });
           }}
         />
+      </Show>
+      <Show when={dateDialog()}>
+        <GoToDate onClose={() => setDateDialog(false)} />
       </Show>
       <Show when={indicatorMenu()}>
         {(m) => (

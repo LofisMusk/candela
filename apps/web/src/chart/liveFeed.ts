@@ -33,6 +33,7 @@ export interface FeedHooks {
 
 export class LiveFeed {
   private ready = false;
+  private detached = false;
   private pending: { bar: LiveBar; closed: boolean }[] = [];
 
   constructor(
@@ -45,6 +46,14 @@ export class LiveFeed {
   /** History is being (re)loaded: buffer live bars until `loaded`. */
   loading(): void {
     this.ready = false;
+    this.detached = false;
+  }
+
+  /** The chart shows a window of the past: live bars do not follow on, so drop them. */
+  detach(): void {
+    this.ready = false;
+    this.detached = true;
+    this.pending = [];
   }
 
   /** History was set on the chart: apply what arrived meanwhile. */
@@ -55,6 +64,7 @@ export class LiveFeed {
 
   /** Feeds one stream event of the chart's symbol. */
   onEvent(e: StreamEvent): void {
+    if (this.detached) return;
     if (e.type === "bar" && e.timeframe === this.timeframe) {
       const b = e.bar;
       const bar: LiveBar = [b.time, b.open, b.high, b.low, b.close, b.volume];

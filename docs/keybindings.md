@@ -19,7 +19,7 @@ Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on m
 | Fit prices again (auto-scale on) | double-click (double-tap) the price scale |
 | Move prices (auto-scale off) | drag the chart up or down, drag or scroll on the price scale |
 | Go to date | `Alt+G` |
-| Zoom in / out | `Mod+↑` / `Mod+↓`, mouse wheel, pinch |
+| Zoom in / out | `Mod+↑` / `Mod+↓`, mouse wheel (the right edge stays), `Mod` + wheel (around the cursor), pinch |
 | Scroll | `←` / `→`, drag |
 | Scroll to latest bar | `Alt+Shift+→` *(tentative)* |
 | Undo / Redo | `Mod+Z` / `Mod+Y` (`⌘⇧Z` on macOS) |

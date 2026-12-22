@@ -15,6 +15,7 @@ import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
+import GoToDate from "../chart/GoToDate";
 import DrawingSheet from "../drawings/DrawingSheet";
 import { PriceScaleSheet } from "../chart/PriceScaleMenu";
 import { priceScale } from "../chart/priceScale";
@@ -85,6 +86,7 @@ export default function MobileShell() {
   const [journal, setJournal] = createSignal(false);
   const [tester, setTester] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
+  const [dateSheet, setDateSheet] = createSignal(false);
   const [scaleSheet, setScaleSheet] = createSignal(false);
   const landscape = useLandscape();
   const fullChart = () => landscape() && tab() === "chart";
@@ -288,6 +290,17 @@ export default function MobileShell() {
                 )}
               </For>
             </div>
+            <button
+              type="button"
+              class="ps-row"
+              onClick={() => {
+                setTfSheet(false);
+                setDateSheet(true);
+              }}
+            >
+              Go to date…
+              <Icon name="cal" />
+            </button>
           </div>
         </div>
       </Show>
@@ -323,6 +336,9 @@ export default function MobileShell() {
             onClose={() => setSettingsFor(undefined)}
           />
         )}
+      </Show>
+      <Show when={dateSheet()}>
+        <GoToDate sheet onClose={() => setDateSheet(false)} />
       </Show>
       <Show when={scaleSheet()}>
         <PriceScaleSheet onClose={() => setScaleSheet(false)} />

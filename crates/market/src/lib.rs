@@ -26,9 +26,10 @@ use async_trait::async_trait;
 use candela_model::{Bar, Instrument};
 use futures_util::stream::BoxStream;
 
+pub use candela_model::{BarBuilder, resample, resample_session};
 pub use error::{Error, Result};
 pub use rate_limit::{RateLimit, RetryPolicy, TokenBucket};
-pub use resample::{BarBuilder, resample, resample_session, source_timeframe};
+pub use resample::source_timeframe;
 pub use types::{Capabilities, HistoryLimit, HistoryRequest, Realtime, StreamEvent, StreamRequest};
 
 /// Maximum results returned by catalog searches.

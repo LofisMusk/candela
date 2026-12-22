@@ -63,6 +63,21 @@ describe("LiveFeed", () => {
     expect(hooks.invalidate).toHaveBeenCalledTimes(4);
   });
 
+  it("drops live bars and reloads nothing while a window of the past is shown", () => {
+    const { feed, calls, hooks } = setup();
+    feed.loaded();
+    feed.detach();
+    feed.onEvent(bar(0, 2));
+    feed.onEvent({ type: "lagged" } as StreamEvent);
+    expect(calls).toEqual([]);
+    expect(hooks.reload).not.toHaveBeenCalled();
+    // The window reached the present: buffer, then apply.
+    feed.loading();
+    feed.onEvent(bar(H, 3));
+    feed.loaded();
+    expect(calls).toHaveLength(1);
+  });
+
   it("ignores other timeframes of the symbol", () => {
     const { feed, calls } = setup();
     feed.loaded();

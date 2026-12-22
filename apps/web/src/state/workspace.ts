@@ -11,6 +11,9 @@ export type WatchItem = string;
 export const isSection = (item: WatchItem) => item.startsWith("###");
 export const sectionTitle = (item: WatchItem) => item.slice(3);
 
+/** The volume columns on the price pane: shown, hidden (still listed) or removed. */
+export type VolumePref = "shown" | "hidden" | "removed";
+
 export type ThemePref = "system" | "dark" | "light";
 
 interface Saved {
@@ -18,6 +21,7 @@ interface Saved {
   timeframe: string;
   watchlist: WatchItem[];
   theme: ThemePref;
+  volume: VolumePref;
 }
 
 const DEFAULTS: Saved = {
@@ -37,6 +41,7 @@ const DEFAULTS: Saved = {
     "ALPACA:SPY",
   ],
   theme: "system",
+  volume: "shown",
 };
 
 function load(): Saved {
@@ -51,6 +56,7 @@ function load(): Saved {
         ? v.watchlist.filter((s): s is string => typeof s === "string")
         : DEFAULTS.watchlist,
       theme: v.theme === "dark" || v.theme === "light" ? v.theme : "system",
+      volume: v.volume === "hidden" || v.volume === "removed" ? v.volume : "shown",
     };
   } catch {
     return DEFAULTS;
@@ -63,6 +69,13 @@ export const [symbol, setSymbol] = createSignal(initial.symbol);
 export const [timeframe, setTimeframe] = createSignal(initial.timeframe);
 export const [watchlist, setWatchlist] = createSignal<WatchItem[]>(initial.watchlist);
 export const [themePref, setThemePref] = createSignal<ThemePref>(initial.theme);
+
+export const [volumePref, setVolumePref] = createSignal<VolumePref>(initial.volume);
+
+/** "Go to date": the chart centres the bar at `time` (UTC ms), loading it if needed. */
+const [dateRequest, setDateRequest] = createSignal<{ time: number }>();
+export { dateRequest };
+export const goToDate = (time: number) => setDateRequest({ time });
 
 /**
  * A range button the chart still has to apply ("1M", "All", …): set together with the
@@ -106,6 +119,7 @@ createRoot(() => {
       timeframe: timeframe(),
       watchlist: watchlist(),
       theme: themePref(),
+      volume: volumePref(),
     };
     try {
       localStorage.setItem(KEY, JSON.stringify(saved));
