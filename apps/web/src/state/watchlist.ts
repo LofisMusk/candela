@@ -1,0 +1,88 @@
+// The watchlist as a flat list of symbols and `###` section headers, and the edits
+// the menus make to it. Positions are indexes in that list, since two sections may
+// share a name. Pure, so it is easy to test; workspace.ts holds the live list.
+import { splitSymbol } from "../market/format";
+
+/** Watchlist entries: symbols, or section headers starting with `###`. */
+export type WatchItem = string;
+export const isSection = (item: WatchItem) => item.startsWith("###");
+export const sectionTitle = (item: WatchItem) => item.slice(3);
+
+type List = readonly WatchItem[];
+
+/** End (exclusive) of the section whose header is at `i`. */
+function sectionEnd(list: List, i: number): number {
+  const next = list.findIndex((item, j) => j > i && isSection(item));
+  return next < 0 ? list.length : next;
+}
+
+/** Whether `moveItem` would change anything. */
+export const canMoveItem = (list: List, i: number, by: -1 | 1) =>
+  i + by >= 0 && i + by < list.length;
+
+/** Swaps a symbol with its neighbour; passing a header moves it to the other section. */
+export function moveItem(list: List, i: number, by: -1 | 1): WatchItem[] {
+  const out = [...list];
+  if (canMoveItem(list, i, by)) [out[i], out[i + by]] = [out[i + by]!, out[i]!];
+  return out;
+}
+
+/** Index of the header a section would swap with; -1 when it cannot move that way. */
+function neighbourSection(list: List, i: number, by: -1 | 1): number {
+  if (by === 1) {
+    const end = sectionEnd(list, i);
+    return end < list.length ? end : -1;
+  }
+  // Symbols before the first header belong to no section and stay on top.
+  for (let j = i - 1; j >= 0; j--) if (isSection(list[j]!)) return j;
+  return -1;
+}
+
+export const canMoveSection = (list: List, i: number, by: -1 | 1) =>
+  neighbourSection(list, i, by) >= 0;
+
+/** Moves a section with its symbols past the section above or below it. */
+export function moveSection(list: List, i: number, by: -1 | 1): WatchItem[] {
+  const other = neighbourSection(list, i, by);
+  if (other < 0) return [...list];
+  const [first, second] = by === 1 ? [i, other] : [other, i];
+  const end = sectionEnd(list, second);
+  return [
+    ...list.slice(0, first),
+    ...list.slice(second, end),
+    ...list.slice(first, second),
+    ...list.slice(end),
+  ];
+}
+
+/** Puts a header above the entry at `i`; what follows, up to the next header, joins it. */
+export const addSection = (list: List, i: number, title: string): WatchItem[] => [
+  ...list.slice(0, i),
+  `###${title}`,
+  ...list.slice(i),
+];
+
+/** Renames the section at `i`; an empty name keeps the old one. */
+export function renameSection(list: List, i: number, title: string): WatchItem[] {
+  const name = title.trim();
+  return list.map((item, j) =>
+    j === i && name && isSection(item) ? `###${name}` : item,
+  );
+}
+
+/** Removes one entry. Without its header, a section's symbols join the section above. */
+export const removeAt = (list: List, i: number): WatchItem[] =>
+  list.filter((_, j) => j !== i);
+
+/** Tickers listed more than once ("AAPL" from two sources): their rows name the source. */
+export function sharedTickers(list: List): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const item of list) {
+    if (isSection(item)) continue;
+    const { ticker } = splitSymbol(item);
+    if (seen.has(ticker)) shared.add(ticker);
+    seen.add(ticker);
+  }
+  return shared;
+}

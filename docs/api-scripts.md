@@ -1,6 +1,6 @@
 # Pine scripts and libraries API (client contract)
 
-A user's Pine scripts live on the server and follow them across devices. A **library** script (`library("Title")`) can publish immutable **versions** that scripts import with `import <username>/<Title>/<version> [as alias]`. REST endpoints are under `/api/v1`, need `Authorization: Bearer <access token>` and are in the OpenAPI document (tags `scripts` and `libraries`). Errors are problem documents as in [api-auth.md](api-auth.md#errors).
+A user's Pine scripts live on the server and follow them across devices. A **library** script (`library("Title")`) can publish immutable **versions** that scripts import with `import <username>/<Title>/<version> [as alias]`. An indicator or strategy can be published to [the community](#community-scripts): everyone on the server. REST endpoints are under `/api/v1`, need `Authorization: Bearer <access token>` and are in the OpenAPI document (tags `scripts`, `libraries` and `community`). Errors are problem documents as in [api-auth.md](api-auth.md#errors).
 
 ## Scripts
 
@@ -37,7 +37,7 @@ Same rules as the drawings sync ([api-drawings.md](api-drawings.md#versions)):
 - Every write (deletes too) bumps `version`; the `ETag` is the quoted version.
 - `PUT` and `DELETE` need `If-Match: "<version>"` (`428 precondition_required` without). `"0"` creates the script. Writing a tombstone's version restores it.
 - A stale `If-Match` → `412 version_conflict` with the current version in `ETag`. Fetch, merge, retry.
-- `DELETE` leaves a **tombstone** (`deleted: true`, `source: ""`) so other devices learn about the delete. Its published library versions stay.
+- `DELETE` leaves a **tombstone** (`deleted: true`, `source: ""`) so other devices learn about the delete. Its published library versions and its [community publication](#community-scripts) stay.
 
 ### Real-time
 
@@ -93,3 +93,44 @@ Pine alerts ([api-alerts.md](api-alerts.md)) resolve their imports on the server
 ### Client use (web app)
 
 `apps/web/src/pine/libraries.ts`: before compiling, `ensureLibraries` reads the source's imports (`pineImports` from candela-wasm), resolves unknown paths with `POST /libraries/resolve`, caches the sources (memory and `candela.pine.libraries.v1`, per server) and hands all of them to the engine with `setPineLibraries`. The editor offers paths after `import` from `GET /libraries`, and a library script gets "Publish new version" and a "Published" switch.
+
+## Community scripts
+
+Users publish indicators and strategies to everyone on the same server. Published scripts are **always open source** (owner's decision): every signed-in user can list them, read the code, add one to a chart and copy it. There is no private or protected mode.
+
+| Request | Success |
+|---|---|
+| `PUT /scripts/{id}/publication` `{ title, description? }` + `If-Match` (the script version) | `200 CommunityScript`: published, or published again |
+| `GET /scripts/{id}/publication` | `200 CommunityScript`: the user's own publication, also after unpublishing (`published: false`, empty `source`); `404` when never published |
+| `DELETE /scripts/{id}/publication` | `200 CommunityScript` with `published: false` |
+| `GET /community/scripts?query&ids&limit&offset` | `200 { scripts: CommunityScriptSummary[], total }` |
+| `GET /community/scripts/{id}` | `200 CommunityScript` (with `source`); `404` when not published (any more) |
+
+```json
+{
+  "id": "0b0f7c4e-7c0a-4a53-8a55-6c0f3f1f0d11",
+  "title": "Range Filter",
+  "description": "Trend by a smoothed range.",
+  "author": "alice",
+  "kind": "indicator",
+  "version": 2,
+  "created_at": 1765152000000,
+  "updated_at": 1765173600123,
+  "mine": true,
+  "script_id": "6f1c2a7e-3b9d-4d55-9a49-0d1e6c1b2f10",
+  "published": true,
+  "source": "//@version=6\nindicator(\"Range Filter\")\n…"
+}
+```
+
+- The summary has no `source` and no `published`. `script_id` is sent to the author only. The author appears by username; no email or other account data is in any response.
+- **Publishing** copies the script's stored source (`If-Match` must be its current version: save first). The script must declare `indicator()` or `strategy()` (libraries use [library versions](#libraries)), and compile; every library it imports must be **published**, since other users could not load it otherwise. Failures → `422` on `source`, one field error per diagnostic (`line:column: message`). Editing or deleting the script afterwards changes nothing for others.
+- **Versions**: publishing changed source, or publishing after unpublishing, makes `version` grow by one; publishing the same source only changes the title and description. The server keeps the newest source only.
+- **Only the author** can publish and unpublish: both address the author's own script id. They also work through `DELETE` after the script itself was deleted.
+- **Unpublishing** removes the entry and its source from the server's community list. Charts and alerts that use the script have their own copy of the source and keep working.
+- **List**: last published first; `query` finds text in the title, description or author's username (case-insensitive, at most 100 characters, no wildcards), title matches first. `ids` (comma-separated, at most 100) returns only those, e.g. to look for newer versions. `limit` 1–100 (default 30), `offset` up to 100 000.
+- Limits: title 1–100 characters, description at most 2000 (plain text; show it as text, never as markup), source as for scripts (256 KiB), 100 published scripts per user (`422 limit_reached`).
+
+### Client use (web app)
+
+`apps/web/src/pine/community.ts`. An indicator added from the community is stored on the chart with its source and `community: { id, version, title, author }`, so nothing the author does later changes it. The app asks `GET /community/scripts?ids=…` for the ones on the chart (on sign-in, when the chart's list changes and when the app returns to the foreground, at most every 10 minutes) and offers "Update to version N" when a newer version exists; only the user's click replaces the source.

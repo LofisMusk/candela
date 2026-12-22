@@ -61,6 +61,20 @@ pub(crate) struct SubPane {
 struct HistoryState {
     in_flight: bool,
     exhausted: bool,
+    /// The loaded bars end before the present ([`Chart::set_newer_available`]).
+    newer: bool,
+    newer_in_flight: bool,
+    /// The user asked for the latest bar while `newer` is set.
+    latest_wanted: bool,
+}
+
+/// Where the view ends, to carry it over to another timeframe. See [`Chart::view_end`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewEnd {
+    /// Last instant of the bar at the right edge (UTC ms).
+    pub time: TimestampMs,
+    /// Whether the latest bar is on screen, so that the view follows new bars.
+    pub live: bool,
 }
 
 /// Crosshair state, snapped to the nearest bar horizontally.
@@ -116,6 +130,8 @@ pub struct Chart {
     pub(crate) time: TimeScale,
     pub(crate) price: PriceScale,
     pub(crate) volume_visible: bool,
+    /// Whether the volume overlay has a status line (`false` = removed from the chart).
+    pub(crate) volume_listed: bool,
     pub(crate) volume_max: f64,
     pub(crate) price_precision: Option<usize>,
     pub(crate) title: String,
@@ -176,6 +192,7 @@ impl Chart {
             time: TimeScale::new(pane_w),
             price: PriceScale::new(pane_h),
             volume_visible: true,
+            volume_listed: true,
             volume_max: 0.0,
             price_precision: None,
             title: String::new(),
@@ -254,6 +271,78 @@ impl Chart {
         n
     }
 
+    /// Tells the chart that its bars end before the present: the host loaded a window of
+    /// history (go to a date) instead of the latest bars. The chart then asks for newer bars
+    /// ([`Chart::take_newer_request`]) and ignores live updates, which would leave a gap.
+    /// Reset by [`Chart::set_bars`].
+    pub fn set_newer_available(&mut self, newer: bool) {
+        self.history.newer = newer;
+        self.history.newer_in_flight = false;
+        self.history.latest_wanted = false;
+    }
+
+    /// Whether the loaded bars end before the present.
+    pub fn newer_available(&self) -> bool {
+        self.history.newer
+    }
+
+    /// Asks whether newer bars should be loaded (see [`Chart::set_newer_available`]):
+    /// returns the time of the last bar when the view comes within
+    /// [`HISTORY_MARGIN_BARS`] of it, at most once per request. Pending until
+    /// [`Chart::append_bars`] or [`Chart::newer_request_failed`].
+    pub fn take_newer_request(&mut self) -> Option<TimestampMs> {
+        let h = &self.history;
+        if !h.newer || h.newer_in_flight || self.layout.pane.w <= 0.0 {
+            return None;
+        }
+        let last = self.bars.last()?.time;
+        let edge = self.time.x_to_index(self.layout.pane.w);
+        if edge < self.bars.len() as f64 - 1.0 - HISTORY_MARGIN_BARS {
+            return None;
+        }
+        self.history.newer_in_flight = true;
+        Some(last)
+    }
+
+    /// The request for newer bars failed; a new one may be made.
+    pub fn newer_request_failed(&mut self) {
+        self.history.newer_in_flight = false;
+    }
+
+    /// Adds bars after the last one, keeping the visible range where it is, and answers the
+    /// pending request. Bars up to the current last one are ignored. `reached_latest` ends
+    /// the window: live updates apply again. Returns the number of bars added.
+    pub fn append_bars(&mut self, mut bars: Vec<Bar>, reached_latest: bool) -> usize {
+        self.history.newer_in_flight = false;
+        if reached_latest {
+            self.history.newer = false;
+            self.history.latest_wanted = false;
+        }
+        if let Some(last) = self.bars.last() {
+            let last = last.time;
+            bars.retain(|b| b.time > last);
+        }
+        bars.sort_by_key(|b| b.time);
+        bars.reverse();
+        bars.dedup_by_key(|b| b.time);
+        bars.reverse();
+        let n = bars.len();
+        if n > 0 {
+            self.bars.append(&mut bars);
+            self.last_closed = false;
+            self.time.bars_appended_behind(n);
+            self.sync_indicators(BarsChange::All);
+        }
+        self.relayout();
+        n
+    }
+
+    /// Whether the user asked for the latest bar (`Alt+R`, "scroll to latest") while it is
+    /// not loaded: the host should load the latest bars. Take semantics.
+    pub fn take_latest_request(&mut self) -> bool {
+        std::mem::take(&mut self.history.latest_wanted)
+    }
+
     /// Asks whether older bars should be loaded: returns the time of the first bar when the
     /// user scrolled within [`HISTORY_MARGIN_BARS`] of it, at most once per request. The
     /// request stays pending (no further `Some`) until [`Chart::prepend_bars`] or
@@ -294,6 +383,9 @@ impl Chart {
     /// indicators then run the bar's closing (confirmed) update at once instead of when the
     /// next bar arrives. Updates of a bar after its close are ignored (`false`).
     pub fn update_bar(&mut self, bar: Bar, closed: bool) -> bool {
+        if self.history.newer {
+            return false;
+        }
         match self.bars.last_mut() {
             Some(last) if last.time == bar.time => {
                 if self.last_closed {
@@ -753,10 +845,21 @@ impl Chart {
         &self.title
     }
 
-    /// Shows or hides the volume overlay.
+    /// Shows or hides the volume overlay (its status line stays).
     pub fn set_volume_visible(&mut self, visible: bool) {
         self.volume_visible = visible;
         self.dirty = true;
+    }
+
+    /// Adds the volume overlay to the chart or removes it together with its status line.
+    pub fn set_volume_listed(&mut self, listed: bool) {
+        self.volume_listed = listed;
+        self.dirty = true;
+    }
+
+    /// Whether the volume overlay is on the chart, shown or hidden.
+    pub fn volume_listed(&self) -> bool {
+        self.volume_listed
     }
 
     /// Whether the volume overlay is shown.
@@ -833,17 +936,16 @@ impl Chart {
         self.crosshair.as_ref()
     }
 
-    /// Bar shown in the status line: the one under the crosshair, else the latest.
+    /// Bar shown in the status line (see [`Chart::status_index`]).
     pub fn status_bar(&self) -> Option<&Bar> {
-        self.crosshair
-            .as_ref()
-            .and_then(|c| usize::try_from(c.bar_index).ok())
-            .and_then(|i| self.bars.get(i))
-            .or(self.bars.last())
+        self.bars.get(self.status_index()?)
     }
 
-    /// The last price marker.
+    /// The last price marker. `None` in a window of history: its last bar is not the latest.
     pub fn last_price(&self) -> Option<LastPrice> {
+        if self.history.newer {
+            return None;
+        }
         let bar = self.bars.last()?;
         Some(LastPrice {
             price: bar.close,
@@ -997,8 +1099,45 @@ impl Chart {
         self.relayout();
     }
 
+    /// Last instant of the bar at the right edge, and whether the view follows the latest
+    /// bar. `None` without bars.
+    pub fn view_end(&self) -> Option<ViewEnd> {
+        let edge = self.time.x_to_index(self.layout.pane.w);
+        // The bar whose cell reaches the edge; its end is the next bar's open time.
+        let index = (edge - 0.5).round() as i64;
+        let end = index_to_time(&self.bars, index + 1)?;
+        Some(ViewEnd {
+            time: end - 1,
+            live: !self.history.newer && self.time.follows_latest(),
+        })
+    }
+
+    /// Index of the bar open at `time`: the last one at or before it (the first bar if
+    /// `time` is older than all of them).
+    fn bar_at_time(&self, time: TimestampMs) -> f64 {
+        self.bars
+            .partition_point(|b| b.time <= time)
+            .saturating_sub(1) as f64
+    }
+
+    /// Scrolls so that the bar open at `time` is the last one at the right edge, keeping the
+    /// bar spacing (the counterpart of [`Chart::view_end`]).
+    pub fn scroll_to_view_end(&mut self, time: TimestampMs) {
+        self.time.align_right(self.bar_at_time(time));
+        self.auto_scale_all();
+        self.relayout();
+    }
+
+    /// Scrolls the bar open at `time` into the middle (go to date), keeping the spacing.
+    pub fn center_on_time(&mut self, time: TimestampMs) {
+        self.time.center_on(self.bar_at_time(time));
+        self.auto_scale_all();
+        self.relayout();
+    }
+
     /// Default spacing, latest bar in view, auto-scale on in every pane (`Alt+R`).
     pub fn reset_view(&mut self) {
+        self.history.latest_wanted = self.history.newer;
         self.time.reset();
         self.auto_scale_all();
         self.relayout();
@@ -1039,6 +1178,7 @@ impl Chart {
 
     /// Scrolls the latest bar back into its default position.
     pub fn scroll_to_latest(&mut self) {
+        self.history.latest_wanted = self.history.newer;
         self.time.scroll_to_latest();
         self.relayout();
     }
@@ -1845,6 +1985,68 @@ pub(crate) mod tests {
         assert_eq!(ind.len(), 51);
         assert!((ind.data()[0].value(0, 50) - (sma[50] + 50.0)).abs() < 1e-9);
         assert!((ind.data()[0].value(0, 49) - (sma[49] + 50.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn history_window_pages_forward_and_ignores_live_bars() {
+        let all = sample_bars(1000);
+        let mut c = chart(0);
+        c.set_bars(all[..600].to_vec());
+        c.set_newer_available(true);
+        c.center_on_time(all[300].time);
+        assert_eq!(c.take_newer_request(), None, "far from the end");
+        let mid = c.layout().pane.w / 2.0;
+        assert_eq!(c.x_to_time(mid), Some(all[300].time));
+
+        c.scroll_to_view_end(all[580].time);
+        assert_eq!(c.take_newer_request(), Some(all[599].time));
+        assert_eq!(c.take_newer_request(), None, "one request at a time");
+        c.newer_request_failed();
+        assert_eq!(c.take_newer_request(), Some(all[599].time));
+
+        // A live bar would leave a gap.
+        assert!(!c.update_last_bar(all[999]));
+        // Distance from the right edge: the price axis may change its width.
+        let from_edge = |c: &Chart| c.layout().pane.w - c.time_to_x(all[550].time).unwrap();
+        let x = from_edge(&c);
+        assert_eq!(c.append_bars(all[590..800].to_vec(), false), 200);
+        assert!((from_edge(&c) - x).abs() < 1e-9);
+        assert!(c.newer_available());
+        // The status line describes what is on screen, and there is no last price.
+        assert_eq!(c.last_price(), None);
+        let at_edge = c.view_end().unwrap().time;
+        let edge = all.partition_point(|b| b.time <= at_edge) - 1;
+        assert!(c.status_index().unwrap().abs_diff(edge) <= 1);
+
+        // "Latest" cannot be reached with what is loaded.
+        c.scroll_to_latest();
+        assert!(c.take_latest_request());
+        assert!(!c.take_latest_request());
+
+        assert_eq!(c.append_bars(all[800..999].to_vec(), true), 199);
+        assert!(!c.newer_available());
+        assert!(c.update_last_bar(all[999]));
+        c.scroll_to_latest();
+        assert!(!c.take_latest_request());
+    }
+
+    #[test]
+    fn view_end_round_trips() {
+        let mut c = chart(500);
+        assert!(c.view_end().unwrap().live);
+        let t = c.bars()[300].time;
+        c.scroll_to_view_end(t);
+        let end = c.view_end().unwrap();
+        assert!(!end.live);
+        assert_eq!(end.time, c.bars()[301].time - 1);
+        let spacing = c.time_scale().bar_spacing();
+        c.scroll_to_view_end(end.time);
+        assert_eq!(c.view_end().unwrap(), end);
+        assert_eq!(c.time_scale().bar_spacing(), spacing);
+        // Before the first bar: the oldest bar.
+        c.center_on_time(0);
+        assert_eq!(c.time_scale().visible_range().unwrap().0, 0);
+        assert_eq!(chart(0).view_end(), None);
     }
 
     #[test]

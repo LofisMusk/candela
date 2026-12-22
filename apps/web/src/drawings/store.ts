@@ -66,8 +66,10 @@ const state = createRoot(() => {
   );
   const [selected, setSelected] = createSignal<DrawingJson>();
   const [count, setCount] = createSignal(0);
+  const [list, setList] = createSignal<DrawingJson[]>([]);
   const [textEdit, setTextEdit] = createSignal<string>();
   const [problem, setProblem] = createSignal<SyncProblem>();
+  const [confirmRemoveAll, setConfirmRemoveAll] = createSignal(false);
   return {
     tool,
     setTool,
@@ -77,10 +79,14 @@ const state = createRoot(() => {
     setSelected,
     count,
     setCount,
+    list,
+    setList,
     textEdit,
     setTextEdit,
     problem,
     setProblem,
+    confirmRemoveAll,
+    setConfirmRemoveAll,
   };
 });
 
@@ -91,6 +97,8 @@ export const drawingPrefs = state.prefs;
 export const selectedDrawing = state.selected;
 /** Number of drawings on the current symbol. */
 export const drawingCount = state.count;
+/** The drawings of the current symbol (copies), oldest first. */
+export const drawingList = state.list;
 /** Id of a text drawing whose text is being edited. */
 export const textEditId = state.textEdit;
 /** Why the shown symbol's drawings are not synced (only set on errors). */
@@ -129,6 +137,7 @@ function save() {
   if (!b?.symbol) return;
   const current = b.chart.drawings();
   state.setCount(current.length);
+  state.setList(structuredClone(current));
   const entries = entriesForSave(current, b.stored, b.skipped);
   b.stored = entries;
   if (sync) sync.edited(b.symbol, entries);
@@ -149,10 +158,12 @@ function show(b: Bound, list: StoredDrawing[], keep: boolean) {
   );
   if (res.skipped.length)
     console.warn("drawings: kept entries this version cannot show", res.skipped);
-  const ids = new Set(b.chart.drawings().map((d) => d.id));
+  const shown = b.chart.drawings();
+  const ids = new Set(shown.map((d) => d.id));
   if (selected && ids.has(selected)) b.chart.selectDrawing(selected);
   batch(() => {
     state.setCount(ids.size);
+    state.setList(structuredClone(shown));
     if (keep) refreshSelection();
     else state.setSelected(undefined);
     const text = state.textEdit();
@@ -342,6 +353,12 @@ export function toggleHideAll(): void {
   updatePrefs((p) => ({ ...p, hidden: !p.hidden }));
 }
 
+/** Whether "Remove all drawings?" is being asked (the drawing toolbar shows it). */
+export const confirmingRemoveAll = state.confirmRemoveAll;
+export const askRemoveAll = (ask: boolean): void => {
+  state.setConfirmRemoveAll(ask);
+};
+
 /** Removes every drawing of the current symbol. */
 export function removeAllDrawings(): void {
   const b = bound;
@@ -383,6 +400,23 @@ export function deleteSelected(): void {
     refreshSelection();
     b.invalidate();
   }
+}
+
+export function removeDrawing(id: string): void {
+  const b = bound;
+  if (b?.chart.removeDrawing(id)) {
+    save();
+    refreshSelection();
+    b.invalidate();
+  }
+}
+
+export function selectDrawing(id: string): void {
+  const b = bound;
+  if (!b) return;
+  b.chart.selectDrawing(id);
+  refreshSelection();
+  b.invalidate();
 }
 
 export function deselectDrawing(): void {

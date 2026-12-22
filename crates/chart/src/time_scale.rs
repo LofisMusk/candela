@@ -79,11 +79,36 @@ impl TimeScale {
     /// Registers one new bar appended at the end. If the latest bar was on screen the view
     /// follows the new bar; if the user had scrolled back, the view stays where it is.
     pub fn bar_appended(&mut self) {
-        let following = self.right_offset >= -0.5;
+        let following = self.follows_latest();
         self.bar_count += 1;
         if !following {
             self.right_offset -= 1.0;
         }
+        self.clamp();
+    }
+
+    /// Registers `count` newer bars appended while the view shows history: the visible
+    /// bars stay where they are.
+    pub fn bars_appended_behind(&mut self, count: usize) {
+        self.bar_count += count;
+        self.right_offset -= count as f64;
+        self.clamp();
+    }
+
+    /// Whether the latest bar is on screen, so that the view follows new bars.
+    pub fn follows_latest(&self) -> bool {
+        self.right_offset >= -0.5
+    }
+
+    /// Puts the right side of bar `index` at the right edge, keeping the spacing.
+    pub fn align_right(&mut self, index: f64) {
+        self.right_offset = index - self.last_index();
+        self.clamp();
+    }
+
+    /// Puts bar `index` in the middle of the pane, keeping the spacing.
+    pub fn center_on(&mut self, index: f64) {
+        self.right_offset = index - self.last_index() - 0.5 + self.width / 2.0 / self.bar_spacing;
         self.clamp();
     }
 
@@ -387,6 +412,26 @@ mod tests {
         let x = s.index_to_x(400.0);
         s.bar_appended();
         assert!((s.index_to_x(400.0) - x).abs() < 1e-9);
+    }
+
+    #[test]
+    fn newer_pages_keep_the_visible_bars() {
+        let mut s = scale(600.0, 1000);
+        s.align_right(999.0);
+        let x = s.index_to_x(950.0);
+        s.bars_appended_behind(400);
+        assert!((s.index_to_x(950.0) - x).abs() < 1e-9);
+        assert!(!s.follows_latest());
+    }
+
+    #[test]
+    fn align_and_center() {
+        let mut s = scale(600.0, 1000);
+        s.align_right(500.0);
+        assert!((s.index_to_x(500.0) - 597.0).abs() < 1e-9);
+        s.center_on(400.0);
+        assert!((s.index_to_x(400.0) - 300.0).abs() < 1e-9);
+        assert_eq!(s.bar_spacing(), DEFAULT_BAR_SPACING);
     }
 
     #[test]

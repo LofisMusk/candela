@@ -1,11 +1,15 @@
-// REST calls for /api/v1/scripts and /api/v1/libraries (docs/api-scripts.md).
+// REST calls for /api/v1/scripts, /api/v1/libraries and /api/v1/community
+// (docs/api-scripts.md).
 import { api } from "../api";
 import { ApiError } from "../api/errors";
 import type {
+  CommunityPage,
+  CommunityScript,
   Library,
   LibraryDetail,
   LibraryList,
   LibraryVersion,
+  PublicationInput,
   Script,
   ScriptList,
 } from "../api/types";
@@ -71,3 +75,42 @@ export const getLibrary = (owner: string, name: string) =>
 
 export const setLibraryPublished = (owner: string, name: string, published: boolean) =>
   api.request<Library>("patch", lib(owner, name), { published });
+
+const publication = (id: string) => `${one(id)}/publication`;
+
+/** Publishes the script's current server version to everyone on the server. */
+export const publishScript = (
+  id: string,
+  scriptVersion: number,
+  input: PublicationInput,
+) =>
+  api.request<CommunityScript>("put", publication(id), input, {
+    headers: tag(scriptVersion),
+  });
+
+/** What is published from the user's own script (`404`: never published). */
+export const getPublication = (id: string) =>
+  api.request<CommunityScript>("get", publication(id));
+
+export const unpublishScript = (id: string) =>
+  api.request<CommunityScript>("delete", publication(id));
+
+export function listCommunityScripts(q: {
+  query?: string;
+  ids?: string[];
+  limit?: number;
+  offset?: number;
+}): Promise<CommunityPage> {
+  const p = new URLSearchParams();
+  if (q.query) p.set("query", q.query);
+  if (q.ids) p.set("ids", q.ids.join());
+  if (q.limit) p.set("limit", String(q.limit));
+  if (q.offset) p.set("offset", String(q.offset));
+  return api.request<CommunityPage>("get", `/api/v1/community/scripts?${p.toString()}`);
+}
+
+export const getCommunityScript = (id: string) =>
+  api.request<CommunityScript>(
+    "get",
+    `/api/v1/community/scripts/${encodeURIComponent(id)}`,
+  );

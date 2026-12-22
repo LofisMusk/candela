@@ -22,6 +22,14 @@ describe("BarSeries", () => {
     expect(times(s)).toEqual([100, 200, 300, 400, 500]);
   });
 
+  it("appends newer pages without repeating the last bar", () => {
+    const s = new BarSeries();
+    s.set("X:A", "60", bars(100, 200));
+    expect(s.append(bars(100, 200, 300, 400))).toBe(2);
+    expect(times(s)).toEqual([100, 200, 300, 400]);
+    expect(s.append(bars(400))).toBe(0);
+  });
+
   it("drops a trailing partial bar and clears", () => {
     const s = new BarSeries();
     s.set("X:A", "1D", new Float64Array([1, 2, 3, 4, 5, 6, 7]));

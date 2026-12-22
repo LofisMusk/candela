@@ -19,7 +19,7 @@ pub(crate) fn to_js(v: &serde_json::Value) -> JsValue {
     js_sys::JSON::parse(&v.to_string()).unwrap_or(JsValue::NULL)
 }
 
-fn bars_from_flat(data: &[f64]) -> Result<Vec<Bar>, JsError> {
+pub(crate) fn bars_from_flat(data: &[f64]) -> Result<Vec<Bar>, JsError> {
     let (chunks, rest) = data.as_chunks::<BAR_STRIDE>();
     if !rest.is_empty() {
         return Err(JsError::new("bar data length must be a multiple of 6"));

@@ -14,9 +14,12 @@ import {
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { webLock } from "../api/client";
 import { serverKey } from "../api/server";
+import type { CommunityScript } from "../api/types";
 import { currentUser } from "../auth/session";
 import { loadPine } from "../chart/engine";
 import { marketStream } from "../market/stream";
+import { setVolumePref } from "../state/workspace";
+import { takeVersion } from "./communityModel";
 import { scriptsHttp } from "./scriptsApi";
 import {
   ScriptsSync,
@@ -237,6 +240,12 @@ export const chartIndicatorsSnapshot = (): ChartIndicator[] =>
 const setIndicators = (fn: (list: ChartIndicator[]) => ChartIndicator[]) =>
   setData("charts", ws, (list) => fn(list ?? []));
 
+/**
+ * Stands for the volume columns wherever an indicator uid is expected (status line
+ * buttons, menu, object list): they are drawn by the chart itself, not by a script.
+ */
+export const VOLUME_UID = "$volume";
+
 /** Adds an indicator to the chart; returns its uid. */
 export function addChartIndicator(
   ref: IndicatorRef,
@@ -248,10 +257,12 @@ export function addChartIndicator(
 }
 
 export function removeChartIndicator(uid: string): void {
+  if (uid === VOLUME_UID) return void setVolumePref("removed");
   setIndicators((list) => list.filter((i) => i.uid !== uid));
 }
 
 export function setChartIndicatorVisible(uid: string, visible: boolean): void {
+  if (uid === VOLUME_UID) return void setVolumePref(visible ? "shown" : "hidden");
   setIndicators((list) => list.map((i) => (i.uid === uid ? { ...i, visible } : i)));
 }
 
@@ -274,6 +285,10 @@ export function updateScriptOnChart(scriptId: string, source: string): number {
   );
   return n;
 }
+
+/** Moves the chart's older copies of a published script to the version given. */
+export const takeCommunityVersion = (script: CommunityScript): void =>
+  setIndicators((list) => takeVersion(list, script));
 
 export const scriptOnChart = (scriptId: string): boolean =>
   chartIndicators().some((i) => i.ref.kind === "script" && i.ref.scriptId === scriptId);
@@ -367,5 +382,5 @@ export function indicatorTitle(ind: ChartIndicator): string {
     const id = ind.ref.id;
     return builtinIndicators().find((x) => x.id === id)?.shortTitle ?? id;
   }
-  return scriptById(ind.ref.scriptId)?.name ?? "Script";
+  return scriptById(ind.ref.scriptId)?.name ?? (ind.ref.community?.title || "Script");
 }

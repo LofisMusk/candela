@@ -4,7 +4,9 @@ import {
   Suspense,
   createEffect,
   createSignal,
+  batch,
   lazy,
+  mergeProps,
   on,
   onCleanup,
   onMount,
@@ -15,16 +17,19 @@ import { useNavigate } from "@solidjs/router";
 import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { canInstall, promptInstall } from "../pwa";
-import ChartView from "../chart/ChartView";
+import ChartView, { type ChartTarget } from "../chart/ChartView";
+import GoToDate from "../chart/GoToDate";
+import ObjectList from "../chart/ObjectList";
 import DrawingToolbar from "../drawings/DrawingToolbar";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
-import { drawingKey, textEditId } from "../drawings/store";
+import { drawingKey, selectDrawing, textEditId } from "../drawings/store";
 import { journalEdit } from "../journal/actions";
 import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog, { STRATEGIES } from "../pine/IndicatorsDialog";
+import { VOLUME_UID, chartIndicators, removeChartIndicator } from "../pine/store";
 import { testerRequest } from "../strategy/store";
 import {
   TIMEFRAMES,
@@ -51,6 +56,7 @@ import {
   timeframe,
 } from "../state/workspace";
 import Icon, { type IconName } from "../ui/Icon";
+import { Confirm } from "../ui/Modal";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
 import { WatchlistTable } from "./Watchlist";
@@ -62,6 +68,7 @@ import PriceScaleMenu from "../chart/PriceScaleMenu";
 import { priceScale } from "../chart/priceScale";
 import { alertDialog, claimAlertsPanelRequest, openCreateAlert } from "../alerts/store";
 import { loadAccounts } from "../paper/store";
+import "../ui/tooltip.css";
 import "./DesktopShell.css";
 
 // CodeMirror and the Pine language mode load only when the editor is shown.
@@ -73,31 +80,42 @@ const StrategyTester = lazy(() => import("../strategy/StrategyTester"));
 
 const SOON = "Not available yet";
 
-function ToolButton(props: {
+interface ToolButtonProps {
   icon: IconName;
   label: string;
   text?: string;
   active?: boolean;
   disabled?: boolean;
+  /** On the icon rail: larger, with a styled tooltip on its left. */
+  rail?: boolean;
   onClick?: () => void;
-}) {
+}
+
+function ToolButton(props: ToolButtonProps) {
+  const hint = () =>
+    props.disabled ? `${props.label} (${SOON.toLowerCase()})` : props.label;
   return (
     <button
       type="button"
       class="ds-btn"
-      classList={{ active: props.active }}
+      classList={{ active: props.active, "tip left": props.rail }}
       disabled={props.disabled}
       aria-label={props.label}
-      title={props.disabled ? `${props.label} (${SOON.toLowerCase()})` : props.label}
+      title={props.rail ? undefined : hint()}
+      data-tip={props.rail ? hint() : undefined}
       onClick={() => props.onClick?.()}
     >
-      <Icon name={props.icon} />
+      <Icon name={props.icon} size={props.rail ? 24 : 18} />
       <Show when={props.text}>
         <span>{props.text}</span>
       </Show>
     </button>
   );
 }
+
+const RailButton = (props: ToolButtonProps) => (
+  <ToolButton {...mergeProps(props, { rail: true })} />
+);
 
 const Sep = () => <span class="ds-sep" aria-hidden="true" />;
 
@@ -172,12 +190,25 @@ export default function DesktopShell() {
     y: number;
   }>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
+  const [dateDialog, setDateDialog] = createSignal(false);
   /** Right panel: the watchlist, the order ticket or the alerts. */
-  const [rightPanel, setRightPanel] = createSignal<"watchlist" | "order" | "alerts">(
-    "watchlist",
-  );
-  const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number; price?: number }>();
-  const [scaleMenu, setScaleMenu] = createSignal<{ x: number; y: number }>();
+  const [rightPanel, setRightPanel] = createSignal<
+    "watchlist" | "order" | "alerts" | "objects"
+  >("watchlist");
+  const [chartTarget, setChartTarget] = createSignal<ChartTarget>();
+  const [confirmIndicators, setConfirmIndicators] = createSignal(false);
+  const openChartMenu = (target: ChartTarget) => {
+    setChartTarget(undefined);
+    setIndicatorMenu(undefined);
+    if (target.on === "indicator") return void setIndicatorMenu(target);
+    if (target.on === "drawing") selectDrawing(target.id);
+    setChartTarget(target);
+  };
+  const removeIndicators = () =>
+    batch(() => {
+      for (const { uid } of [...chartIndicators()]) removeChartIndicator(uid);
+      removeChartIndicator(VOLUME_UID);
+    });
   /** Alert to highlight in the panel (opened from a toast or a notification). */
   const [alertHighlight, setAlertHighlight] = createSignal<string>();
   createEffect(() => {
@@ -260,6 +291,7 @@ export default function DesktopShell() {
         search() ||
         indicators() ||
         settingsFor() ||
+        dateDialog() ||
         textEditId() ||
         journalEdit() ||
         alertDialog()
@@ -277,6 +309,20 @@ export default function DesktopShell() {
       ) {
         e.preventDefault();
         openCreateAlert();
+        return;
+      }
+      // Alt+G: go to date.
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        e.code === "KeyG" &&
+        !inField &&
+        !t?.isContentEditable
+      ) {
+        e.preventDefault();
+        setDateDialog(true);
         return;
       }
       // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
@@ -476,12 +522,8 @@ export default function DesktopShell() {
               setIndicatorMenu(undefined);
               setIndicatorMenu({ uid, x, y });
             }}
-            onContextMenu={(x, y, price, onPriceAxis) => {
-              setCtxMenu(undefined);
-              setScaleMenu(undefined);
-              if (onPriceAxis) setScaleMenu({ x, y });
-              else setCtxMenu({ x, y, price });
-            }}
+            onIndicatorSettings={setSettingsFor}
+            onContextMenu={openChartMenu}
           />
           <StyleBar />
           <Show when={intervalInput() !== null}>
@@ -509,6 +551,16 @@ export default function DesktopShell() {
               </button>
             )}
           </For>
+          <Sep />
+          <button
+            type="button"
+            class="ds-btn small"
+            aria-label="Go to date"
+            title="Go to date (Alt+G)"
+            onClick={() => setDateDialog(true)}
+          >
+            <Icon name="cal" size={16} />
+          </button>
           <span class="ds-spacer" />
           <span class="muted ds-clock">{clock()} (UTC)</span>
           <Sep />
@@ -560,6 +612,16 @@ export default function DesktopShell() {
           />
         </aside>
       </Show>
+      <Show when={rightPanel() === "objects"}>
+        <aside class="ds-panel" aria-label="Objects on the chart">
+          <div class="ds-panel-head">
+            <span>Objects on the chart</span>
+          </div>
+          <div class="ds-panel-body">
+            <ObjectList onSettings={setSettingsFor} />
+          </div>
+        </aside>
+      </Show>
       <Show
         when={rightPanel() === "order"}
         fallback={
@@ -575,7 +637,7 @@ export default function DesktopShell() {
                 />
               </div>
               <div class="ds-panel-body">
-                <WatchlistTable />
+                <WatchlistTable onTrade={openTicket} />
               </div>
               <Details />
             </aside>
@@ -608,21 +670,21 @@ export default function DesktopShell() {
       </Show>
 
       <nav class="ds-rail" aria-label="Right panel">
-        <ToolButton
+        <RailButton
           icon="list"
           label="Watchlist"
           active={rightPanel() === "watchlist"}
           onClick={() => setRightPanel("watchlist")}
         />
-        <ToolButton
-          icon="wallet"
+        <RailButton
+          icon="ticket"
           label="Order ticket (Shift+B / Shift+S)"
           active={rightPanel() === "order"}
           onClick={() =>
             rightPanel() === "order" ? setRightPanel("watchlist") : openTicket("buy")
           }
         />
-        <ToolButton
+        <RailButton
           icon="bell"
           label="Alerts"
           active={rightPanel() === "alerts"}
@@ -630,8 +692,15 @@ export default function DesktopShell() {
             setRightPanel(rightPanel() === "alerts" ? "watchlist" : "alerts")
           }
         />
-        <ToolButton icon="layers" label="Object tree" disabled />
-        <ToolButton
+        <RailButton
+          icon="layers"
+          label="Objects on the chart"
+          active={rightPanel() === "objects"}
+          onClick={() =>
+            setRightPanel(rightPanel() === "objects" ? "watchlist" : "objects")
+          }
+        />
+        <RailButton
           icon="book"
           label="Journal"
           active={bottomOpen() && bottomTab() === "Journal"}
@@ -643,10 +712,10 @@ export default function DesktopShell() {
             }
           }}
         />
-        <ToolButton icon="cal" label="Calendar" disabled />
+        <RailButton icon="cal" label="Calendar" disabled />
         <span class="ds-spacer" />
-        <ToolButton icon="inbox" label="Notifications" disabled />
-        <ToolButton icon="help" label="Help" disabled />
+        <RailButton icon="message" label="Notifications" disabled />
+        <RailButton icon="help" label="Help" disabled />
       </nav>
 
       <section class="ds-bottom" aria-label="Bottom panel">
@@ -745,6 +814,9 @@ export default function DesktopShell() {
           }}
         />
       </Show>
+      <Show when={dateDialog()}>
+        <GoToDate onClose={() => setDateDialog(false)} />
+      </Show>
       <Show when={indicatorMenu()}>
         {(m) => (
           <IndicatorMenu
@@ -764,20 +836,35 @@ export default function DesktopShell() {
         )}
       </Show>
 
-      <Show when={scaleMenu()}>
-        {(m) => (
-          <PriceScaleMenu x={m().x} y={m().y} onClose={() => setScaleMenu(undefined)} />
-        )}
+      <Show when={chartTarget()} keyed>
+        {(t) =>
+          t.on === "pane" || t.on === "drawing" ? (
+            <ChartContextMenu
+              target={t}
+              onTrade={openTicket}
+              onGoToDate={() => setDateDialog(true)}
+              onIndicators={() => setIndicators(true)}
+              onObjects={() => setRightPanel("objects")}
+              onRemoveIndicators={() => setConfirmIndicators(true)}
+              onClose={() => setChartTarget(undefined)}
+            />
+          ) : (
+            <PriceScaleMenu x={t.x} y={t.y} onClose={() => setChartTarget(undefined)} />
+          )
+        }
       </Show>
-      <Show when={ctxMenu()}>
-        {(m) => (
-          <ChartContextMenu
-            x={m().x}
-            y={m().y}
-            price={m().price}
-            onClose={() => setCtxMenu(undefined)}
-          />
-        )}
+      <Show when={confirmIndicators()}>
+        <Confirm
+          title="Remove indicators"
+          message={<p>Remove all indicators, volume included, from the chart?</p>}
+          confirm="Remove"
+          danger
+          onConfirm={() => {
+            removeIndicators();
+            setConfirmIndicators(false);
+          }}
+          onClose={() => setConfirmIndicators(false)}
+        />
       </Show>
       <Show when={textEditId()}>{(id) => <TextEditor id={id()} />}</Show>
       <Show when={journalEdit()} keyed>

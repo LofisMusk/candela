@@ -72,12 +72,20 @@ export interface CandelaChart extends DrawingApi, PriceScaleApi {
   /** Take semantics, oldest first; poll once per frame. */
   takeTradingLineEvents(): TradingLineEvent[];
   setTickSize(tick?: number | null): void;
-  /**
-   * Price at a y position (CSS px) in the price pane. Not exported by
-   * candela-wasm yet (the chart crate has `y_to_price`); callers fall back to
-   * the last price while it is missing.
-   */
-  priceAt?(y: number): number | undefined;
+  // View and status lines (crates/AGENTS.md, "TypeScript contract: view and status lines").
+  /** Price at a y position (CSS px) in the price pane. */
+  priceAt(y: number): number;
+  setNewerAvailable(newer: boolean): void;
+  wantsHistoryAfter(): number | undefined;
+  appendBars(data: Float64Array, reachedLatest: boolean): number;
+  newerRequestFailed(): void;
+  /** Take semantics: the user asked for the latest bar while a window is shown. */
+  takeLatestRequest(): boolean;
+  viewEnd(): ViewEnd | undefined;
+  scrollToViewEnd(time: number): void;
+  centerOnTime(time: number): void;
+  setVolume(listed: boolean, visible: boolean): void;
+  statusRows(): StatusRow[];
   /** `TradeMarkerJson[]`; throws for invalid entries. */
   setTradeMarkers(json: string): void;
   clearTradeMarkers(): void;
@@ -153,6 +161,19 @@ export interface CandelaChart extends DrawingApi, PriceScaleApi {
   ): void;
 }
 
+/** Where the view ends: last instant of the bar at the right edge. */
+export interface ViewEnd {
+  time: number;
+  /** The latest bar is on screen and the view follows new bars. */
+  live: boolean;
+}
+
+/** A status line at the top left of a pane, with its area in CSS px. */
+export type StatusRow = {
+  rect: { x: number; y: number; w: number; h: number };
+  visible: boolean;
+} & ({ kind: "volume" } | { kind: "indicator"; id: number });
+
 /** shiftKey, ctrlKey, altKey, metaKey. */
 type Modifiers = [shift?: boolean, ctrl?: boolean, alt?: boolean, meta?: boolean];
 const mods = (e: MouseEvent): Modifiers => [e.shiftKey, e.ctrlKey, e.altKey, e.metaKey];
@@ -182,6 +203,7 @@ interface WasmModule {
   ) => PineRequestsResult;
   tradeMarkersFromFills: (json: string) => TradeMarkerJson[];
   formatAlertMessage: (template: string, placeholdersJson: string) => string;
+  previewTimeframe: PineEngine["previewTimeframe"];
 }
 
 /** Pine functions that need no chart (editor diagnostics, the built-in library). */
@@ -220,6 +242,17 @@ export interface PineEngine {
   tradeMarkersFromFills(fillsJson: string): TradeMarkerJson[];
   /** Expands `{{...}}` placeholders of an alert message (docs/pine.md#message-placeholders). */
   formatAlertMessage(template: string, placeholdersJson: string): string;
+  /**
+   * Bars of `target` built from bars of a smaller timeframe, for a market with this
+   * IANA timezone and session; undefined when they cannot be built from them.
+   */
+  previewTimeframe(
+    flat: Float64Array,
+    base: string,
+    target: string,
+    timezone: string,
+    session: string,
+  ): Float64Array | undefined;
 }
 
 const packages = import.meta.glob<WasmModule>("../wasm-pkg/candela_wasm.js");
@@ -262,6 +295,8 @@ export async function loadPine(): Promise<PineEngine> {
       mod.pineRequests(source, inputs, ctx, lastBarTime),
     tradeMarkersFromFills: (json) => mod.tradeMarkersFromFills(json),
     formatAlertMessage: (template, json) => mod.formatAlertMessage(template, json),
+    previewTimeframe: (flat, base, target, tz, session) =>
+      mod.previewTimeframe(flat, base, target, tz, session),
   };
 }
 
@@ -270,6 +305,8 @@ export interface MountOptions {
   afterRender?: (chart: CandelaChart) => void;
   /** A click or tap that did not move (status line hits). CSS px. */
   onTap?: (x: number, y: number, e: PointerEvent) => void;
+  /** The mouse moved over the canvas without a button pressed. CSS px. */
+  onHover?: (x: number, y: number) => void;
   /** Right click with a mouse (chart context menu). CSS px. */
   onContextMenu?: (x: number, y: number, e: MouseEvent) => void;
 }
@@ -376,7 +413,10 @@ export async function mountChart(
         ...mods(e),
       );
     }
-    if (e.pointerType === "mouse") setCursor(e.offsetX, e.offsetY);
+    if (e.pointerType === "mouse") {
+      setCursor(e.offsetX, e.offsetY);
+      if (e.buttons === 0) options.onHover?.(e.offsetX, e.offsetY);
+    }
   });
   on("pointerup", (e) => {
     chart.pointerUp(

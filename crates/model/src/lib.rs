@@ -12,10 +12,12 @@ use serde::{Deserialize, Serialize};
 
 mod align;
 mod instrument;
+mod resample;
 mod session;
 
 pub use align::BarAligner;
 pub use instrument::{Instrument, InstrumentKind, Quote, Tick};
+pub use resample::{BarBuilder, preview_timeframe, resample, resample_session};
 pub use session::{Session, SessionWindow, Timezone};
 
 /// Milliseconds since the Unix epoch, UTC.

@@ -1,9 +1,13 @@
-import { Show, onCleanup, onMount } from "solid-js";
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../ui/Icon";
 import { hasAlertCalls } from "../alerts/model";
+import { volumePref } from "../state/workspace";
+import { errorText } from "../api/errors";
 import { openInEditor } from "./actions";
+import { availableUpdate, updateFromCommunity } from "./community";
 import {
+  VOLUME_UID,
   chartIndicators,
   indicatorTitle,
   indicatorViews,
@@ -35,6 +39,27 @@ export default function IndicatorMenu(props: IndicatorMenuProps) {
   const ind = () => chartIndicators().find((i) => i.uid === props.uid);
   const view = () => indicatorViews()[props.uid];
   const error = () => view()?.state?.error?.message ?? view()?.diagnostics?.[0]?.message;
+  /** The published script this indicator was added from. */
+  const community = () => {
+    const r = ind()?.ref;
+    return r?.kind === "script" ? r.community : undefined;
+  };
+  const [updating, setUpdating] = createSignal(false);
+  const [updateError, setUpdateError] = createSignal<string>();
+  const update = async () => {
+    const c = community();
+    if (!c) return;
+    setUpdating(true);
+    setUpdateError(undefined);
+    try {
+      await updateFromCommunity(c.id);
+      props.onClose();
+    } catch (e) {
+      setUpdateError(errorText(e));
+    } finally {
+      setUpdating(false);
+    }
+  };
   const script = () => {
     const r = ind()?.ref;
     return r?.kind === "script" ? scriptById(r.scriptId) : undefined;
@@ -95,17 +120,67 @@ export default function IndicatorMenu(props: IndicatorMenuProps) {
     props.onEditor?.();
   };
 
+  const volumeItems = () => (
+    <>
+      <div class="pm-head">
+        <b>Volume</b>
+      </div>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={act(() =>
+          setChartIndicatorVisible(VOLUME_UID, volumePref() !== "shown"),
+        )}
+      >
+        <Icon name={volumePref() === "shown" ? "eye-off" : "eye"} />
+        {volumePref() === "shown" ? "Hide" : "Show"}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        class="pm-danger"
+        onClick={act(() => removeChartIndicator(VOLUME_UID))}
+      >
+        <Icon name="trash" />
+        Remove
+      </button>
+    </>
+  );
+
   const items = () => (
-    <Show when={ind()}>
+    <Show when={ind()} fallback={props.uid === VOLUME_UID ? volumeItems() : undefined}>
       {(i) => (
         <>
           <div class="pm-head">
             <b>{indicatorTitle(i())}</b>
             <span class="muted">{view()?.state?.inputsSummary}</span>
+            <Show when={community()}>
+              {(c) => (
+                <span class="muted">
+                  by {c().author} · version {c().version}
+                </span>
+              )}
+            </Show>
             <Show when={error()}>
               <span class="pm-error">{error()}</span>
             </Show>
+            <Show when={updateError()}>
+              <span class="pm-error">{updateError()}</span>
+            </Show>
           </div>
+          <Show when={availableUpdate(i().ref)}>
+            {(v) => (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={updating()}
+                onClick={() => void update()}
+              >
+                <Icon name="refresh" />
+                {updating() ? "Updating…" : `Update to version ${v()}`}
+              </button>
+            )}
+          </Show>
           <button
             type="button"
             role="menuitem"

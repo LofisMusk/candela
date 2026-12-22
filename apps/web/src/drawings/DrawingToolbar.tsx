@@ -5,6 +5,8 @@ import Icon, { type IconName } from "../ui/Icon";
 import { Confirm } from "../ui/Modal";
 import {
   activeTool,
+  askRemoveAll,
+  confirmingRemoveAll,
   drawingCount,
   drawingPrefs,
   pickTool,
@@ -17,6 +19,7 @@ import {
 } from "./store";
 import { TOOL_GROUPS, shortcutLabel, type ToolGroup } from "./tools";
 import type { MagnetMode } from "./types";
+import "../ui/tooltip.css";
 import "./drawings.css";
 
 const isApple =
@@ -33,15 +36,15 @@ function Btn(props: {
   return (
     <button
       type="button"
-      class="ds-btn"
+      class="ds-btn tip"
       classList={{ active: props.active }}
       aria-label={props.label}
       aria-pressed={props.pressed}
-      title={props.disabled ? `${props.label} (not available yet)` : props.label}
+      data-tip={props.disabled ? `${props.label} (not available yet)` : props.label}
       disabled={props.disabled}
       onClick={() => props.onClick?.()}
     >
-      <Icon name={props.icon} />
+      <Icon name={props.icon} size={24} />
     </button>
   );
 }
@@ -53,7 +56,6 @@ const MAGNETS: { mode: MagnetMode; label: string }[] = [
 
 export default function DrawingToolbar() {
   const [flyout, setFlyout] = createSignal<string>();
-  const [confirmRemove, setConfirmRemove] = createSignal(false);
   let nav!: HTMLElement;
 
   onMount(() => {
@@ -99,11 +101,11 @@ export default function DrawingToolbar() {
             <div class="dt-group">
               <button
                 type="button"
-                class="ds-btn"
+                class="ds-btn tip"
                 classList={{ active: on() }}
                 aria-pressed={on()}
                 aria-label={info().label}
-                title={tip(info().label, info().shortcut)}
+                data-tip={tip(info().label, info().shortcut)}
                 onClick={() => {
                   setFlyout(undefined);
                   pickTool(on() ? null : info().tool);
@@ -114,7 +116,7 @@ export default function DrawingToolbar() {
                   setFlyout(flyout() === g.id ? undefined : g.id);
                 }}
               >
-                <Icon name={info().icon} />
+                <Icon name={info().icon} size={24} />
               </button>
               <Show when={g.tools.length > 1}>
                 <button
@@ -229,19 +231,25 @@ export default function DrawingToolbar() {
         icon="trash"
         label="Remove all drawings"
         disabled={drawingCount() === 0}
-        onClick={() => setConfirmRemove(true)}
+        onClick={() => askRemoveAll(true)}
       />
-      <Show when={confirmRemove()}>
+      <Show when={confirmingRemoveAll()}>
         <Confirm
           title="Remove drawings"
-          message={<p>Remove all {drawingCount()} drawings on this symbol?</p>}
+          message={
+            <p>
+              {drawingCount() === 1
+                ? "Remove the one drawing on this symbol?"
+                : `Remove all ${drawingCount()} drawings on this symbol?`}
+            </p>
+          }
           confirm="Remove"
           danger
           onConfirm={() => {
             removeAllDrawings();
-            setConfirmRemove(false);
+            askRemoveAll(false);
           }}
-          onClose={() => setConfirmRemove(false)}
+          onClose={() => askRemoveAll(false)}
         />
       </Show>
     </nav>

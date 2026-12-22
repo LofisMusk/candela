@@ -55,6 +55,33 @@
   padding: 0;
 }
 
+/* Low windows: the buttons get closer instead of running under the bottom panel. */
+.ds-left,
+.ds-rail {
+  min-height: 0;
+}
+
+.ds-left > .ds-btn,
+.ds-left > .dt-group,
+.ds-rail > .ds-btn {
+  flex: 0 1 38px;
+  min-height: 26px;
+}
+
+.ds-left > .dt-group > .ds-btn {
+  height: 100%;
+}
+
+/* Too low for the tools next to an open bottom panel: they get the full height. */
+@media (max-height: 800px) {
+  .ds {
+    grid-template-areas:
+      "top top top top"
+      "left center panel rail"
+      "left bottom panel rail";
+  }
+}
+
 .ds-spacer {
   flex: 1;
 }

@@ -1,4 +1,14 @@
-import { For, Show, onCleanup } from "solid-js";
+import {
+  For,
+  Show,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+  untrack,
+} from "solid-js";
+import { openCreateAlert } from "../alerts/store";
+import type { PaperSide } from "../api/types";
 import { change, quotes, watchQuote } from "../market/quotes";
 import {
   formatChange,
@@ -7,71 +17,191 @@ import {
   splitSymbol,
   symbolExchange,
   symbolSource,
+  symbolVenue,
 } from "../market/format";
 import {
+  addSection,
   isSection,
-  removeFromWatchlist,
+  moveItem,
+  moveSection,
+  removeAt,
+  renameSection,
   sectionTitle,
+  sharedTickers,
+} from "../state/watchlist";
+import {
+  removeFromWatchlist,
   setSymbol,
+  setWatchlist,
   symbol,
   watchlist,
 } from "../state/workspace";
+import ContextMenu from "../ui/ContextMenu";
 import Icon from "../ui/Icon";
+import { copyText } from "../ui/clipboard";
+import { watchMenu } from "./menus";
 import "./watchlist.css";
 
 const tone = (v: number | undefined) =>
   v === undefined ? "" : v > 0 ? "up" : v < 0 ? "down" : "";
 
-/** Desktop watchlist table: Symbol | Last | Chg | Chg%. */
-export function WatchlistTable() {
+/** Desktop watchlist table: Symbol | Last | Chg | Chg%. Right click edits the list. */
+export function WatchlistTable(props: { onTrade: (side: PaperSide) => void }) {
+  const [menu, setMenu] = createSignal<{ x: number; y: number; index: number }>();
+  /** Index of the section whose name is being edited. */
+  const [renaming, setRenaming] = createSignal<number>();
+  const shared = createMemo(() => sharedTickers(watchlist()));
+
+  const openMenu = (e: MouseEvent, index: number) => {
+    if (renaming() === index) return; // the text field has the browser's own menu
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, index });
+  };
+
+  const entries = (i: number) => {
+    const list = watchlist();
+    const item = list[i]!;
+    const move = isSection(item) ? moveSection : moveItem;
+    return watchMenu(list, i, {
+      open: () => setSymbol(item),
+      // The alert dialog and the order ticket work on the chart's symbol.
+      addAlert: () => {
+        setSymbol(item);
+        openCreateAlert();
+      },
+      trade: (side) => {
+        setSymbol(item);
+        props.onTrade(side);
+      },
+      copySymbol: () => void copyText(item),
+      move: (by) => setWatchlist(move(list, i, by)),
+      addSection: () => {
+        setWatchlist(addSection(list, i, "New section"));
+        setRenaming(i);
+      },
+      rename: () => setRenaming(i),
+      remove: () => setWatchlist(removeAt(list, i)),
+    });
+  };
+
   return (
-    <table class="wl-table">
-      <thead>
-        <tr>
-          <th>Symbol</th>
-          <th>Last</th>
-          <th>Chg</th>
-          <th>Chg%</th>
-        </tr>
-      </thead>
-      <tbody>
-        <For each={watchlist()}>
-          {(item) =>
-            isSection(item) ? (
-              <tr class="wl-section">
-                <td colSpan={4}>{sectionTitle(item)}</td>
-              </tr>
-            ) : (
-              <TableRow symbol={item} />
-            )
-          }
-        </For>
-      </tbody>
-    </table>
+    <>
+      <table class="wl-table">
+        <thead>
+          <tr>
+            <th>Symbol</th>
+            <th>Last</th>
+            <th>Chg</th>
+            <th>Chg%</th>
+          </tr>
+        </thead>
+        <tbody>
+          <For each={watchlist()}>
+            {(item, i) =>
+              isSection(item) ? (
+                <tr
+                  class="wl-section"
+                  tabIndex={0}
+                  onContextMenu={(e) => openMenu(e, i())}
+                >
+                  <td colSpan={4}>
+                    <Show when={renaming() === i()} fallback={sectionTitle(item)}>
+                      <SectionName
+                        name={sectionTitle(item)}
+                        onDone={(name) => {
+                          setRenaming(undefined);
+                          if (name !== undefined)
+                            setWatchlist(renameSection(watchlist(), i(), name));
+                        }}
+                      />
+                    </Show>
+                  </td>
+                </tr>
+              ) : (
+                <TableRow
+                  symbol={item}
+                  showSource={shared().has(splitSymbol(item).ticker)}
+                  onContextMenu={(e) => openMenu(e, i())}
+                />
+              )
+            }
+          </For>
+        </tbody>
+      </table>
+      <Show when={menu()} keyed>
+        {(m) => (
+          <ContextMenu
+            x={m.x}
+            y={m.y}
+            label="Watchlist"
+            title={untrack(watchlist)[m.index]?.replace(/^###/, "")}
+            entries={untrack(() => entries(m.index))}
+            onClose={() => setMenu(undefined)}
+          />
+        )}
+      </Show>
+    </>
   );
 }
 
-function TableRow(props: { symbol: string }) {
+/** The name field of a section header: Enter or leaving it saves, Escape does not. */
+function SectionName(props: { name: string; onDone: (name?: string) => void }) {
+  let input!: HTMLInputElement;
+  let done = false;
+  const finish = (name?: string) => {
+    if (done) return; // removing the field blurs it
+    done = true;
+    props.onDone(name);
+  };
+  onMount(() => {
+    input.focus();
+    input.select();
+  });
+  return (
+    <input
+      ref={input}
+      class="wl-section-input"
+      aria-label="Section name"
+      maxLength={60}
+      value={props.name}
+      onBlur={() => finish(input.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(input.value);
+        else if (e.key === "Escape") finish();
+      }}
+    />
+  );
+}
+
+function TableRow(props: {
+  symbol: string;
+  /** Another row has the same ticker: name the data source. */
+  showSource: boolean;
+  onContextMenu: (e: MouseEvent) => void;
+}) {
   onCleanup(watchQuote(props.symbol));
   const q = () => quotes[props.symbol];
   const ch = () => change(q());
-  const { ticker } = splitSymbol(props.symbol);
+  const { ticker, provider } = splitSymbol(props.symbol);
   return (
     <tr
       class="wl-row"
       classList={{ selected: symbol() === props.symbol }}
+      tabIndex={0}
       onClick={() => setSymbol(props.symbol)}
-      title={q()?.name ?? props.symbol}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target === e.currentTarget) setSymbol(props.symbol);
+      }}
+      onContextMenu={(e) => props.onContextMenu(e)}
+      title={[q()?.name ?? ticker, ...symbolVenue(props.symbol, q()?.exchange)].join(
+        " · ",
+      )}
     >
       <td>
         <span class="wl-badge">{ticker.slice(0, 1)}</span>
         {ticker}
-        <Show when={symbolSource(props.symbol)}>
-          {(source) => (
-            <span class="wl-tag" title={`${source()} data only`}>
-              {source()}
-            </span>
-          )}
+        <Show when={props.showSource}>
+          <span class="wl-tag">{symbolSource(props.symbol) ?? provider}</span>
         </Show>
         <Show when={q()?.delayedMinutes}>
           <span class="wl-delayed" title={`${q()?.delayedMinutes} min delayed`}>

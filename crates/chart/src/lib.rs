@@ -39,7 +39,7 @@ pub use candela_model::Bar;
 pub use candela_pine::{DataRequest, Lit, SymInfo};
 pub use chart::{
     Chart, Crosshair, HISTORY_MARGIN_BARS, LastPrice, PRICE_TICK_SPACING, PriceScaleState,
-    TIME_TICK_SPACING, ValueFormat, format_compact,
+    TIME_TICK_SPACING, ValueFormat, ViewEnd, format_compact,
 };
 pub use drawings::{
     Drawing, DrawingChanges, DrawingFormatError, DrawingKind, DrawingPoint, DrawingStyle,
@@ -49,7 +49,7 @@ pub use indicator::{Indicator, IndicatorError, IndicatorId, OutputSpec, PlotStyl
 pub use input::{Cursor, PointerButton, PointerEvent, PointerKind};
 pub use keymap::{Action, Key, Modifiers};
 pub use layout::{HitArea, Layout, PaneLayout, Rect};
-pub use legend::{AxisValueLabel, LegendEntry, LegendValue};
+pub use legend::{AxisValueLabel, LegendEntry, LegendValue, VolumeLegend};
 pub use price_scale::{PriceScale, PriceScaleMode};
 pub use render::{ChartSurface, RenderError, Renderer};
 pub use scene::{Layer, RectPrim, Scene, TextAlign, TextPrim, Vertex};

@@ -1,0 +1,53 @@
+/* Quick tooltips for icon-only toolbars: `class="tip"` and the text in `data-tip`
+   (`left`: opens to the left). The button still needs its own accessible name. */
+.tip {
+  position: relative;
+}
+
+@media (hover: hover) {
+  .tip::after {
+    content: attr(data-tip);
+    position: absolute;
+    z-index: 45;
+    top: 50%;
+    left: calc(100% + 8px);
+    translate: 0 -50%;
+    padding: 4px 8px;
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-control);
+    background: var(--c-bg-panel);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+    color: var(--c-text-primary);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 18px;
+    white-space: nowrap;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  .tip.left::after {
+    right: calc(100% + 8px);
+    left: auto;
+  }
+
+  .tip:hover::after,
+  .tip:focus-visible::after {
+    visibility: visible;
+    transition: visibility 0s 0.12s;
+  }
+}
+
+/* An open flyout covers the same spot. */
+.dt-group:has([aria-expanded="true"]) .tip::after {
+  display: none;
+}
+
+/* Dim the icon, not the tooltip. */
+.ds-btn.tip:disabled {
+  opacity: 1;
+}
+
+.ds-btn.tip:disabled .icon {
+  opacity: 0.4;
+}

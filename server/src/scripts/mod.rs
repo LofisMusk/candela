@@ -1,5 +1,6 @@
-//! Pine scripts synced across a user's devices (`/api/v1/scripts`) and Pine
-//! libraries (`/api/v1/libraries`, [`libraries`]).
+//! Pine scripts synced across a user's devices (`/api/v1/scripts`), Pine
+//! libraries (`/api/v1/libraries`, [`libraries`]) and the scripts published to
+//! everyone on this server (`/api/v1/community/scripts`, [`community`]).
 //!
 //! Scripts work like drawings: every write bumps the script's `version`,
 //! writes must name the version they are based on in `If-Match`, and the
@@ -13,6 +14,7 @@
 //! `scripts_subscribe` get a `scripts_changed` message ([`Notifier`]).
 //! Client contract: `docs/api-scripts.md`.
 
+pub mod community;
 pub mod libraries;
 
 use std::{
@@ -66,6 +68,17 @@ pub fn router() -> Router<AppState> {
         .route(
             "/scripts/{id}/library-versions",
             post(libraries::publish_version),
+        )
+        .route(
+            "/scripts/{id}/publication",
+            get(community::get_publication)
+                .put(community::publish_script)
+                .delete(community::unpublish_script),
+        )
+        .route("/community/scripts", get(community::list_community_scripts))
+        .route(
+            "/community/scripts/{id}",
+            get(community::get_community_script),
         )
         .route("/libraries", get(libraries::list_libraries))
         .route("/libraries/resolve", post(libraries::resolve))
@@ -244,18 +257,24 @@ pub(crate) fn parse_id(raw: &str) -> ApiResult<String> {
     }
 }
 
-/// Checks a `PUT` body; returns the trimmed name.
-pub fn validate(input: &ScriptInput) -> ApiResult<String> {
-    let name = input.name.trim();
+/// A script name or title: 1–100 characters without control characters, trimmed.
+fn valid_name(field: &'static str, raw: &str) -> ApiResult<String> {
+    let name = raw.trim();
     if name.is_empty()
         || name.chars().count() > MAX_NAME_CHARS
         || name.chars().any(char::is_control)
     {
         return Err(invalid(
-            "name",
+            field,
             format!("1–{MAX_NAME_CHARS} characters, no control characters"),
         ));
     }
+    Ok(name.to_owned())
+}
+
+/// Checks a `PUT` body; returns the trimmed name.
+pub fn validate(input: &ScriptInput) -> ApiResult<String> {
+    let name = valid_name("name", &input.name)?;
     if input.source.len() > MAX_SOURCE_BYTES {
         return Err(ApiError::TooLarge(format!(
             "a script source takes at most {} KiB",
@@ -265,7 +284,7 @@ pub fn validate(input: &ScriptInput) -> ApiResult<String> {
     if input.source.contains('\0') {
         return Err(invalid("source", "must not contain NUL characters"));
     }
-    Ok(name.to_owned())
+    Ok(name)
 }
 
 // ---- Storage ----

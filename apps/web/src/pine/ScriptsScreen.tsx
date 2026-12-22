@@ -8,7 +8,10 @@ import {
   pickScriptFile,
   readScriptFile,
 } from "./actions";
+import PublishDialog from "./PublishDialog";
+import { usePublication } from "./community";
 import { ImportError, fetchScript } from "./importUrl";
+import { ensureLibraries } from "./libraries";
 import {
   addChartIndicator,
   deleteScript,
@@ -55,6 +58,23 @@ export default function ScriptsScreen(props: {
   const current = () => {
     const m = mode();
     return m.kind === "view" ? scriptById(m.id) : undefined;
+  };
+
+  const [publishing, setPublishing] = createSignal<string>();
+  /** Libraries are published as versions, from the desktop editor. */
+  const publishable = () => {
+    const s = current();
+    return !!s && pineEngine()?.compilePine(s.source).kind !== "library";
+  };
+  const publication = usePublication(() => (publishable() ? current()?.id : undefined));
+
+  const openPublish = async (id: string) => {
+    const source = scriptById(id)?.source ?? "";
+    const engine = pineEngine();
+    if (engine) await ensureLibraries(engine, [source]);
+    const err = compileError(source);
+    if (err) setMessage({ text: `Line ${err.line}: ${err.message}`, error: true });
+    else setPublishing(id);
   };
 
   const store = (s: { name: string; source: string }) => {
@@ -122,7 +142,10 @@ export default function ScriptsScreen(props: {
 
   const remove = (id: string) => {
     const s = scriptById(id);
-    if (!s || !window.confirm(`Delete “${s.name}”?`)) return;
+    const stays = publication()?.published
+      ? " It stays published; unpublish it first to withdraw it."
+      : "";
+    if (!s || !window.confirm(`Delete “${s.name}”?${stays}`)) return;
     deleteScript(id);
     setMode({ kind: "list" });
   };
@@ -214,6 +237,25 @@ export default function ScriptsScreen(props: {
             <Match when={current()}>
               {(s) => (
                 <>
+                  <Show when={publishable()}>
+                    <div class="sc-publish">
+                      <span class="muted">
+                        {publication()?.published
+                          ? `In Community, version ${publication()!.version}`
+                          : publication() === null || publication()
+                            ? "Not published"
+                            : ""}
+                      </span>
+                      <button
+                        type="button"
+                        class="pd-btn"
+                        disabled={!pineEngine()}
+                        onClick={() => void openPublish(s().id)}
+                      >
+                        {publication()?.published ? "Update or unpublish…" : "Publish…"}
+                      </button>
+                    </div>
+                  </Show>
                   <pre class="sc-code">{s().source}</pre>
                   <div class="sc-foot">
                     <button type="button" class="pd-btn" onClick={() => remove(s().id)}>
@@ -299,6 +341,18 @@ export default function ScriptsScreen(props: {
           </Switch>
         </div>
       </div>
+      <Show when={publishing()} keyed>
+        {(id) => (
+          <PublishDialog
+            scriptId={id}
+            full
+            onClose={(text) => {
+              setPublishing(undefined);
+              if (text) setMessage({ text });
+            }}
+          />
+        )}
+      </Show>
     </Portal>
   );
 }

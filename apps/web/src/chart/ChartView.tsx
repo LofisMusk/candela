@@ -14,6 +14,7 @@ import { quotes, watchQuote } from "../market/quotes";
 import { marketStream } from "../market/stream";
 import type { IndicatorRef } from "../pine/storage";
 import {
+  VOLUME_UID,
   chartIndicators,
   chartIndicatorsSnapshot,
   setIndicatorViews,
@@ -21,11 +22,13 @@ import {
 } from "../pine/store";
 import { findRange } from "../market/ranges";
 import {
+  dateRequest,
   pendingRange,
   setPendingRange,
   symbol,
   theme,
   timeframe,
+  volumePref,
 } from "../state/workspace";
 import {
   bindDrawings,
@@ -39,35 +42,51 @@ import {
   mountChart,
   type MountedChart,
   type PineEngine,
+  type StatusRow,
 } from "./engine";
 import { ensureLibraries, librariesRevision } from "../pine/libraries";
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
 import { RequestFeed } from "./requests";
 import { scriptContext } from "./scriptContext";
+import LegendButtons from "./LegendButtons";
 import { LiveFeed } from "./liveFeed";
 import { chartSeries, seriesChanged } from "./series";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { priceScale } from "./priceScale";
 import { strategyMarkers } from "../strategy/store";
+import { HISTORY_BARS, NewerPager, SeriesCache, covers, planLoad } from "./window";
 import "./chart.css";
 
-const HISTORY_BARS = 2000;
+/** Fewer preview bars than this look worse than the old chart for a moment longer. */
+const MIN_PREVIEW_BARS = 60;
+const NOTICE_MS = 6000;
+
+/** Where to put the view once bars are on the chart. */
+type Goal =
+  | { at: "latest" }
+  /** The bar open at `time` in the middle (go to date). */
+  | { at: "center"; time: number }
+  /** The bar open at `time` at the right edge (timeframe change). */
+  | { at: "end"; time: number };
+
+/** What a right click hit, with its client coordinates. */
+export type ChartTarget = { x: number; y: number } & (
+  | { on: "priceAxis" }
+  /** An indicator's or the volume's (`VOLUME_UID`) status line. */
+  | { on: "indicator"; uid: string }
+  | { on: "drawing"; id: string }
+  /** Anywhere else; the price only over the price pane. */
+  | { on: "pane"; price?: number }
+);
 
 export interface ChartViewProps {
   /** A click or tap on an indicator's status line (client coordinates). */
   onIndicatorTap?: (uid: string, clientX: number, clientY: number) => void;
-  /**
-   * Right click on the chart (desktop): client coordinates, the price at the
-   * pointer when the engine can tell (else undefined), and whether it was on a
-   * price axis (the scale menu) rather than a pane.
-   */
-  onContextMenu?: (
-    clientX: number,
-    clientY: number,
-    price: number | undefined,
-    onPriceAxis: boolean,
-  ) => void;
+  /** The settings button of an indicator's status line (mouse). */
+  onIndicatorSettings?: (uid: string) => void;
+  /** Right click on the chart (desktop). */
+  onContextMenu?: (target: ChartTarget) => void;
 }
 
 /**
@@ -118,6 +137,81 @@ export default function ChartView(props: ChartViewProps) {
     },
   });
 
+  // Newer pages of a window of the past (go to date); see window.ts.
+  let feed: LiveFeed | undefined;
+  /** Loads the active series again and puts the view at the goal. */
+  let reload: ((goal: Goal) => void) | undefined;
+  /** The chart shows bars that end before the present. */
+  let windowed = false;
+  const newerPager = new NewerPager({
+    fetchRange: (from, to, signal) =>
+      getBars({ ...series, from, to, signal }).then((r) => flattenBars(r.bars)),
+    onReaching: () => feed?.loading(),
+    onPage: (flat, reached) => {
+      chartSeries.append(flat);
+      if (reached) {
+        windowed = false;
+        feed?.loaded();
+      } else feed?.detach();
+      seriesChanged();
+      refreshViews();
+      mounted()?.invalidate();
+    },
+  });
+  const cache = new SeriesCache();
+
+  const [notice, setNotice] = createSignal<string>();
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const showNotice = (text: string) => {
+    setNotice(text);
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => setNotice(undefined), NOTICE_MS);
+  };
+  onCleanup(() => clearTimeout(noticeTimer));
+
+  // Status line under the mouse, for its buttons.
+  const [hovered, setHovered] = createSignal<{ row: StatusRow; uid: string }>();
+  const hover = (x: number, y: number) => {
+    const row = mounted()
+      ?.chart.statusRows()
+      .find(
+        ({ rect: r }) =>
+          y >= r.y && y < r.y + r.h && x < r.x + r.w + (hovered() ? 90 : 0),
+      );
+    const uid = row && (row.kind === "volume" ? VOLUME_UID : sync()?.uidOf(row.id));
+    if (!row || !uid) setHovered(undefined);
+    else if (hovered()?.uid !== uid) setHovered({ row, uid });
+  };
+
+  /** The indicator (or `VOLUME_UID`) whose status line is at (x, y) in CSS px. */
+  const statusLineAt = (x: number, y: number): string | undefined => {
+    const chart = mounted()?.chart;
+    const onVolume = chart
+      ?.statusRows()
+      .some(
+        ({ kind, rect: r }) =>
+          kind === "volume" && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h,
+      );
+    if (onVolume) return VOLUME_UID;
+    const id = chart?.indicatorAt(x, y);
+    return id === undefined ? undefined : sync()?.uidOf(id);
+  };
+
+  /** What is at (x, y) in CSS px, for the context menu. */
+  const targetAt = (x: number, y: number, e: MouseEvent): ChartTarget => {
+    const at = { x: e.clientX, y: e.clientY };
+    const chart = mounted()?.chart;
+    if (!chart) return { ...at, on: "pane" };
+    if (priceScale.onPriceAxis(x, y)) return { ...at, on: "priceAxis" };
+    const uid = statusLineAt(x, y);
+    if (uid) return { ...at, on: "indicator", uid };
+    const id = chart.drawingAt(x, y);
+    if (id) return { ...at, on: "drawing", id };
+    const hit = chart.hitAt(x, y);
+    const price = hit.area === "pane" && hit.pane === 0 ? chart.priceAt(y) : Number.NaN;
+    return { ...at, on: "pane", price: Number.isFinite(price) ? price : undefined };
+  };
+
   const pollTradingLines = useTradingLines(mounted);
 
   onMount(() => {
@@ -128,27 +222,20 @@ export default function ChartView(props: ChartViewProps) {
       mountChart(canvas, {
         afterRender: () => {
           pager.poll();
+          newerPager.poll();
+          if (mounted()?.chart.takeLatestRequest()) reload?.({ at: "latest" });
           requestFeed.poll();
           pollDrawings();
           pollTradingLines();
           priceScale.poll();
         },
+        onHover: hover,
         onTap: (x, y, e) => {
-          const m = mounted();
-          const id = m?.chart.indicatorAt(x, y);
-          const uid = id === undefined ? undefined : sync()?.uidOf(id);
+          const uid = statusLineAt(x, y);
           if (uid) props.onIndicatorTap?.(uid, e.clientX, e.clientY);
         },
         onContextMenu: props.onContextMenu
-          ? (x, y, e) => {
-              const p = mounted()?.chart.priceAt?.(y);
-              props.onContextMenu?.(
-                e.clientX,
-                e.clientY,
-                p !== undefined && Number.isFinite(p) ? p : undefined,
-                priceScale.onPriceAxis(x, y),
-              );
-            }
+          ? (x, y, e) => props.onContextMenu?.(targetAt(x, y, e))
           : undefined,
       }),
       loadPine(),
@@ -177,6 +264,7 @@ export default function ChartView(props: ChartViewProps) {
       unbindDrawings?.();
       unbindScale?.();
       pager.dispose();
+      newerPager.stop();
       requestFeed.dispose();
       sync()?.clear();
       setIndicatorViews({});
@@ -205,6 +293,14 @@ export default function ChartView(props: ChartViewProps) {
     } catch (err) {
       console.error("setTradeMarkers failed", err);
     }
+    m.invalidate();
+  });
+
+  // The volume columns: shown, hidden or removed.
+  createEffect(() => {
+    const m = mounted();
+    if (!m) return;
+    m.chart.setVolume(volumePref() !== "removed", volumePref() === "shown");
     m.invalidate();
   });
 
@@ -291,28 +387,138 @@ export default function ChartView(props: ChartViewProps) {
   createEffect(
     on(pendingRange, () => {
       const m = mounted();
-      if (m) applyRange(m);
+      if (!m || !pendingRange()) return;
+      // Ranges end now: a window of the past has to go first.
+      if (windowed && findRange(pendingRange()!)?.timeframe === series.timeframe)
+        reload?.({ at: "latest" });
+      else applyRange(m);
     }),
   );
+
+  // Go to date: scroll if the bars are there, else load a window around it.
+  createEffect(
+    on(
+      dateRequest,
+      (req) => {
+        const m = mounted();
+        if (!m || !req) return;
+        const flat = chartSeries.bars();
+        const last = flat[flat.length - 6];
+        const loaded =
+          shown?.symbol === symbol() &&
+          shown.timeframe === timeframe() &&
+          chartSeries.symbol === shown.symbol &&
+          chartSeries.timeframe === shown.timeframe;
+        if (
+          loaded &&
+          covers(flat, req.time) &&
+          (!windowed || (last !== undefined && last > req.time))
+        ) {
+          m.chart.centerOnTime(req.time);
+          m.invalidate();
+        } else reload?.({ at: "center", time: req.time });
+      },
+      { defer: true },
+    ),
+  );
+
+  /** What the chart shows right now (a preview or the loaded series). */
+  let shown: { symbol: string; timeframe: string } | undefined;
+  /**
+   * The time a timeframe change carried over, and where the view landed. While the user
+   * has not scrolled since, the next change starts from the original time, so switching
+   * back and forth does not drift to the end of ever larger bars.
+   */
+  let carried: { time: number; landed: number } | undefined;
+
+  /** The goal that keeps the view where it is. */
+  const keepView = (m: MountedChart): Goal => {
+    const end = m.chart.viewEnd();
+    if (!end || end.live) return { at: "latest" };
+    return { at: "end", time: carried?.landed === end.time ? carried.time : end.time };
+  };
+
+  const applyGoal = (m: MountedChart, goal: Goal) => {
+    carried = undefined;
+    if (goal.at === "center") m.chart.centerOnTime(goal.time);
+    else if (goal.at === "end") {
+      m.chart.scrollToViewEnd(goal.time);
+      const landed = m.chart.viewEnd()?.time;
+      if (landed !== undefined) carried = { time: goal.time, landed };
+    }
+  };
 
   // History + live bars; restarts when the symbol, timeframe or chart changes.
   createEffect(
     on([mounted, symbol, timeframe], ([m, sym, tf]) => {
       if (!m) return;
-      const abort = new AbortController();
+      let abort = new AbortController();
       // Requested series belong to the chart's series: start over.
       requestFeed.reset(m.chart);
       m.chart.clearRequestData();
-      const load = () => {
-        feed.loading();
-        pager.cancel();
+
+      // Shows something of the new timeframe at once: the series as it was last seen, or
+      // its bars built from the smaller timeframe on screen. The server's bars replace it.
+      const showInterim = (goal: Goal) => {
+        const target = goal.at === "latest" ? undefined : goal.time;
+        let flat = cache.get(sym, tf);
+        if (!flat && chartSeries.symbol === sym && !(windowed && !target)) {
+          const { timezone, session } = quotes[sym] ?? {};
+          if (timezone && session)
+            flat = pine()?.previewTimeframe(
+              chartSeries.bars(),
+              chartSeries.timeframe,
+              tf,
+              timezone,
+              session,
+            );
+        }
+        if (!flat || flat.length / 6 < MIN_PREVIEW_BARS || !covers(flat, target)) return;
+        m.chart.setBars(flat);
+        shown = { symbol: sym, timeframe: tf };
+        applyGoal(m, goal);
+        refreshViews();
+        m.invalidate();
+      };
+
+      const load = (wanted?: Goal) => {
+        abort.abort();
+        abort = new AbortController();
+        const { signal } = abort;
+        live.loading();
+        // Paging belongs to the series that is being replaced.
+        pager.dispose();
+        newerPager.stop();
         setLoading(true);
         setDataError(undefined);
-        getBars({ symbol: sym, timeframe: tf, limit: HISTORY_BARS, signal: abort.signal })
+        const sameSymbol = shown?.symbol === sym;
+        const goal: Goal =
+          wanted ?? (sameSymbol && !pendingRange() ? keepView(m) : { at: "latest" });
+        if (sameSymbol && shown?.timeframe !== tf && !pendingRange()) showInterim(goal);
+        const plan = planLoad(
+          goal.at === "latest" ? undefined : goal.time,
+          tf,
+          Date.now(),
+        );
+        const giveUp = (why: string) => {
+          showNotice(why);
+          load({ at: "latest" });
+        };
+        getBars({ symbol: sym, timeframe: tf, to: plan.to, limit: HISTORY_BARS, signal })
           .then((res) => {
-            series = { symbol: sym, timeframe: tf };
             const flat = flattenBars(res.bars);
+            if (plan.window && flat.length === 0)
+              return giveUp(`No ${timeframeLabel(tf)} bars that far back.`);
+            // The user may have scrolled the preview meanwhile.
+            const moved =
+              !wanted && shown?.symbol === sym && !pendingRange() ? keepView(m) : goal;
+            const view = plan.window && moved.at === "latest" ? goal : moved;
+            const first = shown?.symbol !== sym;
+            series = { symbol: sym, timeframe: tf };
+            windowed = plan.window;
             m.chart.setBars(flat);
+            m.chart.setNewerAvailable(windowed);
+            shown = series;
             chartSeries.set(sym, tf, flat);
             // Older pages go to the chart and to the series copy (strategy tester).
             pager.reset({
@@ -325,8 +531,13 @@ export default function ChartView(props: ChartViewProps) {
                 return n;
               },
             });
-            if (!applyRange(m)) m.chart.resetView();
-            feed.loaded();
+            if (applyRange(m)) carried = undefined;
+            else if (first && view.at === "latest") m.chart.resetView();
+            else applyGoal(m, view);
+            if (windowed) {
+              newerPager.start(m.chart, tf);
+              live.detach();
+            } else live.loaded();
             seriesChanged();
             requestFeed.extendHistory();
             requestFeed.poll();
@@ -334,37 +545,66 @@ export default function ChartView(props: ChartViewProps) {
             m.invalidate();
           })
           .catch((err: unknown) => {
-            if (abort.signal.aborted) return;
+            if (signal.aborted) return;
+            const message = isApiError(err) ? err.message : "Could not load bars.";
+            if (plan.window) return giveUp(message);
             m.chart.setBars(new Float64Array());
+            shown = undefined;
+            windowed = false;
             chartSeries.set(sym, tf, new Float64Array());
             seriesChanged();
             m.invalidate();
-            setDataError(isApiError(err) ? err.message : "Could not load bars.");
+            setDataError(message);
           })
           .finally(() => {
-            if (!abort.signal.aborted) setLoading(false);
+            if (!signal.aborted) setLoading(false);
           });
       };
 
       // Ticks, closes and gaps: see liveFeed.ts.
-      const feed = new LiveFeed(m.chart, chartSeries, tf, {
-        reload: load,
+      const live = new LiveFeed(m.chart, chartSeries, tf, {
+        reload: () => load(),
         barOpened: seriesChanged,
         invalidate: () => m.invalidate(),
       });
-      const unsubscribe = marketStream.subscribe(sym, tf, (e) => feed.onEvent(e));
+      feed = live;
+      reload = load;
+      const unsubscribe = marketStream.subscribe(sym, tf, (e) => live.onEvent(e));
       load();
       onCleanup(() => {
         abort.abort();
         pager.cancel();
+        newerPager.stop();
         unsubscribe();
+        reload = undefined;
+        if (!windowed && chartSeries.length)
+          cache.set(chartSeries.symbol, chartSeries.timeframe, chartSeries.bars());
       });
     }),
   );
 
   return (
     <div class="chart-view">
-      <canvas ref={canvas} class="chart-canvas" aria-label="Price chart" />
+      <canvas
+        ref={canvas}
+        class="chart-canvas"
+        aria-label="Price chart"
+        onPointerLeave={(e) => {
+          const to = e.relatedTarget;
+          if (!(to instanceof Element && to.closest(".lg-buttons")))
+            setHovered(undefined);
+        }}
+      />
+      <Show when={hovered()}>
+        {(h) => (
+          <LegendButtons
+            row={h().row}
+            uid={h().uid}
+            onSettings={props.onIndicatorSettings}
+            onClose={() => setHovered(undefined)}
+          />
+        )}
+      </Show>
       <Show when={failure()}>
         <div class="chart-overlay">{failure()}</div>
       </Show>
@@ -385,6 +625,11 @@ export default function ChartView(props: ChartViewProps) {
             Drawings not synced: {p().message}
           </div>
         )}
+      </Show>
+      <Show when={notice()}>
+        <div class="chart-older chart-notice" role="status">
+          {notice()}
+        </div>
       </Show>
       <Show when={olderLoading()}>
         <div class="chart-older" role="status">

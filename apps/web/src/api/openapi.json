@@ -1624,6 +1624,121 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/community/scripts": {
+      "get": {
+        "tags": ["community"],
+        "summary": "List and search the scripts published on this server.",
+        "operationId": "list_community_scripts",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "Text to find in the title, description or author's username\n(case-insensitive, at most 100 characters).",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "Only these scripts: comma-separated ids, at most 100 (e.g. to look for\nnewer versions of the ones on a chart). Unpublished ones are left out.",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, default 30, max 100.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Scripts to skip, default 0.",
+            "required": false,
+            "schema": { "type": "integer", "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published scripts without their sources, the user's own included",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CommunityPage" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad `query`, `ids`, `limit` or `offset`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/community/scripts/{id}": {
+      "get": {
+        "tags": ["community"],
+        "summary": "Get a published script with its source.",
+        "operationId": "get_community_script",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Published script id",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The script as last published",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CommunityScript" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such script, or not published any more",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/drawings": {
       "get": {
         "tags": ["drawings"],
@@ -4526,6 +4641,194 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/scripts/{id}/publication": {
+      "get": {
+        "tags": ["community"],
+        "summary": "The user's publication of a script.",
+        "operationId": "get_publication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Script id (the script may be deleted since)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is published; after unpublishing, `published` is `false` and `source` empty",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CommunityScript" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: never published",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["community"],
+        "summary": "Publish a script to everyone on this server, or publish it again.",
+        "operationId": "publish_script",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "An indicator or strategy script of the user",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The script version to publish, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PublicationInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Published: the source is readable by every user of this server. `version` grows by one when the source changed or the script was not published; otherwise only the title and description change",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CommunityScript" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: no such script, or it was deleted",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the script changed since that version; `ETag` = the current version",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (`field` `title` or `description`; `source`: not an indicator or strategy, imports a library that is not published, or does not compile — one error per diagnostic with `line:column`) or `limit_reached` (100 published scripts)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["community"],
+        "summary": "Unpublish a script.",
+        "operationId": "unpublish_script",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Script id (the script may be deleted since)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No longer listed or readable by others. Charts and alerts that use it keep their own copy of the source. Repeating the request changes nothing",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CommunityScript" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: never published",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/symbols": {
       "get": {
         "tags": ["market"],
@@ -4969,6 +5272,137 @@
             "minimum": 0
           },
           "status": { "$ref": "#/components/schemas/DeliveryStatus" }
+        }
+      },
+      "CommunityPage": {
+        "type": "object",
+        "description": "A page of published scripts.",
+        "required": ["scripts", "total"],
+        "properties": {
+          "scripts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CommunityScriptSummary" },
+            "description": "Last published first; with `query`, title matches before the others."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Scripts matching the filters (all pages)."
+          }
+        }
+      },
+      "CommunityScript": {
+        "type": "object",
+        "description": "A published indicator or strategy with its source.",
+        "required": [
+          "id",
+          "title",
+          "description",
+          "author",
+          "kind",
+          "version",
+          "created_at",
+          "updated_at",
+          "mine",
+          "published",
+          "source"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "The author's username.",
+            "example": "alice"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "First published, UTC ms."
+          },
+          "description": {
+            "type": "string",
+            "description": "Plain text, possibly empty; may contain line breaks."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "kind": {
+            "$ref": "#/components/schemas/ScriptKind",
+            "description": "`indicator` or `strategy`."
+          },
+          "mine": { "type": "boolean", "description": "The user is the author." },
+          "published": {
+            "type": "boolean",
+            "description": "`false` only for the author, after unpublishing."
+          },
+          "script_id": {
+            "type": ["string", "null"],
+            "description": "The author's script it was published from; only sent to the author."
+          },
+          "source": {
+            "type": "string",
+            "description": "The published source; empty when not published."
+          },
+          "title": { "type": "string", "example": "Range Filter" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last published, UTC ms."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Grows by one whenever the author publishes changed source."
+          }
+        }
+      },
+      "CommunityScriptSummary": {
+        "type": "object",
+        "description": "A published indicator or strategy, without its source.",
+        "required": [
+          "id",
+          "title",
+          "description",
+          "author",
+          "kind",
+          "version",
+          "created_at",
+          "updated_at",
+          "mine"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "The author's username.",
+            "example": "alice"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "First published, UTC ms."
+          },
+          "description": {
+            "type": "string",
+            "description": "Plain text, possibly empty; may contain line breaks."
+          },
+          "id": { "type": "string", "format": "uuid" },
+          "kind": {
+            "$ref": "#/components/schemas/ScriptKind",
+            "description": "`indicator` or `strategy`."
+          },
+          "mine": { "type": "boolean", "description": "The user is the author." },
+          "script_id": {
+            "type": ["string", "null"],
+            "description": "The author's script it was published from; only sent to the author."
+          },
+          "title": { "type": "string", "example": "Range Filter" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last published, UTC ms."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Grows by one whenever the author publishes changed source."
+          }
         }
       },
       "CreateAlert": {
@@ -6544,6 +6978,22 @@
           }
         }
       },
+      "PublicationInput": {
+        "type": "object",
+        "description": "How a script is presented to others.",
+        "required": ["title"],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Plain text, at most 2000 characters."
+          },
+          "title": {
+            "type": "string",
+            "description": "1–100 characters.",
+            "example": "Range Filter"
+          }
+        }
+      },
       "PushChannelSettings": {
         "type": "object",
         "description": "Web Push or UnifiedPush channel settings.",
@@ -7235,6 +7685,10 @@
     {
       "name": "scripts",
       "description": "Pine scripts of the user, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-scripts.md)"
+    },
+    {
+      "name": "community",
+      "description": "Indicators and strategies published to every user of this server, always with their source (docs/api-scripts.md)"
     },
     {
       "name": "libraries",

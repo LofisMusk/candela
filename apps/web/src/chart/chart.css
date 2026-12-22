@@ -83,52 +83,6 @@
   color: var(--c-down);
 }
 
-/* Price scale menu (right click on the price axis). */
-.ps-menu {
-  position: fixed;
-  z-index: 50;
-  min-width: 240px;
-  padding: 4px 0;
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-popover);
-  background: var(--c-bg-panel);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
-}
-
-.ps-menu button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  height: 30px;
-  padding: 0 var(--space-3);
-  border: 0;
-  background: none;
-  color: var(--c-text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ps-menu button:hover,
-.ps-menu button:focus-visible {
-  outline: none;
-  background: var(--c-bg-hover);
-}
-
-.ps-menu kbd {
-  margin-left: auto;
-  color: var(--c-text-secondary);
-  font: inherit;
-  font-size: 11px;
-}
-
-.ps-menu hr {
-  margin: 4px 0;
-  border: 0;
-  border-top: 1px solid var(--c-border);
-}
-
 /* A check mark drawn with borders (no glyph font needed). */
 .ps-check {
   position: relative;
@@ -249,4 +203,102 @@
 
 .ps-corner .on {
   color: var(--c-accent);
+}
+
+/* Above the other notes (trading line, drawings sync). */
+.chart-notice {
+  bottom: 102px;
+}
+
+/* Buttons of the status line under the mouse. */
+.lg-buttons {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  background: var(--c-bg-chart);
+}
+
+.lg-buttons button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-secondary);
+  cursor: pointer;
+}
+
+.lg-buttons button:hover,
+.lg-buttons button:focus-visible {
+  background: var(--c-bg-hover);
+  color: var(--c-text-primary);
+}
+
+/* Go to date. */
+.gd-fields {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  gap: var(--space-2);
+}
+
+.gd-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+}
+
+.fm .gd-fields input {
+  color: var(--c-text-primary);
+}
+
+/* Objects on the chart (right panel). */
+.ob-head {
+  padding: 10px 12px 4px;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+}
+
+.ob-row {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 6px 0 12px;
+}
+
+.ob-row:hover,
+.ob-row:focus-within,
+.ob-row.selected {
+  background: var(--c-bg-hover);
+}
+
+.ob-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ob-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-row.off .ob-name {
+  color: var(--c-text-secondary);
 }
