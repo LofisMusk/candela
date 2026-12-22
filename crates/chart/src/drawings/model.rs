@@ -19,7 +19,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::theme::Color;
+use crate::theme::{Color, color_opt};
 
 /// Current version of the drawing JSON format.
 pub const DRAWING_FORMAT_VERSION: u32 = 1;
@@ -443,33 +443,6 @@ pub enum DrawingFormatError {
     /// Malformed JSON or values.
     #[error("invalid drawing: {0}")]
     Invalid(String),
-}
-
-/// Serde helper: `Option<Color>` as `"#RRGGBBAA"`.
-mod color_opt {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    use crate::theme::Color;
-
-    pub(super) fn serialize<S: Serializer>(c: &Option<Color>, s: S) -> Result<S::Ok, S::Error> {
-        match c {
-            Some(c) => {
-                let [r, g, b, a] = c.to_rgba8();
-                s.serialize_str(&format!("#{r:02X}{g:02X}{b:02X}{a:02X}"))
-            }
-            None => s.serialize_none(),
-        }
-    }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
-        let s: Option<String> = Option::deserialize(d)?;
-        match s {
-            None => Ok(None),
-            Some(s) => Color::parse(&s)
-                .map(Some)
-                .ok_or_else(|| serde::de::Error::custom(format!("bad colour {s:?}"))),
-        }
-    }
 }
 
 #[cfg(test)]

@@ -81,7 +81,7 @@ Tests: `crates/pine/tests/v6_gaps.rs`.
 
 ## Other symbols and timeframes
 
-`request.security(symbol, timeframe, expression, gaps, lookahead, ignore_invalid_symbol, currency, calc_bars_count)` and `request.security_lower_tf(symbol, timeframe, expression, ignore_invalid_symbol, currency, ignore_invalid_timeframe, calc_bars_count)`, following the "Other timeframes and data" page of the Pine v6 manual. Code: `crates/pine/src/request/` (`ticker.rs` ticker ids, `align.rs` which requested bar a chart bar sees, `vm.rs` contexts and the host API), type checking in `crates/pine/src/check/request.rs`, chart types in `charttypes.rs`. Tests: `crates/pine/tests/request.rs` (synthetic hourly, 4-hour and daily bars, exact values) and the compat corpus (`mtf_trend`, `mtf_dashboard`, `mtf_dashboard_dynamic`, `htf_candles`, `renko_trend`, `ltf_volume_delta`, `nonrepaint_htf`).
+`request.security(symbol, timeframe, expression, gaps, lookahead, ignore_invalid_symbol, currency, calc_bars_count)` and `request.security_lower_tf(symbol, timeframe, expression, ignore_invalid_symbol, currency, ignore_invalid_timeframe, calc_bars_count)`, following the "Other timeframes and data" page of the Pine v6 manual. Code: `crates/pine/src/request/` (`ticker.rs` ticker ids, `align.rs` which requested bar a chart bar sees, `vm.rs` contexts and the host API), type checking in `crates/pine/src/check/request.rs`, chart types in `candela_ta::charttypes`, which the chart uses too. Tests: `crates/pine/tests/request.rs` (synthetic hourly, 4-hour and daily bars, exact values) and the compat corpus (`mtf_trend`, `mtf_dashboard`, `mtf_dashboard_dynamic`, `htf_candles`, `renko_trend`, `ltf_volume_delta`, `nonrepaint_htf`).
 
 ### Evaluation
 
@@ -122,11 +122,11 @@ For a chart bar with open time `o` and close time `c` (session-aware: daily and 
 
 ### Renko, line break, Kagi and point & figure
 
-The reference does not define how these bars are built from time bars, so every rule here is **provisional** (`crates/pine/src/request/charttypes.rs`, exact-value unit tests):
+The reference does not define how these bars are built from time bars, so every rule here is **provisional** (`crates/ta/src/charttypes.rs`, exact-value unit tests). The chart draws its own Renko, line break, Kagi and point & figure types with the same code:
 
 - They are built from the **confirmed** bars of the requested timeframe. The forming bar never makes a brick, so nothing repaints.
 - One source bar can finish several bars or none. They get the source bar's time plus 0, 1, 2, … ms, and all of them are visible once the source bar has closed.
-- **Sizes:** `"ATR"` (length `param`, at each source bar, rounded to the tick size), `"Traditional"` (a price distance), `"PercentageLTP"` (percent of the source bar's close). Whole-number settings must be between 1 and 5000. A source bar that would make more than 2000 boxes stops the script and asks for a larger box size.
+- **Sizes:** `"ATR"` (length `param`, at each source bar, rounded to the tick size), `"Traditional"` (a price distance), `"PercentageLTP"` (percent of the source bar's close). Whole-number settings must be between 1 and 5000. With an ATR size there are no bricks until the first ATR value (after `param` bars). A source bar that would make more than 2000 boxes stops the script and asks for a larger box size.
 - **Renko:** the grid starts at the first close rounded to a multiple of the box. A brick against the trend needs the price one box beyond the far side of the last brick. `source = "OHLC"` follows open, the nearer extreme, the other extreme and the close; `"Close"` only closes. `request_wicks` adds a wick on the side against the brick. The volume since the last brick goes to the first new one.
 - **Line break:** the first close only sets the start. A new line needs a close beyond the last line, or beyond the extreme of the last `number_of_lines` lines to reverse.
 - **Kagi** lines and **point & figure** columns appear when a reversal finishes them. In point & figure an extension of the column wins over a reversal in the same source bar; with a reversal of 1 the new column starts at the edge of the finished one.
@@ -217,11 +217,11 @@ Scripts create objects with `line.new`, `label.new`, `box.new`, `table.new`, `li
 
 ## Gradient fills (output contract)
 
-`fill(plot1, plot2, top_value, bottom_value, top_color, bottom_color, title, display, fillgaps, editable)` and the same form with two hlines. The interpreter part is done; **the chart does not draw the gradient yet** (it fills the area with `top_color`).
+`fill(plot1, plot2, top_value, bottom_value, top_color, bottom_color, title, display, fillgaps, editable)` and the same form with two hlines. The chart draws it (`crates/chart/src/plots.rs`, exact colours at every bar).
 
 - `PlotInfo`: `kind` is `Fill` and the props have `gradient = true` (`PlotInfo::is_gradient()`), next to the usual `plot1`/`plot2` or `hline1`/`hline2`, `title`, `display`, `fillgaps`.
 - `PlotPoint` per bar: `values = [top_value, bottom_value]` (prices, `NaN` for `na`) and `colors = [top_color, bottom_color]` (`None` for `na`).
-- To draw: the filled area is still the one between the two plots. Its colour at price `p` is `top_color` at `top_value`, `bottom_color` at `bottom_value` and the linear mix (alpha included) in between; beyond the two values the nearer colour continues. A bar with an `na` value or colour draws nothing.
+- To draw: the filled area is still the one between the two plots. Its colour at price `p` is `top_color` at `top_value`, `bottom_color` at `bottom_value` and the linear mix (alpha included) in between; beyond the two values the nearer colour continues. `top_value` may be below `bottom_value`. Between two bars the chart mixes linearly along the area; between two hlines the gradient runs across the pane with the last bar's values. A bar with an `na` value or colour draws nothing.
 - The one-colour form is unchanged: no values, `colors = [color]`, no `gradient` prop.
 
 ## Strategies

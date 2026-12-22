@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 use candela_model::{Bar, TimestampMs};
 use candela_pine::{ChartContext, DataRequest, HostContext, Lit, Program, SymInfo};
 
+use crate::appearance::Appearance;
+use crate::chart_type::ChartType;
+use crate::displayed::Displayed;
 use crate::drawings::DrawingState;
 use crate::indicator::{
     BarsChange, Indicator, IndicatorClock, IndicatorError, IndicatorId, compile_indicator,
@@ -19,7 +22,7 @@ use crate::price_scale::{PriceScale, PriceScaleMode, PriceTick};
 use crate::requests::{RequestStore, SeriesKey, merge_request};
 use crate::theme::{Theme, ThemeKind};
 use crate::ticks::{TimeTick, auto_decimals, format_crosshair_time, format_fixed, time_ticks};
-use crate::time_scale::{TimeScale, index_to_time, time_to_index};
+use crate::time_scale::TimeScale;
 use crate::trading::TradingState;
 
 /// Minimum vertical distance between price axis labels (logical px).
@@ -119,10 +122,16 @@ pub struct LastPrice {
 /// then calls [`Chart::mark_clean`] (the renderer does this for you).
 #[derive(Debug)]
 pub struct Chart {
+    /// The symbol's bars, as set by the host.
+    pub(crate) source: Vec<Bar>,
+    /// The bars on the chart, calculated from `source` (see `displayed.rs`).
     pub(crate) bars: Vec<Bar>,
-    /// The latest bar got its final (closed) update.
-    last_closed: bool,
+    /// The latest source bar got its final (closed) update.
+    pub(crate) last_closed: bool,
+    pub(crate) chart_type: ChartType,
+    pub(crate) displayed: Displayed,
     pub(crate) theme: Theme,
+    appearance: Appearance,
     pub(crate) width: f64,
     pub(crate) height: f64,
     pub(crate) scale_factor: f64,
@@ -149,7 +158,7 @@ pub struct Chart {
     pub(crate) drawings: DrawingState,
     pub(crate) trading: TradingState,
     next_indicator: u32,
-    script_host: HostContext,
+    pub(crate) script_host: HostContext,
     /// Chart facts for scripts (`chart.bg_color`, `chart.fg_color`); bar facts are
     /// filled in per indicator.
     script_chart: ChartContext,
@@ -182,9 +191,13 @@ impl Chart {
         let layout = Layout::compute(width, height, MIN_PRICE_AXIS_WIDTH);
         let (pane_w, pane_h) = (layout.pane.w, layout.pane.h);
         let mut chart = Self {
+            source: Vec::new(),
             bars: Vec::new(),
             last_closed: false,
+            chart_type: ChartType::default(),
+            displayed: Displayed::default(),
             theme: Theme::dark(),
+            appearance: Appearance::default(),
             width: width.max(0.0),
             height: height.max(0.0),
             scale_factor: sanitize_scale(scale_factor),
@@ -228,9 +241,11 @@ impl Chart {
         bars.reverse();
         bars.dedup_by_key(|b| b.time);
         bars.reverse();
-        self.bars = bars;
+        self.source = bars;
         self.last_closed = false;
         self.history = HistoryState::default();
+        self.displayed = Displayed::default();
+        self.rebuild();
         self.time.set_bar_count(self.bars.len());
         self.time.scroll_to_latest();
         self.auto_scale_all();
@@ -240,13 +255,14 @@ impl Chart {
 
     /// Inserts bars older than the first one (history paging). Bars at or after the
     /// current first bar are ignored. The visible range stays where it is (the view is
-    /// anchored to the latest bar), indicators are recalculated from the new first bar, and
+    /// anchored to the latest bar; for chart types without time, to the bar at the right
+    /// edge), indicators are recalculated from the new first bar, and
     /// a pending history request is cleared. Prepending nothing means the start of the
     /// history was reached: no more requests are made until [`Chart::set_bars`]. Returns the
     /// number of bars inserted.
     pub fn prepend_bars(&mut self, mut bars: Vec<Bar>) -> usize {
         self.history.in_flight = false;
-        if let Some(first) = self.bars.first() {
+        if let Some(first) = self.source.first() {
             let first = first.time;
             bars.retain(|b| b.time < first);
         }
@@ -260,8 +276,14 @@ impl Chart {
             self.dirty = true;
             return 0;
         }
-        bars.append(&mut self.bars);
-        self.bars = bars;
+        bars.append(&mut self.source);
+        self.source = bars;
+        if self.chart_type.is_timeless() {
+            self.source_prepended(n);
+            self.relayout();
+            return n;
+        }
+        self.rebuild();
         self.time.set_bar_count(self.bars.len());
         for ind in &mut self.indicators {
             ind.bars_prepended(n);
@@ -295,7 +317,7 @@ impl Chart {
         if !h.newer || h.newer_in_flight || self.layout.pane.w <= 0.0 {
             return None;
         }
-        let last = self.bars.last()?.time;
+        let last = self.source.last()?.time;
         let edge = self.time.x_to_index(self.layout.pane.w);
         if edge < self.bars.len() as f64 - 1.0 - HISTORY_MARGIN_BARS {
             return None;
@@ -318,7 +340,7 @@ impl Chart {
             self.history.newer = false;
             self.history.latest_wanted = false;
         }
-        if let Some(last) = self.bars.last() {
+        if let Some(last) = self.source.last() {
             let last = last.time;
             bars.retain(|b| b.time > last);
         }
@@ -328,10 +350,9 @@ impl Chart {
         bars.reverse();
         let n = bars.len();
         if n > 0 {
-            self.bars.append(&mut bars);
+            self.source.append(&mut bars);
             self.last_closed = false;
-            self.time.bars_appended_behind(n);
-            self.sync_indicators(BarsChange::All);
+            self.source_appended_behind();
         }
         self.relayout();
         n
@@ -351,14 +372,17 @@ impl Chart {
         if self.history.in_flight || self.history.exhausted || !self.wants_history() {
             return None;
         }
+        if !self.may_page() {
+            return None;
+        }
         self.history.in_flight = true;
-        self.bars.first().map(|b| b.time)
+        self.source.first().map(|b| b.time)
     }
 
     /// Whether the visible range is close enough to the first bar to want older bars
     /// (ignores pending requests).
     pub fn wants_history(&self) -> bool {
-        !self.bars.is_empty()
+        !self.source.is_empty()
             && self.layout.pane.w > 0.0
             && self.time.x_to_index(0.0) < HISTORY_MARGIN_BARS
     }
@@ -386,26 +410,26 @@ impl Chart {
         if self.history.newer {
             return false;
         }
-        match self.bars.last_mut() {
+        match self.source.last_mut() {
             Some(last) if last.time == bar.time => {
                 if self.last_closed {
                     return false;
                 }
                 *last = bar;
                 self.last_closed = closed;
-                self.sync_indicators(BarsChange::Last { closed });
+                self.source_updated(false);
             }
             Some(last) if last.time > bar.time => return false,
             Some(_) => {
-                self.bars.push(bar);
+                self.source.push(bar);
                 self.last_closed = closed;
-                self.time.bar_appended();
-                self.sync_indicators(BarsChange::Appended { closed });
+                self.source_updated(true);
             }
             None => {
                 self.last_closed = closed;
-                self.bars.push(bar);
-                self.time.set_bar_count(1);
+                self.source.push(bar);
+                self.rebuild();
+                self.time.set_bar_count(self.bars.len());
                 self.time.scroll_to_latest();
                 self.sync_indicators(BarsChange::All);
             }
@@ -529,9 +553,15 @@ impl Chart {
     /// Recalculates all indicators.
     pub fn set_script_context(&mut self, syminfo: SymInfo, timeframe: impl Into<String>) {
         self.trading.context_tick = Some(syminfo.mintick).filter(|t| t.is_finite() && *t > 0.0);
+        let new_tick = syminfo.mintick != self.script_host.syminfo.mintick;
         self.script_host.syminfo = syminfo;
         self.script_host.timeframe = timeframe.into();
-        self.sync_indicators(BarsChange::All);
+        if new_tick && self.chart_type.is_timeless() {
+            // Box sizes from the ATR are rounded to the tick size.
+            self.rebuild_in_place();
+        } else {
+            self.sync_indicators(BarsChange::All);
+        }
         self.relayout();
     }
 
@@ -542,7 +572,7 @@ impl Chart {
         self.indicator_clock = clock;
     }
 
-    fn sync_indicators(&mut self, change: BarsChange) {
+    pub(crate) fn sync_indicators(&mut self, change: BarsChange) {
         for ind in &mut self.indicators {
             ind.sync_with(
                 &self.bars,
@@ -804,7 +834,8 @@ impl Chart {
         }
     }
 
-    /// All bars, oldest first.
+    /// The bars on the chart, oldest first. For Heikin Ashi and the types without time
+    /// they differ from the symbol's bars ([`Chart::source_bars`]).
     pub fn bars(&self) -> &[Bar] {
         &self.bars
     }
@@ -813,7 +844,23 @@ impl Chart {
 
     /// Switches between the dark and light theme.
     pub fn set_theme(&mut self, kind: ThemeKind) {
-        self.theme = Theme::for_kind(kind);
+        self.apply_look(kind);
+    }
+
+    /// Replaces the user's changes to the look of the chart. What is not set follows the
+    /// theme.
+    pub fn set_appearance(&mut self, appearance: Appearance) {
+        self.appearance = appearance;
+        self.apply_look(self.theme.kind);
+    }
+
+    /// The user's changes to the look of the chart.
+    pub fn appearance(&self) -> &Appearance {
+        &self.appearance
+    }
+
+    fn apply_look(&mut self, kind: ThemeKind) {
+        self.theme = self.appearance.theme(kind);
         let chart = script_chart(&self.theme);
         if chart != self.script_chart {
             // Scripts read `chart.bg_color` / `chart.fg_color`.
@@ -823,7 +870,7 @@ impl Chart {
         self.dirty = true;
     }
 
-    /// The active theme.
+    /// The active colours: the theme with the user's changes.
     pub fn theme(&self) -> &Theme {
         &self.theme
     }
@@ -941,12 +988,13 @@ impl Chart {
         self.bars.get(self.status_index()?)
     }
 
-    /// The last price marker. `None` in a window of history: its last bar is not the latest.
+    /// The last price marker: always the symbol's real price, whatever the chart type.
+    /// `None` in a window of history: its last bar is not the latest.
     pub fn last_price(&self) -> Option<LastPrice> {
         if self.history.newer {
             return None;
         }
-        let bar = self.bars.last()?;
+        let bar = self.source.last()?;
         Some(LastPrice {
             price: bar.close,
             y: self.price.price_to_y(bar.close),
@@ -1004,7 +1052,7 @@ impl Chart {
 
     /// Whether bars are shorter than a day (selects the crosshair time format).
     pub fn is_intraday(&self) -> bool {
-        match self.bars.as_slice() {
+        match self.source.as_slice() {
             [.., a, b] => b.time - a.time < DAY_MS || b.time % DAY_MS != 0,
             [b] => b.time % DAY_MS != 0,
             [] => false,
@@ -1015,12 +1063,12 @@ impl Chart {
 
     /// X (logical px) of time `t`, interpolated between bars and extrapolated outside them.
     pub fn time_to_x(&self, t: TimestampMs) -> Option<f64> {
-        time_to_index(&self.bars, t).map(|i| self.time.index_to_x(i))
+        self.index_at(t).map(|i| self.time.index_to_x(i))
     }
 
     /// Time of the bar nearest to x (extrapolated outside the series).
     pub fn x_to_time(&self, x: f64) -> Option<TimestampMs> {
-        index_to_time(&self.bars, self.time.x_to_bar(x))
+        self.time_at(self.time.x_to_bar(x))
     }
 
     /// Y (logical px) of a price in the main pane.
@@ -1046,7 +1094,7 @@ impl Chart {
 
     /// Formats a price with the instrument precision (or an automatic one).
     pub fn format_price(&self, price: f64) -> String {
-        let reference = self.bars.last().map_or(price, |b| b.close);
+        let reference = self.source.last().map_or(price, |b| b.close);
         let decimals = self
             .price_precision
             .unwrap_or_else(|| auto_decimals(reference));
@@ -1105,16 +1153,16 @@ impl Chart {
         let edge = self.time.x_to_index(self.layout.pane.w);
         // The bar whose cell reaches the edge; its end is the next bar's open time.
         let index = (edge - 0.5).round() as i64;
-        let end = index_to_time(&self.bars, index + 1)?;
+        let end = self.time_at(index + 1)?;
         Some(ViewEnd {
             time: end - 1,
             live: !self.history.newer && self.time.follows_latest(),
         })
     }
 
-    /// Index of the bar open at `time`: the last one at or before it (the first bar if
-    /// `time` is older than all of them).
-    fn bar_at_time(&self, time: TimestampMs) -> f64 {
+    /// Index of the bar open at `time` (for types without time: the last one finished by
+    /// then): the last one at or before it, the first bar if `time` is older than all.
+    pub(crate) fn bar_at_time(&self, time: TimestampMs) -> f64 {
         self.bars
             .partition_point(|b| b.time <= time)
             .saturating_sub(1) as f64
@@ -1310,18 +1358,34 @@ impl Chart {
             }
         }
         let (mut lo, mut hi, mut vol) = (f64::INFINITY, f64::NEG_INFINITY, 0.0f64);
+        let closes = self.chart_type.closes_only();
         for b in visible {
-            if b.low.is_finite() {
-                lo = lo.min(b.low);
+            let (low, high) = if closes {
+                (b.close, b.close)
+            } else {
+                (b.low, b.high)
+            };
+            if low.is_finite() {
+                lo = lo.min(low);
             }
-            if b.high.is_finite() {
-                hi = hi.max(b.high);
+            if high.is_finite() {
+                hi = hi.max(high);
             }
             if b.volume.is_finite() {
                 vol = vol.max(b.volume);
             }
         }
         self.volume_max = vol;
+        // A point & figure column can end some boxes away from the real price.
+        if self.chart_type.is_timeless()
+            && to + 1 == self.bars.len()
+            && !self.history.newer
+            && let Some(p) = self.source.last().map(|b| b.close)
+            && p.is_finite()
+        {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
         for ind in self.indicators.iter().filter(|x| x.overlay()) {
             if let Some((a, b)) = ind.value_range(from, to) {
                 lo = lo.min(a);
@@ -1359,7 +1423,7 @@ impl Chart {
             let rect = self.layout.panes[pane].rect;
             let bar_index = self.time.x_to_bar(x);
             let price = self.pane_price_scale(pane)?.y_to_price(y - rect.y);
-            let time = index_to_time(&self.bars, bar_index);
+            let time = self.time_at(bar_index);
             let price_label = if pane == 0 {
                 self.format_axis_price(price)
             } else {

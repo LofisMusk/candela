@@ -1,15 +1,36 @@
-//! Bars of the chart types that do not follow time: Renko, line break, Kagi
-//! and point & figure. Built inside a requested context from the *confirmed*
-//! bars of the plain symbol; the forming bar never makes a new brick, so the
-//! result does not repaint.
+//! Bars that are calculated from the bars of a symbol: Heikin Ashi, and the
+//! chart types that do not follow time (Renko, line break, Kagi and point &
+//! figure). The chart (`candela-chart`) and Pine's `ticker.*` functions both use
+//! this module, so a Renko chart and `ticker.renko` show the same bricks.
 //!
-//! One source bar can produce several bars or none. A context gives them the
-//! source bar's open time plus 0, 1, 2, … milliseconds and makes them visible
-//! when the source bar closes. The rules (sizes, grids, first bar) are written
-//! down in `docs/pine.md`.
+//! [`Builder`] is fed with the *confirmed* bars of the plain symbol; the forming
+//! bar never makes a new brick, so the result does not repaint. One source bar
+//! can produce several bars or none; they get the source bar's open time plus
+//! 0, 1, 2, … milliseconds. [`Builder::unfinished`] is what the next bar looks
+//! like so far. The rules (sizes, grids, first bar) are written down in
+//! `docs/pine.md`.
 
 use candela_model::Bar;
-use candela_ta::{Atr, Indicator};
+
+use crate::{Atr, Indicator};
+
+/// Heikin Ashi bar from a source bar and the previous Heikin Ashi (open, close)
+/// (`None` for the first bar).
+pub fn heikin_ashi(b: &Bar, prev: Option<(f64, f64)>) -> Bar {
+    let close = (b.open + b.high + b.low + b.close) / 4.0;
+    let open = match prev {
+        Some((po, pc)) => (po + pc) / 2.0,
+        None => (b.open + b.close) / 2.0,
+    };
+    Bar {
+        time: b.time,
+        open,
+        high: b.high.max(open).max(close),
+        low: b.low.min(open).min(close),
+        close,
+        volume: b.volume,
+    }
+}
 
 /// More bars than this from one source bar means that the size is far too
 /// small for the symbol.
@@ -17,7 +38,7 @@ const MAX_PER_BAR: usize = 2000;
 
 /// How the size of a box or a reversal is given.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Size {
+pub enum Size {
     /// ATR of this length at the source bar, rounded to the tick size.
     Atr(usize),
     /// A price distance.
@@ -28,23 +49,33 @@ pub(crate) enum Size {
 
 /// A chart type with its settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Built {
+pub enum Built {
+    /// Bricks of one size.
     Renko {
+        /// Size of a brick.
         size: Size,
+        /// Whether bricks have a wick against their direction.
         wicks: bool,
         /// Follow open, high, low and close instead of closes only.
         ohlc: bool,
     },
+    /// Lines that need a new extreme of the last lines.
     LineBreak {
+        /// How many of the last lines a reversal has to break.
         lines: usize,
     },
+    /// Lines that run until the price turns by an amount.
     Kagi {
+        /// The amount of a reversal.
         reversal: Size,
     },
+    /// Columns of rising (X) or falling (O) boxes.
     PointFigure {
+        /// Size of a box.
         size: Size,
         /// Use highs and lows instead of closes.
         high_low: bool,
+        /// How many boxes a reversal takes.
         reversal: usize,
     },
 }
@@ -61,10 +92,12 @@ impl Built {
 
 /// Turns source bars into the bars of a chart type.
 #[derive(Clone, Debug)]
-pub(crate) struct Builder {
+pub struct Builder {
     kind: Built,
     mintick: f64,
     atr: Option<Atr>,
+    /// Box or reversal size at the last source bar.
+    size: Option<f64>,
     /// The last (open, close) of a brick, line or running column.
     last: Option<(f64, f64)>,
     /// Bodies of the last lines (line break), oldest first.
@@ -73,10 +106,14 @@ pub(crate) struct Builder {
     high: f64,
     low: f64,
     volume: f64,
+    /// Close of the last source bar.
+    price: f64,
     out: Vec<Bar>,
 }
 
 impl Builder {
+    /// A builder for `kind` that has seen no bars. `mintick` is the symbol's tick
+    /// size: ATR sizes are rounded to it.
     pub fn new(kind: Built, mintick: f64) -> Builder {
         Builder {
             kind,
@@ -85,16 +122,25 @@ impl Builder {
                 Some(Size::Atr(n)) => Some(Atr::new(n)),
                 _ => None,
             },
+            size: None,
             last: None,
             lines: Vec::new(),
             high: f64::NEG_INFINITY,
             low: f64::INFINITY,
             volume: 0.0,
+            price: f64::NAN,
             out: Vec::new(),
         }
     }
 
-    /// The bars finished by a confirmed source bar.
+    /// The box or reversal size at the last source bar (`None`: not known yet, or
+    /// the type has none).
+    pub fn size(&self) -> Option<f64> {
+        self.size
+    }
+
+    /// The bars finished by a confirmed source bar. Fails when the size is far too
+    /// small for the symbol; the builder is of no use after that.
     pub fn push(&mut self, src: &Bar) -> Result<Vec<Bar>, String> {
         if !(src.open.is_finite()
             && src.high.is_finite()
@@ -109,6 +155,8 @@ impl Builder {
             0.0
         };
         let size = self.step_size(src);
+        self.size = size;
+        self.price = src.close;
         match self.kind {
             Built::Renko { wicks, ohlc, .. } => {
                 for p in self.path(src, ohlc) {
@@ -128,11 +176,99 @@ impl Builder {
         Ok(out)
     }
 
+    /// The bar after the finished ones as it stands with `next`, the source bar that
+    /// is still forming (`None`: as it was left by the last confirmed one). Always a
+    /// single bar, whose time is not set:
+    ///
+    /// * Renko and line break: from the edge of the last brick or line to the
+    ///   current price, however many bricks that is. Flat at the price while it is
+    ///   inside the last brick or line, and while it does not break the lines.
+    /// * Kagi and point & figure: the running line or column. A move with it extends
+    ///   it at once, a reversal shows when the source bar closes.
+    ///
+    /// `None` before the first price (or, for sizes from the ATR, the first size).
+    pub fn unfinished(&self, next: Option<&Bar>) -> Option<Bar> {
+        let next = next.filter(|b| {
+            b.open.is_finite() && b.high.is_finite() && b.low.is_finite() && b.close.is_finite()
+        });
+        let (a, b) = self.last?;
+        let (top, bottom) = (a.max(b), a.min(b));
+        let volume = self.volume
+            + next
+                .map(|b| b.volume)
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.0);
+        let made = |open: f64, close: f64, high: f64, low: f64| Bar {
+            time: 0,
+            open,
+            high: high.max(open).max(close),
+            low: low.min(open).min(close),
+            close,
+            volume,
+        };
+        match self.kind {
+            Built::Renko { wicks, ohlc, .. } => {
+                let price = next.map_or(self.price, |b| b.close);
+                let open = price.clamp(bottom, top);
+                if !wicks {
+                    return Some(made(open, price, open, open));
+                }
+                let (mut high, mut low) = (self.high, self.low);
+                for p in next.map(|b| self.path(b, ohlc)).unwrap_or_default() {
+                    high = high.max(p);
+                    low = low.min(p);
+                }
+                // As for finished bricks: only the wick against the direction.
+                Some(match price.total_cmp(&open) {
+                    std::cmp::Ordering::Greater => made(open, price, price, low),
+                    std::cmp::Ordering::Less => made(open, price, high, price),
+                    std::cmp::Ordering::Equal => made(open, price, open, open),
+                })
+            }
+            Built::LineBreak { lines } => {
+                let price = next.map_or(self.price, |b| b.close);
+                let open = self.break_start(price, lines).unwrap_or(price);
+                Some(made(open, price, open, open))
+            }
+            Built::Kagi { .. } => {
+                let mut end = b;
+                if let Some(n) = next
+                    && (a == b || (b > a) == (n.close > b))
+                {
+                    end = n.close;
+                }
+                Some(made(a, end, a, a))
+            }
+            Built::PointFigure { high_low, .. } => {
+                let mut end = b;
+                if let (Some(n), Some(size)) = (next, self.size) {
+                    let (hi, lo) = if high_low {
+                        (n.high, n.low)
+                    } else {
+                        (n.close, n.close)
+                    };
+                    let up = ((hi - b) / size + 1e-9).floor();
+                    let down = ((b - lo) / size + 1e-9).floor();
+                    if b >= a && up >= 1.0 {
+                        end = b + up * size;
+                    } else if b <= a && down >= 1.0 {
+                        end = b - down * size;
+                    }
+                }
+                Some(made(a, end, a, a))
+            }
+        }
+    }
+
     /// The box or reversal size at this bar (`None`: not known yet).
     fn step_size(&mut self, src: &Bar) -> Option<f64> {
         let raw = match self.kind.size()? {
             Size::Atr(_) => {
                 let atr = self.atr.as_mut()?.update((src.high, src.low, src.close));
+                // `max` would turn the `NaN` of the warm-up into one tick.
+                if !atr.is_finite() {
+                    return None;
+                }
                 (atr / self.mintick).round().max(1.0) * self.mintick
             }
             Size::Fixed(x) => x,
@@ -222,26 +358,35 @@ impl Builder {
         Ok(())
     }
 
-    fn line_break(&mut self, price: f64, n: usize) {
-        let Some((open, close)) = self.last else {
-            self.last = Some((price, price));
-            return;
-        };
+    /// Where a line to `price` starts when it breaks the last `n` lines: up from the
+    /// top of the last line, down from its bottom.
+    fn break_start(&self, price: f64, n: usize) -> Option<f64> {
+        let (open, close) = self.last?;
         let from = self.lines.len().saturating_sub(n);
         let (mut top, mut bottom) = (open.max(close), open.min(close));
         for (o, c) in &self.lines[from..] {
             top = top.max(o.max(*c));
             bottom = bottom.min(o.min(*c));
         }
-        // Up from the top of the last line, down from its bottom.
-        let start = if price > top {
-            open.max(close)
+        if price > top {
+            Some(open.max(close))
         } else if price < bottom {
-            open.min(close)
+            Some(open.min(close))
         } else {
+            None
+        }
+    }
+
+    fn line_break(&mut self, price: f64, n: usize) {
+        if self.last.is_none() {
+            self.last = Some((price, price));
+            return;
+        }
+        let Some(start) = self.break_start(price, n) else {
             return;
         };
         self.emit(start, price, start.max(price), start.min(price));
+        let from = self.lines.len().saturating_sub(n);
         self.lines.drain(..from);
         self.lines.push((start, price));
         self.last = Some((start, price));
@@ -438,10 +583,22 @@ mod tests {
             .collect();
         let got = rows(kind, &bars);
         assert_eq!(got, [(240_000, 100.0, 104.0, 100.0, 104.0, 50.0)]);
+        // Moves before the first ATR make nothing, not bricks of one tick.
+        let bars: Vec<Bar> = [100.0, 104.0, 108.0]
+            .iter()
+            .enumerate()
+            .map(|(i, c)| bar(i as i64, *c, c + 2.0, c - 2.0, *c))
+            .collect();
+        let kind = Built::Renko {
+            size: Size::Atr(4),
+            wicks: false,
+            ohlc: false,
+        };
+        assert_eq!(rows(kind, &bars), []);
         // A far too small box is an error, not an endless run.
         let mut b = Builder::new(renko(0.001, false, false), 0.01);
         b.push(&bars[0]).unwrap();
-        assert!(b.push(&bars[4]).unwrap_err().contains("larger box size"));
+        assert!(b.push(&bars[2]).unwrap_err().contains("larger box size"));
     }
 
     #[test]
@@ -521,5 +678,99 @@ mod tests {
         let mut b = Builder::new(Built::LineBreak { lines: 3 }, 0.01);
         assert!(b.push(&closes(&[f64::NAN])[0]).unwrap().is_empty());
         assert!(b.last.is_none());
+    }
+
+    /// (open, high, low, close, volume) of the unfinished bar after `v` with `next` forming.
+    fn unfinished(kind: Built, v: &[f64], next: Option<Bar>) -> (f64, f64, f64, f64, f64) {
+        let mut b = Builder::new(kind, 0.01);
+        for x in closes(v) {
+            b.push(&x).unwrap();
+        }
+        let u = b.unfinished(next.as_ref()).unwrap();
+        (u.open, u.high, u.low, u.close, u.volume)
+    }
+
+    #[test]
+    fn unfinished_renko_brick() {
+        let next = |c: f64| Some(bar(9, c, c, c, c));
+        let kind = renko(10.0, true, false);
+        // One up brick 100..110, then the price dips to 107 and stands at 113.
+        let v = [100.0, 111.0, 107.0];
+        assert_eq!(
+            unfinished(kind, &v, None),
+            (107.0, 107.0, 107.0, 107.0, 10.0)
+        );
+        assert_eq!(
+            unfinished(kind, &v, next(113.0)),
+            (110.0, 113.0, 107.0, 113.0, 20.0)
+        );
+        // Down from the bottom of the last brick; the wick reaches the high since then (111).
+        assert_eq!(
+            unfinished(kind, &v, next(95.0)),
+            (100.0, 111.0, 95.0, 95.0, 20.0)
+        );
+        // More than one brick stays one bar; without wicks it is a plain body.
+        let plain = renko(10.0, false, false);
+        assert_eq!(
+            unfinished(plain, &v, next(134.0)),
+            (110.0, 134.0, 110.0, 134.0, 20.0)
+        );
+        assert!(Builder::new(kind, 0.01).unfinished(None).is_none());
+        // The forming bar changed nothing.
+        let mut b = Builder::new(plain, 0.01);
+        b.push(&closes(&[100.0])[0]).unwrap();
+        b.unfinished(next(150.0).as_ref()).unwrap();
+        assert_eq!(
+            b.push(&bar(1, 112.0, 112.0, 112.0, 112.0)).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn unfinished_lines_and_columns() {
+        let next = |c: f64| Some(bar(9, c, c, c, c));
+        let lb = Built::LineBreak { lines: 3 };
+        let v = [10.0, 11.0, 12.0, 13.0];
+        assert_eq!(unfinished(lb, &v, next(12.5)).0, 12.5);
+        assert_eq!(unfinished(lb, &v, next(9.0)), (12.0, 12.0, 9.0, 9.0, 10.0));
+        assert_eq!(
+            unfinished(lb, &v, next(14.0)),
+            (13.0, 14.0, 13.0, 14.0, 10.0)
+        );
+
+        let kagi = Built::Kagi {
+            reversal: Size::Fixed(3.0),
+        };
+        let v = [10.0, 15.0];
+        assert_eq!(unfinished(kagi, &v, None), (10.0, 15.0, 10.0, 15.0, 20.0));
+        assert_eq!(unfinished(kagi, &v, next(16.0)).3, 16.0);
+        // A reversal waits for the close of the source bar.
+        assert_eq!(unfinished(kagi, &v, next(11.0)).3, 15.0);
+
+        let pnf = Built::PointFigure {
+            size: Size::Fixed(1.0),
+            high_low: true,
+            reversal: 3,
+        };
+        let v = [100.0, 102.0];
+        assert_eq!(unfinished(pnf, &v, None).3, 102.0);
+        assert_eq!(
+            unfinished(pnf, &v, Some(bar(2, 102.0, 104.5, 102.0, 103.0))).3,
+            104.0
+        );
+        assert_eq!(unfinished(pnf, &v, next(97.0)).3, 102.0);
+    }
+
+    #[test]
+    fn unfinished_bar_closes_as_the_finished_one() {
+        // Closing the forming bar gives the unfinished line when it makes exactly one.
+        let forming = bar(9, 14.0, 14.0, 14.0, 14.0);
+        let mut b = Builder::new(Built::LineBreak { lines: 3 }, 0.01);
+        for x in closes(&[10.0, 11.0, 12.0]) {
+            b.push(&x).unwrap();
+        }
+        let mut u = b.unfinished(Some(&forming)).unwrap();
+        u.time = forming.time;
+        assert_eq!(b.push(&forming).unwrap(), [u]);
     }
 }

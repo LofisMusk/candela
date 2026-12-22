@@ -49,6 +49,25 @@ impl Color {
         Self { a, ..self }
     }
 
+    /// Relative luminance (WCAG 2), `0.0..=1.0`; alpha is ignored.
+    pub fn luminance(self) -> f64 {
+        let lin = |v: f32| {
+            let v = f64::from(v);
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
+    }
+
+    /// Contrast ratio between two colours (WCAG 2), `1.0..=21.0`.
+    pub fn contrast(self, other: Self) -> f64 {
+        let (a, b) = (self.luminance(), other.luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
     /// The colour as 8-bit RGBA.
     pub fn to_rgba8(self) -> [u8; 4] {
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -66,7 +85,57 @@ pub enum ThemeKind {
     Light,
 }
 
-/// Colours used by the chart, resolved for one theme.
+/// Serde helper: `Option<Color>` as `"#RRGGBBAA"`.
+pub(crate) mod color_opt {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::Color;
+
+    pub(crate) fn serialize<S: Serializer>(c: &Option<Color>, s: S) -> Result<S::Ok, S::Error> {
+        match c {
+            Some(c) => {
+                let [r, g, b, a] = c.to_rgba8();
+                s.serialize_str(&format!("#{r:02X}{g:02X}{b:02X}{a:02X}"))
+            }
+            None => s.serialize_none(),
+        }
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
+        let s: Option<String> = Option::deserialize(d)?;
+        match s {
+            None => Ok(None),
+            Some(s) => Color::parse(&s)
+                .map(Some)
+                .ok_or_else(|| serde::de::Error::custom(format!("bad colour {s:?}"))),
+        }
+    }
+}
+
+/// Colours of a candle's parts; `None` = the part is not drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CandleColors {
+    /// The body.
+    pub body: Option<Color>,
+    /// The line from the low to the high.
+    pub wick: Option<Color>,
+    /// The outline of the body.
+    pub border: Option<Color>,
+}
+
+impl CandleColors {
+    /// Every part in one colour.
+    pub const fn plain(c: Color) -> Self {
+        Self {
+            body: Some(c),
+            wick: Some(c),
+            border: Some(c),
+        }
+    }
+}
+
+/// Colours used by the chart, resolved for one theme and the user's
+/// [`crate::Appearance`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     /// Which theme these colours belong to.
@@ -91,6 +160,19 @@ pub struct Theme {
     pub crosshair: Color,
     /// Text on coloured labels (last price). This is the light theme's `bg.chart`.
     pub label_text: Color,
+    /// Labels on the price and time axes (`text.secondary` unless changed).
+    pub scale_text: Color,
+    /// Whether grid lines are drawn.
+    pub grid_visible: bool,
+    /// Rising candles.
+    pub candle_up: CandleColors,
+    /// Falling candles.
+    pub candle_down: CandleColors,
+    /// The one colour that stands for rising bars where a candle does not fit: volume,
+    /// the last price, bars and columns. Always visible on `bg_chart`.
+    pub series_up: Color,
+    /// The same for falling bars.
+    pub series_down: Color,
 }
 
 impl Theme {
@@ -108,6 +190,12 @@ impl Theme {
             grid: Color::hex(0x1E222D),
             crosshair: Color::hex(0x9598A1),
             label_text: Color::hex(0xFFFFFF),
+            scale_text: Color::hex(0x787B86),
+            grid_visible: true,
+            candle_up: CandleColors::plain(Color::hex(0x089981)),
+            candle_down: CandleColors::plain(Color::hex(0xF23645)),
+            series_up: Color::hex(0x089981),
+            series_down: Color::hex(0xF23645),
         }
     }
 
@@ -125,6 +213,23 @@ impl Theme {
             grid: Color::hex(0xF0F3FA),
             crosshair: Color::hex(0x9598A1),
             label_text: Color::hex(0xFFFFFF),
+            scale_text: Color::hex(0x6A6D78),
+            grid_visible: true,
+            candle_up: CandleColors::plain(Color::hex(0x089981)),
+            candle_down: CandleColors::plain(Color::hex(0xF23645)),
+            series_up: Color::hex(0x089981),
+            series_down: Color::hex(0xF23645),
+        }
+    }
+
+    /// The text colour for a label filled with `fill`: [`Theme::label_text`], or dark on
+    /// fills it cannot be read on.
+    pub fn text_on(&self, fill: Color) -> Color {
+        const MIN_CONTRAST: f64 = 2.0;
+        if self.label_text.contrast(fill) >= MIN_CONTRAST {
+            self.label_text
+        } else {
+            Self::light().text_primary
         }
     }
 

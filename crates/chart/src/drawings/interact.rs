@@ -1,13 +1,12 @@
 //! Pointer handling for drawings. `input.rs` routes events here when the pointer is on the
 //! price pane and a drawing tool is active or a drawing is hit; otherwise the chart pans.
 
-use super::geom::{HitPart, handle_map, time_at_index};
+use super::geom::{HitPart, handle_map};
 use super::model::{Drawing, DrawingPoint, MagnetMode, ToolKind};
 use super::{Op, Press};
 use crate::chart::Chart;
 use crate::input::{Cursor, PointerEvent, PointerKind, TOUCH_SLOP};
 use crate::keymap::Modifiers;
-use crate::time_scale::time_to_index;
 
 /// How far (logical px) a mouse may move and still count as a click.
 pub const DRAG_SLOP: f64 = 3.0;
@@ -239,8 +238,9 @@ impl Chart {
                 let dbars = (dx / self.time.bar_spacing()).round();
                 for p in &mut d.points {
                     if dbars != 0.0
-                        && let Some(t) = time_to_index(&self.bars, p.time)
-                            .and_then(|i| time_at_index(&self.bars, i + dbars))
+                        && let Some(t) = self
+                            .index_at(p.time)
+                            .and_then(|i| self.time_at_fraction(i + dbars))
                     {
                         p.time = t;
                     }

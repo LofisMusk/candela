@@ -196,7 +196,16 @@ impl Painter {
 
     /// Vertical line at logical x from y0 to y1, optionally dashed.
     #[allow(clippy::too_many_arguments)]
-    fn vline(&self, layer: &mut Layer, clip: &Rect, x: f64, y0: f64, y1: f64, c: Color, dash: f64) {
+    pub(crate) fn vline(
+        &self,
+        layer: &mut Layer,
+        clip: &Rect,
+        x: f64,
+        y0: f64,
+        y1: f64,
+        c: Color,
+        dash: f64,
+    ) {
         let t = self.line_width();
         let xp = (x * self.s - t / 2.0).round();
         self.dashes(self.px(y0), self.px(y1), dash, |a, b| {
@@ -266,6 +275,9 @@ impl Chart {
         let time_ticks = self.time_ticks();
         for (pl, ticks) in l.panes.iter().zip(&pane_ticks) {
             let clip = p.clip(&pl.rect);
+            if !theme.grid_visible {
+                break;
+            }
             for t in ticks {
                 let y = pl.rect.y + t.y;
                 p.hline(&mut base, &clip, y, 0.0, pl.rect.w, theme.grid, 0.0);
@@ -279,54 +291,9 @@ impl Chart {
         // Indicator background colours sit below the series.
         self.draw_bgcolors(&p, &mut base);
 
-        // Candles and volume.
-        if let Some((from, to)) = self.time.visible_range() {
-            let wick = p.line_width();
-            let body = self.body_width(&p);
-            let draw_volume = self.volume_listed && self.volume_visible && self.volume_max > 0.0;
-            let vol_h = l.volume.h;
-            let vol_bottom = p.px(l.volume.bottom());
-            for (i, b) in self.bars[from..=to].iter().enumerate() {
-                let index = from + i;
-                let cx = p.px(self.time.index_to_x(index as f64));
-                let up = b.close >= b.open;
-                let series_color = if up { theme.up } else { theme.down };
-                let color = self.bar_color(index).unwrap_or(series_color);
-                if draw_volume && b.volume.is_finite() {
-                    let h = (b.volume / self.volume_max * vol_h * p.s).round().max(1.0);
-                    let x0 = cx - (body / 2.0).floor();
-                    let c = series_color.with_alpha(VOLUME_ALPHA);
-                    Painter::push(
-                        &mut base,
-                        &pane,
-                        x0,
-                        vol_bottom - h,
-                        x0 + body,
-                        vol_bottom,
-                        c,
-                    );
-                }
-                if !(b.high.is_finite() && b.low.is_finite() && b.open.is_finite())
-                    || !b.close.is_finite()
-                {
-                    continue;
-                }
-                let (yh, yl) = (
-                    p.px(self.price.price_to_y(b.high)),
-                    p.px(self.price.price_to_y(b.low)),
-                );
-                let wx = cx - (wick / 2.0).floor();
-                let (wy0, wy1) = (yh.min(yl), yh.max(yl).max(yh.min(yl) + 1.0));
-                Painter::push(&mut base, &pane, wx, wy0, wx + wick, wy1, color);
-                let (yo, yc) = (
-                    p.px(self.price.price_to_y(b.open)),
-                    p.px(self.price.price_to_y(b.close)),
-                );
-                let (by0, by1) = (yo.min(yc), yo.max(yc).max(yo.min(yc) + 1.0));
-                let bx = cx - (body / 2.0).floor();
-                Painter::push(&mut base, &pane, bx, by0, bx + body, by1, color);
-            }
-        }
+        // Volume, then the main series.
+        self.draw_volume(&p, &mut base);
+        self.draw_series(&p, &mut base);
 
         // Indicator plots, fills and shapes.
         self.draw_indicators(&p, &mut indicators);
@@ -402,7 +369,7 @@ impl Chart {
                         pl.axis.x + LABEL_PADDING_X,
                         y,
                         AXIS_FONT_SIZE,
-                        theme.text_secondary,
+                        theme.scale_text,
                         TextAlign::Left,
                     );
                 }
@@ -422,7 +389,7 @@ impl Chart {
                     t.x,
                     time_y,
                     AXIS_FONT_SIZE,
-                    theme.text_secondary,
+                    theme.scale_text,
                     TextAlign::Center,
                 );
             }
@@ -445,7 +412,11 @@ impl Chart {
             );
         }
         if let Some(lp) = last_price {
-            let color = if lp.up { theme.up } else { theme.down };
+            let color = if lp.up {
+                theme.series_up
+            } else {
+                theme.series_down
+            };
             if (0.0..=l.pane.h).contains(&lp.y) {
                 p.hline(
                     &mut last,
@@ -465,7 +436,7 @@ impl Chart {
                 lp.y,
                 lp.label,
                 color,
-                theme.label_text,
+                theme.text_on(color),
             );
         }
         // Order and position prices above the last price.
@@ -596,11 +567,14 @@ impl Chart {
         if !self.title.is_empty() {
             put(layer, self.title.clone(), theme.text_primary, gap * 2.0);
         }
+        if let Some(e) = self.chart_type_error() {
+            put(layer, e.to_owned(), theme.down, gap);
+        }
         let Some(b) = self.status_bar() else { return };
         let value_color = if b.close >= b.open {
-            theme.up
+            theme.series_up
         } else {
-            theme.down
+            theme.series_down
         };
         for (name, v) in [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)] {
             put(layer, name.to_string(), theme.text_primary, gap * 0.5);

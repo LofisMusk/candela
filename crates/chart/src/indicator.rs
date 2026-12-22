@@ -313,6 +313,9 @@ pub enum OutputSpec {
         b: u32,
         /// Whether both are hlines.
         hlines: bool,
+        /// Whether the colour is a vertical gradient: per bar the values `[top_value,
+        /// bottom_value]` and the colours `[top_color, bottom_color]`.
+        gradient: bool,
     },
     /// `bgcolor()`.
     Bgcolor,
@@ -406,6 +409,7 @@ impl OutputDesc {
                     a: a.unwrap_or(u32::MAX),
                     b: b.unwrap_or(u32::MAX),
                     hlines,
+                    gradient: p.is_gradient(),
                 }
             }
             OutputKind::Bgcolor => OutputSpec::Bgcolor,
@@ -472,7 +476,10 @@ impl OutputData {
             put(dst, i, *v, f64::NAN);
         }
         for (dst, c) in self.colors.iter_mut().zip(colors) {
-            put(dst, i, c.unwrap_or(0), 0);
+            // Transparent black is not `na`: a gradient still ends in it.
+            const TRANSPARENT: u32 = 0x0101_0100;
+            let c = c.map_or(0, |c| if c == 0 { TRANSPARENT } else { c });
+            put(dst, i, c, 0);
         }
     }
 

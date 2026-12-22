@@ -9,7 +9,7 @@ use crate::chart::Chart;
 use crate::indicator::{Indicator, LineStyle, Location, OutputDesc, OutputSpec, PlotStyle, Shape};
 use crate::layout::{Rect, text_width};
 use crate::legend::pine_color;
-use crate::price_scale::PriceScale;
+use crate::price_scale::{PriceScale, PriceScaleMode};
 use crate::scene::{Layer, Painter, TextAlign, Vertex};
 use crate::theme::Color;
 
@@ -74,6 +74,36 @@ impl<'a> Mesh<'a> {
         let poly = clip_polygon(&[a, b, c], &r);
         for i in 1..poly.len().saturating_sub(1) {
             self.emit(color, hw, poly[0], poly[i], poly[i + 1]);
+        }
+    }
+
+    /// A triangle with a colour per corner, mixed linearly in between.
+    fn tri_shaded(&mut self, pts: [(f64, f64); 3], colors: [Color; 3]) {
+        let [a, b, c] = pts;
+        let det = (b.1 - c.1) * (a.0 - c.0) + (c.0 - b.0) * (a.1 - c.1);
+        if !det.is_finite() || det.abs() < 1e-9 || colors.iter().all(|c| c.a <= 0.0) {
+            return;
+        }
+        // Corners made by clipping get the colour of their place in the triangle.
+        let color_at = |p: &P| {
+            let u = ((b.1 - c.1) * (p.x - c.0) + (c.0 - b.0) * (p.y - c.1)) / det;
+            let v = ((c.1 - a.1) * (p.x - c.0) + (a.0 - c.0) * (p.y - c.1)) / det;
+            mix(
+                &colors,
+                [u, v, 1.0 - u - v].map(|w| w.clamp(0.0, 1.0) as f32),
+            )
+        };
+        let poly = clip_polygon(&pts.map(|(x, y)| P { x, y, d: 0.0 }), &self.clip);
+        for i in 1..poly.len().saturating_sub(1) {
+            for p in [poly[0], poly[i], poly[i + 1]] {
+                self.out.push(Vertex {
+                    x: p.x as f32,
+                    y: p.y as f32,
+                    color: color_at(&p),
+                    dist: 0.0,
+                    half_width: 0.0,
+                });
+            }
         }
     }
 
@@ -199,8 +229,70 @@ fn clip_polygon(poly: &[P], r: &Rect) -> Vec<P> {
     cur
 }
 
+/// Weighted sum of three colours (straight alpha).
+fn mix(c: &[Color; 3], w: [f32; 3]) -> Color {
+    let sum = |f: fn(&Color) -> f32| f(&c[0]) * w[0] + f(&c[1]) * w[1] + f(&c[2]) * w[2];
+    Color {
+        r: sum(|c| c.r),
+        g: sum(|c| c.g),
+        b: sum(|c| c.b),
+        a: sum(|c| c.a),
+    }
+}
+
+/// The gradient of a `fill()` at one bar: `top` at the price `top_value`, `bottom` at
+/// `bottom_value`, a linear mix between them, and the nearer colour beyond.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Gradient {
+    top_value: f64,
+    bottom_value: f64,
+    top: Color,
+    bottom: Color,
+}
+
+impl Gradient {
+    fn at(&self, price: f64) -> Color {
+        let span = self.top_value - self.bottom_value;
+        let t = if span == 0.0 {
+            f64::from(u8::from(price >= self.top_value))
+        } else {
+            ((price - self.bottom_value) / span).clamp(0.0, 1.0)
+        };
+        let none = self.bottom.with_alpha(0.0);
+        mix(
+            &[self.top, self.bottom, none],
+            [t as f32, 1.0 - t as f32, 0.0],
+        )
+    }
+
+    /// Part way (`t`) to another bar's gradient.
+    fn lerp(&self, to: &Self, t: f64) -> Self {
+        let v = |a: f64, b: f64| a + (b - a) * t;
+        let c = |a: Color, b: Color| mix(&[a, b, b], [1.0 - t as f32, t as f32, 0.0]);
+        Self {
+            top_value: v(self.top_value, to.top_value),
+            bottom_value: v(self.bottom_value, to.bottom_value),
+            top: c(self.top, to.top),
+            bottom: c(self.bottom, to.bottom),
+        }
+    }
+}
+
+/// One side of a strip of a gradient fill: x and the prices of the two plots.
+#[derive(Debug, Clone, Copy)]
+struct Side {
+    x: f64,
+    a: f64,
+    b: f64,
+    gradient: Gradient,
+}
+
+/// Steps of a gradient on a logarithmic scale, where equal price steps are not equal
+/// pixel steps.
+const LOG_GRADIENT_STEPS: usize = 12;
+
 /// Snaps a coordinate to a pixel centre so thin lines stay crisp.
-fn snap(v: f64) -> f64 {
+pub(crate) fn snap(v: f64) -> f64 {
     (v - 0.5).round() + 0.5
 }
 
@@ -332,9 +424,17 @@ impl Chart {
             let clip = p.clip(&pl.rect);
             // Fills first, so lines are drawn on top of them.
             for desc in ind.outputs() {
-                if let OutputSpec::Fill { a, b, hlines } = desc.spec {
+                if let OutputSpec::Fill {
+                    a,
+                    b,
+                    hlines,
+                    gradient,
+                } = desc.spec
+                {
                     let mut mesh = Mesh::new(&mut layer.tris, clip);
-                    if hlines {
+                    if gradient {
+                        ctx.fill_gradient(&mut mesh, desc, a, b, hlines);
+                    } else if hlines {
                         ctx.fill_hlines(&mut mesh, desc, a, b);
                     } else {
                         ctx.fill_plots(&mut mesh, desc, a, b);
@@ -616,6 +716,143 @@ impl Ctx<'_> {
                 }
             }
             prev = cur;
+        }
+    }
+
+    /// The gradient of a fill at data index `j`; `None` when a value or colour is `na`.
+    fn gradient(&self, desc: &OutputDesc, j: usize) -> Option<Gradient> {
+        let data = self.data(desc);
+        let (top_value, bottom_value) = (data.value(0, j), data.value(1, j));
+        // `0` is `na`; a colour that only is fully transparent keeps its red, green and blue.
+        let (top, bottom) = (data.color(0, j), data.color(1, j));
+        (top_value.is_finite() && bottom_value.is_finite() && top != 0 && bottom != 0).then(|| {
+            Gradient {
+                top_value,
+                bottom_value,
+                top: pine_color(top),
+                bottom: pine_color(bottom),
+            }
+        })
+    }
+
+    /// `fill()` with a gradient. At every bar the colours are exactly that bar's gradient;
+    /// between two bars values and colours change linearly, so there are no seams.
+    fn fill_gradient(&self, mesh: &mut Mesh, desc: &OutputDesc, a: u32, b: u32, hlines: bool) {
+        let outs = self.ind.outputs();
+        let (Some(oa), Some(ob)) = (outs.get(a as usize), outs.get(b as usize)) else {
+            return;
+        };
+        if hlines {
+            // Like the plain fill: the whole pane with the values of the last bar.
+            let Some(last) = self.ind.len().checked_sub(1) else {
+                return;
+            };
+            let (va, vb) = (self.data(oa).value(0, last), self.data(ob).value(0, last));
+            if let (true, Some(gradient)) =
+                (va.is_finite() && vb.is_finite(), self.gradient(desc, last))
+            {
+                let s = self.p.s;
+                let side = |x| Side {
+                    x,
+                    a: va,
+                    b: vb,
+                    gradient,
+                };
+                self.gradient_strip(mesh, side(self.rect.x * s), side(self.rect.right() * s));
+            }
+            return;
+        }
+        let value = |o: &OutputDesc, i: usize| -> Option<f64> {
+            let v = self.data(o).value(0, self.ind.data_index(o, i)?);
+            v.is_finite().then_some(v)
+        };
+        let mut prev: Option<(f64, f64, f64, Option<Gradient>)> = None;
+        for i in self.vis.0.max(0)..=self.vis.1 {
+            let at = usize::try_from(i).unwrap_or(0);
+            let cur = value(oa, at).zip(value(ob, at)).map(|(a, b)| {
+                let g = self
+                    .ind
+                    .data_index(desc, at)
+                    .and_then(|j| self.gradient(desc, j));
+                (self.x(i), a, b, g)
+            });
+            if let (Some((x0, a0, b0, g0)), Some((x1, a1, b1, Some(g1)))) = (prev, cur) {
+                let left = Side {
+                    x: x0,
+                    a: a0,
+                    b: b0,
+                    gradient: g0.unwrap_or(g1),
+                };
+                let right = Side {
+                    x: x1,
+                    a: a1,
+                    b: b1,
+                    gradient: g1,
+                };
+                let (d0, d1) = (self.y(a0) - self.y(b0), self.y(a1) - self.y(b1));
+                if d0 * d1 < 0.0 {
+                    // The plots cross: two triangles that meet at the crossing.
+                    let t = d0 / (d0 - d1);
+                    let y = self.y(a0) + (self.y(a1) - self.y(a0)) * t;
+                    let price = self.scale.y_to_price(y / self.p.s - self.rect.y);
+                    let mid = Side {
+                        x: x0 + (x1 - x0) * t,
+                        a: price,
+                        b: price,
+                        gradient: left.gradient.lerp(&right.gradient, t),
+                    };
+                    self.gradient_strip(mesh, left, mid);
+                    self.gradient_strip(mesh, mid, right);
+                } else {
+                    self.gradient_strip(mesh, left, right);
+                }
+            }
+            prev = cur;
+        }
+    }
+
+    /// The area between two sides, cut where a gradient starts or ends so that the colours
+    /// in between are linear.
+    fn gradient_strip(&self, mesh: &mut Mesh, l: Side, r: Side) {
+        let ys = |s: &Side| (self.y(s.a), self.y(s.b));
+        let mut cuts = vec![0.0, 1.0];
+        for s in [&l, &r] {
+            let (ya, yb) = ys(s);
+            if (yb - ya).abs() < 1e-6 {
+                continue;
+            }
+            for v in [s.gradient.top_value, s.gradient.bottom_value] {
+                let u = (self.y(v) - ya) / (yb - ya);
+                if u > 0.0 && u < 1.0 {
+                    cuts.push(u);
+                }
+            }
+        }
+        if self.scale.mode() == PriceScaleMode::Logarithmic {
+            let n = LOG_GRADIENT_STEPS;
+            cuts.extend((1..n).map(|k| k as f64 / n as f64));
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        // A gradient without height changes its colour at once: take the colour inside.
+        let corner = |s: &Side, u: f64, inside: f64| {
+            let (ya, yb) = ys(s);
+            let price = |u: f64| {
+                let y = ya + (yb - ya) * u;
+                self.scale.y_to_price(y / self.p.s - self.rect.y)
+            };
+            let flat = s.gradient.top_value == s.gradient.bottom_value;
+            let color = s.gradient.at(price(if flat { inside } else { u }));
+            ((s.x, ya + (yb - ya) * u), color)
+        };
+        for w in cuts.windows(2) {
+            let inside = (w[0] + w[1]) / 2.0;
+            let (p0, c0) = corner(&l, w[0], inside);
+            let (p1, c1) = corner(&r, w[0], inside);
+            let (p2, c2) = corner(&r, w[1], inside);
+            let (p3, c3) = corner(&l, w[1], inside);
+            mesh.tri_shaded([p0, p1, p2], [c0, c1, c2]);
+            mesh.tri_shaded([p0, p2, p3], [c0, c2, c3]);
         }
     }
 
@@ -1098,5 +1335,111 @@ mod tests {
         let id = c.indicators()[0].id();
         c.set_indicator_visible(id, false);
         assert!(c.scene().layers[LAYER_INDICATORS].tris.is_empty());
+    }
+
+    /// Colours of the fill at the x of bar `i`, by price: (price, colour) of its corners.
+    fn gradient_corners(c: &Chart, i: usize) -> Vec<(f64, Color)> {
+        let x = c.time_scale().index_to_x(i as f64) as f32;
+        let mut out: Vec<(f64, Color)> = c.scene().layers[LAYER_INDICATORS]
+            .tris
+            .iter()
+            .filter(|v| v.half_width == 0.0 && (v.x - x).abs() < 0.01)
+            .map(|v| (c.y_to_price(f64::from(v.y)), v.color))
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-3);
+        out
+    }
+
+    fn same(a: Color, b: [f32; 4]) {
+        for (x, y) in [a.r, a.g, a.b, a.a].into_iter().zip(b) {
+            assert!((x - y).abs() < 1e-3, "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn gradient_fill_follows_the_contract() {
+        // The area is 95..105, the gradient 98 (blue, half transparent) .. 102 (red).
+        let c = with(
+            "//@version=6\nindicator(\"g\", overlay = true)\na = plot(105, display = display.none)\nb = plot(95, display = display.none)\nfill(a, b, 102, 98, #FF0000, #0000FF80)\n",
+        );
+        let got = gradient_corners(&c, 290);
+        let prices: Vec<_> = got.iter().map(|p| (p.0 * 100.0).round() / 100.0).collect();
+        assert_eq!(prices, [95.0, 98.0, 102.0, 105.0]);
+        let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 128.0 / 255.0]);
+        same(got[0].1, blue);
+        same(got[1].1, blue);
+        same(got[2].1, red);
+        same(got[3].1, red);
+        assert!(all_inside(&c.scene()));
+
+        // Top and bottom swapped, wider than the area: 40 % and 60 % of the way.
+        let c = with(
+            "//@version=6\nindicator(\"g\", overlay = true)\na = plot(102, display = display.none)\nb = plot(98, display = display.none)\nfill(a, b, 90, 110, #000000, #FFFFFF)\n",
+        );
+        let got = gradient_corners(&c, 290);
+        assert_eq!(got.len(), 2);
+        same(got[0].1, [0.4, 0.4, 0.4, 1.0]);
+        same(got[1].1, [0.6, 0.6, 0.6, 1.0]);
+    }
+
+    #[test]
+    fn gradient_fill_skips_na_and_crosses() {
+        let src = |top: &str, color: &str| {
+            format!(
+                "//@version=6\nindicator(\"g\", overlay = true)\na = plot(bar_index % 2 == 0 ? 105 : 95, display = display.none)\nb = plot(100, display = display.none)\nfill(a, b, {top}, 95, {color}, #0000FF)\n"
+            )
+        };
+        let n = |c: &Chart| c.scene().layers[LAYER_INDICATORS].tris.len();
+        let all = with(&src("105", "#FF0000"));
+        assert!(n(&all) > 0);
+        assert!(all_inside(&all.scene()));
+        // At a crossing the colour is the one of the price there (100: half way).
+        let mid = all.scene().layers[LAYER_INDICATORS]
+            .tris
+            .iter()
+            .filter(|v| (all.y_to_price(f64::from(v.y)) - 100.0).abs() < 1e-3)
+            .map(|v| v.color)
+            .collect::<Vec<_>>();
+        assert!(!mid.is_empty());
+        mid.iter().for_each(|c| same(*c, [0.5, 0.0, 0.5, 1.0]));
+        assert_eq!(n(&with(&src("float(na)", "#FF0000"))), 0);
+        assert_eq!(n(&with(&src("105", "color(na)"))), 0);
+        // Transparent black is a colour, not `na`.
+        assert!(n(&with(&src("105", "#00000000"))) > 0);
+        // On a logarithmic scale the mix is still linear in price.
+        let mut log = with(
+            "//@version=6\nindicator(\"g\", overlay = true)\na = plot(200, display = display.none)\nb = plot(50, display = display.none)\nfill(a, b, 200, 50, #FFFFFF, #000000)\n",
+        );
+        log.set_price_scale_mode(PriceScaleMode::Logarithmic);
+        log.set_auto_scale(false);
+        log.scale_price(20.0);
+        let got = gradient_corners(&log, 290);
+        assert!(got.len() > 10);
+        for (price, c) in got {
+            assert!(
+                (f64::from(c.r) - (price - 50.0) / 150.0).abs() < 2e-3,
+                "{price} {c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn gradient_between_hlines_covers_the_pane() {
+        let c = with(
+            "//@version=6\nindicator(\"g\", overlay = true)\na = hline(105)\nb = hline(95)\nfill(a, b, 105, 95, #FF0000, #0000FF)\n",
+        );
+        let tris: Vec<_> = c.scene().layers[LAYER_INDICATORS]
+            .tris
+            .iter()
+            .filter(|v| {
+                v.color.a == 1.0
+                    && (v.color == Color::hex(0xFF0000) || v.color == Color::hex(0x0000FF))
+            })
+            .map(|v| v.x)
+            .collect();
+        assert_eq!(tris.len(), 6);
+        let w = c.layout().pane.w as f32;
+        assert!(tris.iter().all(|x| *x == 0.0 || *x == w));
     }
 }

@@ -8,6 +8,7 @@
 // mirror the generated candela_wasm.d.ts; Pine results (typed `any` there) are
 // cast to the contract in ../pine/types.ts.
 import type { DrawingApi } from "../drawings/types";
+import type { AppearanceColors } from "./look";
 import type { PriceScaleApi } from "./priceScale";
 import type { TradingLineEvent } from "../paper/lines";
 import type { RunStrategyResult, TradeMarkerJson } from "../strategy/types";
@@ -135,6 +136,13 @@ export interface CandelaChart extends DrawingApi, PriceScaleApi {
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   setAppleKeymap(apple: boolean): void;
   setBars(data: Float64Array): void;
+  // Chart type and appearance (crates/AGENTS.md, same name; look.ts).
+  /** `ChartTypeJson`; throws for an unknown type. */
+  setChartType(json: string): void;
+  /** Why the type cannot be shown (too many bricks); the status line shows it too. */
+  chartTypeError(): string | undefined;
+  /** `AppearanceJson`; throws for an invalid colour. */
+  setAppearance(json: string): void;
   setPricePrecision(decimals?: number | null): void;
   setTheme(theme: string): void;
   setTitle(title: string): void;
@@ -179,6 +187,7 @@ type Modifiers = [shift?: boolean, ctrl?: boolean, alt?: boolean, meta?: boolean
 const mods = (e: MouseEvent): Modifiers => [e.shiftKey, e.ctrlKey, e.altKey, e.metaKey];
 
 interface WasmModule {
+  appearanceColors(json: string, theme: string): AppearanceColors;
   default: (input?: unknown) => Promise<unknown>;
   createChart: (canvas: HTMLCanvasElement) => Promise<CandelaChart>;
   compilePine: (source: string) => PineCompileResult;
@@ -253,6 +262,8 @@ export interface PineEngine {
     timezone: string,
     session: string,
   ): Float64Array | undefined;
+  /** What every colour of an `AppearanceJson` is in a theme. */
+  appearanceColors(json: string, theme: string): AppearanceColors;
 }
 
 const packages = import.meta.glob<WasmModule>("../wasm-pkg/candela_wasm.js");
@@ -297,6 +308,7 @@ export async function loadPine(): Promise<PineEngine> {
     formatAlertMessage: (template, json) => mod.formatAlertMessage(template, json),
     previewTimeframe: (flat, base, target, tz, session) =>
       mod.previewTimeframe(flat, base, target, tz, session),
+    appearanceColors: (json, theme) => mod.appearanceColors(json, theme),
   };
 }
 

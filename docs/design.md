@@ -78,6 +78,8 @@ Tablets (iPad, Android tablets) use a sidebar plus chart, closer to the desktop 
 ## Chart look
 
 - Candles: body `up`/`down`, wick same colour, no border by default. Volume at 50% opacity in the main pane bottom 20%.
+- The user can change the type of the main series, the candle parts (body, wick, border; each can be off), background, grid, crosshair and scale text. Colours that were not picked follow the theme. An unfinished Renko, line break, Kagi or point & figure bar is drawn at 45% opacity.
+- Kagi lines are thick in `up` above the last shoulder and thin in `down` below the last waist. Line types use `accent`; baseline uses `up`/`down`.
 - Price scale on the right, time scale at the bottom, last price label in candle colour, countdown to bar close under it.
 - Crosshair: dashed, with value labels on both scales. Status line (top left): symbol, interval, exchange, OHLC values, change; one line per indicator with values and eye/settings/remove icons on hover.
 - Watermark: optional symbol watermark (off by default).
