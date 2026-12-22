@@ -18,6 +18,7 @@
 
 pub(crate) mod broker;
 pub mod report;
+mod risk;
 
 use serde::{Deserialize, Serialize};
 
@@ -224,6 +225,20 @@ pub(crate) enum StratCmd {
     CancelAll,
     AllowEntryIn,
     MaxPositionSize,
+    MaxDrawdown,
+    MaxIntradayLoss,
+    MaxIntradayFilledOrders,
+    MaxConsLossDays,
+}
+
+/// `strategy.*` functions with a result that take one number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StratFn {
+    /// `strategy.convert_to_account` / `strategy.convert_to_symbol`: the
+    /// account is kept in the symbol's currency, so nothing changes.
+    Convert,
+    /// `strategy.default_entry_qty`
+    DefaultEntryQty,
 }
 
 /// Fields of `strategy.closedtrades.*` / `strategy.opentrades.*`.
@@ -286,6 +301,7 @@ pub(crate) enum StratVar {
     AccountCurrency,
     ClosedTradesFirstIndex,
     MarginLiquidationPrice,
+    CapitalHeld,
 }
 
 #[cfg(test)]

@@ -1,13 +1,13 @@
 # Pine Script v6 coverage
 
-Every built-in variable, constant, function and keyword of the public Pine Script v6 reference, grouped by namespace, with its status in Candela. Behaviour follows the public reference and migration guides; known differences are in the notes column and in [pine.md](pine.md). The registry part of this list was generated from `candela_pine`'s built-in table; keep it in step when you add built-ins.
+Every built-in variable, constant, function and keyword of the public Pine Script v6 reference, grouped by namespace, with its status in Candela. Lengths that may be `series`, `na` handling and other argument rules: [pine.md](pine.md#language-rules-worth-knowing). Behaviour follows the public reference and migration guides; known differences are in the notes column and in [pine.md](pine.md). The registry part of this list was generated from `candela_pine`'s built-in table; keep it in step when you add built-ins.
 
 | Status | Meaning |
 |---|---|
 | done | Implemented before M3.5. |
 | this PR | Added by the M3.5 built-in gaps work (`pine/builtins-upgrade`). |
 | wave 2 | Pine compatibility wave 2, done: `request.security*` and `ticker.*` ([pine.md](pine.md#other-symbols-and-timeframes)), libraries (`import`/`export`, [pine.md](pine.md#libraries)) and realtime semantics (rollback, `varip`, `barstate` on ticks, closes, gaps: [pine.md](pine.md#realtime)). |
-| follow-up | Not owned by a session yet. |
+| gaps | Added by the v6 compatibility gaps work (`pine: close v6 gaps`). |
 | no data | Not possible: Candela has no data source for it (fundamentals, economic and alternative data). Variables are `na`; functions are a compile error that says so. |
 
 Anything not done is a compile error that names the missing feature, at its location. Pine v4 and v5 scripts are upgraded to v6 automatically; see [pine.md](pine.md#v4-and-v5-scripts).
@@ -98,7 +98,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `weekofyear` | variable | this PR |  |
 | `year` | function | this PR |  |
 | `year` | variable | this PR |  |
-| `fill(plot, plot, top_value, bottom_value, top_color, bottom_color)` | function | follow-up | gradient fill; needs renderer support. The plot/hline forms are done |
+| `fill(plot, plot, top_value, bottom_value, top_color, bottom_color)` | function | gaps | gradient fill, also between hlines. Interpreter output only: the chart still draws one colour ([contract](pine.md#gradient-fills-output-contract)) |
 
 ## `ta`
 
@@ -172,7 +172,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `ta.wma` | function | done |  |
 | `ta.wpr` | function | done |  |
 | `ta.wvad` | variable | this PR |  |
-| `ta.pivot_point_levels` | function | follow-up | returns an array; needs anchor-timeframe state |
+| `ta.pivot_point_levels` | function | gaps | array of 11 levels: P, R1, S1, … R5, S5; levels a type does not define are `na`. `"Woodie"` with `developing = true` is a runtime error, as in the reference |
 
 ## `math`
 
@@ -341,6 +341,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `syminfo.mintick` | variable | done |  |
 | `syminfo.pointvalue` | variable | done |  |
 | `syminfo.prefix` | variable | done |  |
+| `syminfo.prefix(symbol)` | function | gaps |  |
 | `syminfo.pricescale` | variable | this PR |  |
 | `syminfo.recommendations_buy` | variable | no data | returns `na` |
 | `syminfo.recommendations_buy_strong` | variable | no data | returns `na` |
@@ -362,6 +363,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `syminfo.target_price_low` | variable | no data | returns `na` |
 | `syminfo.target_price_median` | variable | no data | returns `na` |
 | `syminfo.ticker` | variable | done |  |
+| `syminfo.ticker(symbol)` | function | gaps |  |
 | `syminfo.tickerid` | variable | done |  |
 | `syminfo.timezone` | variable | done |  |
 | `syminfo.type` | variable | done |  |
@@ -596,9 +598,9 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `strategy.position_size` | variable | done |  |
 | `strategy.short` | constant | done |  |
 | `strategy.wintrades` | variable | done |  |
-| `strategy.convert_to_account` | function | follow-up |  |
-| `strategy.convert_to_symbol` | function | follow-up |  |
-| `strategy.default_entry_qty` | function | follow-up |  |
+| `strategy.convert_to_account` | function | gaps | returns its argument: no currency conversion |
+| `strategy.convert_to_symbol` | function | gaps | returns its argument: no currency conversion |
+| `strategy.default_entry_qty` | function | gaps |  |
 
 ## `strategy.closedtrades`
 
@@ -641,7 +643,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `strategy.opentrades.profit` | function | done |  |
 | `strategy.opentrades.profit_percent` | function | done |  |
 | `strategy.opentrades.size` | function | done |  |
-| `strategy.opentrades.capital_held` | function | follow-up |  |
+| `strategy.opentrades.capital_held` | function | gaps |  |
 
 ## `strategy.risk`
 
@@ -649,10 +651,10 @@ Anything not done is a compile error that names the missing feature, at its loca
 |---|---|---|---|
 | `strategy.risk.allow_entry_in` | function | done |  |
 | `strategy.risk.max_position_size` | function | done |  |
-| `strategy.risk.max_cons_loss_days` | function | follow-up |  |
-| `strategy.risk.max_drawdown` | function | follow-up |  |
-| `strategy.risk.max_intraday_filled_orders` | function | follow-up |  |
-| `strategy.risk.max_intraday_loss` | function | follow-up |  |
+| `strategy.risk.max_cons_loss_days` | function | gaps | [pine.md](pine.md#risk-rules) |
+| `strategy.risk.max_drawdown` | function | gaps | [pine.md](pine.md#risk-rules) |
+| `strategy.risk.max_intraday_filled_orders` | function | gaps | [pine.md](pine.md#risk-rules) |
+| `strategy.risk.max_intraday_loss` | function | gaps | [pine.md](pine.md#risk-rules) |
 
 ## `strategy.commission`
 
@@ -744,7 +746,7 @@ Anything not done is a compile error that names the missing feature, at its loca
 
 | Name | Kind | Status | Notes |
 |---|---|---|---|
-| `request.security` | function | done | [pine.md](pine.md#other-symbols-and-timeframes); no dynamic or nested requests |
+| `request.security` | function | done | [pine.md](pine.md#other-symbols-and-timeframes); dynamic and nested requests work |
 | `request.security_lower_tf` | function | done | arrays of the intrabars' values |
 | `request.currency_rate` | function | no data | compile error: no data source |
 | `request.dividends` | function | no data | compile error: no data source |
@@ -757,12 +759,12 @@ Anything not done is a compile error that names the missing feature, at its loca
 | `request.splits` | function | no data | compile error: no data source |
 | `ticker.heikinashi` | function | done |  |
 | `ticker.inherit` | function | done |  |
-| `ticker.kagi` | function | not yet | compile error: not supported yet |
-| `ticker.linebreak` | function | not yet | compile error: not supported yet |
+| `ticker.kagi` | function | gaps | bars are built by us, provisional rules: [pine.md](pine.md#renko-line-break-kagi-and-point--figure) |
+| `ticker.linebreak` | function | gaps | bars are built by us, provisional rules: [pine.md](pine.md#renko-line-break-kagi-and-point--figure) |
 | `ticker.modify` | function | done |  |
 | `ticker.new` | function | done |  |
-| `ticker.pointfigure` | function | not yet | compile error: not supported yet |
-| `ticker.renko` | function | not yet | compile error: not supported yet |
+| `ticker.pointfigure` | function | gaps | bars are built by us, provisional rules: [pine.md](pine.md#renko-line-break-kagi-and-point--figure) |
+| `ticker.renko` | function | gaps | bars are built by us, provisional rules: [pine.md](pine.md#renko-line-break-kagi-and-point--figure) |
 | `ticker.standard` | function | done |  |
 
 ## Drawing objects

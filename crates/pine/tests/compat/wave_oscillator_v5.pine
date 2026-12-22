@@ -1,0 +1,35 @@
+//@version=5
+// compat: runs
+// Channel-index oscillator with signal dots, gradient fills between levels and money flow (v5).
+indicator(title='Wave oscillator', shorttitle='WO', overlay=false)
+n1 = input(4, 'Channel length')
+n2 = input(8, 'Average length')
+ob1 = input(60)
+os1 = input(-60)
+f_wt(src, tf) =>
+    esa = ta.ema(src, n1)
+    de = ta.ema(math.abs(src - esa), n1)
+    ci = (src - esa) / (0.015 * de)
+    tci = request.security(syminfo.tickerid, tf, ta.ema(ci, n2))
+    wt1 = tci
+    wt2 = request.security(syminfo.tickerid, tf, ta.sma(wt1, 3))
+    vwap = wt1 - wt2
+    oversold = wt2 <= os1
+    [wt1, wt2, vwap, ta.cross(wt1, wt2), oversold]
+[wt1, wt2, wtVwap, wtCross, wtOversold] = f_wt(hlc3, timeframe.period)
+mf(period, m) =>
+    ta.sma((close - open) / (high - low) * m, period) - 2.5
+money = mf(10, 150)
+zero = plot(0, color=color.gray, display=display.none)
+p1 = plot(wt1, style=plot.style_area, title='Wave 1', color=color.new(#4994ec, 30))
+p2 = plot(wt2, style=plot.style_area, title='Wave 2', color=color.new(#1f1559, 30))
+plot(wtVwap, title='VWAP', color=color.new(color.yellow, 45), style=plot.style_histogram)
+mfp = plot(money, title='Money flow', color=money > 0 ? color.green : color.red)
+fill(mfp, zero, 40, 0, top_color=color.new(color.green, 0), bottom_color=color.new(color.green, 100), title='Positive')
+fill(mfp, zero, 0, -40, color.new(color.red, 100), color.new(color.red, 0), title='Negative')
+h1 = hline(ob1, 'Overbought', linestyle=hline.style_dashed)
+h2 = hline(os1, 'Oversold', linestyle=hline.style_dashed)
+fill(h1, h2, color=color.new(color.gray, 95))
+plotshape(wtCross and wt2 < 0 ? wt2 : na, 'Buy', shape.circle, location.absolute, color.new(color.green, 0), size=size.tiny)
+plot(wtCross ? wt2 : na, title='Cross', color=wt2 - wt1 > 0 ? color.red : color.green, style=plot.style_circles, linewidth=3)
+bgcolor(wtOversold ? color.new(color.green, 90) : na)

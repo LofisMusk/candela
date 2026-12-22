@@ -1,0 +1,51 @@
+//@version=6
+// compat: runs
+// Trendlines from pivots with a slope, breaks, and retests; line.get_price and history of objects.
+indicator("Trendline breaks", overlay = true, max_lines_count = 100)
+
+length = input.int(4, "Swing")
+mult   = input.float(1.0, "Slope", minval = 0, step = 0.1)
+method_ = input.string("Atr", "Slope method", options = ["Atr", "Stdev", "Linreg"])
+backpaint = input(true, "Backpaint", tooltip = "Shift the lines back to the pivot")
+
+upper = 0.
+lower = 0.
+slopeUp = 0.
+slopeDn = 0.
+n = bar_index
+src = close
+offset = backpaint ? length : 0
+ph = ta.pivothigh(length, length)
+pl = ta.pivotlow(length, length)
+slope = switch method_
+    "Atr"    => ta.atr(length) / length * mult
+    "Stdev"  => ta.stdev(src, length) / length * mult
+    "Linreg" => math.abs(ta.sma(src * n, length) - ta.sma(src, length) * ta.sma(n, length)) / ta.variance(n, length) / 2 * mult
+slopeUp := not na(ph) ? slope : nz(slopeUp[1])
+slopeDn := not na(pl) ? slope : nz(slopeDn[1])
+upper := not na(ph) ? ph : nz(upper[1]) - nz(slopeUp)
+lower := not na(pl) ? pl : nz(lower[1]) + nz(slopeDn)
+var upos = 0
+var dnos = 0
+upos := not na(ph) ? 0 : close > upper - slopeUp * length ? 1 : upos
+dnos := not na(pl) ? 0 : close < lower + slopeDn * length ? 1 : dnos
+
+var uptl = line.new(na, na, na, na, color = color.teal, style = line.style_dashed, extend = extend.right)
+var dntl = line.new(na, na, na, na, color = color.red, style = line.style_dashed, extend = extend.right)
+if not na(ph) and backpaint
+    uptl.set_xy1(n - offset, ph)
+    uptl.set_xy2(n - offset + 1, ph - slope)
+if not na(pl) and backpaint
+    line.set_xy1(dntl, n - offset, pl)
+    line.set_xy2(dntl, n - offset + 1, pl + slope)
+plot(backpaint ? upper : upper - slopeUp * length, "Upper", color = not na(ph) ? na : color.teal, offset = -offset)
+plot(backpaint ? lower : lower + slopeDn * length, "Lower", color = not na(pl) ? na : color.red, offset = -offset)
+breakUp = upos > upos[1]
+breakDn = dnos > dnos[1]
+plotshape(breakUp ? low : na, "Up break", shape.labelup, location.absolute, color.teal, text = "B", textcolor = color.white, size = size.tiny)
+plotshape(breakDn ? high : na, "Down break", shape.labeldown, location.absolute, color.red, text = "B", textcolor = color.white, size = size.tiny)
+level = uptl.get_x1() == uptl.get_x1() ? uptl.get_price(bar_index) : na
+prev = line.get_y1(uptl[1])
+plot(level, "Line price", display = display.data_window)
+plot(prev, "Anchor", display = display.data_window)
+log.info("levels {0} {1}", upper, lower)

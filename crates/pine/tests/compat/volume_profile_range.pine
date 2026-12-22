@@ -1,0 +1,108 @@
+//@version=6
+// compat: runs
+// Fixed-range volume profile: rows with up / down volume, point of control, value area,
+// high-volume nodes, and a polyline outline.
+indicator("Range volume profile", overlay = true, max_boxes_count = 500, max_polylines_count = 10)
+
+lookback  = input.int(60, "Bars", minval = 10, maxval = 1000)
+rowCount  = input.int(24, "Rows", minval = 5, maxval = 100)
+vaPercent = input.float(70., "Value area %", minval = 1, maxval = 100) / 100.
+widthPct  = input.int(30, "Width %") * 0.01
+sideRight = input.string("Right", "Side", options = ["Left", "Right"]) == "Right"
+upColor   = input.color(color.new(color.blue, 60), "Up")
+dnColor   = input.color(color.new(color.orange, 60), "Down")
+
+type Row
+    float lo
+    float hi
+    float up = 0.0
+    float dn = 0.0
+
+method total(Row r) => r.up + r.dn
+method overlap(Row r, float h, float l) =>
+    math.max(0., math.min(r.hi, h) - math.max(r.lo, l))
+
+type Profile
+    array<Row> rows
+    int        poc
+    int        vah
+    int        val
+
+build(int n) =>
+    float top = ta.highest(high, n)
+    float bot = ta.lowest(low, n)
+    float step = (top - bot) / rowCount
+    array<Row> rows = array.new<Row>()
+    for r = 0 to rowCount - 1
+        rows.push(Row.new(bot + r * step, bot + (r + 1) * step))
+    for b = 0 to n - 1
+        float h = high[b]
+        float l = low[b]
+        float range_ = math.max(h - l, syminfo.mintick)
+        for row in rows
+            float part = row.overlap(h, l) / range_ * nz(volume[b])
+            if part <= 0
+                continue
+            if close[b] >= open[b]
+                row.up += part
+            else
+                row.dn += part
+    array<float> totals = array.new_float()
+    for row in rows
+        totals.push(row.total())
+    int poc = totals.indexof(totals.max())
+    float want = totals.sum() * vaPercent
+    float have = totals.get(poc)
+    int hiI = poc
+    int loI = poc
+    while have < want and (hiI < rowCount - 1 or loI > 0)
+        float above = hiI < rowCount - 1 ? totals.get(hiI + 1) : -1.0
+        float below = loI > 0 ? totals.get(loI - 1) : -1.0
+        if above >= below
+            hiI += 1
+            have += above
+        else
+            loI -= 1
+            have += below
+    Profile.new(rows, poc, hiI, loI)
+
+var array<box>      boxes = array.new_box()
+var array<polyline> outlines = array.new<polyline>()
+
+n = math.min(lookback, bar_index + 1)
+if barstate.islast
+    while boxes.size() > 0
+        boxes.shift().delete()
+    for o in outlines
+        polyline.delete(o)
+    outlines.clear()
+    p = build(n)
+    float maxVol = p.rows.get(p.poc).total()
+    int width = math.max(1, int(n * widthPct))
+    int base = sideRight ? bar_index + width + 2 : bar_index - n + 1
+    int dir = sideRight ? -1 : 1
+    pts = array.new<chart.point>()
+    pts.push(chart.point.from_index(base, p.rows.first().lo))
+    for [i, r] in p.rows
+        int up = math.round(r.up / maxVol * width)
+        int all = math.round(r.total() / maxVol * width)
+        bool inVa = i >= p.val and i <= p.vah
+        color cu = inVa ? upColor : color.new(upColor, 85)
+        color cd = inVa ? dnColor : color.new(dnColor, 85)
+        if up > 0
+            boxes.push(box.new(math.min(base, base + dir * up), r.hi, math.max(base, base + dir * up), r.lo, na, bgcolor = cu))
+        if all > up
+            boxes.push(box.new(math.min(base + dir * up, base + dir * all), r.hi, math.max(base + dir * up, base + dir * all), r.lo, border_color = na, bgcolor = cd))
+        pts.push(chart.point.from_index(base + dir * all, r.lo))
+        pts.push(chart.point.from_index(base + dir * all, r.hi))
+    pts.push(chart.point.from_index(base, p.rows.last().hi))
+    outlines.push(polyline.new(pts, false, true, line_color = color.gray, fill_color = na))
+    Row pocRow = p.rows.get(p.poc)
+    var line pocLine = line.new(na, na, na, na, color = color.red, width = 2)
+    pocLine.set_first_point(chart.point.from_index(bar_index - n + 1, math.avg(pocRow.lo, pocRow.hi)))
+    pocLine.set_second_point(chart.point.from_index(bar_index, math.avg(pocRow.lo, pocRow.hi)))
+    var linefill va = na
+    linefill.delete(va)
+    line a = line.new(bar_index - n + 1, p.rows.get(p.vah).hi, bar_index, p.rows.get(p.vah).hi, color = color.silver)
+    line b = line.new(bar_index - n + 1, p.rows.get(p.val).lo, bar_index, p.rows.get(p.val).lo, color = color.silver)
+    va := linefill.new(a, b, color.new(color.silver, 92))

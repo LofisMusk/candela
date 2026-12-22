@@ -8,7 +8,7 @@ use crate::collections::Op;
 use crate::drawing::DrawFn;
 use crate::output::OutputKind;
 use crate::state::StateKind;
-use crate::strategy::{StratCmd, StratVar, TradeField};
+use crate::strategy::{StratCmd, StratFn, StratVar, TradeField};
 use crate::types::Value;
 
 /// Runtime facts about a user-defined type.
@@ -81,8 +81,27 @@ pub(crate) enum Stmt {
         value: Expr,
         span: Span,
     },
+    /// `p.price := value` (and `+=`, …) on a `chart.point`: stores a new
+    /// point in the variable or object field that holds `p`.
+    SetPoint {
+        place: PointPlace,
+        /// 0 = index, 1 = time, 2 = price.
+        field: u8,
+        op: Option<BinaryOp>,
+        value: Expr,
+        span: Span,
+    },
     Break,
     Continue,
+}
+
+/// Where an assigned `chart.point` lives.
+#[derive(Clone, Debug)]
+pub(crate) enum PointPlace {
+    /// A variable of this frame.
+    Slot(u32),
+    /// A field of a user-defined type instance.
+    Field(Expr, u32),
 }
 
 #[derive(Clone, Debug)]
@@ -111,6 +130,8 @@ pub(crate) enum Expr {
     },
     Host(HostVar),
     ToFloat(Box<Expr>),
+    /// Truncates a `float` to an `int` (`na` stays `na`).
+    ToInt(Box<Expr>),
     Neg(Box<Expr>),
     Not(Box<Expr>),
     Binary {
@@ -135,6 +156,8 @@ pub(crate) enum Expr {
         kind: StateKind,
         name: &'static str,
         site: u32,
+        /// The window length is a `series` (see `state::Rolling`).
+        rolling: bool,
         args: Vec<Expr>,
         span: Span,
     },
@@ -181,6 +204,11 @@ pub(crate) enum Expr {
     },
     /// A `strategy.*` variable.
     StratVar(StratVar),
+    StratFn {
+        func: StratFn,
+        arg: Box<Expr>,
+        span: Span,
+    },
     /// `strategy.opentrades.*` / `strategy.closedtrades.*`.
     Trade {
         open: bool,
@@ -245,7 +273,7 @@ pub(crate) enum Expr {
 }
 
 /// A `request.security` / `request.security_lower_tf` call. The symbol,
-/// timeframe and flags are `simple`; `expr` is evaluated in the requested
+/// timeframe may change from bar to bar, the flags are `simple`; `expr` is evaluated in the requested
 /// context (a shadow runtime over the requested bars).
 #[derive(Clone, Debug)]
 pub(crate) struct ReqExpr {
@@ -262,5 +290,7 @@ pub(crate) struct ReqExpr {
     pub calc_bars_count: Expr,
     /// Number of tuple elements of `expr` (`None`: not a tuple).
     pub arity: Option<u32>,
+    /// `expr` contains (or calls a function with) another request.
+    pub nested: bool,
     pub span: Span,
 }

@@ -1,0 +1,59 @@
+//@version=6
+// compat: runs
+// ZigZag kept as chart points, drawn as one polyline, with fib levels of the last leg.
+indicator("ZigZag + fib", overlay = true, max_polylines_count = 5, max_lines_count = 50, max_labels_count = 50)
+
+float dev   = input.float(1.0, "Deviation %", minval = 0.1) / 100
+int   depth = input.int(2, "Depth", minval = 1)
+bool  curved = input.bool(false, "Curved")
+string lvl  = input.string("0.236,0.382,0.5,0.618,0.786", "Levels")
+
+type ZigZag
+    array<chart.point> points
+    int dir = 0
+
+method update(ZigZag z, chart.point p, int dir) =>
+    if z.points.size() == 0 or z.dir != dir
+        bool far = z.points.size() == 0 ? true : math.abs(p.price / z.points.last().price - 1) >= dev
+        if far
+            z.points.push(p)
+            z.dir := dir
+    else
+        chart.point tail = z.points.last()
+        if dir > 0 ? p.price > tail.price : p.price < tail.price
+            z.points.set(z.points.size() - 1, p.copy())
+    z.points.size()
+
+var ZigZag z = ZigZag.new(array.new<chart.point>())
+float ph = ta.pivothigh(high, depth, depth)
+float pl = ta.pivotlow(low, depth, depth)
+if not na(ph)
+    z.update(chart.point.new(time[depth], bar_index - depth, ph), 1)
+if not na(pl)
+    z.update(chart.point.new(time[depth], bar_index[depth], pl), -1)
+
+var polyline poly = na
+var array<line> lines = array.new_line()
+var array<label> labels = array.new_label()
+if barstate.islast and z.points.size() >= 2
+    poly.delete()
+    poly := polyline.new(z.points, curved = curved, line_color = color.blue, line_width = 2)
+    for l in lines
+        l.delete()
+    for l in labels
+        l.delete()
+    lines.clear(), labels.clear()
+    chart.point a = z.points.get(z.points.size() - 2)
+    chart.point b = z.points.last()
+    chart.point right = chart.point.copy(b)
+    right.index := bar_index
+    float leg = b.price - a.price
+    for s in str.split(lvl, ",")
+        float ratio = str.tonumber(s)
+        if na(ratio)
+            continue
+        right.price := b.price - leg * ratio
+        lines.push(line.new(a.index, right.price, right.index, right.price, color = color.new(color.gray, 30)))
+        labels.push(label.new(right, str.tostring(ratio * 100, "#.#") + "%", style = label.style_label_left, color = #00000000, textcolor = color.gray, size = size.small))
+plot(z.points.size() > 0 ? z.points.last().price : na, "Last pivot", style = plot.style_stepline)
+plot(z.dir, "Direction", display = display.data_window)

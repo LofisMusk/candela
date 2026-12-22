@@ -13,7 +13,7 @@ Candela implements a **Pine Script v6 compatible** interpreter from scratch (`cr
 
 Older versions: `//@version=4` and `//@version=5` scripts are upgraded to v6 automatically when they are loaded (see [v4 and v5 scripts](#v4-and-v5-scripts)). v3 and older get an error asking to convert the script to v4 or newer. A script without `//@version` is v6.
 
-Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (for example dynamic `request.*` arguments, or "no data source" for fundamental and economic data), at its location in the script.
+Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supported yet is a compile error that names the missing feature (for example "no data source" for fundamental and economic data), at its location in the script.
 
 ## v4 and v5 scripts
 
@@ -22,14 +22,14 @@ Per-built-in status: [pine-coverage.md](pine-coverage.md). Anything not supporte
 | From | Change |
 |---|---|
 | v4 | `study()` → `indicator()` (`resolution` → `timeframe`, `resolution_gaps` → `timeframe_gaps`) |
-| v4 | Functions and variables without a namespace get one: `sma` → `ta.sma`, `abs` → `math.abs`, `security` → `request.security`, `tostring` → `str.tostring`, `tickerid()` → `ticker.new()`, `tr` → `ta.tr`, `vwap` → `ta.vwap`, `period` → `timeframe.period`, `isintraday` → `timeframe.isintraday`, … A user function or variable with the same name is left alone |
+| v4 | Functions and variables without a namespace get one: `sma` → `ta.sma`, `abs` → `math.abs`, `security` → `request.security`, `tostring` → `str.tostring`, `tickerid()` → `ticker.new()`, `tr` → `ta.tr`, `vwap` → `ta.vwap`, `period` → `timeframe.period`, `isintraday` → `timeframe.isintraday`, `n` → `bar_index`, `label.style_labelup` / `labeldown` → `label.style_label_up` / `_down`, … A user function or variable with the same name is left alone |
 | v4 | `input(defval, type = input.integer, …)` and the positional form → `input.int(…)` (also `float`, `bool`, `string`, `source`, `resolution` → `timeframe`, `session`, `symbol`, `color`, `time`); without `type`, the type of the default value decides. Positional arguments after the type get their names |
 | v4 | `iff(c, a, b)` → `(c ? a : b)`; `offset(x, n)` → `(x)[n]` |
 | v4 | `transp = T` → `color = color.new(color, T)` on `plot`, `plotshape`, `plotchar`, `plotarrow` (`colorup`/`colordown`), `bgcolor`, `fill`; a missing colour gets the function's default |
 | v4 | `strategy.entry(id, true/false, …)` (`long`) → `direction = strategy.long/short` |
 | v4, v5 | `when = cond` on `strategy.*` calls → `if cond` around the call (only when the call is a statement of its own; otherwise an error asks to rewrite it). `when = true` is dropped |
 | v4, v5 | Integer division of two literals (`10 / 4`) → `int(10 / 4)`, keeping the old integer result |
-| v4, v5 | An `int`/`float` used as a condition (`if x`, `x ? a : b`, `x and y`, `not x`) → `bool(x)` (found by type-checking the upgraded script, so it only touches real conditions) |
+| v4, v5 | An `int`/`float` used as a condition (`if x`, `x ? a : b`, `x and y`, `not x`) or passed as a `bool` argument (`ta.valuewhen(ph, …)`) → `bool(x)` (found by type-checking the upgraded script, so it only touches real conditions) |
 | v4, v5 | `strategy()` without `margin_long`/`margin_short`: listed as a note, since v6 defaults to 100 % margin and can liquidate where v5 did not |
 
 Not converted: `when` inside a larger expression (an error at its position asks to rewrite it as an `if`), and other v6 changes that need the script's intent, such as `na` used as a `bool`. Those show up as ordinary compile errors in the upgraded script, mapped back to the original lines.
@@ -43,6 +43,18 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 - **More `ta.*`:** `cmo`, `max`, `min`, `mode`, `range`, `rci`, `percentile_*`, and `ta.accdist`, `iii`, `nvi`, `pvi`, `pvt`, `wad`, `wvad`.
 - **Inputs:** `input.time`, `input.price`, `input.session`, `input.symbol`, `input.text_area`.
 - **Logging:** `log.info/warning/error` (shown in the web editor's console, per bar, with the source line), `runtime.error`, `math.random`, `max_bars_back`.
+
+## Language rules worth knowing
+
+Tests: `crates/pine/tests/v6_gaps.rs`.
+
+- **Series lengths.** Windowed `ta.*` functions take a `series int` length that may change on every bar (`ta.sma`, `wma`, `vwma`, `alma`, `linreg`, `stdev`, `variance`, `bb`, `bbw`, `dev`, `median`, `highest`/`lowest`(`bars`), `stoch`, `wpr`, `cci`, `mfi`, `cog`, `correlation`, `mom`, `roc`, `change`, `rising`, `falling`, `percentrank`, …), and `ta.supertrend` a `series` factor. An `na` length gives `na`; a length below 1 is a runtime error. The recursive ones need a `simple int`: `ema`, `rma`, `hma`, `rsi`, `macd`, `atr`, `kc`, `kcw`, `dmi`, `tsi`, `rci` and the ATR length of `supertrend`.
+- **`na` in a window.** `sma`, `wma`, `hma`, `vwma`, `variance`, `stdev`, `bb`, `dev`, `median`, `correlation`, `cog`, `cci` and `mfi` use the last `length` values that are not `na`. `highest`/`lowest`, `stoch`, `wpr`, `rising` and `falling` ignore `na` values in the window. `alma`, `linreg`, `swma`, `change`, `mom`, `roc` and `percentrank` are `na` while the window holds one. (Provisional: the reference only says that `na` values are ignored.)
+- **Integer quotients as lengths.** `len / 2` is a `float` in v6. When both operands are whole numbers, built-ins accept it for an `int` parameter and truncate it (`ta.wma(x, len / 2)`), also through a variable or a user function's parameter; the value itself stays fractional. Any other `float` is a type error. (Provisional: more lenient than the reference, because many published Hull averages are written this way.)
+- **`var` that never changes.** A `var` / `varip` variable that is never reassigned keeps the qualifier of its initial value, so `var MODE = "SMA"` can be an input's default. (Provisional.)
+- **Names of namespaces.** A variable or parameter may be called `color`, `line`, `size`, `str`, `array`, …: `color.new(color, 50)` still finds the built-in namespace. A field or method of the variable's own type wins.
+- **Values of `if` / `switch` / loops** at the end of a function may have branches of different types when the value is not used. The qualifier of the result is the strongest of its conditions and branches, at least `simple`.
+- **`x[na]`** is `na`.
 
 ## Phases
 
@@ -69,15 +81,16 @@ Not converted: `when` inside a larger expression (an error at its position asks 
 
 ## Other symbols and timeframes
 
-`request.security(symbol, timeframe, expression, gaps, lookahead, ignore_invalid_symbol, currency, calc_bars_count)` and `request.security_lower_tf(symbol, timeframe, expression, ignore_invalid_symbol, currency, ignore_invalid_timeframe, calc_bars_count)`, following the "Other timeframes and data" page of the Pine v6 manual. Code: `crates/pine/src/request/` (`ticker.rs` ticker ids, `align.rs` which requested bar a chart bar sees, `vm.rs` contexts and the host API), type checking in `crates/pine/src/check/request.rs`. Tests: `crates/pine/tests/request.rs` (synthetic hourly, 4-hour and daily bars, exact values) and the compat corpus (`mtf_trend`, `mtf_dashboard`, `ltf_volume_delta`, `nonrepaint_htf`).
+`request.security(symbol, timeframe, expression, gaps, lookahead, ignore_invalid_symbol, currency, calc_bars_count)` and `request.security_lower_tf(symbol, timeframe, expression, ignore_invalid_symbol, currency, ignore_invalid_timeframe, calc_bars_count)`, following the "Other timeframes and data" page of the Pine v6 manual. Code: `crates/pine/src/request/` (`ticker.rs` ticker ids, `align.rs` which requested bar a chart bar sees, `vm.rs` contexts and the host API), type checking in `crates/pine/src/check/request.rs`, chart types in `charttypes.rs`. Tests: `crates/pine/tests/request.rs` (synthetic hourly, 4-hour and daily bars, exact values) and the compat corpus (`mtf_trend`, `mtf_dashboard`, `mtf_dashboard_dynamic`, `htf_candles`, `renko_trend`, `ltf_volume_delta`, `nonrepaint_htf`).
 
 ### Evaluation
 
 - Each distinct (symbol, timeframe) is a **context**: a second runtime of the same script over that series' bars, with its own `ta.*` state, `var` variables, user-function state and history. The requested expression (any expression: `ta.*` calls, user functions, tuples, `var` values, collections returned as values) runs bar by bar in the context; the chart reads the value the alignment rules below pick. Plots, drawings, logs and alerts of a context are discarded.
 - In the context `timeframe.period`, `syminfo.*` (`ticker`, `tickerid`, `prefix`, `currency`, `mintick`, `timezone`, `session`, …), `bar_index`, `time`, `close` and so on are those of the requested series.
 - A request of the chart's own symbol and timeframe needs no data and returns the expression's value on the chart's bar.
-- At most **40** unique requests per script (compile error naming the limit). Nested requests (a `request.*` inside another's expression) are a compile error.
-- Symbols, timeframes and settings must be `simple` (known on the first bar): a `series` argument is a compile error ("dynamic requests are not supported yet").
+- At most **40** unique requests per script, counted as (call, symbol, timeframe): a compile error when the source alone exceeds it, else a runtime error on the bar that asks for the 41st.
+- **Dynamic requests.** Symbol and timeframe may be `series` and requests may stand in loops, conditions and functions (v6's default). The other settings (`gaps`, `lookahead`, …) must be `simple`. The expression is evaluated once per bar of each context, so in a loop it must not depend on the loop variables (the first iteration's values are used).
+- **Nested requests.** A `request.*` inside another's expression runs in the outer context: an empty symbol or timeframe means the outer request's, and the alignment rules apply between the two requested series.
 
 ### Alignment (higher timeframes)
 
@@ -103,8 +116,20 @@ For a chart bar with open time `o` and close time `c` (session-aware: daily and 
 - `syminfo.tickerid` is `PREFIX:TICKER`; with modifiers it becomes `={"symbol":"PREFIX:TICKER",...}`. `ticker.new`, `ticker.modify`, `ticker.standard` (drops modifiers), `ticker.inherit` and `ticker.heikinashi` build these ids. They accept `series` strings (v6); the id is `simple` when every argument is, so only such ids can be requested. `timeframe.in_seconds` and `timeframe.change` accept `series` timeframes too. A plain `"TICKER"` uses the chart's prefix.
 - `ticker.heikinashi` is computed from the requested bars on our side (the data comes from the provider as plain candles).
 - `session`, `adjustment`, `backadjustment` and `settlement_as_close` are kept in the id but do not change the data yet (the gateway has one series per symbol).
-- `ticker.renko`, `ticker.kagi`, `ticker.linebreak` and `ticker.pointfigure` are a compile error ("not supported yet").
+- `ticker.renko`, `ticker.linebreak`, `ticker.kagi` and `ticker.pointfigure` build ids whose bars are computed on our side too, see below. The host is only asked for the plain symbol.
+- `syminfo.prefix(symbol)` and `syminfo.ticker(symbol)` return the parts of any ticker id.
 - `currency`: a request whose `currency` equals the requested symbol's currency (or `na`) works; any other value is a runtime error (no conversion rates yet).
+
+### Renko, line break, Kagi and point & figure
+
+The reference does not define how these bars are built from time bars, so every rule here is **provisional** (`crates/pine/src/request/charttypes.rs`, exact-value unit tests):
+
+- They are built from the **confirmed** bars of the requested timeframe. The forming bar never makes a brick, so nothing repaints.
+- One source bar can finish several bars or none. They get the source bar's time plus 0, 1, 2, … ms, and all of them are visible once the source bar has closed.
+- **Sizes:** `"ATR"` (length `param`, at each source bar, rounded to the tick size), `"Traditional"` (a price distance), `"PercentageLTP"` (percent of the source bar's close). Whole-number settings must be between 1 and 5000. A source bar that would make more than 2000 boxes stops the script and asks for a larger box size.
+- **Renko:** the grid starts at the first close rounded to a multiple of the box. A brick against the trend needs the price one box beyond the far side of the last brick. `source = "OHLC"` follows open, the nearer extreme, the other extreme and the close; `"Close"` only closes. `request_wicks` adds a wick on the side against the brick. The volume since the last brick goes to the first new one.
+- **Line break:** the first close only sets the start. A new line needs a close beyond the last line, or beyond the extreme of the last `number_of_lines` lines to reverse.
+- **Kagi** lines and **point & figure** columns appear when a reversal finishes them. In point & figure an extension of the column wins over a reversal in the same source bar; with a reversal of 1 the new column starts at the edge of the finished one.
 
 ### Data supply (hosts)
 
@@ -118,7 +143,9 @@ The runtime does no I/O. Hosts ask for the series a script needs and push them i
 ### Known gaps
 
 - A request inside a local block (an `if`, a loop, a function called conditionally) runs in its context only on the context's bars where that block runs there, with the context's own values deciding the condition.
-- Dynamic requests (`series` symbols or timeframes), nested requests, currency conversion, renko/kagi/line break/point & figure, extended sessions and dividend adjustments.
+- A dynamic or conditional request that resolves to the chart's own symbol and timeframe is evaluated in place, so its `ta.*` states only advance on the bars where it runs.
+- `dynamic_requests = false` is accepted but does not forbid dynamic requests.
+- Currency conversion, extended sessions and dividend adjustments.
 
 ## Realtime
 
@@ -170,7 +197,7 @@ Scripts create objects with `line.new`, `label.new`, `box.new`, `table.new`, `li
 
 ### Supported
 
-- **Types and calls:** `line`, `label`, `box`, `table`, `linefill`, `polyline` and `chart.point` as types (`var line l = na`, `line(na)`); every `*.new`, `*.set_*`, `*.get_*`, `*.copy` and `*.delete`; `table.cell`, `table.cell_set_*`, `table.clear`, `table.merge_cells`, `table.set_*`; `linefill.get_line1/2`; `polyline.new(points)` from an `array<chart.point>` (`na` elements are skipped); `chart.point.new/from_index/from_time/now/copy` and the fields `p.index`, `p.time`, `p.price`. Method syntax works too (`l.set_x2(bar_index)` is `line.set_x2(l, bar_index)`).
+- **Types and calls:** `line`, `label`, `box`, `table`, `linefill`, `polyline` and `chart.point` as types (`var line l = na`, `line(na)`); every `*.new`, `*.set_*`, `*.get_*`, `*.copy` and `*.delete`; `table.cell`, `table.cell_set_*`, `table.clear`, `table.merge_cells`, `table.set_*`; `linefill.get_line1/2`; `polyline.new(points)` from an `array<chart.point>` (`na` elements are skipped); `chart.point.new/from_index/from_time/now/copy` and the fields `p.index`, `p.time`, `p.price`, which can also be assigned (`p.price := 1`). A `chart.point` is a value here: assigning a field changes that variable only, not other variables or array elements that got the same point (provisional). Method syntax works too (`l.set_x2(bar_index)` is `line.set_x2(l, bar_index)`).
 - **Arrays of objects:** `line.all`, `label.all`, `box.all`, `table.all`, `linefill.all` and `polyline.all` return a new array of the objects that exist now, oldest first (changing that array does not create or delete objects). `array.new_line()`, `array.new_box()`, `array.new<chart.point>()` and the like hold handles like any other value.
 - **Constants:** `xloc.*`, `yloc.*`, `extend.*`, `line.style_*` (solid, dotted, dashed, arrow_left/right/both), all 21 `label.style_*`, `size.*`, `text.align_*`, `text.wrap_*`, `text.format_*`, `font.family_*`, `position.*`.
 - **Handles:** every object gets an id that is never reused. An `na` handle is a valid argument: setters do nothing, getters return `na`. A deleted object behaves the same way (it is not `na`, but it is gone).
@@ -186,12 +213,16 @@ Scripts create objects with `line.new`, `label.new`, `box.new`, `table.new`, `li
 - One font: `font.family_monospace` and `text.format_bold/italic` are accepted and kept in the output, but text is drawn in the chart's regular font. `label.style_text_outline` draws plain text.
 - Objects do not extend the price scale's auto-scale; an object far outside the visible prices is simply clipped.
 - Objects of all indicators are drawn above all plots (z-order between two indicators' plots and objects is not interleaved). Within one indicator: linefills, boxes, lines, polylines, labels, then tables on top.
-- Text sizes are fixed pixel sizes (`size.tiny` 8, `small` 10, `normal` 12, `large` 16, `huge` 22); `size.auto` fits the text into a box and is `normal` elsewhere.
+- Text sizes are fixed pixel sizes (`size.tiny` 8, `small` 10, `normal` 12, `large` 16, `huge` 22), a number (`size = 14`) is used as it is; `size.auto` fits the text into a box and is `normal` elsewhere.
 
-### Not supported yet
+## Gradient fills (output contract)
 
-- Assigning to `chart.point` fields (`p.price := 1`): compile error `Only fields of user-defined types can be assigned; 'p' has type 'chart.point'`. A `chart.point` is an immutable value here; build a new one with `chart.point.new(...)` or `chart.point.from_index(...)` instead.
-- Integer text sizes (`size = 14`, Pine v6): only the `size.*` constants are accepted (overload error otherwise).
+`fill(plot1, plot2, top_value, bottom_value, top_color, bottom_color, title, display, fillgaps, editable)` and the same form with two hlines. The interpreter part is done; **the chart does not draw the gradient yet** (it fills the area with `top_color`).
+
+- `PlotInfo`: `kind` is `Fill` and the props have `gradient = true` (`PlotInfo::is_gradient()`), next to the usual `plot1`/`plot2` or `hline1`/`hline2`, `title`, `display`, `fillgaps`.
+- `PlotPoint` per bar: `values = [top_value, bottom_value]` (prices, `NaN` for `na`) and `colors = [top_color, bottom_color]` (`None` for `na`).
+- To draw: the filled area is still the one between the two plots. Its colour at price `p` is `top_color` at `top_value`, `bottom_color` at `bottom_value` and the linear mix (alpha included) in between; beyond the two values the nearer colour continues. A bar with an `na` value or colour draws nothing.
+- The one-colour form is unchanged: no values, `colors = [color]`, no `gradient` prop.
 
 ## Strategies
 
@@ -201,10 +232,10 @@ A script declared with `strategy()` runs like an indicator and additionally driv
 
 - **Declaration:** every `strategy()` argument of v6 is accepted. Used: `initial_capital`, `currency` (a label only, no FX conversion), `default_qty_type` / `default_qty_value`, `pyramiding`, `commission_type` / `commission_value`, `slippage`, `margin_long` / `margin_short`, `process_orders_on_close`, `close_entries_rule`, `backtest_fill_limits_assumption`, `risk_free_rate`. `calc_on_every_tick` (see [Realtime](#realtime)). Stored but without effect: `calc_on_order_fills` (see [Realtime](#realtime)), `max_bars_back`, `use_bar_magnifier`, `fill_orders_on_standard_ohlc`, display arguments. The host can override the properties before the first bar (`Runtime::set_strategy_props`, `runStrategy(..., propsJson)`), like a "Properties" tab.
 - **Orders:** `strategy.entry`, `strategy.order`, `strategy.exit`, `strategy.close`, `strategy.close_all`, `strategy.cancel`, `strategy.cancel_all`, with `limit`, `stop`, `oca_name` / `oca_type`, `comment*`, `alert_message` (ignored), `immediately`, `disable_alert` (ignored).
-- **Risk:** `strategy.risk.allow_entry_in`, `strategy.risk.max_position_size`.
+- **Risk:** every `strategy.risk.*` function; see [Risk rules](#risk-rules).
+- **Helpers:** `strategy.default_entry_qty(fill_price)` (the default order size at that price, rounded down to the quantity step), `strategy.convert_to_account` / `convert_to_symbol` (return their argument: the account is in the symbol's currency), `strategy.opentrades.capital_held` (value of the open trades at the current price × their margin percent; `na` when both margins are 0).
 - **Variables:** `strategy.position_size`, `position_avg_price`, `position_entry_name`, `equity`, `netprofit(_percent)`, `openprofit(_percent)`, `grossprofit(_percent)`, `grossloss(_percent)`, `max_drawdown(_percent)`, `max_runup(_percent)`, `closedtrades`, `opentrades`, `wintrades`, `losstrades`, `eventrades`, `initial_capital`, `avg_trade(_percent)`, `avg_winning_trade(_percent)`, `avg_losing_trade(_percent)`, `max_contracts_held_all/long/short`, `margin_liquidation_price`, and the constants `strategy.long/short`, `strategy.fixed/cash/percent_of_equity`, `strategy.commission.*`, `strategy.oca.*`, `strategy.direction.*`, `currency.*`.
 - **Trade accessors:** every `strategy.closedtrades.*(trade_num)` and `strategy.opentrades.*(trade_num)` function (entry/exit id, price, time, bar index, comment, size, profit(_percent), commission, max run-up/drawdown(_percent)). An out-of-range `trade_num` gives `na`.
-- **Not supported yet** (compile error "… is not supported yet"): `strategy.risk.max_drawdown`, `max_intraday_loss`, `max_cons_loss_days`, `max_intraday_filled_orders`, `strategy.convert_to_account`, `strategy.convert_to_symbol`, `strategy.default_entry_qty`, `strategy.opentrades.capital_held`.
 
 ### Execution model
 
@@ -219,6 +250,19 @@ A script declared with `strategy()` runs like an indicator and additionally driv
 - **Margin.** Leverage is `100 / margin_long` (or `margin_short`). An order the account cannot afford is dropped. When equity falls to half of the margin used (`candela-paper`'s maintenance level), the whole position is closed at that point of the path with exit id `"Margin call"`.
 - **OCA groups.** `strategy.oca.cancel` cancels the other orders of the group when one fills; `strategy.oca.reduce` reduces them by the filled quantity; `strategy.oca.none` ignores the group.
 - **Realtime.** By default (`calc_on_every_tick = false`) a strategy does not run on unconfirmed updates at all: it waits for the close, so a realtime run ends with the same report as a historical one. With `calc_on_every_tick = true` it runs on every tick and its orders are final; see [Realtime](#realtime).
+
+### Risk rules
+
+`allow_entry_in` and `max_position_size` limit entries. The other four stop trading: the broker cancels every order, closes the position and ignores all order calls while the block lasts. The closing fill has the rule's name as its id and comment.
+
+| Rule | Broken when | Blocks | Fill id |
+|---|---|---|---|
+| `max_drawdown(value, type)` | equity falls by `value` (money, or percent) from its highest point of the run | for the rest of the run | `Max drawdown` |
+| `max_intraday_loss(value, type)` | the same, from the highest equity of the trading day | until the next trading day | `Max intraday loss` |
+| `max_intraday_filled_orders(count)` | `count` orders filled in the trading day | until the next trading day | `Max intraday filled orders` |
+| `max_cons_loss_days(count)` | `count` trading days in a row ended with less equity than they started with | for the rest of the run | `Max consecutive loss days` |
+
+Provisional details: the loss rules are checked along the intrabar path, and the position closes at the price where the limit is reached (at the open after a gap); a day without a change in equity ends a losing streak; a trading day is the calendar date of the bar's open in the exchange time zone (so an overnight futures session counts as two days).
 
 ### Differences from TradingView (known)
 
@@ -324,7 +368,6 @@ Implemented in `crates/pine/src/collections/` (heap, operation table, execution,
 |---|---|
 | Sorting arrays of objects (no sort field in v6 either) | `'array.sort' needs elements of type int, float or string, but the array holds 'P'` |
 | Complex eigenvalues | none: the real part is returned |
-| `ta.pivot_point_levels` (returns an array) | `'ta.pivot_point_levels' is not supported yet: it needs anchor-timeframe state …` |
 
 ## Libraries
 
@@ -332,7 +375,7 @@ A library is a script declared with `library(title, overlay, dynamic_requests)` 
 
 ### Language rules (from the Pine v6 manual)
 
-- `title` is required: ASCII letters, digits and `_`, not starting with a digit. It is the library's name in import paths and the default alias. `overlay` (default `false`) and `dynamic_requests` (default `true`) are accepted; `dynamic_requests` has no effect yet (requests with `series` arguments are not supported).
+- `title` is required: ASCII letters, digits and `_`, not starting with a digit. It is the library's name in import paths and the default alias. `overlay` (default `false`) and `dynamic_requests` (default `true`) are accepted; `dynamic_requests` has no effect (requests with `series` arguments always work).
 - A library must export at least one item. `export f(...) =>`, `export method m(...) =>`, `export type T`, `export enum E` and `export const int N = 14` (constants of type `int`, `float`, `bool`, `color` or `string` only).
 - Every parameter of an exported function must declare its type; qualifiers may be `simple` or `series` (not `const`). An unqualified parameter is checked as `series`, else as `simple`. Exported functions cannot call `input.*`.
 - Code outside exported items (inputs, plots, helpers) runs only when the library itself is on the chart (its demo); importing scripts get the exported items and the global variables they use.

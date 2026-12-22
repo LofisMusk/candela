@@ -28,13 +28,14 @@ use crate::check::Program;
 use crate::collections::exec::exec as coll_exec;
 use crate::collections::{Heap, Obj, Udt};
 use crate::drawing::{DrawEnv, Drawings, Store};
-use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt};
+use crate::ir::{Block, Expr, FnIr, Mode, PointPlace, SiteKind, SlotInfo, Stmt};
 use crate::output::{
     ChartContext, HostContext, InputKind, Limits, LogEvent, OutputKind, PlotInfo, PlotPoint, Prop,
     RuntimeError, ScriptInfo, ScriptOutput,
 };
 use crate::request::Requests;
-use crate::state::BState;
+use crate::state::{BState, Rolling, StateKind};
+use crate::state_ext::ExtKind;
 use crate::stdlib;
 use crate::strategy::broker::Broker;
 use crate::strategy::{StrategyProps, StrategyReport};
@@ -56,6 +57,7 @@ enum Site {
     Empty,
     Frame(Box<Frame>),
     State(Box<BState>),
+    Rolling(Box<Rolling>),
 }
 
 #[derive(Clone, Debug)]
@@ -442,7 +444,7 @@ impl Runtime {
                 .plots
                 .iter()
                 .map(|p| {
-                    let (n, c) = point_shape(p.kind);
+                    let (n, c) = point_shape(p);
                     PlotPoint {
                         values: vec![f64::NAN; n],
                         colors: vec![None; c],
@@ -537,7 +539,7 @@ impl Runtime {
             .plots
             .iter()
             .map(|p| {
-                let (n, c) = point_shape(p.kind);
+                let (n, c) = point_shape(p);
                 PlotPoint {
                     values: vec![f64::NAN; n],
                     colors: vec![None; c],
@@ -652,8 +654,9 @@ impl Runtime {
     }
 }
 
-fn point_shape(kind: OutputKind) -> (usize, usize) {
-    match kind {
+fn point_shape(info: &PlotInfo) -> (usize, usize) {
+    match info.kind {
+        OutputKind::Fill if info.is_gradient() => (2, 2),
         OutputKind::Plot => (1, 1),
         OutputKind::Shape | OutputKind::Char | OutputKind::Arrow => (1, 2),
         OutputKind::Candle => (4, 3),
@@ -1057,18 +1060,63 @@ impl<'p> Vm<'p> {
                     None => v,
                 };
             }
+            Stmt::SetPoint {
+                place,
+                field,
+                op,
+                value,
+                span,
+            } => {
+                let owner = match place {
+                    PointPlace::Slot(_) => Value::Na,
+                    PointPlace::Field(obj, _) => self.eval(fr, g, obj)?,
+                };
+                let v = self.eval(fr, g, value)?;
+                let old = match place {
+                    PointPlace::Slot(s) => fr.slots[*s as usize].cur.clone(),
+                    PointPlace::Field(_, i) => self
+                        .heap
+                        .udt_fields(&owner)
+                        .and_then(|f| f.get(*i as usize))
+                        .cloned()
+                        .unwrap_or(Value::Na),
+                };
+                let v = match op {
+                    Some(op) => {
+                        let cur = crate::drawing::read_point_field(&old, *field);
+                        stdlib::binary(*op, &cur, &v).or_else(|m| fail(m, *span))?
+                    }
+                    None => v,
+                };
+                let Some(new) = crate::drawing::with_point_field(&old, *field, &v) else {
+                    return fail("Cannot assign to a field of an na object", *span);
+                };
+                match place {
+                    PointPlace::Slot(s) => set(&mut fr.slots[*s as usize], new, epoch),
+                    PointPlace::Field(_, i) => {
+                        if let Some(dst) = self
+                            .heap
+                            .udt_mut(&owner)
+                            .and_then(|u| u.fields.get_mut(*i as usize))
+                        {
+                            *dst = new;
+                        }
+                    }
+                }
+            }
             Stmt::Break => return Err(Ctl::Break),
             Stmt::Continue => return Err(Ctl::Continue),
         }
         Ok(())
     }
 
-    fn int(&mut self, fr: &mut Frame, g: Option<&[Slot]>, e: &'p Expr, span: Span) -> Res<i64> {
-        match self.eval(fr, g, e)? {
-            Value::Int(n) => Ok(n),
-            Value::Float(f) if f.is_finite() => Ok(f as i64),
-            _ => fail("The history offset is na", span),
-        }
+    /// The offset of `x[offset]`; `None` when it is `na`, which reads `na`.
+    fn offset(&mut self, fr: &mut Frame, g: Option<&[Slot]>, e: &'p Expr) -> Res<Option<i64>> {
+        Ok(match self.eval(fr, g, e)? {
+            Value::Int(n) => Some(n),
+            Value::Float(f) if f.is_finite() => Some(f as i64),
+            _ => None,
+        })
     }
 
     fn args(&mut self, fr: &mut Frame, g: Option<&[Slot]>, args: &'p [Expr]) -> Res<Vec<Value>> {
@@ -1089,7 +1137,9 @@ impl<'p> Vm<'p> {
                 offset,
                 span,
             } => {
-                let n = self.int(fr, g, offset, *span)?;
+                let Some(n) = self.offset(fr, g, offset)? else {
+                    return Ok(Value::Na);
+                };
                 let s = if *global {
                     match g {
                         Some(g) => &g[*slot as usize],
@@ -1108,12 +1158,16 @@ impl<'p> Vm<'p> {
             } => {
                 let v = self.eval(fr, g, inner)?;
                 set(&mut fr.slots[*slot as usize], v, epoch);
-                let n = self.int(fr, g, offset, *span)?;
+                let Some(n) = self.offset(fr, g, offset)? else {
+                    return Ok(Value::Na);
+                };
                 read_hist(&fr.slots[*slot as usize], n, cap, *span)
             }
             Expr::Bar(v) => Ok(bar_value(*v, &self.bar, self.bar_index, self.confirmed)),
             Expr::BarHist { var, offset, span } => {
-                let n = self.int(fr, g, offset, *span)?;
+                let Some(n) = self.offset(fr, g, offset)? else {
+                    return Ok(Value::Na);
+                };
                 if n == 0 {
                     return Ok(bar_value(*var, &self.bar, self.bar_index, self.confirmed));
                 }
@@ -1129,6 +1183,14 @@ impl<'p> Vm<'p> {
                 })
             }
             Expr::Host(h) => Ok(self.host_value(*h)),
+            Expr::ToInt(x) => {
+                let x = self.eval(fr, g, x)?.f64();
+                Ok(if x.is_finite() {
+                    Value::Int(x as i64)
+                } else {
+                    Value::Na
+                })
+            }
             Expr::ToFloat(x) => Ok(Value::float(self.eval(fr, g, x)?.f64())),
             Expr::Neg(x) => Ok(stdlib::neg(&self.eval(fr, g, x)?)),
             Expr::Not(x) => Ok(Value::Bool(!self.eval(fr, g, x)?.truthy())),
@@ -1201,18 +1263,44 @@ impl<'p> Vm<'p> {
                 kind,
                 name,
                 site,
+                rolling,
                 args,
                 span,
             } => {
                 let vals = self.args(fr, g, args)?;
                 let site = &mut fr.sites[*site as usize];
+                if *rolling {
+                    if matches!(site, Site::Empty) {
+                        *site = Site::Rolling(Box::default());
+                    }
+                    let Site::Rolling(st) = site else {
+                        return Ok(Value::Na);
+                    };
+                    let cap = self.limits.max_bars_back;
+                    return st
+                        .step(*kind, &vals, self.confirmed, cap)
+                        .or_else(|m| fail(format!("{name}: {m}"), *span));
+                }
                 if matches!(site, Site::Empty) {
                     let st = BState::new(*kind, &vals)
                         .or_else(|m| fail(format!("{name}: {m}"), *span))?;
                     *site = Site::State(Box::new(st));
                 }
+                if *kind == StateKind::Ext(ExtKind::PivotLevels) {
+                    crate::state_ext::check_pivot_args(&vals)
+                        .or_else(|m| fail(format!("{name}: {m}"), *span))?;
+                }
                 match site {
-                    Site::State(st) => Ok(st.step(*kind, &vals, self.confirmed)),
+                    Site::State(st) => {
+                        let v = st.step(*kind, &vals, self.confirmed);
+                        match (kind, v) {
+                            (StateKind::Ext(ExtKind::PivotLevels), Value::Tuple(levels)) => self
+                                .heap
+                                .new_array(levels.iter().cloned().collect())
+                                .or_else(|m| fail(m, *span)),
+                            (_, v) => Ok(v),
+                        }
+                    }
                     _ => Ok(Value::Na),
                 }
             }
@@ -1399,6 +1487,13 @@ impl<'p> Vm<'p> {
                     b.command(*cmd, &vals).or_else(|m| fail(m, *span))?;
                 }
                 Ok(Value::Void)
+            }
+            Expr::StratFn { func, arg, span } => {
+                let x = self.eval(fr, g, arg)?.f64();
+                match self.strat.as_deref() {
+                    Some(b) => b.function(*func, x).or_else(|m| fail(m, *span)),
+                    None => Ok(Value::Na),
+                }
             }
             Expr::StratVar(v) => Ok(self.strat.as_deref().map_or(Value::Na, |b| b.var(*v))),
             Expr::Trade { open, field, index } => {

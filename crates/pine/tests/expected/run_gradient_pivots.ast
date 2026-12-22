@@ -1,0 +1,140 @@
+Annotation version "6" @1:1..1:13
+Call @2:1..2:60
+  callee: Ident indicator @2:1..2:10
+  arg: Str "Gradient fill and pivot levels" @2:11..2:43
+  arg overlay: Bool true @2:55..2:59
+VarDecl int len @4:1..4:28
+  init: Binary + @4:11..4:28
+    lhs: Binary % @4:11..4:24
+      lhs: Ident bar_index @4:11..4:20
+      rhs: Int 4 @4:23..4:24
+    rhs: Int 2 @4:27..4:28
+VarDecl float hi @5:1..5:27
+  init: Call @5:12..5:27
+    callee: Field highest @5:12..5:22
+      base: Ident ta @5:12..5:14
+    arg: Ident len @5:23..5:26
+VarDecl float lo @6:1..6:26
+  init: Call @6:12..6:26
+    callee: Field lowest @6:12..6:21
+      base: Ident ta @6:12..6:14
+    arg: Ident len @6:22..6:25
+VarDecl p1 @7:1..7:22
+  init: Call @7:6..7:22
+    callee: Ident plot @7:6..7:10
+    arg: Ident hi @7:11..7:13
+    arg: Str "High" @7:15..7:21
+VarDecl p2 @8:1..8:21
+  init: Call @8:6..8:21
+    callee: Ident plot @8:6..8:10
+    arg: Ident lo @8:11..8:13
+    arg: Str "Low" @8:15..8:20
+Call @9:1..9:84
+  callee: Ident fill @9:1..9:5
+  arg: Ident p1 @9:6..9:8
+  arg: Ident p2 @9:10..9:12
+  arg: Ident hi @9:14..9:16
+  arg: Ident lo @9:18..9:20
+  arg: Call @9:22..9:48
+    callee: Field new @9:22..9:31
+      base: Ident color @9:22..9:27
+    arg: Field green @9:32..9:43
+      base: Ident color @9:32..9:37
+    arg: Int 20 @9:45..9:47
+  arg: Call @9:50..9:74
+    callee: Field new @9:50..9:59
+      base: Ident color @9:50..9:55
+    arg: Field red @9:60..9:69
+      base: Ident color @9:60..9:65
+    arg: Int 80 @9:71..9:73
+  arg: Str "Cloud" @9:76..9:83
+Call @10:1..10:136
+  callee: Ident fill @10:1..10:5
+  arg: Ident p1 @10:6..10:8
+  arg: Ident p2 @10:10..10:12
+  arg top_value: Ident hi @10:26..10:28
+  arg bottom_value: Ident hl2 @10:45..10:48
+  arg top_color: Ternary @10:62..10:92
+    cond: Binary > @10:62..10:74
+      lhs: Ident close @10:62..10:67
+      rhs: Ident open @10:70..10:74
+    then: Field teal @10:77..10:87
+      base: Ident color @10:77..10:82
+    else: Na @10:90..10:92
+  arg bottom_color: Color #00000000 @10:109..10:118
+  arg fillgaps: Bool true @10:131..10:135
+VarDecl h1 @11:1..11:23
+  init: Call @11:6..11:23
+    callee: Ident hline @11:6..11:11
+    arg: Int 105 @11:12..11:15
+    arg: Str "Top" @11:17..11:22
+VarDecl h2 @12:1..12:25
+  init: Call @12:6..12:25
+    callee: Ident hline @12:6..12:11
+    arg: Int 95 @12:12..12:14
+    arg: Str "Bottom" @12:16..12:24
+Call @13:1..13:78
+  callee: Ident fill @13:1..13:5
+  arg: Ident h1 @13:6..13:8
+  arg: Ident h2 @13:10..13:12
+  arg: Int 105 @13:14..13:17
+  arg: Int 95 @13:19..13:21
+  arg: Field blue @13:23..13:33
+    base: Ident color @13:23..13:28
+  arg: Call @13:35..13:61
+    callee: Field new @13:35..13:44
+      base: Ident color @13:35..13:40
+    arg: Field blue @13:45..13:55
+      base: Ident color @13:45..13:50
+    arg: Int 100 @13:57..13:60
+  arg title: Str "Band" @13:71..13:77
+VarDecl bool anchor @15:1..15:34
+  init: Binary == @15:15..15:34
+    lhs: Binary % @15:15..15:29
+      lhs: Ident bar_index @15:15..15:24
+      rhs: Int 24 @15:27..15:29
+    rhs: Int 0 @15:33..15:34
+VarDecl array<float> done @16:1..16:63
+  init: Call @16:21..16:63
+    callee: Field pivot_point_levels @16:21..16:42
+      base: Ident ta @16:21..16:23
+    arg: Str "Fibonacci" @16:43..16:54
+    arg: Ident anchor @16:56..16:62
+VarDecl array<float> now @17:1..17:68
+  init: Call @17:20..17:68
+    callee: Field pivot_point_levels @17:20..17:41
+      base: Ident ta @17:20..17:22
+    arg: Str "Camarilla" @17:42..17:53
+    arg: Ident anchor @17:55..17:61
+    arg: Bool true @17:63..17:67
+Call @18:1..18:51
+  callee: Ident plot @18:1..18:5
+  arg: Call @18:6..18:17
+    callee: Field get @18:6..18:14
+      base: Ident done @18:6..18:10
+    arg: Int 0 @18:15..18:16
+  arg: Str "P" @18:19..18:22
+  arg style: Field style_circles @18:32..18:50
+    base: Ident plot @18:32..18:36
+Call @19:1..19:24
+  callee: Ident plot @19:1..19:5
+  arg: Call @19:6..19:17
+    callee: Field get @19:6..19:14
+      base: Ident done @19:6..19:10
+    arg: Int 3 @19:15..19:16
+  arg: Str "R2" @19:19..19:23
+Call @20:1..20:34
+  callee: Ident plot @20:1..20:5
+  arg: Call @20:6..20:16
+    callee: Field get @20:6..20:13
+      base: Ident now @20:6..20:9
+    arg: Int 1 @20:14..20:15
+  arg: Str "Developing R1" @20:18..20:33
+Call @21:1..21:32
+  callee: Ident plot @21:1..21:5
+  arg: Call @21:6..21:24
+    callee: Field sma @21:6..21:12
+      base: Ident ta @21:6..21:8
+    arg: Ident close @21:13..21:18
+    arg: Ident len @21:20..21:23
+  arg: Str "SMA" @21:26..21:31

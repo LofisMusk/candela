@@ -1,0 +1,43 @@
+//@version=4
+// compat: runs
+// A crowded v4 script: study, typed inputs, security, transp, iff, plotcandle, alerts.
+study(title="Legacy combo", shorttitle="LC", overlay=true, max_bars_back=200)
+len = input(title="Length", type=input.integer, defval=5, minval=1)
+src = input(close, title="Source", type=input.source)
+mult = input(2.0, type=input.float, step=0.1)
+res = input(title="Timeframe", type=input.resolution, defval="240")
+showCloud = input(true, type=input.bool)
+maType = input("EMA", options=["EMA", "SMA", "WMA", "HULL", "RMA"])
+sess = input("0800-1600", type=input.session)
+ma(type, s, l) =>
+    type == "EMA" ? ema(s, l) : type == "SMA" ? sma(s, l) : type == "WMA" ? wma(s, l) : type == "RMA" ? rma(s, l) : wma(2 * wma(s, l / 2) - wma(s, l), round(sqrt(l)))
+basis = ma(maType, src, len)
+dev = mult * stdev(src, len)
+up = basis + dev
+dn = basis - dev
+htf = security(syminfo.tickerid, res, ema(close, 3), lookahead=barmerge.lookahead_off)
+col = iff(close > htf, color.green, color.red)
+p1 = plot(up, color=color.new(color.blue, 0), linewidth=1, transp=30)
+p2 = plot(dn, color=color.blue, transp=30)
+fill(p1, p2, color=showCloud ? color.blue : na, transp=95)
+plot(htf, "HTF", color=col, linewidth=2, style=plot.style_stepline)
+haClose = (open + high + low + close) / 4
+haOpen = 0.0
+haOpen := na(haOpen[1]) ? (open + close) / 2 : (haOpen[1] + haClose[1]) / 2
+haHigh = max(high, max(haOpen, haClose))
+haLow = min(low, min(haOpen, haClose))
+plotcandle(haOpen, haHigh, haLow, haClose, title="HA", color=haOpen < haClose ? color.lime : color.maroon, wickcolor=color.gray)
+inSess = not na(time(timeframe.period, sess))
+bgcolor(inSess ? color.silver : na, transp=90)
+long = crossover(close, up) and barstate.isconfirmed
+short = crossunder(close, dn) and barstate.isconfirmed
+plotshape(long, style=shape.triangleup, location=location.belowbar, color=color.green, size=size.small, text="L", transp=0)
+plotarrow(change(basis), colorup=color.teal, colordown=color.orange, transp=40)
+var float lastLong = na
+if long
+    lastLong := close
+    label.new(bar_index, low, tostring(close, "#.##"), yloc=yloc.belowbar, style=label.style_labelup, color=color.green, textcolor=color.white)
+barssinceLong = barssince(long)
+plot(nz(barssinceLong, -1), title="Since long", transp=100)
+alertcondition(long, title="Long", message="Long {{ticker}}")
+alertcondition(short, title="Short", message="Short {{ticker}}")

@@ -1,0 +1,63 @@
+//@version=5
+// compat: runs
+// Session boxes with ranges, previous-day levels and opening prices (v5 idioms).
+indicator("Killzones", "KZ", true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+tz     = input.string('GMT+0', 'Time zone', options = ['GMT-4', 'GMT+0', 'America/New_York', 'Europe/London'])
+showA  = input.bool(true, '', inline = 'A', group = 'Sessions')
+nameA  = input.string('Asia', '', inline = 'A', group = 'Sessions')
+sessA  = input.session('0000-0600', '', inline = 'A', group = 'Sessions')
+colA   = input.color(color.new(color.purple, 85), '', inline = 'A', group = 'Sessions')
+showB  = input.bool(true, '', inline = 'B', group = 'Sessions')
+nameB  = input.string('London', '', inline = 'B', group = 'Sessions')
+sessB  = input.session('0700-1000', '', inline = 'B', group = 'Sessions')
+colB   = input.color(color.new(color.blue, 85), '', inline = 'B', group = 'Sessions')
+maxDays = input.int(3, 'Days', minval = 1)
+
+inSession(sess) => not na(time(timeframe.period, sess + ':1234567', tz))
+
+drawSession(bool show, string name, string sess, color col) =>
+    var box  b  = na
+    var float hi = na
+    var float lo = na
+    var arr = array.new_box()
+    active = show and inSession(sess)
+    start = active and not active[1]
+    if start
+        hi := high
+        lo := low
+        b := box.new(time, high, time_close, low, border_color = color.new(col, 40), bgcolor = col, xloc = xloc.bar_time, text = name, text_color = color.new(col, 0), text_size = size.small, text_valign = text.align_top)
+        array.push(arr, b)
+        if array.size(arr) > maxDays
+            box.delete(array.shift(arr))
+    else if active
+        hi := math.max(hi, high)
+        lo := math.min(lo, low)
+        box.set_top(b, hi)
+        box.set_bottom(b, lo)
+        box.set_right(b, time_close)
+    ended = not active and active[1]
+    [hi, lo, ended]
+
+[ah, al, aEnd] = drawSession(showA, nameA, sessA, colA)
+[bh, bl, bEnd] = drawSession(showB, nameB, sessB, colB)
+plot(ah, 'Asia high', color.purple, style = plot.style_stepline)
+plot(al, 'Asia low', color.purple, style = plot.style_stepline)
+
+[pdh, pdl, pdo] = request.security(syminfo.tickerid, 'D', [high[1], low[1], open], lookahead = barmerge.lookahead_on)
+newDay = ta.change(time('D')) != 0
+var line lh = na
+var line ll = na
+if newDay
+    lh := line.new(bar_index, pdh, bar_index + 1, pdh, color = color.gray)
+    ll := line.new(bar_index, pdl, bar_index + 1, pdl, color = color.gray)
+    label.new(bar_index, pdh, 'PDH', style = label.style_none, textcolor = color.gray)
+if not na(lh)
+    line.set_x2(lh, bar_index + 1)
+    line.set_x2(ll, bar_index + 1)
+sweep = ta.crossover(high, ah) and not inSession(sessA)
+plotshape(sweep, 'Asia high taken', style = shape.xcross, location = location.abovebar, color = color.purple)
+bgcolor(dayofweek == dayofweek.monday ? color.new(color.gray, 95) : na, title = 'Monday')
+hourNY = hour(time, 'America/New_York')
+plot(hourNY, 'NY hour', display = display.data_window)
+alertcondition(aEnd, 'Asia closed', 'Asia range done')

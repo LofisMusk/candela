@@ -1,0 +1,48 @@
+//@version=6
+// compat: runs
+// Intrabar volume by price: maps, matrices, sorted keys, nested tuples of arrays.
+indicator("Intrabar profile", overlay = true, max_boxes_count = 500, max_labels_count = 200)
+ltf   = input.timeframe("5", "Intrabar timeframe")
+ticks = input.int(50, "Price step (ticks)", minval = 1)
+bars  = input.int(3, "Bars shown", minval = 1, maxval = 20)
+type Level
+    float buy  = 0
+    float sell = 0
+[aO, aC, aV, aT] = request.security_lower_tf(syminfo.tickerid, ltf, [open, close, volume, time])
+float step = ticks * syminfo.mintick
+map<float, Level> book = map.new<float, Level>()
+if aC.size() > 0
+    for [i, c] in aC
+        float key = math.floor(c / step) * step
+        if not book.contains(key)
+            book.put(key, Level.new())
+        Level lv = book.get(key)
+        if c >= aO.get(i)
+            lv.buy += aV.get(i)
+        else
+            lv.sell += aV.get(i)
+float delta = 0
+float maxV = 0
+float pocPrice = na
+array<float> keys = book.keys()
+keys.sort(order.descending)
+for key in keys
+    Level lv = book.get(key)
+    delta += lv.buy - lv.sell
+    if lv.buy + lv.sell > maxV
+        maxV := lv.buy + lv.sell
+        pocPrice := key
+if bar_index > last_bar_index - bars
+    for key in keys
+        Level lv = book.get(key)
+        float imbalance = lv.sell == 0 ? 100 : lv.buy / (lv.buy + lv.sell) * 100
+        box.new(bar_index, key + step, bar_index + 1, key, border_color = key == pocPrice ? color.yellow : color.new(color.gray, 70),
+             bgcolor = color.from_gradient(imbalance, 0, 100, color.red, color.green),
+             text = str.tostring(lv.sell, format.volume) + " x " + str.tostring(lv.buy, format.volume), text_size = 8, text_wrap = text.wrap_auto)
+var cvd = 0.0
+cvd += delta
+matrix<float> stats = matrix.new<float>(0, 3)
+stats.add_row(0, array.from(delta, maxV, cvd))
+plot(stats.get(0, 2), "CVD", style = plot.style_columns, display = display.pane)
+plot(pocPrice, "POC", color.yellow, style = plot.style_cross)
+plot(aT.size() > 0 ? (aT.last() - aT.first()) / 60000 : na, "Minutes", display = display.data_window)

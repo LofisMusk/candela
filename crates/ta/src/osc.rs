@@ -91,7 +91,7 @@ impl Indicator for Macd {
 }
 
 /// Raw stochastic %K: `100 * (src - lowest(low)) / (highest(high) - lowest(low))`.
-/// Input is `(src, high, low)`. A zero range gives `NaN`.
+/// Input is `(src, high, low)`. A zero range gives `NaN`; `NaN` highs and lows are ignored.
 #[derive(Clone, Debug)]
 pub struct Stoch {
     hh: Highest,
@@ -120,7 +120,8 @@ impl Indicator for Stoch {
     }
 }
 
-/// Commodity channel index: `(src - sma) / (0.015 * meanabsdev)`.
+/// Commodity channel index: `(src - sma) / (0.015 * meanabsdev)` over the last `len` valid
+/// values.
 #[derive(Clone, Debug)]
 pub struct Cci(Window);
 
@@ -134,7 +135,7 @@ impl Indicator for Cci {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        self.0.push(x);
+        self.0.push_valid(x);
         if !self.0.full() {
             return f64::NAN;
         }
@@ -143,7 +144,7 @@ impl Indicator for Cci {
         if dev == 0.0 {
             f64::NAN
         } else {
-            (x - mean) / (0.015 * dev)
+            (self.0.newest() - mean) / (0.015 * dev)
         }
     }
 }
@@ -174,7 +175,8 @@ impl Indicator for Roc {
     }
 }
 
-/// Money flow index. Input is `(src, volume)`, `src` is conventionally `hlc3`.
+/// Money flow index. Input is `(src, volume)`, `src` is conventionally `hlc3`. Bars where
+/// either is `NaN` are skipped.
 #[derive(Clone, Debug)]
 pub struct Mfi {
     prev: f64,
@@ -196,14 +198,17 @@ impl Indicator for Mfi {
     type Input = (f64, f64);
     type Output = f64;
     fn update(&mut self, (src, volume): (f64, f64)) -> f64 {
-        let ch = src - self.prev;
-        self.prev = src;
-        if ch.is_nan() {
-            self.upper.push(f64::NAN);
-            self.lower.push(f64::NAN);
-        } else {
-            self.upper.push(if ch <= 0.0 { 0.0 } else { volume * src });
-            self.lower.push(if ch >= 0.0 { 0.0 } else { volume * src });
+        if !src.is_nan() && !volume.is_nan() {
+            let ch = src - self.prev;
+            self.prev = src;
+            // The first valid bar has no change yet; it takes a slot as `na`.
+            if ch.is_nan() {
+                self.upper.push(f64::NAN);
+                self.lower.push(f64::NAN);
+            } else {
+                self.upper.push(if ch <= 0.0 { 0.0 } else { volume * src });
+                self.lower.push(if ch >= 0.0 { 0.0 } else { volume * src });
+            }
         }
         if !self.upper.full() {
             return f64::NAN;
@@ -335,6 +340,7 @@ mod tests {
         // window 1,2,6: mean 3, mean abs dev (2+1+3)/3 = 2 -> (6-3)/(0.015*2) = 100
         assert_series(&cci(&[1.0, 2.0, 6.0], 3), &[N, N, 100.0]);
         assert_series(&cci(&[2.0, 2.0, 2.0], 3), &[N, N, N]);
+        assert_series(&cci(&[1.0, N, 2.0, 6.0], 3), &[N, N, N, 100.0]);
     }
 
     #[test]
@@ -350,6 +356,22 @@ mod tests {
         assert_series(
             &out,
             &[N, N, 100.0 - 100.0 * 3000.0 / 5200.0, 100.0 - 100.0 / 2.6],
+        );
+        // the same bars with a NaN one in between
+        let gap = mfi(
+            &[10.0, 11.0, N, 10.0, 12.0],
+            &[100.0, 200.0, 1.0, 300.0, 400.0],
+            2,
+        );
+        assert_series(
+            &gap,
+            &[
+                N,
+                N,
+                N,
+                100.0 - 100.0 * 3000.0 / 5200.0,
+                100.0 - 100.0 / 2.6,
+            ],
         );
     }
 }

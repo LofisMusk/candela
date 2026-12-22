@@ -1,0 +1,63 @@
+//@version=5
+// compat: runs
+// Regular and hidden divergences on a selectable oscillator, found on pivots (v5 idioms).
+indicator(title="Multi divergence", shorttitle="Div", format=format.price, precision=2, timeframe="", timeframe_gaps=true)
+
+osc = input.string("RSI", "Oscillator", options=["RSI", "CCI", "MOM", "OBV", "MACD hist", "Stoch"])
+len = input.int(defval=5, title="Length", minval=1)
+src = input.source(defval=close, title="Source")
+lbR = input(title="Pivot right", defval=2)
+lbL = input(title="Pivot left", defval=2)
+rangeUpper = input(title="Max lookback", defval=40)
+rangeLower = input(title="Min lookback", defval=2)
+plotBull = input(title="Bullish", defval=true)
+plotHiddenBull = input(title="Hidden bullish", defval=true)
+plotBear = input(title="Bearish", defval=true)
+plotHiddenBear = input(title="Hidden bearish", defval=true)
+bearColor = color.red
+bullColor = color.green
+noneColor = color.new(color.white, 100)
+
+getOsc() =>
+    [m, sg, h] = ta.macd(src, 5, 9, 3)
+    r = ta.rsi(src, len)
+    c = ta.cci(src, len)
+    mo = ta.mom(src, len)
+    s = ta.sma(ta.stoch(close, high, low, len), 2)
+    result = osc == "RSI" ? r : osc == "CCI" ? c : osc == "MOM" ? mo : osc == "OBV" ? ta.obv : osc == "Stoch" ? s : h
+    result
+
+o = getOsc()
+plot(o, title="Osc", linewidth=2, color=#2962FF)
+hline(50, title="Middle", color=#787B86, linestyle=hline.style_dotted)
+obLevel = hline(70, title="Upper", color=#787B86, linestyle=hline.style_dotted)
+osLevel = hline(30, title="Lower", color=#787B86, linestyle=hline.style_dotted)
+fill(obLevel, osLevel, title="Background", color=color.rgb(33, 150, 243, 90))
+
+plFound = na(ta.pivotlow(o, lbL, lbR)) ? false : true
+phFound = na(ta.pivothigh(o, lbL, lbR)) ? false : true
+_inRange(cond) =>
+    bars = ta.barssince(cond == true)
+    rangeLower <= bars and bars <= rangeUpper
+
+oscHL = o[lbR] > ta.valuewhen(plFound, o[lbR], 1) and _inRange(plFound[1])
+priceLL = low[lbR] < ta.valuewhen(plFound, low[lbR], 1)
+bullCond = plotBull and priceLL and oscHL and plFound
+plot(plFound ? o[lbR] : na, offset=-lbR, title="Regular Bullish", linewidth=2, color=(bullCond ? bullColor : noneColor))
+plotshape(bullCond ? o[lbR] : na, offset=-lbR, title="Regular Bullish Label", text=" Bull ", style=shape.labelup, location=location.absolute, color=bullColor, textcolor=color.white)
+
+oscLL = o[lbR] < ta.valuewhen(plFound, o[lbR], 1) and _inRange(plFound[1])
+priceHL = low[lbR] > ta.valuewhen(plFound, low[lbR], 1)
+hiddenBullCond = plotHiddenBull and priceHL and oscLL and plFound
+plotshape(hiddenBullCond ? o[lbR] : na, offset=-lbR, title="Hidden Bullish Label", text=" H Bull ", style=shape.labelup, location=location.absolute, color=bullColor, textcolor=color.white)
+
+oscLH = o[lbR] < ta.valuewhen(phFound, o[lbR], 1) and _inRange(phFound[1])
+priceHH = high[lbR] > ta.valuewhen(phFound, high[lbR], 1)
+bearCond = plotBear and priceHH and oscLH and phFound
+plotshape(bearCond ? o[lbR] : na, offset=-lbR, title="Regular Bearish Label", text=" Bear ", style=shape.labeldown, location=location.absolute, color=bearColor, textcolor=color.white)
+oscHH = o[lbR] > ta.valuewhen(phFound, o[lbR], 1) and _inRange(phFound[1])
+priceLH = high[lbR] < ta.valuewhen(phFound, high[lbR], 1)
+hiddenBearCond = plotHiddenBear and priceLH and oscHH and phFound
+plotshape(hiddenBearCond ? o[lbR] : na, offset=-lbR, title="Hidden Bearish Label", text=" H Bear ", style=shape.labeldown, location=location.absolute, color=bearColor, textcolor=color.white)
+if bullCond or hiddenBullCond
+    alert("Bullish divergence at " + str.tostring(close, format.mintick), alert.freq_once_per_bar_close)

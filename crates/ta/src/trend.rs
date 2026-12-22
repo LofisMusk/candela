@@ -98,6 +98,11 @@ impl Supertrend {
             prev_value: f64::NAN,
         }
     }
+
+    /// Changes the ATR multiplier from the next bar on (Pine allows a `series` factor).
+    pub fn set_factor(&mut self, factor: f64) {
+        self.factor = factor;
+    }
 }
 
 impl Indicator for Supertrend {

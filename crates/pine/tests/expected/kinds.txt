@@ -13,6 +13,7 @@ run_arrays: indicator
 run_bollinger: indicator
 run_control_flow: indicator
 run_enums_methods: indicator
+run_gradient_pivots: indicator
 run_macd: indicator
 run_maps: indicator
 run_matrix: indicator

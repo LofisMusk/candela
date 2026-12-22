@@ -16,8 +16,17 @@
 //!
 //! # `na` semantics
 //!
-//! `na` is `f64::NAN`. Warm-up bars return `NaN`. Windowed indicators (`sma`, `wma`,
-//! `highest`, `stdev`, ...) return `NaN` while any value in their window is `NaN`.
+//! `na` is `f64::NAN`. Warm-up bars return `NaN`. What a `NaN` input does follows the
+//! remarks of Pine's reference manual:
+//!
+//! * `sma, wma, hma, vwma, variance, stdev, bb, dev, median, correlation, cog, cci, mfi`
+//!   skip `NaN` bars: they work on the last `len` *valid* values (and repeat their last
+//!   result on a `NaN` bar);
+//! * `highest, lowest, highestbars, lowestbars, stoch, wpr, rising, falling` look at the
+//!   last `len` *bars* and ignore the `NaN` ones among them;
+//! * `alma, linreg, swma, change, mom, roc, percentrank` return `NaN` while a `NaN` is in
+//!   the window.
+//!
 //! Recursive indicators (`ema`, `rma`, `cum`, ...) return `NaN` for a `NaN` input and leave
 //! their state untouched, so they resume once valid data returns.
 //!
@@ -31,6 +40,7 @@ mod indicator;
 pub mod logic;
 pub mod ma;
 pub mod osc;
+pub mod pivots;
 pub mod stats;
 pub mod trend;
 pub mod vol;
@@ -47,6 +57,10 @@ pub use logic::{
 pub use ma::{Ema, Hma, Rma, Sma, Vwma, Wma, ema, hma, rma, sma, vwma, wma};
 pub use osc::{
     Cci, Macd, MacdOut, Mfi, Mom, Roc, Rsi, Stoch, Wpr, cci, macd, mfi, mom, roc, rsi, stoch, wpr,
+};
+pub use pivots::{
+    PivotLevels, PivotPeriod, PivotPeriods, PivotPoints, PivotType, pivot_levels,
+    pivot_point_levels,
 };
 pub use stats::{
     Change, Cum, Highest, Lowest, Stdev, Variance, change, cum, highest, lowest, stdev, variance,

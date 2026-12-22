@@ -1,0 +1,21 @@
+//@version=6
+indicator("Gradient fill and pivot levels", overlay = true)
+// Lengths that change from bar to bar.
+int len = bar_index % 4 + 2
+float hi = ta.highest(len)
+float lo = ta.lowest(len)
+p1 = plot(hi, "High")
+p2 = plot(lo, "Low")
+fill(p1, p2, hi, lo, color.new(color.green, 20), color.new(color.red, 80), "Cloud")
+fill(p1, p2, top_value = hi, bottom_value = hl2, top_color = close > open ? color.teal : na, bottom_color = #00000000, fillgaps = true)
+h1 = hline(105, "Top")
+h2 = hline(95, "Bottom")
+fill(h1, h2, 105, 95, color.blue, color.new(color.blue, 100), title = "Band")
+// Levels of the last 24 bars, and of the current ones so far.
+bool anchor = bar_index % 24 == 0
+array<float> done = ta.pivot_point_levels("Fibonacci", anchor)
+array<float> now = ta.pivot_point_levels("Camarilla", anchor, true)
+plot(done.get(0), "P", style = plot.style_circles)
+plot(done.get(3), "R2")
+plot(now.get(1), "Developing R1")
+plot(ta.sma(close, len), "SMA")

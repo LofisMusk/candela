@@ -28,7 +28,10 @@ use std::fmt;
 
 pub use model::*;
 
-pub(crate) use fns::{DrawEnv, DrawFn, NAMESPACES, all_vars, constants, point_field, rows};
+pub(crate) use fns::{
+    DrawEnv, DrawFn, NAMESPACES, all_vars, constants, point_field, read_point_field, rows,
+    with_point_field,
+};
 pub(crate) use store::Store;
 
 /// Kind of a drawing object handle (and of `chart.point`): the Pine type

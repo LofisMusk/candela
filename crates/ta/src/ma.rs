@@ -3,7 +3,7 @@
 use crate::indicator::{Smoothed, Window};
 use crate::{Indicator, run, run2};
 
-/// Simple moving average.
+/// Simple moving average of the last `len` valid values (`NaN` bars are skipped).
 #[derive(Clone, Debug)]
 pub struct Sma(Window);
 
@@ -17,7 +17,7 @@ impl Indicator for Sma {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        self.0.push(x);
+        self.0.push_valid(x);
         if self.0.full() {
             self.0.sum() / self.0.cap() as f64
         } else {
@@ -63,7 +63,8 @@ impl Indicator for Rma {
     }
 }
 
-/// Weighted moving average: newest value has weight `len`, oldest weight 1.
+/// Weighted moving average of the last `len` valid values: the newest has weight `len`, the
+/// oldest weight 1.
 #[derive(Clone, Debug)]
 pub struct Wma(Window);
 
@@ -77,7 +78,7 @@ impl Indicator for Wma {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        self.0.push(x);
+        self.0.push_valid(x);
         if !self.0.full() {
             return f64::NAN;
         }
@@ -92,7 +93,8 @@ impl Indicator for Wma {
     }
 }
 
-/// Volume-weighted moving average. Input is `(source, volume)`.
+/// Volume-weighted moving average. Input is `(source, volume)`; bars where either is `NaN`
+/// are skipped.
 #[derive(Clone, Debug)]
 pub struct Vwma {
     pv: Window,
@@ -112,8 +114,10 @@ impl Indicator for Vwma {
     type Input = (f64, f64);
     type Output = f64;
     fn update(&mut self, (src, volume): (f64, f64)) -> f64 {
-        self.pv.push(src * volume);
-        self.vol.push(volume);
+        if !(src * volume).is_nan() {
+            self.pv.push(src * volume);
+            self.vol.push(volume);
+        }
         if self.pv.full() {
             self.pv.sum() / self.vol.sum()
         } else {
@@ -123,6 +127,7 @@ impl Indicator for Vwma {
 }
 
 /// Hull moving average: `wma(2 * wma(x, len / 2) - wma(x, len), floor(sqrt(len)))`.
+/// `NaN` bars are skipped.
 #[derive(Clone, Debug)]
 pub struct Hma {
     half: Wma,
@@ -145,7 +150,11 @@ impl Indicator for Hma {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        let raw = 2.0 * self.half.update(x) - self.full.update(x);
+        let raw = if x.is_nan() {
+            f64::NAN
+        } else {
+            2.0 * self.half.update(x) - self.full.update(x)
+        };
         self.out.update(raw)
     }
 }
@@ -179,8 +188,8 @@ mod tests {
     #[test]
     fn sma_basic_and_na() {
         assert_series(&sma(&[1.0, 2.0, 3.0, 4.0, 5.0], 3), &[N, N, 2.0, 3.0, 4.0]);
-        // A NaN poisons every window that contains it.
-        assert_series(&sma(&[1.0, N, 3.0, 4.0, 5.0], 2), &[N, N, N, 3.5, 4.5]);
+        // NaN bars are skipped: the window holds the last two valid values.
+        assert_series(&sma(&[1.0, N, 3.0, 4.0, N], 2), &[N, N, 2.0, 3.5, 3.5]);
     }
 
     #[test]
@@ -209,6 +218,8 @@ mod tests {
             &wma(&[1.0, 2.0, 3.0, 4.0], 3),
             &[N, N, 14.0 / 6.0, 20.0 / 6.0],
         );
+        // (1*1 + 2*4)/3 with the NaN bar skipped
+        assert_series(&wma(&[1.0, N, 4.0, N], 2), &[N, N, 3.0, 3.0]);
     }
 
     #[test]
@@ -218,6 +229,8 @@ mod tests {
             &vwma(&[1.0, 2.0, 3.0], &[1.0, 1.0, 2.0], 2),
             &[N, 1.5, 8.0 / 3.0],
         );
+        // (1*1 + 3*3)/4: the bar without a source does not count
+        assert_series(&vwma(&[1.0, N, 3.0], &[1.0, 9.0, 3.0], 2), &[N, N, 2.5]);
     }
 
     #[test]
@@ -228,6 +241,11 @@ mod tests {
         let out = hma(&src, 4);
         assert_series(&out[..4], &[N, N, N, N]);
         assert_series(&out[4..], &src[4..]);
+        // a NaN bar repeats the value and changes nothing afterwards
+        let mut gap = src.clone();
+        gap.insert(6, N);
+        let with_gap = hma(&gap, 4);
+        assert_series(&with_gap[4..], &[5.0, 6.0, 6.0, 7.0, 8.0, 9.0, 10.0]);
     }
 
     #[test]

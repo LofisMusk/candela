@@ -11,6 +11,8 @@
 
 use std::collections::VecDeque;
 
+use candela_ta::{Indicator, PivotPoints, PivotType, pivot_levels};
+
 use crate::types::Value;
 
 /// Which extension state a call site holds.
@@ -58,6 +60,28 @@ pub(crate) enum ExtKind {
     VwapBands,
     /// `math.random(min, max, seed)`
     Random,
+    /// `ta.pivot_point_levels(type, anchor, developing)` (type, anchor,
+    /// developing, open, high, low, close). Yields a tuple of the levels; the
+    /// VM turns it into an array.
+    PivotLevels,
+}
+
+/// Checks the arguments of `ta.pivot_point_levels`.
+pub(crate) fn check_pivot_args(a: &[Value]) -> Result<PivotType, String> {
+    let name = match a.first() {
+        Some(Value::Str(s)) => s.to_string(),
+        _ => "na".to_owned(),
+    };
+    let Some(kind) = PivotType::parse(&name) else {
+        return Err(format!(
+            "invalid type \"{name}\"; use \"Traditional\", \"Fibonacci\", \"Woodie\", \"Classic\", \
+             \"DM\" or \"Camarilla\""
+        ));
+    };
+    if kind == PivotType::Woodie && a.get(2).is_some_and(Value::truthy) {
+        return Err("'developing' cannot be true when 'type' is \"Woodie\"".to_owned());
+    }
+    Ok(kind)
 }
 
 fn f(a: &[Value], i: usize) -> f64 {
@@ -108,6 +132,19 @@ impl<T: Clone> Win<T> {
 }
 
 impl Win<f64> {
+    /// Pushes `x` unless it is `na`: the window holds the last valid values.
+    fn push_valid(&mut self, x: f64) {
+        if !x.is_nan() {
+            self.push(x);
+        }
+    }
+
+    /// The valid values of a full window, if there are any.
+    fn valid_values(&self) -> Option<Vec<f64>> {
+        let v: Vec<f64> = self.buf.iter().copied().filter(|x| !x.is_nan()).collect();
+        (self.full() && !v.is_empty()).then_some(v)
+    }
+
     /// The window when it is full and holds no `na`.
     fn values(&self) -> Option<Vec<f64>> {
         (self.full() && self.buf.iter().all(|x| !x.is_nan()))
@@ -142,6 +179,7 @@ pub(crate) enum ExtState {
         started: bool,
     },
     Random(u64),
+    Pivots(PivotPoints),
 }
 
 /// xorshift64* step.
@@ -165,6 +203,7 @@ impl ExtState {
             prev_volume: f64::NAN,
         };
         Ok(match kind {
+            K::PivotLevels => ExtState::Pivots(PivotPoints::new()),
             K::Range | K::Mode | K::PercentileLinear | K::PercentileNearest | K::Rci => {
                 ExtState::Window(Win::new(length(a, 1, "length", false)?))
             }
@@ -220,7 +259,7 @@ impl ExtState {
         let x = f(a, 0);
         match (self, kind) {
             (ExtState::Window(w), K::Range) => {
-                w.push(x);
+                w.push_valid(x);
                 Value::float(w.values().map_or(f64::NAN, |v| {
                     let hi = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     let lo = v.iter().copied().fold(f64::INFINITY, f64::min);
@@ -228,13 +267,18 @@ impl ExtState {
                 }))
             }
             (ExtState::Window(w), K::Mode) => {
-                w.push(x);
+                w.push_valid(x);
                 Value::float(w.values().map_or(f64::NAN, |v| mode(&v)))
             }
             (ExtState::Window(w), K::PercentileLinear | K::PercentileNearest) => {
                 w.push(x);
                 let p = f(a, 2);
-                Value::float(match w.values() {
+                let values = if kind == K::PercentileNearest {
+                    w.valid_values()
+                } else {
+                    w.values()
+                };
+                Value::float(match values {
                     Some(mut v) if !p.is_nan() => {
                         v.sort_by(f64::total_cmp);
                         if kind == K::PercentileLinear {
@@ -270,10 +314,12 @@ impl ExtState {
                 },
                 K::Cmo,
             ) => {
-                let mom = x - *prev;
-                *prev = x;
-                gains.push(if mom >= 0.0 { mom } else { 0.0 });
-                losses.push(if mom >= 0.0 { 0.0 } else { -mom });
+                if !x.is_nan() {
+                    let mom = x - *prev;
+                    *prev = x;
+                    gains.push(if mom >= 0.0 { mom } else { 0.0 });
+                    losses.push(if mom >= 0.0 { 0.0 } else { -mom });
+                }
                 Value::float(match (gains.values(), losses.values()) {
                     (Some(g), Some(l)) => {
                         let (g, l): (f64, f64) = (g.iter().sum(), l.iter().sum());
@@ -358,6 +404,20 @@ impl ExtState {
                     ]
                     .into(),
                 )
+            }
+            (ExtState::Pivots(s), K::PivotLevels) => {
+                let anchor = a.get(1).is_some_and(Value::truthy);
+                let p = s.update((anchor, f(a, 3), f(a, 4), f(a, 5), f(a, 6)));
+                let period = if a.get(2).is_some_and(Value::truthy) {
+                    Some(p.developing)
+                } else {
+                    p.completed
+                };
+                let levels = match (check_pivot_args(a), period) {
+                    (Ok(kind), Some(p)) => pivot_levels(kind, &p),
+                    _ => [f64::NAN; 11],
+                };
+                Value::Tuple(levels.iter().map(|x| Value::float(*x)).collect())
             }
             (ExtState::Random(s), K::Random) => {
                 let (lo, hi) = (

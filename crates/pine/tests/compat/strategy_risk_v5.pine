@@ -1,0 +1,51 @@
+//@version=5
+// compat: runs
+// Trend strategy with partial exits, trailing stop, risk rules and a results table (v5 idioms).
+strategy("Trend + risk", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=25, commission_type=strategy.commission.percent, commission_value=0.04, slippage=1, pyramiding=0, calc_on_every_tick=false, process_orders_on_close=false, margin_long=100, margin_short=100)
+
+useFrom = input.time(timestamp("01 Jan 2020 00:00 +0000"), "From")
+fast = ta.ema(close, input.int(3, "Fast"))
+slow = ta.ema(close, input.int(8, "Slow"))
+atrMult = input.float(1.5, "Stop (ATR)")
+rr = input.float(1.5, "Reward : risk")
+riskPct = input.float(1, "Risk %") / 100
+maxDd = input.float(20, "Max drawdown %")
+strategy.risk.max_drawdown(maxDd, strategy.percent_of_equity)
+strategy.risk.max_intraday_loss(10, strategy.percent_of_equity)
+strategy.risk.max_cons_loss_days(5)
+strategy.risk.max_intraday_filled_orders(50)
+
+inRange = time >= useFrom
+atr = ta.atr(5)
+longCond = ta.crossover(fast, slow) and inRange
+shortCond = ta.crossunder(fast, slow) and inRange
+stopDist = atr * atrMult
+qty = strategy.equity * riskPct / stopDist
+var float entryStop = na
+if longCond and not na(stopDist)
+    entryStop := close - stopDist
+    strategy.entry("Long", strategy.long, qty=math.min(qty, strategy.default_entry_qty(close)), comment="L " + str.tostring(close, "#.##"))
+    strategy.exit("TP1", "Long", qty_percent=50, limit=close + stopDist * rr, stop=entryStop)
+    strategy.exit("Trail", "Long", stop=entryStop, trail_price=close + stopDist, trail_offset=stopDist / syminfo.mintick)
+if shortCond and not na(stopDist)
+    entryStop := close + stopDist
+    strategy.entry("Short", strategy.short, qty=qty, alert_message="short")
+    strategy.exit("SX", from_entry="Short", profit=stopDist * rr / syminfo.mintick, loss=stopDist / syminfo.mintick, comment_profit="TP", comment_loss="SL")
+strategy.close_all(when=not inRange)
+
+plot(fast, "Fast", color.aqua)
+plot(slow, "Slow", color.orange)
+plot(strategy.position_size != 0 ? strategy.position_avg_price : na, "Entry", style=plot.style_linebr)
+plot(strategy.opentrades.capital_held, "Held", display=display.data_window)
+plot(strategy.convert_to_account(strategy.openprofit), "Open P&L", display=display.data_window)
+winRate = strategy.closedtrades > 0 ? strategy.wintrades / strategy.closedtrades * 100 : na
+var t = table.new(position.bottom_left, 2, 4)
+if barstate.islast
+    table.cell(t, 0, 0, "Win rate"), table.cell(t, 1, 0, str.tostring(winRate, format.percent))
+    table.cell(t, 0, 1, "Net"), table.cell(t, 1, 1, str.tostring(strategy.netprofit, "#.##"))
+    bars = 0.
+    for i = 0 to strategy.closedtrades - 1
+        if strategy.closedtrades == 0
+            break
+        bars += strategy.closedtrades.exit_bar_index(i) - strategy.closedtrades.entry_bar_index(i)
+    table.cell(t, 0, 2, "Avg bars"), table.cell(t, 1, 2, str.tostring(bars / strategy.closedtrades))

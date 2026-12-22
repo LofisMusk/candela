@@ -2,9 +2,8 @@
 //!
 //! The requested expression is lowered like any other argument (its `ta.*`
 //! states and user-function frames get sites in the current function), so the
-//! runtime can evaluate it in place inside the requested context. Symbol,
-//! timeframe and flags must be `simple`: dynamic (`series`) requests are not
-//! supported.
+//! runtime can evaluate it in place inside the requested context. Symbol and
+//! timeframe may be `series` (dynamic requests), the flags must be `simple`.
 
 use super::{Checker, Typed};
 use crate::Span;
@@ -102,25 +101,16 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        if self.req_depth > 0 {
-            self.err(
-                span,
-                format!(
-                    "'{name}' inside the expression of another 'request.*' call (nested \
-                     requests) is not supported yet"
-                ),
-            );
-            return None;
-        }
 
         let get = |n: &str| -> Option<&'a ast::Arg> {
             params.iter().position(|p| *p == n).and_then(|i| bound[i])
         };
         let symbol = self.req_arg(name, get("symbol"), "symbol", &[Ty::Str], Value::Na)?;
         let timeframe = self.req_arg(name, get("timeframe"), "timeframe", &[Ty::Str], Value::Na)?;
-        self.req_depth += 1;
+        self.req_seen = false;
         let expr = get("expression").map(|a| (a, self.expr(&a.value)));
-        self.req_depth -= 1;
+        let nested = std::mem::replace(&mut self.req_seen, true);
+        self.nested_requests |= nested;
         let Some((expr_arg, Some((expr, eq)))) = expr else {
             return None;
         };
@@ -178,6 +168,7 @@ impl<'a> Checker<'a> {
             currency,
             calc_bars_count,
             arity,
+            nested,
             span,
         };
         Some((Expr::Request(Box::new(r)), QType::new(Qual::Series, ret)))
@@ -225,7 +216,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Lowers an optional `simple` argument of one of the given types.
+    /// Lowers an optional argument of one of the given types (`simple`, except
+    /// the symbol and the timeframe).
     fn req_arg(
         &mut self,
         name: &str,
@@ -256,13 +248,12 @@ impl<'a> Checker<'a> {
             );
             return None;
         }
-        if q.qual > Qual::Simple {
+        if q.qual > Qual::Simple && !matches!(param, "symbol" | "timeframe") {
             self.err(
                 a.value.span,
                 format!(
                     "Cannot call '{name}' with a 'series {}' argument '{param}': a 'simple' value \
-                     is expected. Requests whose symbol, timeframe or settings change from bar to \
-                     bar (dynamic requests) are not supported yet",
+                     is expected",
                     q.ty
                 ),
             );

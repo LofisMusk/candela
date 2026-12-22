@@ -36,7 +36,9 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 
 use super::report::{BarRecord, OrderFill, ReportInput, StrategyReport, TradeReport, build};
-use super::{CommissionType, QtyType, StratCmd, StratVar, StrategyProps, TradeField};
+use super::risk::{Breach, LossLimit, RiskRules};
+use super::{CommissionType, QtyType, StratCmd, StratFn, StratVar, StrategyProps, TradeField};
+use crate::hostfns::Tz;
 use crate::output::HostContext;
 use crate::types::Value;
 
@@ -277,6 +279,10 @@ pub(crate) struct Broker {
     allow: Option<bool>,
     /// `strategy.risk.max_position_size`.
     max_position: Option<Decimal>,
+    /// The `strategy.risk.*` rules that stop trading.
+    risk: RiskRules,
+    /// Exchange timezone (trading days of the intraday rules).
+    tz: Tz,
     max_long: Decimal,
     max_short: Decimal,
     curve: CurveStats,
@@ -364,6 +370,8 @@ impl Broker {
             index: 0,
             allow: None,
             max_position: None,
+            risk: RiskRules::new(props.initial_capital),
+            tz: Tz::or_utc(&si.timezone),
             max_long: Decimal::ZERO,
             max_short: Decimal::ZERO,
             curve,
@@ -860,7 +868,7 @@ impl Broker {
             return Ok(None);
         }
         let up = next > cur;
-        let mut best: Option<f64> = None;
+        let mut best = self.risk_level(cur, next)?;
         for c in self.candidates()? {
             if self.event_at(&c, cur) || !self.event_at(&c, next) {
                 continue;
@@ -921,7 +929,82 @@ impl Broker {
         if !self.open.is_empty() {
             self.mark(p)?;
         }
+        self.check_risk(p)?;
         self.settle(p, continuous)
+    }
+
+    /// Applies the `strategy.risk.*` rules with the price at `p`.
+    fn check_risk(&mut self, p: f64) -> Res<()> {
+        if !self.risk.active() {
+            return Ok(());
+        }
+        let equity = self.equity();
+        match self.risk.breached(equity) {
+            Some(b) => self.stop_trading(b, p),
+            None => Ok(()),
+        }
+    }
+
+    /// Cancels every order, closes the position at `p` (a market order) and
+    /// refuses new orders for as long as the broken rule says.
+    fn stop_trading(&mut self, breach: Breach, p: f64) -> Res<()> {
+        self.risk.block(breach.block);
+        self.pending.clear();
+        self.exits.clear();
+        let pos = self.position();
+        if pos.is_zero() {
+            return Ok(());
+        }
+        let buy = pos < Decimal::ZERO;
+        let order = Cand {
+            key: Key::Pending(0),
+            seq: 0,
+            buy,
+            trig: Trig::Market,
+            qty: pos.abs(),
+        };
+        let price = self.fill_price(&order, p, false)?;
+        let (fill, liquidation) = self.engine_fill(buy, pos.abs(), price)?;
+        if let Some(fill) = fill {
+            self.close_trades(
+                Pick::Fifo,
+                fill.quantity,
+                fill.price,
+                fill.commission,
+                breach.reason,
+                "",
+            );
+            self.record_fill(&fill, breach.reason, "");
+        }
+        self.apply_liquidation(liquidation);
+        Ok(())
+    }
+
+    /// The tick-rounded price between `cur` and `next` at which a loss rule
+    /// closes the position (equity is linear in the price along the way).
+    fn risk_level(&self, cur: f64, next: f64) -> Res<Option<f64>> {
+        let q = f(self.position() * self.point_value);
+        let Some(stop) = self.risk.stop_equity() else {
+            return Ok(None);
+        };
+        // Only a move against the position loses money.
+        if q == 0.0 || (next - cur) * q >= 0.0 {
+            return Ok(None);
+        }
+        let level = cur + (stop - self.equity()) / q;
+        let ticks = level / self.mintick;
+        let ticks = if q > 0.0 {
+            (ticks + 1e-6).floor()
+        } else {
+            (ticks - 1e-6).ceil()
+        };
+        let level = self.round((ticks * self.mintick).max(self.mintick))?;
+        let inside = if q > 0.0 {
+            level < cur && level >= next
+        } else {
+            level > cur && level <= next
+        };
+        Ok(inside.then_some(level))
     }
 
     fn settle(&mut self, p: f64, continuous: bool) -> Res<()> {
@@ -956,6 +1039,7 @@ impl Broker {
             };
             let hit = continuous && self.level(&c) == Some(p);
             self.execute(&c, p, hit)?;
+            self.check_risk(p)?;
         }
         Ok(())
     }
@@ -1103,6 +1187,7 @@ impl Broker {
             order.id.clone()
         };
         self.record_fill(&fill, &marker_id, &order.comment);
+        self.risk.count_fill();
         if let Some((name, kind)) = &order.oca {
             self.apply_oca(name, *kind, total);
         }
@@ -1165,6 +1250,7 @@ impl Broker {
                 &comment,
             );
             self.record_fill(&fill, &id, &comment);
+            self.risk.count_fill();
         }
         self.apply_liquidation(liquidation);
         Ok(())
@@ -1195,6 +1281,11 @@ impl Broker {
         let l = self.price(bar.low)?.min(o).min(c);
         if l <= Decimal::ZERO {
             return Err("strategy: prices must be positive".to_owned());
+        }
+        let day = self.tz.local(bar.time).date();
+        let day = i64::from(chrono::Datelike::num_days_from_ce(&day));
+        if let Some(breach) = self.risk.start_bar(day, self.equity()) {
+            self.stop_trading(breach, f(o))?;
         }
         let path = intrabar_path(o, h, l, c).map(f);
         let (h, l, c) = (f(h), f(l), f(c));
@@ -1272,10 +1363,11 @@ impl Broker {
         }
     }
 
-    fn default_qty(&self) -> Res<Decimal> {
+    /// The default order quantity for a fill at `fill_price`.
+    fn default_qty(&self, fill_price: f64) -> Res<Decimal> {
         let p = &self.props;
         let v = dec(p.default_qty_value)?;
-        let price = self.price(self.bar.close)? * self.point_value;
+        let price = self.price(fill_price)? * self.point_value;
         if price <= Decimal::ZERO {
             return Ok(Decimal::ZERO);
         }
@@ -1298,7 +1390,47 @@ impl Broker {
         };
         let num = |i: usize| arg(i).map(Value::f64).filter(|x| !x.is_nan());
         let flag = |i: usize| arg(i).is_some_and(Value::truthy);
+        let places_order = matches!(
+            cmd,
+            StratCmd::Entry
+                | StratCmd::Order
+                | StratCmd::Exit
+                | StratCmd::Close
+                | StratCmd::CloseAll
+        );
+        if places_order && self.risk.blocked() {
+            return Ok(());
+        }
+        let loss_limit = |what: &str| -> Res<Option<LossLimit>> {
+            let Some(v) = num(0).filter(|v| *v > 0.0) else {
+                return Err(format!("the '{what}' value must be positive"));
+            };
+            match text(1).as_str() {
+                "percent_of_equity" if v <= 100.0 => Ok(Some(LossLimit::Percent(v))),
+                "percent_of_equity" => Err(format!(
+                    "the '{what}' value is a percentage of equity and must be at most 100"
+                )),
+                "cash" => Ok(Some(LossLimit::Cash(v))),
+                other => Err(format!(
+                    "invalid type '{other}'; use strategy.percent_of_equity or strategy.cash"
+                )),
+            }
+        };
+        let count = |what: &str| -> Res<Option<u32>> {
+            match num(0) {
+                Some(n) if n >= 1.0 && n <= f64::from(u32::MAX) => Ok(Some(n as u32)),
+                _ => Err(format!("the '{what}' count must be at least 1")),
+            }
+        };
         match cmd {
+            StratCmd::MaxDrawdown => self.risk.max_drawdown = loss_limit("max_drawdown")?,
+            StratCmd::MaxIntradayLoss => {
+                self.risk.max_intraday_loss = loss_limit("max_intraday_loss")?
+            }
+            StratCmd::MaxIntradayFilledOrders => {
+                self.risk.max_filled_orders = count("max_intraday_filled_orders")?
+            }
+            StratCmd::MaxConsLossDays => self.risk.max_loss_days = count("max_cons_loss_days")?,
             StratCmd::Entry | StratCmd::Order => {
                 let id = text(0);
                 let long = match text(1).as_str() {
@@ -1309,7 +1441,7 @@ impl Broker {
                 let qty = match num(2) {
                     Some(q) if q > 0.0 => dec(q)?,
                     Some(q) => return Err(format!("the order quantity must be positive, got {q}")),
-                    None => self.default_qty()?,
+                    None => self.default_qty(self.bar.close)?,
                 };
                 if qty <= Decimal::ZERO {
                     return Ok(());
@@ -1618,7 +1750,33 @@ impl Broker {
             StratVar::AccountCurrency => Value::str(&self.currency),
             StratVar::ClosedTradesFirstIndex => Value::Int(0),
             StratVar::MarginLiquidationPrice => Value::Na,
+            StratVar::CapitalHeld => {
+                if self.props.margin_long <= 0.0 && self.props.margin_short <= 0.0 {
+                    return Value::Na;
+                }
+                let mark = self.mark_price() * f(self.point_value);
+                let held = self.open.iter().map(|t| {
+                    let margin = if t.long {
+                        self.props.margin_long
+                    } else {
+                        self.props.margin_short
+                    };
+                    f(t.qty) * mark * margin / 100.0
+                });
+                Value::float(held.sum())
+            }
         }
+    }
+
+    /// A `strategy.*` function of one number.
+    pub(crate) fn function(&self, func: StratFn, x: f64) -> Res<Value> {
+        if x.is_nan() {
+            return Ok(Value::Na);
+        }
+        Ok(match func {
+            StratFn::Convert => Value::float(x),
+            StratFn::DefaultEntryQty => Value::float(f(self.default_qty(x)?)),
+        })
     }
 
     /// `strategy.closedtrades.*(n)` / `strategy.opentrades.*(n)`.

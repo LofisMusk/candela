@@ -107,8 +107,13 @@ fn line_style_of(v: &Value) -> LineStyle {
     LineStyle::parse(str_of(v)).unwrap_or_default()
 }
 
+/// A `size.*` constant or a size in points; `0` is `size.auto`.
 fn size_of(v: &Value) -> TextSize {
-    TextSize::parse(str_of(v)).unwrap_or_default()
+    match v {
+        Value::Int(n) if *n > 0 => TextSize::Points(u32::try_from(*n).unwrap_or(u32::MAX)),
+        Value::Int(_) => TextSize::Auto,
+        v => TextSize::parse(str_of(v)).unwrap_or_default(),
+    }
 }
 
 fn halign_of(v: &Value) -> HAlign {
@@ -677,6 +682,27 @@ fn delete(kind: ObjKind, s: &mut Store, a: &[Value]) -> R {
     Ok(Value::Void)
 }
 
+/// `point` with field `field` (0 = index, 1 = time, 2 = price) replaced;
+/// `None` if it is `na`.
+pub(crate) fn with_point_field(point: &Value, field: u8, v: &Value) -> Option<Value> {
+    let mut p = point_of(point)?;
+    match field {
+        0 => p.index = x_of(v),
+        1 => p.time = x_of(v),
+        _ => p.price = v.f64(),
+    }
+    Some(point_value(p))
+}
+
+/// The value of field `field` (as in [`with_point_field`]) of `point`.
+pub(crate) fn read_point_field(point: &Value, field: u8) -> Value {
+    point_of(point).map_or(Value::Na, |p| match field {
+        0 => opt_int(p.index),
+        1 => opt_int(p.time),
+        _ => Value::float(p.price),
+    })
+}
+
 /// `p.index`, `p.time`, `p.price` on a `chart.point` (pure: used by the
 /// checker for field reads).
 pub(crate) fn point_field(field: &str) -> Option<(crate::builtins::PureFn, crate::types::Ty)> {
@@ -707,13 +733,13 @@ const LINE_TAIL: &str = "series string xloc = xloc.bar_index, series string exte
 const LABEL_TAIL: &str = "series string text = \"\", series string xloc = xloc.bar_index, \
      series string yloc = yloc.price, series color color = color.blue, \
      series string style = label.style_label_down, series color textcolor = color.black, \
-     series string size = size.normal, series string textalign = text.align_center, \
+     series string/int size = size.normal, series string textalign = text.align_center, \
      series string tooltip = na, series string text_font_family = font.family_default, \
      const bool force_overlay = false, series int text_formatting = text.format_none";
 const BOX_TAIL: &str = "series color border_color = color.blue, series int border_width = 1, \
      series string border_style = line.style_solid, series string extend = extend.none, \
      series string xloc = xloc.bar_index, series color bgcolor = color.blue, \
-     series string text = \"\", series string text_size = size.auto, \
+     series string text = \"\", series string/int text_size = size.auto, \
      series color text_color = color.black, series string text_halign = text.align_center, \
      series string text_valign = text.align_center, series string text_wrap = text.wrap_none, \
      series string text_font_family = font.family_default, const bool force_overlay = false, \
@@ -1072,7 +1098,7 @@ pub(crate) fn rows() -> Vec<Row> {
         ),
         (
             "label.set_size",
-            "series label id, series string size",
+            "series label id, series string/int size",
             "void",
             D(|s, _, a| {
                 let z = size_of(arg(a, 1));
@@ -1326,7 +1352,7 @@ pub(crate) fn rows() -> Vec<Row> {
         ),
         (
             "box.set_text_size",
-            "series box id, series string size",
+            "series box id, series string/int size",
             "void",
             D(|s, _, a| {
                 let z = size_of(arg(a, 1));
@@ -1453,7 +1479,7 @@ pub(crate) fn rows() -> Vec<Row> {
             "series table table_id, series int column, series int row, series string text = \"\", \
              series float width = 0, series float height = 0, series color text_color = color.black, \
              series string text_halign = text.align_center, series string text_valign = text.align_center, \
-             series string text_size = size.normal, series color bgcolor = na, series string tooltip = na, \
+             series string/int text_size = size.normal, series color bgcolor = na, series string tooltip = na, \
              series string text_font_family = font.family_default, series int text_formatting = text.format_none",
             "void",
             D(table_cell),
@@ -1704,7 +1730,7 @@ fn cell_setters() -> Vec<Row> {
         ),
         row(
             "table.cell_set_text_size",
-            "series string text_size",
+            "series string/int text_size",
             |s, _, a| with_cell(s, a, |c, v| c.text.size = size_of(v)),
         ),
         row(
@@ -1776,7 +1802,6 @@ pub(crate) fn constants() -> Vec<(&'static str, Value)> {
     out.push(("text.format_none", Value::Int(0)));
     out.push(("text.format_bold", Value::Int(1)));
     out.push(("text.format_italic", Value::Int(2)));
-    debug_assert!(TextSize::ALL.len() == 6);
     out
 }
 

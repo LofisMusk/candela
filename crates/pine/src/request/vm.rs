@@ -13,8 +13,8 @@ use crate::ir::ReqExpr;
 use crate::output::{HostContext, Limits, SymInfo};
 use crate::request::ticker::{ChartType, TickerId};
 use crate::request::{
-    Call, Context, CtxKey, DataKey, DataRequest, Detached, Mode, Pick, Requests, align, attach,
-    detach, intrabars, norm_symbol, norm_tf, select,
+    Call, CallId, CallKey, Context, CtxKey, DataKey, DataRequest, Detached, Mode, Pick, Requests,
+    Shadow, align, attach, detach, intrabars, norm_symbol, norm_tf, select,
 };
 use crate::types::Value;
 
@@ -83,15 +83,34 @@ impl<'p> Vm<'p> {
         key.push(r.span.start);
         // In a requested context: evaluate the wanted calls in place.
         if let Mode::Shadow(sh) = &self.req.mode {
-            let Some(pos) = sh.wanted.iter().position(|k| *k == key) else {
-                return Ok(na_shape(self.heap, r));
-            };
-            let v = self.eval(fr, g, &r.expr)?;
-            let d = detach(self.heap, &v);
-            if let Mode::Shadow(sh) = &mut self.req.mode {
-                sh.captured.push((pos, d));
+            if let Some(pos) = sh.wanted.iter().position(|k| *k == key) {
+                // A call in a loop has one value per bar: the expression (and its
+                // `ta.*` states) runs once.
+                if let Some((_, d)) = sh.captured.iter().find(|(i, _)| *i == pos) {
+                    return Ok(if r.lower {
+                        na_shape(self.heap, r)
+                    } else {
+                        attach(self.heap, &d.clone())
+                    });
+                }
+                let outer = std::mem::replace(&mut self.req.inside, true);
+                let v = self.eval(fr, g, &r.expr);
+                self.req.inside = outer;
+                let v = v?;
+                let d = detach(self.heap, &v);
+                if let Mode::Shadow(sh) = &mut self.req.mode {
+                    sh.captured.push((pos, d));
+                }
+                return Ok(if r.lower { na_shape(self.heap, r) } else { v });
             }
-            return Ok(if r.lower { na_shape(self.heap, r) } else { v });
+            // Requests nested in a wanted expression belong to this context.
+            if !self.req.inside {
+                if r.nested {
+                    // The wanted call may be inside this one's expression.
+                    self.eval(fr, g, &r.expr)?;
+                }
+                return Ok(na_shape(self.heap, r));
+            }
         }
         let name = if r.lower {
             "request.security_lower_tf"
@@ -114,13 +133,12 @@ impl<'p> Vm<'p> {
         };
 
         let host = self.host;
-        let chart_sym = chart_symbol(host);
+        let (chart_sym, ctf) = (chart_symbol(host), chart_tf(host));
         let mut tid = match TickerId::parse(&text(&sym).unwrap_or_else(|| chart_sym.clone())) {
             Ok(t) => t,
             Err(m) => return fail(format!("{name}: {m}"), span),
         };
         tid.normalize(&host.syminfo.prefix);
-        let ctf = chart_tf(host);
         let tf = match text(&tfv) {
             None => ctf,
             Some(s) => match Tf::parse(&s) {
@@ -166,46 +184,26 @@ impl<'p> Vm<'p> {
             });
         }
 
-        let ctx_key: CtxKey = (
-            match tid.chart {
-                ChartType::HeikinAshi => format!("{}|heikinashi", tid.symbol),
-                ChartType::Standard => tid.symbol.clone(),
-            },
-            tf.period(),
-        );
-        match self.req.calls.get(&key) {
-            Some(c) if c.ctx != ctx_key => {
+        let ctx_key: CtxKey = (tid.context_name(), tf.period());
+        let id: CallId = (key, ctx_key);
+        if !self.req.calls.contains_key(&id) {
+            if self.req.calls.len() >= MAX_CALLS {
                 return fail(
                     format!(
-                        "{name}: the symbol and timeframe of a request cannot change while the \
-                         script runs"
+                        "Too many 'request.*' calls: a script can make at most {MAX_CALLS} \
+                         unique requests"
                     ),
                     span,
                 );
             }
-            Some(_) => {}
-            None => {
-                if self.req.calls.len() >= MAX_CALLS {
-                    return fail(
-                        format!(
-                            "Too many 'request.*' calls: a script can make at most {MAX_CALLS} \
-                             unique requests"
-                        ),
-                        span,
-                    );
-                }
-                self.req.calls.insert(
-                    key.clone(),
-                    Call {
-                        ctx: ctx_key.clone(),
-                        prev_sel: None,
-                    },
-                );
-            }
+            self.req.calls.insert(id.clone(), Call::default());
         }
         let data_key: DataKey = (tid.symbol.clone(), tf.period());
         self.req.need(&data_key, tf.seconds() < ctf.seconds(), calc);
-        if matches!(self.req.mode, Mode::Discover) {
+        if self.req.probing || matches!(self.req.mode, Mode::Discover) {
+            if r.nested {
+                self.discover_nested(id.0, &tid, tf);
+            }
             return Ok(na_shape(self.heap, r));
         }
 
@@ -217,6 +215,7 @@ impl<'p> Vm<'p> {
             needed,
             missing,
             sel_now,
+            infos,
             ..
         } = &mut *self.req;
         let Some(series) = data.get(&data_key) else {
@@ -243,26 +242,49 @@ impl<'p> Vm<'p> {
         {
             return fail(currency_error(name, c, &info.currency), span);
         }
+        let (key, ctx_key) = &id;
+        // With nested requests a context depends on every series.
+        let version = if self.prog.nested_requests {
+            data.values().map(|s| s.version).sum()
+        } else {
+            series.version
+        };
         let stale = contexts
-            .get(&ctx_key)
-            .is_none_or(|c| c.data_version != series.version || !c.wanted().contains(&key));
+            .get(ctx_key)
+            .is_none_or(|c| c.data_version != version || !c.wanted().contains(key));
         if stale {
             let mut wanted: Vec<_> = calls
-                .iter()
-                .filter(|(_, c)| c.ctx == ctx_key)
+                .keys()
+                .filter(|(_, c)| c == ctx_key)
                 .map(|(k, _)| k.clone())
                 .collect();
             wanted.sort();
             let start = calc.map_or(0, |n| series.bars.len().saturating_sub(n));
             let mut ctx = Context::new(self.prog, host, self.limits, info, &tid, tf, wanted, start);
-            ctx.data_version = series.version;
+            ctx.data_version = version;
             contexts.insert(ctx_key.clone(), ctx);
         }
-        let Some(ctx) = contexts.get_mut(&ctx_key) else {
+        let Some(ctx) = contexts.get_mut(ctx_key) else {
             return Ok(Value::Na);
         };
+        if self.prog.nested_requests {
+            ctx.share(data, infos);
+        }
         ctx.sync(series);
         if let Some(e) = &ctx.error {
+            let inner: Vec<DataRequest> = ctx.rt.req_state().missing.values().cloned().collect();
+            if !inner.is_empty() {
+                // A nested request found a new series: ask for it and start this
+                // context again when it is there.
+                let message = e.message.clone();
+                contexts.remove(ctx_key);
+                for k in self.req.need_nested(inner, ctf) {
+                    if let Some(n) = self.req.needed.get(&k) {
+                        self.req.missing.insert(k, n.clone());
+                    }
+                }
+                return fail(message, span);
+            }
             return fail(
                 format!(
                     "{name}: error in the requested context {} ({}), requested bar {}: {}",
@@ -271,7 +293,7 @@ impl<'p> Vm<'p> {
                 span,
             );
         }
-        let Some(pos) = ctx.wanted().iter().position(|k| *k == key) else {
+        let Some(pos) = ctx.wanted().iter().position(|k| k == key) else {
             return Ok(na_shape(self.heap, r));
         };
         let open = self.bar.time;
@@ -313,8 +335,8 @@ impl<'p> Vm<'p> {
         let sel = select(ctx, pick);
         let idx = sel.map(|s| s.0);
         let found = sel.and_then(|(_, row)| row.values.get(pos).cloned().flatten());
-        let prev = calls.get(&key).and_then(|c| c.prev_sel);
-        sel_now.push((key, idx));
+        let prev = calls.get(&id).and_then(|c| c.prev_sel);
+        sel_now.push((id, idx));
         if gaps_on && idx == prev {
             return Ok(na_shape(self.heap, r));
         }
@@ -322,6 +344,27 @@ impl<'p> Vm<'p> {
             Some(d) => attach(self.heap, &d),
             None => na_shape(self.heap, r),
         })
+    }
+
+    /// Dry run of a requested context on one bar, to find the series that the
+    /// requests nested in call `key` need.
+    fn discover_nested(&mut self, key: CallKey, tid: &TickerId, tf: Tf) {
+        let host = HostContext {
+            syminfo: info_for(self.req, self.host, &tid.symbol),
+            timeframe: tf.period(),
+            inputs: self.host.inputs.clone(),
+        };
+        let mut probe = Runtime::new_shadow(self.prog.clone(), host, self.limits.clone());
+        probe.req.mode = Mode::Shadow(Shadow {
+            wanted: vec![key],
+            captured: Vec::new(),
+        });
+        probe.req.probing = true;
+        probe.req.infos = self.req.infos.clone();
+        // The values are not real, so an error on this bar means nothing.
+        let _ = probe.update(&self.bar, true);
+        let inner = probe.req.needed.into_values().collect();
+        self.req.need_nested(inner, chart_tf(self.host));
     }
 }
 
@@ -350,9 +393,9 @@ impl Runtime {
 
     /// The series the script's `request.security` / `security_lower_tf`
     /// calls need. The first call does a dry run of the script on one bar to
-    /// find them (symbol and timeframe arguments are `simple`, so one bar is
-    /// enough unless a request is only reached on some bars); requests found
-    /// later while running are added. Requests of the chart's own symbol and
+    /// find them; requests that only show up on some bars (inside an `if`, or
+    /// with a symbol or timeframe that changes) are added while running, see
+    /// [`Runtime::missing_requests`]. Requests of the chart's own symbol and
     /// timeframe are evaluated directly and need no data.
     pub fn requests(&mut self) -> Vec<DataRequest> {
         if !self.req.discovered && !self.req.is_shadow() {

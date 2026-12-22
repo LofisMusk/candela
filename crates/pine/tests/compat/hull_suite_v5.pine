@@ -1,0 +1,37 @@
+//@version=5
+// compat: same-as hull_suite
+// Hull, EHMA and THMA with a band, a request on another timeframe and shadowed names (v5 idioms).
+indicator('Hull suite', overlay=true)
+src = input(close, title='Source')
+modeSwitch = input.string('Hma', title='Hull Variation', options=['Hma', 'Thma', 'Ehma'])
+length = input(10, title='Length')
+lengthMult = input(1.0, title='Multiplier')
+useHtf = input(false, title='Higher timeframe?')
+htf = input.timeframe('240', title='Higher timeframe')
+switchColor = input(true, 'Color by trend?')
+visualSwitch = input(true, title='Show as a band?')
+thicknesSwitch = input(1, title='Line thickness')
+transpSwitch = input.int(40, title='Band transparency', step=5)
+
+HMA(_src, _length) =>
+    ta.wma(2 * ta.wma(_src, _length / 2) - ta.wma(_src, _length), math.round(math.sqrt(_length)))
+EHMA(_src, _length) =>
+    ta.ema(2 * ta.ema(_src, _length / 2) - ta.ema(_src, _length), math.round(math.sqrt(_length)))
+THMA(_src, _length) =>
+    ta.wma(ta.wma(_src, _length / 3) * 3 - ta.wma(_src, _length / 2) - ta.wma(_src, _length), _length)
+Mode(modeSwitch, src, len) =>
+    modeSwitch == 'Hma' ? HMA(src, len) : modeSwitch == 'Ehma' ? EHMA(src, len) : modeSwitch == 'Thma' ? THMA(src, len / 2) : na
+
+_hull = Mode(modeSwitch, src, int(length * lengthMult))
+HULL = useHtf ? request.security(syminfo.ticker, htf, _hull) : _hull
+MHULL = HULL[0]
+SHULL = HULL[2]
+color = switchColor ? HULL > HULL[2] ? #00ff00 : #ff0000 : #ff9800
+Fi1 = plot(MHULL, title='MHULL', color=color, linewidth=thicknesSwitch)
+Fi2 = plot(visualSwitch ? SHULL : na, title='SHULL', color=color, linewidth=thicknesSwitch)
+fill(Fi1, Fi2, title='Band Filler', color=color.new(color, transpSwitch))
+line = ta.sma(close, 3)
+if ta.crossover(MHULL, SHULL)
+    line.new(bar_index, low, bar_index, high, color=color.new(color, 50), extend=extend.both)
+plot(line, 'Line', color=color.gray)
+alertcondition(ta.crossover(MHULL, SHULL), title='Hull trending up.', message='Hull trending up.')

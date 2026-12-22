@@ -5,12 +5,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{Arg, Checker, Sym, Typed, coerce, dotted};
+use super::{Arg, Checker, Sym, Typed, assign_op, coerce, dotted};
 use crate::Span;
-use crate::ast::{self, BinaryOp, ExprKind, StmtKind};
+use crate::ast::{self, ExprKind, StmtKind};
 use crate::builtins::registry;
 use crate::collections::ops::{self, Op, Src};
-use crate::ir::{Expr, Mode, Stmt, UdtInfo};
+use crate::ir::{Expr, Mode, PointPlace, Stmt, UdtInfo};
 use crate::types::{QType, Qual, Ty, Value};
 
 /// A user-defined type as the checker sees it.
@@ -386,7 +386,7 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn udt_of(&self, ty: &Ty) -> Option<(u32, &UdtC)> {
+    pub(super) fn udt_of(&self, ty: &Ty) -> Option<(u32, &UdtC)> {
         let Ty::Udt(n) = ty else { return None };
         let id = *self.types.udt_ids.get(&**n)?;
         Some((id, &self.types.udts[id as usize]))
@@ -456,6 +456,9 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Option<(Stmt, Option<QType>)> {
         let (obj, oq) = self.expr(base)?;
+        if oq.ty == Ty::Obj(crate::drawing::ObjKind::ChartPoint) {
+            return self.set_point_field(base, field, a, span);
+        }
         let Some((_, udt)) = self.udt_of(&oq.ty) else {
             let msg = format!(
                 "Only fields of user-defined types can be assigned; '{}' has type '{}'",
@@ -472,14 +475,7 @@ impl<'a> Checker<'a> {
         };
         let fty = udt.fields[idx].ty.clone();
         let (value, vq) = self.expr(&a.value)?;
-        let op = match a.op {
-            ast::AssignOp::Reassign => None,
-            ast::AssignOp::Add => Some(BinaryOp::Add),
-            ast::AssignOp::Sub => Some(BinaryOp::Sub),
-            ast::AssignOp::Mul => Some(BinaryOp::Mul),
-            ast::AssignOp::Div => Some(BinaryOp::Div),
-            ast::AssignOp::Rem => Some(BinaryOp::Rem),
-        };
+        let op = assign_op(a.op);
         let result = match op {
             None => vq.ty.clone(),
             Some(op) => self.binary_ty(op, &fty, &vq.ty, span)?,
@@ -501,6 +497,81 @@ impl<'a> Checker<'a> {
             Stmt::SetField {
                 obj,
                 field: idx as u32,
+                op,
+                value,
+                span,
+            },
+            None,
+        ))
+    }
+
+    /// `p.price := value` where `p` is a variable or an object field.
+    fn set_point_field(
+        &mut self,
+        base: &'a ast::Expr,
+        field: &ast::Ident,
+        a: &'a ast::Assign,
+        span: Span,
+    ) -> Option<(Stmt, Option<QType>)> {
+        let place = match &base.kind {
+            ExprKind::Ident(name) => match self.lookup(name) {
+                Some((sym, false)) => Some(PointPlace::Slot(sym.slot)),
+                Some((_, true)) => {
+                    let msg = format!("Cannot modify global variable '{name}' in function");
+                    self.err(a.target.span, msg);
+                    return None;
+                }
+                None => None,
+            },
+            ExprKind::Field {
+                base: owner,
+                field: f,
+            } => {
+                let (obj, oq) = self.expr(owner)?;
+                let idx = self
+                    .udt_of(&oq.ty)
+                    .and_then(|(_, u)| u.fields.iter().position(|x| x.name == f.name));
+                idx.map(|i| PointPlace::Field(obj, i as u32))
+            }
+            _ => None,
+        };
+        let Some(place) = place else {
+            self.err(
+                a.target.span,
+                "Fields of a 'chart.point' can only be assigned through a variable or an object \
+                 field; copy the point to a variable first"
+                    .to_owned(),
+            );
+            return None;
+        };
+        let (idx, fty) = match field.name.as_str() {
+            "index" => (0, Ty::Int),
+            "time" => (1, Ty::Int),
+            "price" => (2, Ty::Float),
+            other => {
+                let msg = format!("'chart.point' has no field '{other}'; use index, time or price");
+                self.err(field.span, msg);
+                return None;
+            }
+        };
+        let (value, vq) = self.expr(&a.value)?;
+        let op = assign_op(a.op);
+        let result = match op {
+            None => vq.ty.clone(),
+            Some(op) => self.binary_ty(op, &fty, &vq.ty, span)?,
+        };
+        if !fty.accepts(&result) {
+            let msg = format!(
+                "Cannot assign a value of type '{result}' to field '{}' of type '{fty}'",
+                field.name
+            );
+            self.err(a.value.span, msg);
+            return None;
+        }
+        Some((
+            Stmt::SetPoint {
+                place,
+                field: idx,
                 op,
                 value,
                 span,
@@ -730,6 +801,24 @@ impl<'a> Checker<'a> {
             Expr::New { ty: id, args },
             QType::new(Qual::Series, ty),
         )))
+    }
+
+    /// Whether a user-defined method `f` accepts a receiver of type `ty`.
+    pub(super) fn has_method(&self, f: &str, ty: &Ty) -> bool {
+        self.method_keys(f).iter().any(|key| {
+            self.user_fns.get(key).is_some_and(|defs| {
+                defs.iter().any(|d| {
+                    d.method
+                        && d.params
+                            .first()
+                            .and_then(|p| p.ty.as_ref())
+                            .is_some_and(|t| {
+                                self.resolve_type_in(self.def_mod(d), t)
+                                    .is_ok_and(|t| t.accepts(ty))
+                            })
+                })
+            })
+        })
     }
 
     /// `recv.f(args)`: a user method, a built-in method of the receiver's
@@ -980,6 +1069,7 @@ impl<'a> Checker<'a> {
                 known: None,
                 is_const: false,
                 explicit_qual: None,
+                quotient: false,
             },
         );
         slot

@@ -1,0 +1,55 @@
+//@version=6
+// compat: runs
+// Regression channel three ways: loops, ta.linreg and matrix least squares.
+indicator("Regression channel", overlay = true)
+int   len = input.int(20, "Length", minval = 2, maxval = 500)
+float k   = input.float(2.0, "Deviations")
+int   deg = input.int(2, "Polynomial degree", minval = 1, maxval = 4)
+
+calcSlope(float source, int length) =>
+    max_bars_back(source, 500)
+    float sumX = 0.0, float sumY = 0.0, float sumXSqr = 0.0, float sumXY = 0.0
+    for i = 0 to length - 1 by 1
+        float val = source[i]
+        float per = i + 1.0
+        sumX += per
+        sumY += val
+        sumXSqr += per * per
+        sumXY += val * per
+    float slope = (length * sumXY - sumX * sumY) / (length * sumXSqr - sumX * sumX)
+    float average = sumY / length
+    float intercept = average - slope * sumX / length + slope
+    [slope, average, intercept]
+
+polyfit(float source, int length, int degree) =>
+    matrix<float> x = matrix.new<float>(length, degree + 1, 1.0)
+    matrix<float> y = matrix.new<float>(length, 1, 0.0)
+    for i = 0 to length - 1
+        for j = 1 to degree
+            x.set(i, j, math.pow(i, j))
+        y.set(i, 0, source[i])
+    matrix<float> xt = x.transpose()
+    matrix<float> coef = xt.mult(x).pinv().mult(xt).mult(y)
+    coef.col(0)
+
+if bar_index >= len
+    [s, a, i] = calcSlope(close, len)
+    float endY = i, startY = i + s * (len - 1)
+    var line mid = line.new(na, na, na, na, extend = extend.right, color = color.blue)
+    var line up = line.new(na, na, na, na, extend = extend.right)
+    var line dn = line.new(na, na, na, na, extend = extend.right)
+    var linefill lf = linefill.new(up, dn, color.new(color.blue, 90))
+    float dev = 0.0
+    for j = 0 to len - 1
+        dev := math.max(dev, math.abs(close[j] - (i + s * j)))
+    for [n, l] in array.from(mid, up, dn)
+        float shift = n == 0 ? 0.0 : n == 1 ? dev : -dev
+        l.set_xy1(bar_index - len + 1, startY + shift)
+        l.set_xy2(bar_index, endY + shift)
+array<float> c = bar_index >= len ? polyfit(close, len, deg) : na
+float fit = na(c) ? na : c.get(0)
+sd = ta.stdev(close, len)
+plot(fit, "Polynomial", color.orange, 2)
+plot(ta.linreg(close, len, 0), "Linear", color.blue)
+plot(ta.linreg(close, len, 0) + k * sd, "Upper", color.gray)
+plot(ta.correlation(close, bar_index, len), "Pearson", display = display.status_line)

@@ -23,6 +23,7 @@ pub(crate) fn font_size(size: TextSize) -> f64 {
         TextSize::Auto | TextSize::Normal => 12.0,
         TextSize::Large => 16.0,
         TextSize::Huge => 22.0,
+        TextSize::Points(n) => f64::from(n),
     }
 }
 

@@ -1,0 +1,75 @@
+//@version=5
+// compat: runs
+// Nearest-neighbour vote over normalised features stored in arrays (v5 idioms).
+indicator('kNN vote', overlay=true, precision=4, max_labels_count=500)
+type Settings
+    float src
+    int neighbors
+    int maxBack
+    bool useSma
+type Features
+    float f1
+    float f2
+    float f3
+type FeatureArrays
+    array<float> f1
+    array<float> f2
+    array<float> f3
+rescale(src, oldMin, oldMax, newMin, newMax) =>
+    newMin + (newMax - newMin) * (src - oldMin) / math.max(oldMax - oldMin, 10e-10)
+normalize(src, min, max) =>
+    var historicMin = 10e10
+    var historicMax = -10e10
+    historicMin := math.min(nz(src, historicMin), historicMin)
+    historicMax := math.max(nz(src, historicMax), historicMax)
+    min + (max - min) * (src - historicMin) / math.max(historicMax - historicMin, 10e-10)
+series_from(name, c, h, l, a, b) =>
+    switch name
+        "RSI" => rescale(ta.ema(ta.rsi(c, a), b), 0, 100, 0, 1)
+        "CCI" => normalize(ta.ema(ta.cci(c, a), b), 0, 1)
+        "ADX" => rescale(ta.rma(ta.tr(true), a), 0, 100, 0, 1)
+lorentzian(int i, int count, Features f, FeatureArrays fa) =>
+    switch count
+        3 => math.log(1 + math.abs(f.f1 - array.get(fa.f1, i))) + math.log(1 + math.abs(f.f2 - array.get(fa.f2, i))) + math.log(1 + math.abs(f.f3 - array.get(fa.f3, i)))
+        2 => math.log(1 + math.abs(f.f1 - array.get(fa.f1, i))) + math.log(1 + math.abs(f.f2 - array.get(fa.f2, i)))
+Settings settings = Settings.new(input.source(close, "Source"), input.int(4, "Neighbours", minval=1), input.int(200, "Max bars back"), input.bool(true, "SMA filter"))
+featureCount = input.int(3, "Features", minval=2, maxval=3)
+Features f = Features.new(series_from("RSI", close, high, low, 5, 1), series_from("CCI", close, high, low, 5, 1), series_from("ADX", close, high, low, 5, 1))
+var f1Array = array.new_float()
+var f2Array = array.new_float()
+var f3Array = array.new_float()
+array.unshift(f1Array, f.f1)
+array.unshift(f2Array, f.f2)
+array.unshift(f3Array, f.f3)
+FeatureArrays fa = FeatureArrays.new(f1Array, f2Array, f3Array)
+y_train = settings.src[4] < settings.src[0] ? -1 : settings.src[4] > settings.src[0] ? 1 : 0
+var y = array.new_int(0)
+var predictions = array.new_float(0)
+var prediction = 0.
+var distances = array.new_float(0)
+array.push(y, y_train)
+lastDistance = -1.0
+count = math.min(settings.maxBack - 1, array.size(y) - 1)
+if bar_index >= 6
+    for i = 0 to count
+        d = lorentzian(i, featureCount, f, fa)
+        if d >= lastDistance and i % 4
+            lastDistance := d
+            array.push(distances, d)
+            array.push(predictions, math.round(array.get(y, i)))
+            if array.size(predictions) > settings.neighbors
+                lastDistance := array.get(distances, math.round(settings.neighbors * 3 / 4))
+                array.shift(distances)
+                array.shift(predictions)
+    prediction := array.sum(predictions)
+trendOk = settings.useSma ? close > ta.sma(close, 10) : true
+signal = prediction > 0 and trendOk ? 1 : prediction < 0 and not trendOk ? -1 : 0
+var int held = 0
+held := signal != signal[1] ? 0 : held + 1
+c_green(p) => color.from_gradient(p, 0, settings.neighbors, color.new(#787b86, 0), #009988)
+c_red(p) => color.from_gradient(-p, 0, settings.neighbors, color.new(#787b86, 0), #CC3311)
+cc = prediction > 0 ? c_green(prediction) : prediction <= 0 ? c_red(prediction) : na
+label.new(bar_index, high, str.tostring(prediction), xloc.bar_index, yloc.abovebar, color.new(color.white, 100), label.style_label_up, cc, size.normal, text.align_left)
+plot(prediction, 'Prediction', display=display.data_window)
+plot(held, 'Held', display=display.data_window)
+barcolor(cc)

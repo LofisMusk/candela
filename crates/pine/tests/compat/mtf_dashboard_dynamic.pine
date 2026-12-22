@@ -1,0 +1,66 @@
+//@version=6
+// compat: runs
+// Screener table: symbols × timeframes with dynamic requests in nested loops.
+indicator("MTF screener", overlay = true, dynamic_requests = true)
+
+symbolsIn = input.text_area("X:TEST, X:OTHER", "Symbols")
+tf1 = input.timeframe("60", "TF 1")
+tf2 = input.timeframe("240", "TF 2")
+tf3 = input.timeframe("D", "TF 3")
+len = input.int(5, "RSI length")
+pos = input.string(position.top_right, "Position", options = [position.top_right, position.bottom_right, position.middle_center])
+
+type Cell
+    float  rsi
+    float  chg
+    bool   up
+    string note
+
+calc() =>
+    float r = ta.rsi(close, len)
+    float c = (close / close[1] - 1) * 100
+    bool u = close > ta.ema(close, 8)
+    [r, c, u]
+
+tfName(string tf) =>
+    int s = timeframe.in_seconds(tf)
+    switch
+        s >= 86400 * 7 => str.tostring(s / (86400 * 7)) + "W"
+        s >= 86400 => str.tostring(s / 86400) + "D"
+        s >= 3600 => str.tostring(s / 3600) + "h"
+        => str.tostring(s / 60) + "m"
+
+var array<string> tfs = array.from(tf1, tf2, tf3)
+var array<string> syms = array.new<string>()
+if barstate.isfirst
+    for part in str.split(symbolsIn, ",")
+        syms.push(str.trim(part))
+
+var map<string, Cell> cells = map.new<string, Cell>()
+for sym in syms
+    for tf in tfs
+        [r, c, u] = request.security(sym, tf, calc())
+        cells.put(sym + "|" + tf, Cell.new(r, c, u, u ? "▲" : "▼"))
+
+score(string sym) =>
+    int total = 0
+    for tf in tfs
+        Cell cell = cells.get(sym + "|" + tf)
+        total += cell.up ? 1 : -1
+    total
+
+var table t = table.new(pos, 5, 10, bgcolor = color.new(#131722, 10), frame_color = color.gray, frame_width = 1, border_color = color.gray, border_width = 1)
+if barstate.islast
+    t.cell(0, 0, "Symbol", text_color = color.white, text_size = size.small)
+    for [k, tf] in tfs
+        t.cell(k + 1, 0, tfName(tf), text_color = color.white, text_size = size.small)
+    t.cell(4, 0, "Score", text_color = color.white)
+    for [row, sym] in syms
+        t.cell(0, row + 1, syminfo.ticker(sym), text_color = color.white, text_halign = text.align_left)
+        for [k, tf] in tfs
+            Cell c = cells.get(sym + "|" + tf)
+            color bg = na(c.rsi) ? color.gray : color.from_gradient(c.rsi, 30, 70, color.red, color.green)
+            t.cell(k + 1, row + 1, str.format("{0} {1,number,0.0}\n{2,number,+0.00;-0.00}%", c.note, c.rsi, c.chg), bgcolor = color.new(bg, 40), text_color = color.white, tooltip = sym + " " + tf)
+        t.cell(4, row + 1, str.tostring(score(sym), "+0;-0"))
+plot(cells.size() == 0 ? na : cells.get(syms.first() + "|" + tf1).rsi, "RSI", display = display.data_window)
+plot(score(syms.last()), "Score")

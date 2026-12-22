@@ -1,0 +1,67 @@
+//@version=6
+// compat: runs
+// Kernel regression envelope (Gaussian weights), endpoint and repainting variants.
+indicator("Kernel envelope", "KE", overlay = true, max_lines_count = 500, max_labels_count = 500, max_bars_back = 500)
+h    = input.float(4., "Bandwidth", minval = 0)
+mult = input.float(2., minval = 0)
+src  = input(close, "Source")
+size = input.int(40, "Window")
+repaint = input(true, "Repainting smoothing")
+
+gauss(x, h) => math.exp(-(math.pow(x, 2) / (h * h * 2)))
+rational(float s, int look, float w) =>
+    float cur = 0.0
+    float cum = 0.0
+    for i = 0 to look
+        y = s[i]
+        if na(y)
+            break
+        k = math.pow(1 + (math.pow(i, 2) / ((math.pow(h, 2) * 2 * w))), -w)
+        cur += y * k
+        cum += k
+    cur / cum
+
+n = bar_index
+var ln = array.new_line(0)
+var coefs = array.new_float(0)
+var den = 0.
+if barstate.isfirst and repaint
+    for i = 0 to size
+        ln.push(line.new(na, na, na, na))
+if barstate.isfirst and not repaint
+    for i = 0 to size
+        w = gauss(i, h)
+        coefs.push(w)
+    den := coefs.sum()
+
+float y2 = na
+float y1 = na
+nwe = array.new<float>(0)
+if barstate.islast and repaint
+    sae = 0.
+    for i = 0 to math.min(size, n)
+        sum = 0.
+        sumw = 0.
+        for j = 0 to math.min(size, n)
+            w = gauss(i - j, h)
+            sum += src[j] * w
+            sumw += w
+        y2 := sum / sumw
+        sae += math.abs(src[i] - y2)
+        nwe.push(y2)
+    sae := sae / math.min(size, n) * mult
+    for i = 0 to math.min(size, n)
+        if i % 2 == 0
+            line.new(n - i + 1, y1 + sae, n - i, nwe.get(i) + sae, color = color.teal)
+            line.new(n - i + 1, y1 - sae, n - i, nwe.get(i) - sae, color = color.red)
+        if src[i] > nwe.get(i) + sae and src[i + 1] < nwe.get(i) + sae
+            label.new(n - i, src[i], "▼", color = #00000000, style = label.style_label_down, textcolor = color.red, textalign = text.align_center)
+        y1 := nwe.get(i)
+var tb = table.new(position.top_right, 1, 1, bgcolor = #1e222d, border_color = #373a46, border_width = 1, frame_color = #373a46, frame_width = 1)
+if repaint
+    tb.cell(0, 0, "Repainting mode", text_color = color.white, text_size = size.small)
+line1 = rational(src, 10, 8)
+mae = ta.sma(math.abs(src - line1), math.min(size, 15)) * mult
+plot(line1, "Kernel", line1 > line1[1] ? color.teal : color.red, 2)
+plot(line1 + mae, "Upper", color.teal)
+plot(line1 - mae, "Lower", color.red)

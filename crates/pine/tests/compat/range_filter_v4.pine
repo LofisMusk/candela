@@ -1,0 +1,45 @@
+//@version=4
+// compat: same-as range_filter
+// Range filter with self-referencing series and buy / sell states (v4 idioms).
+study("Range filter", overlay=true)
+src = input(defval=close, title="Source")
+per = input(defval=5, minval=1, title="Period")
+mult = input(defval=1.5, minval=0.1, title="Multiplier")
+smoothrng(x, t, m) =>
+    wper = t*2 - 1
+    avrng = ema(abs(x - x[1]), t)
+    smoothrng = ema(avrng, wper)*m
+    smoothrng
+smrng = smoothrng(src, per, mult)
+rngfilt(x, r) =>
+    rngfilt = x
+    rngfilt := x > nz(rngfilt[1]) ? ((x - r) < nz(rngfilt[1]) ? nz(rngfilt[1]) : (x - r)) :
+       ((x + r) > nz(rngfilt[1]) ? nz(rngfilt[1]) : (x + r))
+    rngfilt
+filt = rngfilt(src, smrng)
+upward = 0.0
+upward := filt > filt[1] ? nz(upward[1]) + 1 : filt < filt[1] ? 0 : nz(upward[1])
+downward = 0.0
+downward := filt < filt[1] ? nz(downward[1]) + 1 : filt > filt[1] ? 0 : nz(downward[1])
+hband = filt + smrng
+lband = filt - smrng
+filtcolor = upward > 0 ? color.lime : downward > 0 ? color.red : color.orange
+barcolor = (src > filt) and (src > src[1]) and (upward > 0) ? color.lime : (src < filt) and (downward > 0) ? color.maroon : color.orange
+filtplot = plot(filt, color=filtcolor, linewidth=3, title="Range Filter")
+hbandplot = plot(hband, color=color.aqua, transp=100, title="High Target")
+lbandplot = plot(lband, color=color.fuchsia, transp=100, title="Low Target")
+fill(hbandplot, filtplot, color=color.aqua, title="High Target Range")
+fill(lbandplot, filtplot, color=color.fuchsia, title="Low Target Range")
+barcolor(barcolor)
+longCond = bool(na)
+shortCond = bool(na)
+longCond := ((src > filt) and (src > src[1]) and (upward > 0)) or ((src > filt) and (src < src[1]) and (upward > 0))
+shortCond := ((src < filt) and (src < src[1]) and (downward > 0)) or ((src < filt) and (src > src[1]) and (downward > 0))
+CondIni = 0
+CondIni := longCond ? 1 : shortCond ? -1 : CondIni[1]
+longCondition = longCond and CondIni[1] == -1
+shortCondition = shortCond and CondIni[1] == 1
+plotshape(longCondition, title = "Buy Signal", text ="BUY", textcolor = color.white, style=shape.labelup, size = size.normal, location=location.belowbar, color = color.green, transp = 0)
+plotshape(shortCondition, title = "Sell Signal", text ="SELL", textcolor = color.white, style=shape.labeldown, size = size.normal, location=location.abovebar, color = color.red, transp = 0)
+l = longCondition ? label.new(bar_index, na, tostring(close), color=color.lime, textcolor=color.black, style=label.style_labelup, yloc=yloc.belowbar) : na
+label.delete(l[3])
