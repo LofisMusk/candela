@@ -5,6 +5,11 @@ updates:
     schedule: { interval: weekly }
     groups:
       rust-deps: { patterns: ["*"] }
+    ignore:
+      # glyphon (chart text) pins the wgpu major version. Remove this once a
+      # glyphon release supports wgpu 31, then bump both together.
+      - dependency-name: wgpu
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }

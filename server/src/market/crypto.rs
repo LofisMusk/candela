@@ -136,6 +136,24 @@ mod tests {
         assert_eq!(sb.open(user, "ALPACA", &sealed).unwrap(), b"secret");
     }
 
+    /// Written by `chacha20poly1305` 0.10.1. If this fails, an upgrade would lock
+    /// users out of the provider keys they already stored.
+    #[test]
+    fn opens_values_stored_by_earlier_versions() {
+        let sealed = Sealed {
+            nonce: vec![9; NONCE_LEN],
+            ciphertext: vec![
+                205, 23, 129, 248, 25, 222, 109, 83, 92, 212, 207, 228, 243, 169, 20, 140, 156,
+                152, 117, 251, 101, 47,
+            ],
+        };
+        let sb = SecretBox::new(&KEY);
+        assert_eq!(
+            sb.open(Uuid::from_u128(1), "ALPACA", &sealed).unwrap(),
+            b"secret"
+        );
+    }
+
     #[test]
     fn nonces_are_fresh() {
         let sb = SecretBox::new(&KEY);
