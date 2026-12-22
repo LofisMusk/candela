@@ -90,7 +90,10 @@ async fn history_becomes_a_new_account(pool: PgPool) {
     assert_eq!(account["name"], "From file");
     assert_eq!(account["config"]["leverage"], "20");
     assert_eq!(dec(&account["summary"]["balance"]), dec!(100494.15));
-    assert_eq!(dec(&account["positions"][0]["quantity"]), dec!(-2));
+    assert_eq!(
+        dec(&account["positions"][0]["position"]["quantity"]),
+        dec!(-2)
+    );
     assert_eq!(account["orders"], json!([]));
     assert_eq!(done["report"]["account"]["id"], id.as_str());
     assert_eq!(done["report"]["balance_after"], preview["balance_after"]);
