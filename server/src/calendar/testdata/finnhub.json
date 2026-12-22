@@ -1,0 +1,12 @@
+{
+ "earningsCalendar": [
+  {"date": "2027-01-28", "epsActual": null, "epsEstimate": 2.71, "hour": "amc", "quarter": 1, "revenueActual": null, "revenueEstimate": 138500000000, "symbol": "AAPL", "year": 2027},
+  {"date": "2027-01-26", "epsActual": 3.1, "epsEstimate": 2.9544, "hour": "bmo", "quarter": 4, "revenueActual": 47100000000, "revenueEstimate": 46250000000, "symbol": "GM", "year": 2026},
+  {"date": "2027-01-27", "epsActual": null, "epsEstimate": null, "hour": "", "quarter": 4, "revenueActual": null, "revenueEstimate": null, "symbol": "BRK.B", "year": 2026},
+  {"date": "2027-01-27", "epsEstimate": "n/a", "hour": "dmh", "quarter": 9, "symbol": "ODD", "year": "2026"},
+  {"date": "2027-01-28", "epsActual": null, "epsEstimate": 2.71, "hour": "amc", "quarter": 1, "revenueActual": null, "revenueEstimate": 138500000000, "symbol": "AAPL", "year": 2027},
+  {"date": "soon", "symbol": "BAD"},
+  {"date": "2027-01-28", "symbol": ""},
+  {"date": "2027-01-28"}
+ ]
+}

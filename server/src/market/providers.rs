@@ -20,7 +20,29 @@ pub const ALPACA: &str = "ALPACA";
 pub const BINANCE: &str = "BINANCE";
 pub const COINBASE: &str = "COINBASE";
 pub const DATABENTO: &str = candela_market::databento::DATABENTO;
+/// Company earnings for the event calendar; no prices.
+pub const FINNHUB: &str = "FINNHUB";
 pub const YAHOO: &str = "YAHOO";
+
+/// What a provider's data is used for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    /// Prices: charts, search, paper trading, alerts.
+    MarketData,
+    /// Company earnings in the event calendar.
+    Earnings,
+}
+
+/// What a user has to copy from the provider's site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyKind {
+    /// A key id and a secret.
+    Pair,
+    /// One API key, sent as `secret`.
+    Single,
+}
 
 /// Static facts about a provider the server knows.
 #[derive(Debug, Clone, Copy)]
@@ -33,6 +55,10 @@ pub struct ProviderInfo {
     pub requires_keys: bool,
     /// An adapter exists (Coinbase keys can be stored before the adapter lands).
     pub available: bool,
+    pub purpose: Purpose,
+    pub key_kind: KeyKind,
+    /// Where a user makes a key.
+    pub key_url: Option<&'static str>,
 }
 
 /// Every provider, in display order.
@@ -43,6 +69,9 @@ pub const PROVIDERS: &[ProviderInfo] = &[
         accepts_keys: true,
         requires_keys: false,
         available: true,
+        purpose: Purpose::MarketData,
+        key_kind: KeyKind::Pair,
+        key_url: None,
     },
     ProviderInfo {
         id: ALPACA,
@@ -50,6 +79,9 @@ pub const PROVIDERS: &[ProviderInfo] = &[
         accepts_keys: true,
         requires_keys: true,
         available: true,
+        purpose: Purpose::MarketData,
+        key_kind: KeyKind::Pair,
+        key_url: Some("https://app.alpaca.markets/signup"),
     },
     ProviderInfo {
         id: YAHOO,
@@ -57,6 +89,9 @@ pub const PROVIDERS: &[ProviderInfo] = &[
         accepts_keys: false,
         requires_keys: false,
         available: true,
+        purpose: Purpose::MarketData,
+        key_kind: KeyKind::Pair,
+        key_url: None,
     },
     ProviderInfo {
         id: DATABENTO,
@@ -65,6 +100,9 @@ pub const PROVIDERS: &[ProviderInfo] = &[
         requires_keys: false,
         // Listed as available only when the server has a key (`list_providers`).
         available: true,
+        purpose: Purpose::MarketData,
+        key_kind: KeyKind::Pair,
+        key_url: None,
     },
     ProviderInfo {
         id: COINBASE,
@@ -72,6 +110,19 @@ pub const PROVIDERS: &[ProviderInfo] = &[
         accepts_keys: true,
         requires_keys: false,
         available: false,
+        purpose: Purpose::MarketData,
+        key_kind: KeyKind::Pair,
+        key_url: None,
+    },
+    ProviderInfo {
+        id: FINNHUB,
+        name: "Finnhub",
+        accepts_keys: true,
+        requires_keys: true,
+        available: true,
+        purpose: Purpose::Earnings,
+        key_kind: KeyKind::Single,
+        key_url: Some("https://finnhub.io/register"),
     },
 ];
 
@@ -187,6 +238,14 @@ pub fn alpaca_to_yahoo(ticker: &str) -> String {
     ticker.trim().replace('.', "-")
 }
 
+/// Masks a secret that has no key id: only its last characters.
+pub fn secret_hint(secret: &str) -> String {
+    let chars: Vec<char> = secret.trim().chars().collect();
+    let shown = if chars.len() >= 16 { 4 } else { 0 };
+    let tail: String = chars[chars.len() - shown..].iter().collect();
+    format!("…{tail}")
+}
+
 /// Masks a key id for display: `PKAB…7Q2X`. Short ids show only the end.
 pub fn key_hint(key_id: &str) -> String {
     let chars: Vec<char> = key_id.trim().chars().collect();
@@ -212,6 +271,8 @@ mod tests {
         assert_eq!(key_hint("PKABCDEFGHIJ7Q2X"), "PKAB…7Q2X");
         assert_eq!(key_hint("abcdefg"), "…fg");
         assert_eq!(key_hint("abc"), "…");
+        assert_eq!(secret_hint("abcdefghijklmnop7q2x"), "…7q2x");
+        assert_eq!(secret_hint("abcdefgh"), "…");
     }
 
     #[test]

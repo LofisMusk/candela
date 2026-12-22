@@ -8,6 +8,7 @@
 
 pub mod alerts;
 pub mod auth;
+pub mod calendar;
 pub mod config;
 pub mod cors;
 pub mod db;
@@ -78,6 +79,8 @@ pub struct AppStateInner {
     pub alerts: alerts::Alerts,
     /// Coin and company logos; `None` when switched off.
     pub logos: Option<logos::Logos>,
+    /// Economic events and company earnings.
+    pub calendar: calendar::Calendar,
     /// The web app served at `/` (`CANDELA_WEB_DIR`), if any.
     pub web: Option<web::WebApp>,
 }
@@ -141,6 +144,7 @@ impl AppState {
                 .inspect_err(|err| tracing::warn!(%err, "logos are off: cannot open their cache"))
                 .ok()
         });
+        let calendar = calendar::Calendar::open(&config.data_dir, &config.calendar)?;
         let web = config
             .web_dir
             .as_deref()
@@ -182,6 +186,7 @@ impl AppState {
             push,
             alerts,
             logos,
+            calendar,
             web,
         })))
     }
@@ -210,6 +215,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/auth", auth::router())
         .merge(market::router())
         .merge(logos::router())
+        .merge(calendar::router())
         .merge(paper::router())
         .merge(imports::router())
         .merge(journal::router(max_attachment))

@@ -306,6 +306,14 @@ impl TestApp {
                 *url = "http://127.0.0.1:9/".parse().unwrap();
             }
         }
+        for url in [
+            &mut config.calendar.fed_url,
+            &mut config.calendar.bea_url,
+            &mut config.calendar.eurostat_url,
+            &mut config.calendar.finnhub_url,
+        ] {
+            *url = "http://127.0.0.1:9/".parse().unwrap();
+        }
         adjust(&mut config);
         let mocks = Arc::new(MockFactory {
             binance: MockProvider::new("BINANCE"),

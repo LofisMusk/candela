@@ -1,0 +1,132 @@
+{
+  "page": "https://www.bls.gov/schedule/",
+  "read_on": "2026-12-22",
+  "releases": [
+    {
+      "name": "Job Openings and Labor Turnover Survey",
+      "time": "10:00",
+      "dates": {
+        "2026-12-01": "October 2026",
+        "2027-01-05": "November 2026",
+        "2027-02-02": "December 2026",
+        "2027-03-09": "January 2027",
+        "2027-03-30": "February 2027",
+        "2027-05-04": "March 2027",
+        "2027-06-02": "April 2027",
+        "2027-06-29": "May 2027",
+        "2027-08-03": "June 2027",
+        "2027-08-31": "July 2027",
+        "2027-10-05": "August 2027",
+        "2027-11-02": "September 2027",
+        "2027-12-01": "October 2027"
+      }
+    },
+    {
+      "name": "Employment Situation",
+      "time": "08:30",
+      "dates": {
+        "2026-12-04": "November 2026",
+        "2027-01-08": "December 2026",
+        "2027-02-05": "January 2027",
+        "2027-03-05": "February 2027",
+        "2027-04-02": "March 2027",
+        "2027-05-07": "April 2027",
+        "2027-06-04": "May 2027",
+        "2027-07-02": "June 2027",
+        "2027-08-06": "July 2027",
+        "2027-09-03": "August 2027",
+        "2027-10-08": "September 2027",
+        "2027-11-05": "October 2027",
+        "2027-12-03": "November 2027"
+      }
+    },
+    {
+      "name": "Consumer Price Index",
+      "time": "08:30",
+      "dates": {
+        "2026-12-10": "November 2026",
+        "2027-01-13": "December 2026",
+        "2027-02-11": "January 2027",
+        "2027-03-10": "February 2027",
+        "2027-04-13": "March 2027",
+        "2027-05-12": "April 2027",
+        "2027-06-10": "May 2027",
+        "2027-07-14": "June 2027",
+        "2027-08-11": "July 2027",
+        "2027-09-14": "August 2027",
+        "2027-10-14": "September 2027",
+        "2027-11-10": "October 2027",
+        "2027-12-10": "November 2027"
+      }
+    },
+    {
+      "name": "Producer Price Index",
+      "time": "08:30",
+      "dates": {
+        "2026-12-15": "November 2026",
+        "2027-01-14": "December 2026",
+        "2027-02-12": "January 2027",
+        "2027-03-12": "February 2027",
+        "2027-04-14": "March 2027",
+        "2027-05-13": "April 2027",
+        "2027-06-11": "May 2027",
+        "2027-07-15": "June 2027",
+        "2027-08-10": "July 2027",
+        "2027-09-10": "August 2027",
+        "2027-10-15": "September 2027",
+        "2027-11-12": "October 2027",
+        "2027-12-15": "November 2027"
+      }
+    },
+    {
+      "name": "U.S. Import and Export Price Indexes",
+      "time": "08:30",
+      "dates": {
+        "2026-12-17": "November 2026",
+        "2027-01-15": "December 2026",
+        "2027-02-17": "January 2027",
+        "2027-03-17": "February 2027",
+        "2027-04-16": "March 2027",
+        "2027-05-14": "April 2027",
+        "2027-06-16": "May 2027",
+        "2027-07-16": "June 2027",
+        "2027-08-13": "July 2027",
+        "2027-09-17": "August 2027",
+        "2027-10-19": "September 2027",
+        "2027-11-16": "October 2027",
+        "2027-12-16": "November 2027"
+      }
+    },
+    {
+      "name": "Employment Cost Index",
+      "time": "08:30",
+      "dates": {
+        "2027-01-29": "Fourth Quarter 2026",
+        "2027-04-30": "First Quarter 2027",
+        "2027-07-30": "Second Quarter 2027",
+        "2027-10-29": "Third Quarter 2027"
+      }
+    },
+    {
+      "name": "Productivity and Costs (P)",
+      "time": "08:30",
+      "dates": {
+        "2027-02-04": "Fourth Quarter 2026",
+        "2027-05-06": "First Quarter 2027",
+        "2027-08-05": "Second Quarter 2027",
+        "2027-11-04": "Third Quarter 2027"
+      }
+    },
+    {
+      "name": "Productivity and Costs (R)",
+      "time": "08:30",
+      "dates": {
+        "2026-12-08": "Third Quarter 2026",
+        "2027-03-04": "Fourth Quarter 2026",
+        "2027-06-03": "First Quarter 2027",
+        "2027-09-02": "Second Quarter 2027",
+        "2027-12-07": "Third Quarter 2027"
+      }
+    }
+  ]
+}

@@ -238,6 +238,8 @@ pub struct Config {
     pub databento: Option<DatabentoSettings>,
     /// Coin and company logos; `None` with `CANDELA_LOGOS=false`.
     pub logos: Option<LogoSettings>,
+    /// Sources of the event calendar.
+    pub calendar: CalendarSettings,
     /// `CANDELA_ADMINS` (comma-separated usernames, compared case-insensitively),
     /// default none: accounts that may read server-wide data such as the
     /// Databento spend. Stored lower-cased.
@@ -265,6 +267,33 @@ impl fmt::Debug for DatabentoSettings {
             .field("equity_dataset", &self.equity_dataset)
             .field("url", &self.url.as_str())
             .finish()
+    }
+}
+
+/// Sources of the event calendar (see [`crate::calendar`]). Their addresses are
+/// fixed: no variable or request changes them, only tests do.
+#[derive(Debug, Clone)]
+pub struct CalendarSettings {
+    /// `CANDELA_CALENDAR_SOURCES`: fetch the public calendars.
+    pub public_sources: bool,
+    pub fed_url: Url,
+    pub bea_url: Url,
+    pub eurostat_url: Url,
+    /// Finnhub's API, ending in `/`. Used only with users' own keys.
+    pub finnhub_url: Url,
+}
+
+impl CalendarSettings {
+    pub fn new(public_sources: bool) -> Result<Self, url::ParseError> {
+        Ok(Self {
+            public_sources,
+            fed_url: Url::parse("https://www.federalreserve.gov/json/calendar.json")?,
+            bea_url: Url::parse("https://apps.bea.gov/API/signup/release_dates.json")?,
+            eurostat_url: Url::parse(
+                "https://ec.europa.eu/eurostat/o/calendars/eventsIcal?theme=0&category=0",
+            )?,
+            finnhub_url: Url::parse("https://finnhub.io/api/v1/")?,
+        })
     }
 }
 
@@ -318,6 +347,7 @@ impl fmt::Debug for Config {
             .field("native_redirect_uris", &self.native_redirect_uris)
             .field("databento", &self.databento)
             .field("logos", &self.logos)
+            .field("calendar", &self.calendar)
             .field("admins", &self.admins)
             .finish()
     }
@@ -477,6 +507,7 @@ impl Config {
         let ntfy = parse_ntfy(&get, &mut errors);
         let databento = parse_databento(&get, &mut errors);
         let logos = parse_logos(&get, &mut errors);
+        let calendar = parse_calendar(&get, &mut errors);
         let admins: Vec<String> = get("CANDELA_ADMINS")
             .map(|raw| {
                 raw.split(',')
@@ -517,6 +548,7 @@ impl Config {
             allow_private_endpoints,
             vapid_subject,
             web_url,
+            calendar,
         ) {
             (
                 Some(bind),
@@ -531,6 +563,7 @@ impl Config {
                 Some(allow_private_endpoints),
                 Some(vapid_subject),
                 Some(web_url),
+                Some(calendar),
             ) if errors.is_empty() => Ok(Self {
                 bind,
                 public_url,
@@ -559,6 +592,7 @@ impl Config {
                 native_redirect_uris,
                 databento,
                 logos,
+                calendar,
                 admins,
             }),
             _ => Err(ConfigError(errors)),
@@ -893,6 +927,16 @@ fn parse_logos(
     })
 }
 
+fn parse_calendar(
+    get: &impl Fn(&str) -> Option<String>,
+    errors: &mut Vec<String>,
+) -> Option<CalendarSettings> {
+    const SWITCH: &str = "CANDELA_CALENDAR_SOURCES";
+    // On unless switched off.
+    let public_sources = get(SWITCH).is_none() || parse_bool(get, SWITCH, errors)?;
+    CalendarSettings::new(public_sources).ok()
+}
+
 fn parse_ntfy(
     get: &impl Fn(&str) -> Option<String>,
     errors: &mut Vec<String>,
@@ -1088,6 +1132,27 @@ mod tests {
             v.push((key, bad));
             assert!(load(&v).is_err(), "{key}={bad} accepted");
         }
+    }
+
+    #[test]
+    fn calendar_sources_are_on_by_default() {
+        let calendar = load(MINIMAL).unwrap().calendar;
+        assert!(calendar.public_sources);
+        let urls = [
+            &calendar.fed_url,
+            &calendar.bea_url,
+            &calendar.eurostat_url,
+            &calendar.finnhub_url,
+        ];
+        assert!(urls.iter().all(|u| u.scheme() == "https"));
+        let with = |value| {
+            let vars = [MINIMAL, &[("CANDELA_CALENDAR_SOURCES", value)]].concat();
+            load(&vars)
+        };
+        assert!(!with("false").unwrap().calendar.public_sources);
+        assert!(with("true").unwrap().calendar.public_sources);
+        let err = with("maybe").err().unwrap().to_string();
+        assert!(err.contains("CANDELA_CALENDAR_SOURCES"), "{err}");
     }
 
     #[test]
