@@ -9,7 +9,6 @@ use crate::chart::Chart;
 use crate::layout::{Rect, text_width};
 use crate::scene::TextAlign;
 use crate::theme::Color;
-use crate::time_scale::{index_to_time, time_to_index};
 
 /// Weak magnet: snap only within this distance of a bar's O/H/L/C (logical px).
 pub const MAGNET_WEAK_DISTANCE: f64 = 24.0;
@@ -158,21 +157,6 @@ pub(crate) fn dist_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f6
     (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
 }
 
-/// Time at a fractional logical index (interpolated between bars, extrapolated outside).
-pub(crate) fn time_at_index(bars: &[candela_model::Bar], idx: f64) -> Option<TimestampMs> {
-    if !idx.is_finite() {
-        return None;
-    }
-    let f = idx.floor();
-    let frac = idx - f;
-    let t0 = index_to_time(bars, f as i64)?;
-    if frac < 1e-9 {
-        return Some(t0);
-    }
-    let t1 = index_to_time(bars, f as i64 + 1)?;
-    Some(t0 + ((t1 - t0) as f64 * frac).round() as i64)
-}
-
 impl Chart {
     /// The price pane's rectangle (drawings live there).
     pub(crate) fn drawing_rect(&self) -> Rect {
@@ -181,7 +165,8 @@ impl Chart {
 
     /// X of time `t` on the price pane (logical px).
     pub(crate) fn d_x(&self, t: TimestampMs) -> Option<f64> {
-        time_to_index(&self.bars, t).map(|i| self.layout.pane.x + self.time.index_to_x(i))
+        self.index_at(t)
+            .map(|i| self.layout.pane.x + self.time.index_to_x(i))
     }
 
     /// Y of `price` on the price pane (logical px).
@@ -200,7 +185,7 @@ impl Chart {
     /// The point under (x, y): the time of the nearest bar (extrapolated past the ends)
     /// and the price at `y`. `None` without bars.
     pub(crate) fn d_point(&self, x: f64, y: f64) -> Option<DrawingPoint> {
-        let time = index_to_time(&self.bars, self.d_bar(x))?;
+        let time = self.time_at(self.d_bar(x))?;
         let price = self.d_price(y);
         price.is_finite().then_some(DrawingPoint { time, price })
     }
@@ -249,7 +234,7 @@ impl Chart {
         match k.rem_euclid(4) {
             0 => {
                 // horizontal: same price
-                let time = index_to_time(&self.bars, self.d_bar(x))?;
+                let time = self.time_at(self.d_bar(x))?;
                 Some(DrawingPoint {
                     time,
                     price: a.price,
@@ -269,7 +254,7 @@ impl Chart {
                 let bx = self.layout.pane.x + self.time.index_to_x(bar as f64);
                 let sy = (k as f64 * step).sin().signum();
                 let price = self.d_price(ay + sy * (bx - ax).abs());
-                let time = index_to_time(&self.bars, bar)?;
+                let time = self.time_at(bar)?;
                 price.is_finite().then_some(DrawingPoint { time, price })
             }
         }
@@ -540,24 +525,5 @@ mod tests {
         assert_eq!(format_ratio(0.5), "0.5");
         assert_eq!(format_ratio(1.0), "1");
         assert_eq!(format_ratio(0.0), "0");
-    }
-
-    #[test]
-    fn fractional_index_times() {
-        let bars: Vec<candela_model::Bar> = (0..3)
-            .map(|i| candela_model::Bar {
-                time: i * 100,
-                open: 1.0,
-                high: 1.0,
-                low: 1.0,
-                close: 1.0,
-                volume: 0.0,
-            })
-            .collect();
-        assert_eq!(time_at_index(&bars, 1.0), Some(100));
-        assert_eq!(time_at_index(&bars, 1.5), Some(150));
-        assert_eq!(time_at_index(&bars, 4.0), Some(400), "extrapolated");
-        assert_eq!(time_at_index(&bars, -1.0), Some(-100));
-        assert_eq!(time_at_index(&bars, f64::NAN), None);
     }
 }

@@ -41,6 +41,7 @@
 pub mod alerts;
 pub mod api;
 pub mod drawings;
+pub mod look;
 pub mod requests;
 pub mod scale;
 pub mod strategy;

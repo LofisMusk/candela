@@ -331,7 +331,7 @@ impl Chart {
         let st = &self.trading;
         st.tick_size.or(st.context_tick).unwrap_or_else(|| {
             let decimals = self.price_precision.unwrap_or_else(|| {
-                crate::ticks::auto_decimals(self.bars.last().map_or(1.0, |b| b.close))
+                crate::ticks::auto_decimals(self.source.last().map_or(1.0, |b| b.close))
             });
             10f64.powi(-(decimals.min(12) as i32))
         })

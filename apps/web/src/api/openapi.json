@@ -2994,6 +2994,63 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/logos": {
+      "get": {
+        "tags": ["market"],
+        "summary": "The logo of the coin or company behind a symbol.",
+        "description": "Always a small raster image (PNG or JPEG), shared by all symbols of the same\ncoin or company. `204` when there is none, when it is not loaded yet, or when\nlogos are switched off on this server: show a letter instead. `Cache-Control`\nsays how long the answer holds, so asking again is cheap.",
+        "operationId": "get_logo",
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "description": "Candela symbol, e.g. `BINANCE:BTCUSDT`.",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "free_only",
+            "in": "query",
+            "description": "Answer only from the server's cache and the free source, without\nspending the server's metered logo credits. For lists of symbols the\nuser has not picked, such as search results.",
+            "required": false,
+            "schema": { "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The logo",
+            "content": { "image/png": {}, "image/jpeg": {} }
+          },
+          "204": { "description": "No logo (now)" },
+          "304": { "description": "Not modified (`If-None-Match`)" },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/notifications/ntfy/topic": {
       "post": {
         "tags": ["notifications"],
@@ -8164,7 +8221,7 @@
     { "name": "auth", "description": "Accounts, sign-in and tokens" },
     {
       "name": "market",
-      "description": "Market data: provider keys, history, symbols and the real-time WebSocket"
+      "description": "Market data: provider keys, history, symbols, logos and the real-time WebSocket"
     },
     {
       "name": "paper",

@@ -143,9 +143,10 @@ pub fn time_ticks(bars: &[Bar], scale: &TimeScale, min_spacing: f64) -> Vec<Time
         return Vec::new();
     };
     let mut candidates: Vec<(u8, usize)> = (from..=to)
-        .map(|i| {
+        .filter_map(|i| {
             let prev = i.checked_sub(1).map(|p| bars[p].time);
-            (boundary_weight(prev, bars[i].time), i)
+            // Bricks that one bar made share its time: only the first one has a boundary.
+            (prev != Some(bars[i].time)).then(|| (boundary_weight(prev, bars[i].time), i))
         })
         .collect();
     candidates.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -279,6 +280,21 @@ mod tests {
         assert!(!ticks.is_empty());
         assert!(ticks.iter().all(|t| t.weight >= 10), "{ticks:?}");
         assert!(ticks.iter().all(|t| t.label.len() == 5));
+    }
+
+    #[test]
+    fn bars_with_the_same_time_get_one_label() {
+        let start = 1_765_152_000_000; // 2025-12-08T00:00Z
+        let mut b = bars(start, DAY, 60);
+        for (i, bar) in b.iter_mut().enumerate() {
+            bar.time = start + i as i64 / 20 * DAY;
+        }
+        let mut scale = TimeScale::new(800.0);
+        scale.set_bar_count(b.len());
+        scale.fit();
+        let ticks = time_ticks(&b, &scale, 70.0);
+        let got: Vec<_> = ticks.iter().map(|t| (t.index, t.label.as_str())).collect();
+        assert_eq!(got, [(0, "8"), (20, "9"), (40, "10")]);
     }
 
     #[test]

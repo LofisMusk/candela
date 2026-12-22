@@ -38,6 +38,7 @@ import {
 } from "../state/workspace";
 import ContextMenu from "../ui/ContextMenu";
 import Icon from "../ui/Icon";
+import SymbolLogo from "../ui/SymbolLogo";
 import { copyText } from "../ui/clipboard";
 import { watchMenu } from "./menus";
 import "./watchlist.css";
@@ -198,7 +199,7 @@ function TableRow(props: {
       )}
     >
       <td>
-        <span class="wl-badge">{ticker.slice(0, 1)}</span>
+        <SymbolLogo symbol={props.symbol} class="wl-badge" />
         {ticker}
         <Show when={props.showSource}>
           <span class="wl-tag">{symbolSource(props.symbol) ?? provider}</span>
@@ -268,7 +269,7 @@ function ListRow(props: {
         class="wl-list-main"
         onClick={() => props.onOpen(props.symbol)}
       >
-        <span class="wl-badge large">{ticker.slice(0, 1)}</span>
+        <SymbolLogo symbol={props.symbol} class="wl-badge large" />
         <span class="wl-list-name">
           <b>{ticker}</b>
           <span>

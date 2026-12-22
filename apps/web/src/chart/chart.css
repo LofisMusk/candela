@@ -302,3 +302,98 @@
 .ob-row.off .ob-name {
   color: var(--c-text-secondary);
 }
+
+/* ---------- chart type sheet (phones) ---------- */
+.ct-sheet {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.ct-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.ct-grid button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ct-grid button.active {
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+/* ---------- chart settings ---------- */
+/* The chart stays visible above the sheet. */
+.cs-dialog.sheet {
+  max-height: 58dvh;
+}
+
+/* Three buttons in one line on a 360 px phone. */
+.cs-dialog.sheet .md-foot .pd-btn {
+  flex: 1 1 auto;
+  padding: 0 var(--space-2);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.cs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+}
+
+.cs-row > :first-child {
+  flex: 1;
+}
+
+.sheet .cs-row {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.cs-dialog .fm-row > input[type="checkbox"] {
+  justify-self: start;
+}
+
+.cs-number {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fm input.cs-swatch {
+  flex: none;
+  width: 40px;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: pointer;
+}
+
+.sheet .fm input.cs-swatch {
+  width: 56px;
+  height: 36px;
+}
+
+.fm input.cs-swatch:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

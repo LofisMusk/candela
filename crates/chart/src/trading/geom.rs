@@ -5,7 +5,6 @@ use crate::chart::Chart;
 use crate::layout::{Rect, text_width};
 use crate::theme::Color;
 use crate::ticks::format_fixed;
-use crate::time_scale::time_to_index;
 
 /// Height of a line's label block (logical px).
 pub const LABEL_HEIGHT: f64 = 20.0;
@@ -351,10 +350,9 @@ impl Chart {
         let mut stack: std::collections::HashMap<(usize, bool), usize> = Default::default();
         let mut right: std::collections::HashMap<(bool, usize), f64> = Default::default();
         for (k, m) in st.markers.iter().enumerate() {
-            let Some(fi) = time_to_index(&self.bars, m.time) else {
+            let Some(fi) = self.marker_index(m.time) else {
                 continue;
             };
-            let fi = fi.round();
             if fi < from as f64 || fi > to as f64 {
                 continue;
             }

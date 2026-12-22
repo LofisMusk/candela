@@ -24,6 +24,7 @@ Priority list: [docs/pine.md](../docs/pine.md#built-in-ta-priority-list-for-cand
 - Multi-series inputs are tuples: `(src, high, low)` for `stoch`/`Stoch`, `(high, low, close)` for `tr/atr/wpr/dmi/supertrend/sar`, `(src, volume)` for `vwma/mfi/obv`, `(src, high, low, close)` for `kc`.
 - `na` = `NaN`. Windowed averages and deviations (`sma`, `wma`, `hma`, `vwma`, `stdev`, `bb`, `median`, `cci`, `mfi`, …) use the last `len` valid values; `highest`/`lowest`, `stoch`, `wpr`, `rising`, `falling` skip `NaN` in the window; `alma`, `linreg`, `swma`, `change`, `mom`, `roc`, `percentrank` are `NaN` while the window holds one; recursive ones (`ema`, `rma`, `cum`, `rsi`, ...) return `NaN` for a `NaN` input and keep their state. Length `0` is clamped to `1` (the Pine front-end must reject it).
 - Choices where Pine's docs are ambiguous (revisit when Pine golden tests exist): `ema` is seeded with the SMA of the first `len` valid values (not the first source value); `pivothigh/low` treat the first bar of a tie as the pivot; `highestbars/lowestbars` prefer the most recent bar on ties; `rising/falling` compare against each of the previous `len` values; `tsi` returns the ratio in `[-1, 1]`; `dmi` has no `fixnan`; `supertrend` direction is `NaN` in warm-up; `sar` follows the pseudo-code from Pine's reference (hand-checked, not verified against another implementation).
+- `charttypes`: Heikin Ashi, Renko, line break, Kagi and point & figure bars (`Builder::push` with confirmed bars, `Builder::unfinished` for the bar in progress). The only implementation: `candela-pine` uses it for `ticker.*`, `candela-chart` for its chart types. Rules: [docs/pine.md](../docs/pine.md#renko-line-break-kagi-and-point--figure).
 - Not implemented (not on the list): `vwap` standard-deviation bands, `ta.sar` bar-index quirks beyond the reference algorithm.
 
 ## candela-client
@@ -483,6 +484,42 @@ previewTimeframe(flat, base, target, timezone, session): Float64Array | undefine
 ```
 
 In a history window `updateLastBar` is ignored (it would leave a gap), there is no last price marker, and the status line shows the last bar on screen. `setBars` ends the window.
+
+### TypeScript contract: chart type and appearance
+
+Bindings in `src/look.rs` (JSON unit-tested natively).
+
+```ts
+type BoxSize = { kind: "atr"; length: number } | { kind: "fixed"; value: number };   // fixed: a price distance
+type ChartTypeJson =                              // missing settings use the defaults shown
+  | { type: "candles" | "hollowCandles" | "bars" | "line" | "lineMarkers" | "stepLine" | "area"
+          | "highLow" | "columns" | "heikinAshi" }
+  | { type: "baseline"; level?: number }          // % of the pane's height from the bottom, 50
+  | { type: "renko"; size?: BoxSize; wicks?: boolean }          // ATR 14, true
+  | { type: "lineBreak"; lines?: number }                       // 3
+  | { type: "kagi"; reversal?: BoxSize }                        // ATR 14
+  | { type: "pointFigure"; size?: BoxSize; reversal?: number }; // ATR 14, 3 boxes
+interface AppearanceJson {                        // every field optional
+  grid?: boolean; body?: boolean; wick?: boolean; border?: boolean;     // default true
+  // "#RRGGBB" or "#RRGGBBAA"; absent = follows the theme
+  background?; gridColor?; crosshairColor?; scaleTextColor?;
+  bodyUp?; bodyDown?; wickUp?; wickDown?; borderUp?; borderDown?: string;
+}
+
+// CandelaChart
+setChartType(json: string): void;                // throws for unknown types; settings outside their limits move inside
+chartTypeError(): string | undefined;            // why the type cannot be shown (also in the status line)
+setAppearance(json: string): void;               // replaces all changes; throws for invalid colours
+
+// module
+appearanceColors(json: string, theme: "dark" | "light"): Record<colour field, string>;   // "#RRGGBB" in effect, for swatches
+```
+
+Behaviour the host relies on:
+- **Bars in are always the symbol's own bars.** `setBars`, `prependBars`, `appendBars`, `updateLastBar`, `wantsHistoryBefore/After` and the last price keep working with them whatever the type; the chart builds the displayed bars. Do not pass Heikin Ashi or brick prices to anything (paper orders, alerts, strategy tester).
+- Indicators, volume and the status line use the displayed bars. `viewEnd`, `scrollToViewEnd`, `centerOnTime`, `showSince`, drawings and trade markers take times and find the brick that was forming then.
+- Renko, line break, Kagi and point & figure do not follow time: a page of older bars can add few bricks or none, so the chart asks for up to 10 pages in a row to fill the view, then waits until the user moves it.
+- A picked background brings the neutral colours (text, grid, axis lines) of the built-in theme that is readable on it. Volume columns, the last price line and the status line use the first of body, border and wick that is visible on the background.
 
 ### TypeScript contract: trading overlays
 

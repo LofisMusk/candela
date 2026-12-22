@@ -17,6 +17,7 @@ pub mod error;
 pub mod extract;
 pub mod imports;
 pub mod journal;
+pub mod logos;
 pub mod market;
 pub mod openapi;
 pub mod paper;
@@ -75,6 +76,8 @@ pub struct AppStateInner {
     pub push: push::Notifier,
     /// The alerts engine.
     pub alerts: alerts::Alerts,
+    /// Coin and company logos; `None` when switched off.
+    pub logos: Option<logos::Logos>,
     /// The web app served at `/` (`CANDELA_WEB_DIR`), if any.
     pub web: Option<web::WebApp>,
 }
@@ -132,6 +135,12 @@ impl AppState {
         let paper = paper::Paper::new(db.clone(), market.clone());
         paper.start();
         let attachments = journal::storage::Store::open(&config.data_dir)?;
+        // Decoration: a broken cache directory must not stop the server.
+        let logos = config.logos.as_ref().and_then(|settings| {
+            logos::Logos::open(&config.data_dir, settings)
+                .inspect_err(|err| tracing::warn!(%err, "logos are off: cannot open their cache"))
+                .ok()
+        });
         let web = config
             .web_dir
             .as_deref()
@@ -172,6 +181,7 @@ impl AppState {
             native_codes: auth::native::codes::NativeCodes::default(),
             push,
             alerts,
+            logos,
             web,
         })))
     }
@@ -199,6 +209,7 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .nest("/auth", auth::router())
         .merge(market::router())
+        .merge(logos::router())
         .merge(paper::router())
         .merge(imports::router())
         .merge(journal::router(max_attachment))

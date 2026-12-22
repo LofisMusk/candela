@@ -9,7 +9,9 @@ use utoipa::{
     },
 };
 
-use crate::{alerts, auth, drawings, error, imports, journal, market, paper, push, scripts, ws};
+use crate::{
+    alerts, auth, drawings, error, imports, journal, logos, market, paper, push, scripts, ws,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -49,6 +51,7 @@ use crate::{alerts, auth, drawings, error, imports, journal, market, paper, push
         market::search,
         market::resolve,
         market::databento_usage,
+        logos::get_logo,
         ws::handler,
         paper::handlers::list_accounts,
         paper::handlers::create_account,
@@ -127,7 +130,7 @@ use crate::{alerts, auth, drawings, error, imports, journal, market, paper, push
     modifiers(&BearerAuth),
     tags(
         (name = "auth", description = "Accounts, sign-in and tokens"),
-        (name = "market", description = "Market data: provider keys, history, symbols and the real-time WebSocket"),
+        (name = "market", description = "Market data: provider keys, history, symbols, logos and the real-time WebSocket"),
         (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
         (name = "imports", description = "Data from files exported from another platform: watchlists and paper trading history (docs/api-paper.md)"),
         (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),

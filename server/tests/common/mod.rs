@@ -285,7 +285,28 @@ impl TestApp {
 
     /// A server with extra environment variables (e.g. attachment limits).
     pub fn with_env(pool: PgPool, env: &[(&str, &str)]) -> Self {
+        Self::with_config(pool, env, |_| {})
+    }
+
+    /// Like [`Self::with_env`], for settings no variable changes.
+    pub fn with_config(
+        pool: PgPool,
+        env: &[(&str, &str)],
+        adjust: impl FnOnce(&mut Config),
+    ) -> Self {
         let data_dir = DataDir::new();
+        let mut config = config(&data_dir, env);
+        // No test may reach the internet: nothing listens on the discard port.
+        if let Some(logos) = &mut config.logos {
+            for url in [
+                &mut logos.web3icons_url,
+                &mut logos.logo_dev_url,
+                &mut logos.logo_dev_images_url,
+            ] {
+                *url = "http://127.0.0.1:9/".parse().unwrap();
+            }
+        }
+        adjust(&mut config);
         let mocks = Arc::new(MockFactory {
             binance: MockProvider::new("BINANCE"),
             yahoo: MockProvider::new("YAHOO"),
@@ -297,7 +318,7 @@ impl TestApp {
             backoff_max: Duration::from_millis(100),
         };
         let state = AppState::with_providers(
-            config(&data_dir, env),
+            config,
             pool.clone(),
             Mailer::Capture(Arc::default()),
             AuthQuotas::unlimited(),

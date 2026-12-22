@@ -346,6 +346,94 @@ const PATHS = {
       <path d="M4 11h16M4 15.5h16M4 20h16" />
     </>
   ),
+  // Chart types (chart/look.ts).
+  "ct-hollow": () => (
+    <>
+      <path d="M8 3.5v4M8 16v4.5M16 3.5v3M16 14v6.5" />
+      <rect x="5.5" y="7.5" width="5" height="8.5" rx="0.5" />
+      <rect x="13.5" y="6.5" width="5" height="7.5" rx="0.5" fill="currentColor" />
+    </>
+  ),
+  "ct-bars": () => (
+    <path d="M8 4v15M4.5 15.5H8M8 7.5h3.5M16.5 6v14M13 9.5h3.5M16.5 16H20" />
+  ),
+  "ct-high-low": () => (
+    <>
+      <rect x="4" y="9" width="4" height="10" rx="0.5" />
+      <rect x="10" y="4.5" width="4" height="9" rx="0.5" />
+      <rect x="16" y="7.5" width="4" height="9" rx="0.5" />
+    </>
+  ),
+  "ct-columns": () => (
+    <>
+      <rect x="4" y="12" width="4" height="8" rx="0.5" />
+      <rect x="10" y="8" width="4" height="12" rx="0.5" />
+      <rect x="16" y="4" width="4" height="16" rx="0.5" />
+    </>
+  ),
+  "ct-line": () => <path d="M3.5 17l5.5-7 4.5 4L20.5 6" />,
+  "ct-markers": () => (
+    <>
+      <path d="M6 15.4L8.4 12M11.2 11.6l1.5 1.4M15.6 12.6l2.9-4.1" />
+      <circle cx="5" cy="17" r="1.7" />
+      <circle cx="9.7" cy="10.4" r="1.7" />
+      <circle cx="14.3" cy="14.4" r="1.7" />
+      <circle cx="19.4" cy="7" r="1.7" />
+    </>
+  ),
+  "ct-step": () => <path d="M3.5 17.5H8v-6h5V15h4V6.5h3.5" />,
+  "ct-area": () => (
+    <>
+      <path
+        d="M3.5 16L9 9.5l4.5 3.5 7-8V20h-17z"
+        fill="currentColor"
+        fill-opacity="0.25"
+        stroke="none"
+      />
+      <path d="M3.5 16L9 9.5l4.5 3.5 7-8" />
+    </>
+  ),
+  "ct-baseline": () => (
+    <>
+      <path d="M3.5 12h17" stroke-dasharray="1.5 2.5" />
+      <path d="M3.5 16.5C6 16.5 6.5 6 10 6s4 12 7 12 2.5-5 3.5-7" />
+    </>
+  ),
+  "ct-heikin": () => (
+    <>
+      <path d="M5.5 11V7.5M12 7.5V4M18.5 17v3.5" />
+      <rect x="3.5" y="11" width="4" height="8" rx="0.5" />
+      <rect x="10" y="7.5" width="4" height="8" rx="0.5" />
+      <rect x="16.5" y="9" width="4" height="8" rx="0.5" fill="currentColor" />
+    </>
+  ),
+  "ct-renko": () => (
+    <>
+      <rect x="3.5" y="14.5" width="5.5" height="5" rx="0.5" />
+      <rect x="9" y="9.5" width="5.5" height="5" rx="0.5" />
+      <rect x="14.5" y="4.5" width="5.5" height="5" rx="0.5" />
+    </>
+  ),
+  "ct-break": () => (
+    <>
+      <rect x="3.5" y="12.5" width="4" height="7" rx="0.5" />
+      <rect x="9" y="4.5" width="4" height="8" rx="0.5" />
+      <rect x="14.5" y="8.5" width="4" height="11" rx="0.5" fill="currentColor" />
+    </>
+  ),
+  "ct-kagi": () => (
+    <>
+      <path d="M4 19.5V8h5.5v7.5H15" />
+      <path d="M15 15.5V4.5h5V11" stroke-width="2.6" />
+    </>
+  ),
+  "ct-pnf": () => (
+    <>
+      <path d="M4.5 4.5l5 5M9.5 4.5l-5 5M4.5 14l5 5M9.5 14l-5 5" />
+      <circle cx="17" cy="11" r="2.6" />
+      <circle cx="17" cy="18" r="2.6" />
+    </>
+  ),
 } satisfies Record<string, () => JSX.Element>;
 
 export type IconName = keyof typeof PATHS;

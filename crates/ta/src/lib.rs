@@ -35,6 +35,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod charttypes;
 pub mod extra;
 mod indicator;
 pub mod logic;

@@ -1,7 +1,8 @@
 // What the user is looking at: active symbol and timeframe, the watchlist and the
-// theme. Persisted in localStorage for now; moves to the server once it has a
+// theme and the look of the chart. Persisted in localStorage for now; moves to the server once it has a
 // layouts/watchlists API.
 import { createEffect, createRoot, createSignal } from "solid-js";
+import { parseLook, type ChartLook, type ChartTypeId } from "../chart/look";
 import { findRange } from "../market/ranges";
 import type { WatchItem } from "./watchlist";
 
@@ -18,6 +19,7 @@ interface Saved {
   watchlist: WatchItem[];
   theme: ThemePref;
   volume: VolumePref;
+  look: ChartLook;
 }
 
 const DEFAULTS: Saved = {
@@ -38,6 +40,7 @@ const DEFAULTS: Saved = {
   ],
   theme: "system",
   volume: "shown",
+  look: parseLook(undefined),
 };
 
 function load(): Saved {
@@ -53,6 +56,7 @@ function load(): Saved {
         : DEFAULTS.watchlist,
       theme: v.theme === "dark" || v.theme === "light" ? v.theme : "system",
       volume: v.volume === "hidden" || v.volume === "removed" ? v.volume : "shown",
+      look: parseLook(v.look),
     };
   } catch {
     return DEFAULTS;
@@ -67,6 +71,19 @@ export const [watchlist, setWatchlist] = createSignal<WatchItem[]>(initial.watch
 export const [themePref, setThemePref] = createSignal<ThemePref>(initial.theme);
 
 export const [volumePref, setVolumePref] = createSignal<VolumePref>(initial.volume);
+
+/** Chart type, its settings and the colours, as saved. */
+export const [chartLook, setChartLook] = createSignal<ChartLook>(initial.look);
+/** What the open settings dialog shows on the chart; not saved. */
+export const [lookPreview, setLookPreview] = createSignal<ChartLook>();
+/** The look in effect. */
+export const activeLook = () => lookPreview() ?? chartLook();
+export const setChartType = (type: ChartTypeId) => setChartLook({ ...chartLook(), type });
+/** For the elements around and over the canvas: the background the user picked. */
+export const chartBackgroundVar = () => {
+  const color = activeLook().appearance.background;
+  return color ? { "--c-bg-chart": color } : undefined;
+};
 
 /** "Go to date": the chart centres the bar at `time` (UTC ms), loading it if needed. */
 const [dateRequest, setDateRequest] = createSignal<{ time: number }>();
@@ -116,6 +133,7 @@ createRoot(() => {
       watchlist: watchlist(),
       theme: themePref(),
       volume: volumePref(),
+      look: chartLook(),
     };
     try {
       localStorage.setItem(KEY, JSON.stringify(saved));

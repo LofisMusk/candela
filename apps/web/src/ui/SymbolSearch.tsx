@@ -6,6 +6,7 @@ import { searchSymbols } from "../market/api";
 import { providerSectionStart, splitSymbol, symbolSource } from "../market/format";
 import { addToWatchlist, watchlist } from "../state/workspace";
 import Icon from "./Icon";
+import SymbolLogo from "./SymbolLogo";
 import "./symbol-search.css";
 
 export interface SymbolSearchProps {
@@ -18,6 +19,8 @@ export interface SymbolSearchProps {
 }
 
 const DEBOUNCE_MS = 200;
+/** Typing AAPL passes A, AA and AAP: only a ticker left standing may cost logo credits. */
+const SETTLED_MS = 1000;
 
 /** Symbol search (docs/design.md dialogs): type, arrow keys, Enter. */
 export default function SymbolSearch(props: SymbolSearchProps) {
@@ -27,6 +30,7 @@ export default function SymbolSearch(props: SymbolSearchProps) {
   const [active, setActive] = createSignal(0);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string>();
+  const [settled, setSettled] = createSignal<string>();
 
   onMount(() => {
     input.focus();
@@ -38,6 +42,7 @@ export default function SymbolSearch(props: SymbolSearchProps) {
     on(query, (q) => {
       const text = q.trim();
       setError(undefined);
+      setSettled(undefined);
       if (text === "") {
         setResults([]);
         setBusy(false);
@@ -60,8 +65,10 @@ export default function SymbolSearch(props: SymbolSearchProps) {
             if (!abort.signal.aborted) setBusy(false);
           });
       }, DEBOUNCE_MS);
+      const settle = setTimeout(() => setSettled(text), SETTLED_MS);
       onCleanup(() => {
         clearTimeout(t);
+        clearTimeout(settle);
         abort.abort();
       });
     }),
@@ -167,7 +174,11 @@ export default function SymbolSearch(props: SymbolSearchProps) {
                       onPointerMove={() => setActive(i())}
                       onClick={() => pick(i())}
                     >
-                      <span class="ss-badge">{ticker.slice(0, 1)}</span>
+                      <SymbolLogo
+                        symbol={r.symbol}
+                        class="ss-badge"
+                        freeOnly={ticker !== settled()}
+                      />
                       <span class="ss-ticker">
                         {ticker}
                         <Show when={source}>

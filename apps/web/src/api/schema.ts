@@ -858,6 +858,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/logos": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The logo of the coin or company behind a symbol.
+     * @description Always a small raster image (PNG or JPEG), shared by all symbols of the same
+     *     coin or company. `204` when there is none, when it is not loaded yet, or when
+     *     logos are switched off on this server: show a letter instead. `Cache-Control`
+     *     says how long the answer holds, so asking again is cheap.
+     */
+    get: operations["get_logo"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/notifications/ntfy/topic": {
     parameters: {
       query?: never;
@@ -6350,6 +6373,77 @@ export interface operations {
       };
       /** @description `not_found`: no such version, or not published */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_logo: {
+    parameters: {
+      query: {
+        /** @description Candela symbol, e.g. `BINANCE:BTCUSDT`. */
+        symbol: string;
+        /**
+         * @description Answer only from the server's cache and the free source, without
+         *     spending the server's metered logo credits. For lists of symbols the
+         *     user has not picked, such as search results.
+         */
+        free_only?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The logo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/png": unknown;
+          "image/jpeg": unknown;
+        };
+      };
+      /** @description No logo (now) */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not modified (`If-None-Match`) */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

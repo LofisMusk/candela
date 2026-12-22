@@ -30,6 +30,8 @@ export default function ContextMenu(
     /** What the menu is about, shown on top (e.g. a drawing's name). */
     title?: string;
     entries: MenuEntry[];
+    /** The button that toggles the menu: a press on it is left to its own click. */
+    anchor?: Element;
     onClose: () => void;
   },
 ) {
@@ -52,7 +54,8 @@ export default function ContextMenu(
     menu.focus({ preventScroll: true });
 
     const onDown = (e: PointerEvent) => {
-      if (!menu.contains(e.target as Node)) props.onClose();
+      const target = e.target as Node;
+      if (!menu.contains(target) && !props.anchor?.contains(target)) props.onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       const { key } = e;

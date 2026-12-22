@@ -271,6 +271,7 @@
   color: var(--c-text-secondary);
 }
 
+.ms-more section > .ms-row.ms-after-seg,
 .ms-more section > .ms-row + .ms-row {
   margin-top: var(--space-2);
 }

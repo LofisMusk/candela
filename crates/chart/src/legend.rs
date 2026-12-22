@@ -134,8 +134,8 @@ impl Chart {
             y,
             value,
             color: match bar {
-                Some(b) if b.close < b.open => self.theme.down,
-                _ => self.theme.up,
+                Some(b) if b.close < b.open => self.theme.series_down,
+                _ => self.theme.series_up,
             },
             visible: self.volume_visible,
         })

@@ -20,12 +20,12 @@
 //! rollback), recomputed whenever the host pushes a new version of it.
 
 pub(crate) mod align;
-pub(crate) mod charttypes;
 pub(crate) mod ticker;
 
 use std::collections::{BTreeMap, HashMap};
 
 use candela_model::Bar;
+use candela_ta::charttypes::{Builder, heikin_ashi};
 
 use crate::check::Program;
 use crate::collections::heap::{Matrix, PMap};
@@ -34,7 +34,6 @@ use crate::hostfns::Tf;
 use crate::output::{ChartContext, HostContext, Limits, RuntimeError, SymInfo};
 use crate::runtime::Runtime;
 use crate::types::Value;
-use charttypes::Builder;
 use ticker::{ChartType, TickerId};
 
 /// One data series a script needs: load it and push it with
@@ -367,23 +366,6 @@ impl Requests {
                 }
             }
         }
-    }
-}
-
-/// Heikin Ashi bar from a source bar and the previous HA (open, close).
-fn heikin_ashi(b: &Bar, prev: Option<(f64, f64)>) -> Bar {
-    let close = (b.open + b.high + b.low + b.close) / 4.0;
-    let open = match prev {
-        Some((po, pc)) => (po + pc) / 2.0,
-        None => (b.open + b.close) / 2.0,
-    };
-    Bar {
-        time: b.time,
-        open,
-        high: b.high.max(open).max(close),
-        low: b.low.min(open).min(close),
-        close,
-        volume: b.volume,
     }
 }
 

@@ -18,7 +18,10 @@ import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { canInstall, promptInstall } from "../pwa";
 import ChartView, { type ChartTarget } from "../chart/ChartView";
+import ChartSettings from "../chart/ChartSettings";
+import ChartTypeMenu from "../chart/ChartTypeMenu";
 import GoToDate from "../chart/GoToDate";
+import { chartTypeInfo } from "../chart/look";
 import ObjectList from "../chart/ObjectList";
 import DrawingToolbar from "../drawings/DrawingToolbar";
 import StyleBar from "../drawings/StyleBar";
@@ -47,6 +50,7 @@ import { change, quotes } from "../market/quotes";
 import { RANGES } from "../market/ranges";
 import {
   addToWatchlist,
+  chartLook,
   selectRange,
   setSymbol,
   setThemePref,
@@ -88,7 +92,9 @@ interface ToolButtonProps {
   disabled?: boolean;
   /** On the icon rail: larger, with a styled tooltip on its left. */
   rail?: boolean;
-  onClick?: () => void;
+  /** Set for a button that opens a menu: whether it is open. */
+  menuOpen?: boolean;
+  onClick?: (button: HTMLButtonElement) => void;
 }
 
 function ToolButton(props: ToolButtonProps) {
@@ -103,7 +109,9 @@ function ToolButton(props: ToolButtonProps) {
       aria-label={props.label}
       title={props.rail ? undefined : hint()}
       data-tip={props.rail ? hint() : undefined}
-      onClick={() => props.onClick?.()}
+      aria-haspopup={props.menuOpen === undefined ? undefined : "menu"}
+      aria-expanded={props.menuOpen}
+      onClick={(e) => props.onClick?.(e.currentTarget)}
     >
       <Icon name={props.icon} size={props.rail ? 24 : 18} />
       <Show when={props.text}>
@@ -191,6 +199,9 @@ export default function DesktopShell() {
   }>();
   const [settingsFor, setSettingsFor] = createSignal<string>();
   const [dateDialog, setDateDialog] = createSignal(false);
+  /** The chart type menu, by the button it belongs to. */
+  const [typeMenu, setTypeMenu] = createSignal<HTMLButtonElement>();
+  const [chartSettings, setChartSettings] = createSignal(false);
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
     "watchlist" | "order" | "alerts" | "objects"
@@ -292,6 +303,7 @@ export default function DesktopShell() {
         indicators() ||
         settingsFor() ||
         dateDialog() ||
+        chartSettings() ||
         textEditId() ||
         journalEdit() ||
         alertDialog()
@@ -481,7 +493,13 @@ export default function DesktopShell() {
           </button>
         </Show>
         <Sep />
-        <ToolButton icon="candles" label="Chart type" disabled />
+        <ToolButton
+          icon={chartTypeInfo(chartLook().type).icon}
+          label={`Chart type: ${chartTypeInfo(chartLook().type).label}`}
+          active={!!typeMenu()}
+          menuOpen={!!typeMenu()}
+          onClick={(button) => setTypeMenu(typeMenu() ? undefined : button)}
+        />
         <Sep />
         <ToolButton
           icon="fx"
@@ -508,7 +526,12 @@ export default function DesktopShell() {
           label={theme() === "dark" ? "Light theme" : "Dark theme"}
           onClick={() => setThemePref(theme() === "dark" ? "light" : "dark")}
         />
-        <ToolButton icon="gear" label="Chart settings" disabled />
+        <ToolButton
+          icon="gear"
+          label="Chart settings"
+          active={chartSettings()}
+          onClick={() => setChartSettings(true)}
+        />
         <ToolButton icon="full" label="Fullscreen (Shift+F)" onClick={toggleFullscreen} />
         <ToolButton icon="camera" label="Screenshot" disabled />
       </header>
@@ -816,6 +839,18 @@ export default function DesktopShell() {
       </Show>
       <Show when={dateDialog()}>
         <GoToDate onClose={() => setDateDialog(false)} />
+      </Show>
+      <Show when={typeMenu()} keyed>
+        {(button) => (
+          <ChartTypeMenu
+            anchor={button}
+            onClose={() => setTypeMenu(undefined)}
+            onSettings={() => setChartSettings(true)}
+          />
+        )}
+      </Show>
+      <Show when={chartSettings()}>
+        <ChartSettings onClose={() => setChartSettings(false)} />
       </Show>
       <Show when={indicatorMenu()}>
         {(m) => (

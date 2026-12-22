@@ -9,9 +9,9 @@
 //! chart types add their settings (`param`, `style`, …). Scripts treat ticker
 //! ids as opaque strings, so only `request.*` and `ticker.*` read them.
 
-use super::charttypes::{Built, Size};
 use crate::builtins::Impl;
 use crate::types::Value;
+use candela_ta::charttypes::{Built, Size};
 
 type R = Result<Value, String>;
 type Row = (&'static str, &'static str, &'static str, Impl);
