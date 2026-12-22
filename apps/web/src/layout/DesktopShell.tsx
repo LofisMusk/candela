@@ -119,7 +119,7 @@ function ToolButton(props: ToolButtonProps) {
     >
       <Icon name={props.icon} size={props.rail ? 24 : 18} />
       <Show when={props.text}>
-        <span>{props.text}</span>
+        <span class="ds-btn-text">{props.text}</span>
       </Show>
     </button>
   );
