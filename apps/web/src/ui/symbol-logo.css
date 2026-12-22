@@ -1,0 +1,24 @@
+/* Size, shape and letter come from the badge class it is used with. */
+.symbol-logo {
+  position: relative;
+}
+
+.symbol-logo.loaded img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  /* Logos are drawn for a white page; shows only behind transparent ones. */
+  background: #fff;
+}
+
+/* A hairline, so black logos keep their edge on dark and white ones on light. */
+.symbol-logo.loaded::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 50%;
+}
