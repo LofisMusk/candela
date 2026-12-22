@@ -56,6 +56,7 @@ import { WatchlistList } from "./Watchlist";
 import "./MobileShell.css";
 
 const JournalScreen = lazy(() => import("../journal/JournalScreen"));
+const CalendarScreen = lazy(() => import("../calendar/CalendarScreen"));
 const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 const StrategyTester = lazy(() => import("../strategy/StrategyTester"));
 
@@ -89,6 +90,7 @@ export default function MobileShell() {
   const [settingsFor, setSettingsFor] = createSignal<string>();
   const [scripts, setScripts] = createSignal(false);
   const [journal, setJournal] = createSignal(false);
+  const [calendar, setCalendar] = createSignal(false);
   const [tester, setTester] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
   const [dateSheet, setDateSheet] = createSignal(false);
@@ -256,6 +258,7 @@ export default function MobileShell() {
             <More
               onScripts={() => setScripts(true)}
               onJournal={() => setJournal(true)}
+              onCalendar={() => setCalendar(true)}
               onTester={() => setTester(true)}
               onChartSettings={() => {
                 // The changes show on the chart.
@@ -417,6 +420,17 @@ export default function MobileShell() {
           <JournalScreen onClose={() => setJournal(false)} />
         </Suspense>
       </Show>
+      <Show when={calendar()}>
+        <Suspense>
+          <CalendarScreen
+            onClose={() => setCalendar(false)}
+            onOpen={(sym) => {
+              setCalendar(false);
+              openChart(sym);
+            }}
+          />
+        </Suspense>
+      </Show>
       <Show when={journalEdit()} keyed>
         {(req) => (
           <Suspense>
@@ -460,6 +474,7 @@ const THEMES: { id: ThemePref; label: string }[] = [
 function More(props: {
   onScripts: () => void;
   onJournal: () => void;
+  onCalendar: () => void;
   onTester: () => void;
   onChartSettings: () => void;
 }) {
@@ -494,6 +509,10 @@ function More(props: {
         <h2>Trading</h2>
         <button type="button" class="ms-row" onClick={() => props.onJournal()}>
           <span>Journal</span>
+          <Icon name="chev" />
+        </button>
+        <button type="button" class="ms-row" onClick={() => props.onCalendar()}>
+          <span>Calendar</span>
           <Icon name="chev" />
         </button>
         <button type="button" class="ms-row" onClick={() => props.onTester()}>

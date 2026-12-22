@@ -79,6 +79,7 @@ import "./DesktopShell.css";
 const PineEditor = lazy(() => import("../pine/PineEditor"));
 const TradingPanel = lazy(() => import("../paper/TradingPanel"));
 const JournalView = lazy(() => import("../journal/JournalView"));
+const CalendarPanel = lazy(() => import("../calendar/CalendarPanel"));
 const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 const StrategyTester = lazy(() => import("../strategy/StrategyTester"));
 
@@ -204,7 +205,7 @@ export default function DesktopShell() {
   const [chartSettings, setChartSettings] = createSignal(false);
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
-    "watchlist" | "order" | "alerts" | "objects"
+    "watchlist" | "order" | "alerts" | "objects" | "calendar"
   >("watchlist");
   const [chartTarget, setChartTarget] = createSignal<ChartTarget>();
   const [confirmIndicators, setConfirmIndicators] = createSignal(false);
@@ -635,6 +636,13 @@ export default function DesktopShell() {
           />
         </aside>
       </Show>
+      <Show when={rightPanel() === "calendar"}>
+        <aside class="ds-panel" aria-label="Calendar">
+          <Suspense>
+            <CalendarPanel onOpen={setSymbol} />
+          </Suspense>
+        </aside>
+      </Show>
       <Show when={rightPanel() === "objects"}>
         <aside class="ds-panel" aria-label="Objects on the chart">
           <div class="ds-panel-head">
@@ -735,7 +743,14 @@ export default function DesktopShell() {
             }
           }}
         />
-        <RailButton icon="cal" label="Calendar" disabled />
+        <RailButton
+          icon="cal"
+          label="Calendar"
+          active={rightPanel() === "calendar"}
+          onClick={() =>
+            setRightPanel(rightPanel() === "calendar" ? "watchlist" : "calendar")
+          }
+        />
         <span class="ds-spacer" />
         <RailButton icon="message" label="Notifications" disabled />
         <RailButton icon="help" label="Help" disabled />
