@@ -1,7 +1,7 @@
 //! Pine scripts sync and libraries against a real PostgreSQL (`DATABASE_URL`):
 //! versions and tombstones, ownership, the web app's localStorage migration,
 //! library publishing, visibility, immutable versions, import resolution,
-//! WebSocket notices and Pine alerts that import libraries.
+//! community scripts, WebSocket notices and Pine alerts that import libraries.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -152,6 +152,46 @@ async fn resolve(app: &TestApp, token: &str, body: Value) -> Res {
         Some(body),
     )
     .await
+}
+
+async fn publish_script(
+    app: &TestApp,
+    token: &str,
+    id: &str,
+    if_match: &str,
+    title: &str,
+    description: &str,
+) -> Res {
+    call(
+        app,
+        "PUT",
+        &format!("/api/v1/scripts/{id}/publication"),
+        token,
+        &[("if-match", if_match)],
+        Some(json!({ "title": title, "description": description })),
+    )
+    .await
+}
+
+async fn unpublish_script(app: &TestApp, token: &str, id: &str) -> Res {
+    call(
+        app,
+        "DELETE",
+        &format!("/api/v1/scripts/{id}/publication"),
+        token,
+        &[],
+        None,
+    )
+    .await
+}
+
+fn titles(page: &Value) -> Vec<&str> {
+    page["scripts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["title"].as_str().unwrap())
+        .collect()
 }
 
 /// Alice's library script `geo` with version 1 published (not visible to others).
@@ -726,4 +766,254 @@ async fn websocket_notifies_subscribed_connections(pool: PgPool) {
     assert_quiet(&mut laptop).await;
     send(&mut laptop, json!({ "op": "scripts_unsubscribe", "id": 3 })).await;
     assert_eq!(recv(&mut laptop).await["code"], "not_subscribed");
+}
+
+#[sqlx::test]
+async fn community_scripts_are_open_to_every_user(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, alice) = app.user("alice").await;
+    let (_, bob) = app.user("bob").await;
+    put(&app, &alice, "s1", "\"0\"", "Draft name", INDICATOR).await;
+
+    // Never published.
+    let own = "/api/v1/scripts/s1/publication";
+    assert_eq!(get(&app, own, &alice).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        unpublish_script(&app, &alice, "s1").await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let r = publish_script(&app, &alice, "s1", "\"1\"", " Closes ", "Plots the close.").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["title"], "Closes");
+    assert_eq!(r.body["description"], "Plots the close.");
+    assert_eq!(r.body["author"], "alice");
+    assert_eq!(r.body["kind"], "indicator");
+    assert_eq!(r.body["version"], 1);
+    assert_eq!(r.body["published"], true);
+    assert_eq!(r.body["mine"], true);
+    assert_eq!(r.body["script_id"], "s1");
+    assert_eq!(r.body["source"], INDICATOR);
+    let id = r.body["id"].as_str().unwrap().to_owned();
+    let one = format!("/api/v1/community/scripts/{id}");
+
+    // Bob sees it, with its source but nothing private about alice.
+    let list = get(&app, "/api/v1/community/scripts", &bob).await.body;
+    assert_eq!(list["total"], 1);
+    let mut keys: Vec<&str> = list["scripts"][0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "author",
+            "created_at",
+            "description",
+            "id",
+            "kind",
+            "mine",
+            "title",
+            "updated_at",
+            "version"
+        ]
+    );
+    let r = get(&app, &one, &bob).await;
+    assert_eq!(r.body["source"], INDICATOR);
+    assert_eq!(r.body["mine"], false);
+    assert_eq!(r.body["script_id"], Value::Null);
+    assert!(!r.body.to_string().contains("example.com"), "{}", r.body);
+    // Signed-out visitors see nothing.
+    for path in ["/api/v1/community/scripts", one.as_str()] {
+        let (status, _) = app.call("GET", path, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    // The script id is the author's: bob has no script "s1" to publish or withdraw.
+    let r = publish_script(&app, &bob, "s1", "\"1\"", "Hijack", "").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        unpublish_script(&app, &bob, "s1").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(get(&app, own, &bob).await.status, StatusCode::NOT_FOUND);
+
+    // Saving the script does not touch what is published.
+    put(&app, &alice, "s1", "\"1\"", "Draft name", STRATEGY).await;
+    assert_eq!(get(&app, &one, &bob).await.body["source"], INDICATOR);
+
+    // Same source: only the texts change. New source: a new version.
+    let r = publish_script(&app, &alice, "s1", "\"1\"", "Stale", "").await;
+    assert_eq!(r.status, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(r.etag(), "\"2\"");
+    let r = publish_script(&app, &alice, "s1", "\"2\"", "Longs", "").await;
+    assert_eq!(r.body["version"], 2, "{}", r.body);
+    assert_eq!(r.body["kind"], "strategy");
+    assert_eq!(r.body["id"], id.as_str());
+    let r = publish_script(&app, &alice, "s1", "\"2\"", "Longs", "Buys up bars.").await;
+    assert_eq!(r.body["version"], 2);
+    let r = get(&app, &one, &bob).await;
+    assert_eq!(r.body["source"], STRATEGY);
+    assert_eq!(r.body["description"], "Buys up bars.");
+
+    // Deleting the script keeps it published; it can still be unpublished.
+    delete(&app, &alice, "s1", "\"2\"").await;
+    assert_eq!(get(&app, &one, &bob).await.status, StatusCode::OK);
+    let r = unpublish_script(&app, &alice, "s1").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["published"], false);
+    assert_eq!(r.body["source"], "");
+    assert_eq!(
+        unpublish_script(&app, &alice, "s1").await.status,
+        StatusCode::OK
+    );
+    for token in [&alice, &bob] {
+        assert_eq!(get(&app, &one, token).await.status, StatusCode::NOT_FOUND);
+        let list = get(&app, "/api/v1/community/scripts", token).await.body;
+        assert_eq!(list, json!({ "scripts": [], "total": 0 }));
+    }
+    let stored: String = sqlx::query_scalar("SELECT source FROM pine_publications")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, "");
+    let r = publish_script(&app, &alice, "s1", "\"3\"", "Gone", "").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Restored and published again: the same entry with a newer version.
+    put(&app, &alice, "s1", "\"3\"", "Back", STRATEGY).await;
+    let r = publish_script(&app, &alice, "s1", "\"4\"", "Longs", "").await;
+    assert_eq!(r.body["version"], 3, "{}", r.body);
+    assert_eq!(r.body["id"], id.as_str());
+}
+
+#[sqlx::test]
+async fn only_sound_scripts_are_published(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, alice) = app.user("alice").await;
+    let (_, bob) = app.user("bob").await;
+
+    put(&app, &alice, "ok", "\"0\"", "Ok", INDICATOR).await;
+    let r = call(
+        &app,
+        "PUT",
+        "/api/v1/scripts/ok/publication",
+        &alice,
+        &[],
+        Some(json!({ "title": "x" })),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::PRECONDITION_REQUIRED);
+    let r = publish_script(&app, &alice, "ok", "\"1\"", "  ", "").await;
+    assert_eq!(r.body["errors"][0]["field"], "title");
+    let r = publish_script(&app, &alice, "ok", "\"1\"", "x", &"d".repeat(2001)).await;
+    assert_eq!(r.body["errors"][0]["field"], "description");
+    let r = publish_script(&app, &alice, "nope", "\"1\"", "x", "").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    let broken = "//@version=6\nindicator(\"B\")\nplot(nope)\n";
+    for (id, source, message) in [
+        ("broken", broken, "3:"),
+        ("lib", GEO_1, "libraries are published"),
+        ("bare", "plot(close)", "indicator() or strategy()"),
+    ] {
+        put(&app, &alice, id, "\"0\"", id, source).await;
+        let r = publish_script(&app, &alice, id, "\"1\"", "x", "").await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{id}");
+        assert_eq!(r.body["errors"][0]["field"], "source");
+        assert!(r.first_error().contains(message), "{id}: {}", r.body);
+    }
+
+    // The author can import their unpublished library, but nobody else could.
+    alice_geo(&app, &alice).await;
+    put(&app, &alice, "uses", "\"0\"", "Uses", USES_GEO).await;
+    let r = publish_script(&app, &alice, "uses", "\"1\"", "Uses Geo", "").await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        r.first_error().contains("cannot import 'alice/Geo/1'"),
+        "{}",
+        r.body
+    );
+    set_published(&app, &alice, "alice/Geo", true).await;
+    let r = publish_script(&app, &alice, "uses", "\"1\"", "Uses Geo", "").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // At most 100 published at once; updating one of them still works.
+    sqlx::query(
+        "INSERT INTO pine_publications (author_id, script_id, title, kind, source)
+         SELECT u.id, 'x' || g, 'x', 'indicator', 'x'
+         FROM users u, generate_series(1, 99) g WHERE u.username = 'alice'",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let r = publish_script(&app, &alice, "ok", "\"1\"", "One more", "").await;
+    assert_eq!(r.code(), "limit_reached", "{}", r.body);
+    let r = publish_script(&app, &alice, "uses", "\"1\"", "Renamed", "").await;
+    assert_eq!(r.body["title"], "Renamed", "{}", r.body);
+    unpublish_script(&app, &alice, "x1").await;
+    let r = publish_script(&app, &alice, "ok", "\"1\"", "One more", "").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // The limit is per user.
+    put(&app, &bob, "ok", "\"0\"", "Ok", INDICATOR).await;
+    let r = publish_script(&app, &bob, "ok", "\"1\"", "Bob's", "").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+#[sqlx::test]
+async fn searching_and_paging_community_scripts(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, alice) = app.user("alice").await;
+    let (_, bob) = app.user("bob").await;
+    let mut ids = Vec::new();
+    for (token, id, title, description) in [
+        (&alice, "a", "Range Filter", "Trend by range"),
+        (&alice, "b", "100% RSI", "Momentum_x"),
+        (&bob, "c", "Alice in chains", ""),
+    ] {
+        put(&app, token, id, "\"0\"", id, INDICATOR).await;
+        let r = publish_script(&app, token, id, "\"1\"", title, description).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        ids.push(r.body["id"].as_str().unwrap().to_owned());
+    }
+    let find = async |params: &str| {
+        let path = format!("/api/v1/community/scripts?{params}");
+        get(&app, &path, &bob).await
+    };
+
+    // Last published first.
+    let all = ["Alice in chains", "100% RSI", "Range Filter"];
+    assert_eq!(titles(&find("").await.body), all);
+    // Title, description and author; case-insensitive; no wildcards.
+    assert_eq!(titles(&find("query=TREND").await.body), ["Range Filter"]);
+    assert_eq!(titles(&find("query=%25").await.body), ["100% RSI"]);
+    assert_eq!(titles(&find("query=_").await.body), ["100% RSI"]);
+    assert_eq!(titles(&find("query=nothing").await.body), [""; 0]);
+    // Title matches come before author matches, however old they are.
+    assert_eq!(titles(&find("query=alice").await.body), all);
+    let r = publish_script(&app, &alice, "a", "\"1\"", "Range Filter", "").await;
+    assert_eq!(r.body["version"], 1);
+    assert_eq!(
+        titles(&find("query=alice").await.body),
+        ["Alice in chains", "Range Filter", "100% RSI"]
+    );
+
+    let page = find("limit=1&offset=1").await.body;
+    assert_eq!(titles(&page), ["Alice in chains"]);
+    assert_eq!(page["total"], 3);
+    let page = find(&format!("ids={},{}", ids[0], ids[1])).await.body;
+    assert_eq!(titles(&page), ["Range Filter", "100% RSI"]);
+    assert_eq!(find("ids=").await.body["total"], 0);
+
+    for bad in ["limit=0", "limit=101", "offset=-1", "ids=x"] {
+        assert_eq!(
+            find(bad).await.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}"
+        );
+    }
+    assert_eq!(find("limit=x").await.status, StatusCode::BAD_REQUEST);
 }

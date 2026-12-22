@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pine_publications SET published = false, source = ''\n           WHERE author_id = $1 AND script_id = $2 AND published",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6594b73ce4ae542b03220ef6053486007b92e3670681c408a67db0ec994e143b"
+}

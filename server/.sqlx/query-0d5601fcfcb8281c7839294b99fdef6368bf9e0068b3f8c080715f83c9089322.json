@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM pine_publications p\n           JOIN users u ON u.id = p.author_id\n           WHERE p.published\n             AND ($1::uuid[] IS NULL OR p.id = ANY($1))\n             AND ($2::text IS NULL OR strpos(lower(p.title), $2) > 0\n                  OR strpos(lower(p.description), $2) > 0\n                  OR strpos(lower(u.username), $2) > 0)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0d5601fcfcb8281c7839294b99fdef6368bf9e0068b3f8c080715f83c9089322"
+}
