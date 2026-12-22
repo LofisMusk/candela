@@ -153,3 +153,16 @@ export type CommunityScript = Schemas["CommunityScript"];
 export type CommunityScriptSummary = Schemas["CommunityScriptSummary"];
 export type CommunityPage = Schemas["CommunityPage"];
 export type PublicationInput = Schemas["PublicationInput"];
+
+// Event calendar (docs/api-calendar.md).
+export type Calendar = Schemas["CalendarResponse"];
+export type CalendarEvent = Schemas["CalendarEvent"];
+export type CalendarSource = Schemas["SourceStatus"];
+export type CalendarSourceId = Schemas["SourceId"];
+export type EarningsCalendar = Schemas["EarningsCalendar"];
+export type Earning = Schemas["Earning"];
+
+// Data providers and the user's keys (docs/api-market.md).
+export type ProviderEntry = Schemas["ProviderEntry"];
+export type ProviderCredentials = Schemas["CredentialsInfo"];
+export type SaveCredentials = Schemas["SaveCredentialsRequest"];

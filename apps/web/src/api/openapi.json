@@ -1624,6 +1624,74 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/calendar": {
+      "get": {
+        "tags": ["calendar"],
+        "summary": "Economic events and company earnings in a range of days.",
+        "description": "Economic events are the same for everyone. Earnings are fetched with the\ncaller's own Finnhub key and never shared; without a key `earnings.state` is\n`no_key`. A source that fails does not fail the request: see `sources` and\n`earnings.state`.",
+        "operationId": "get_calendar",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, `YYYY-MM-DD`.",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "2027-01-25"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last day, included; at most 62 days in all.",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "2027-01-31"
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "description": "Comma-separated: `macro` (releases and central banks), `speeches`,\n`earnings`. Default `macro,earnings`.",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events in the range, and which sources they come from",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CalendarResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/community/scripts": {
       "get": {
         "tags": ["community"],
@@ -4431,7 +4499,7 @@
       "put": {
         "tags": ["market"],
         "summary": "Store (or replace) the caller's keys for one provider.",
-        "description": "Streams that used the previous keys are closed (subscribers get a\n`closed` status and resubscribe).",
+        "description": "Streams that used the previous keys are closed (subscribers get a\n`closed` status and resubscribe). A Finnhub key is tried before it is stored:\none that Finnhub refuses is `422`, and nothing is stored while Finnhub cannot\nbe asked.",
         "operationId": "save_provider_credentials",
         "parameters": [
           {
@@ -4484,7 +4552,23 @@
             }
           },
           "422": {
-            "description": "`validation_failed`",
+            "description": "`validation_failed`, also when the provider refuses the key",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: too many keys tried",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "502": {
+            "description": "`provider_error`: the key could not be checked",
             "content": {
               "application/problem+json": {
                 "schema": { "$ref": "#/components/schemas/Problem" }
@@ -5468,6 +5552,65 @@
           "timeframe": { "type": "string", "example": "60" }
         }
       },
+      "CalendarEvent": {
+        "type": "object",
+        "description": "A scheduled economic event.",
+        "required": ["id", "kind", "title", "region", "importance", "date", "source"],
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD` at the source (New York for US sources). For events with a\n`time`, group by that in the user's timezone instead.",
+            "example": "2027-01-28"
+          },
+          "detail": {
+            "type": ["string", "null"],
+            "description": "Period or meeting it is about, or a speech's subject.",
+            "example": "December 2026"
+          },
+          "id": {
+            "type": "string",
+            "description": "Stable for the same release on the same day.",
+            "example": "bea:gdp:2027-01-28"
+          },
+          "importance": { "$ref": "#/components/schemas/Importance" },
+          "kind": { "$ref": "#/components/schemas/EventKind" },
+          "region": { "$ref": "#/components/schemas/Region" },
+          "source": { "$ref": "#/components/schemas/SourceId" },
+          "time": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "UTC milliseconds; `null` when the source gives only a date."
+          },
+          "title": { "type": "string", "example": "GDP" }
+        }
+      },
+      "CalendarResponse": {
+        "type": "object",
+        "required": ["from", "to", "events", "sources"],
+        "properties": {
+          "earnings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EarningsCalendar",
+                "description": "`null` when `kinds` has no `earnings`."
+              },
+              { "type": "null" }
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CalendarEvent" },
+            "description": "By date, then time, all-day events first."
+          },
+          "from": { "type": "string" },
+          "sources": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SourceStatus" },
+            "description": "State of every source of `events`; empty when only earnings were asked for."
+          },
+          "to": { "type": "string" }
+        }
+      },
       "Channel": {
         "type": "string",
         "description": "A notification channel.",
@@ -5689,7 +5832,7 @@
           "environment": { "$ref": "#/components/schemas/KeyEnvironment" },
           "key_hint": {
             "type": "string",
-            "description": "Start and end of the key id, e.g. `PKAB…7Q2X`.",
+            "description": "Start and end of the key id, e.g. `PKAB…7Q2X`; for a single API key\nonly its end.",
             "example": "PKAB…7Q2X"
           },
           "provider": { "type": "string", "example": "ALPACA" },
@@ -5765,6 +5908,76 @@
           }
         }
       },
+      "Earning": {
+        "type": "object",
+        "description": "A company's earnings report.",
+        "required": ["symbol", "date"],
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD` in New York.",
+            "example": "2027-01-28"
+          },
+          "eps_actual": { "type": ["number", "null"], "format": "double" },
+          "eps_estimate": {
+            "type": ["number", "null"],
+            "format": "double",
+            "description": "US dollars per share."
+          },
+          "quarter": { "type": ["integer", "null"], "format": "int32" },
+          "revenue_actual": { "type": ["number", "null"], "format": "double" },
+          "revenue_estimate": {
+            "type": ["number", "null"],
+            "format": "double",
+            "description": "US dollars."
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Session",
+                "description": "`null` when not announced."
+              },
+              { "type": "null" }
+            ]
+          },
+          "symbol": {
+            "type": "string",
+            "description": "US ticker without an exchange.",
+            "example": "AAPL"
+          },
+          "year": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Fiscal year and quarter reported."
+          }
+        }
+      },
+      "EarningsCalendar": {
+        "type": "object",
+        "description": "Company earnings, fetched with the caller's own Finnhub key.",
+        "required": ["state", "source_name", "source_url", "items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Earning" }
+          },
+          "source_name": {
+            "type": "string",
+            "description": "The source to name next to the data."
+          },
+          "source_url": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/EarningsState" },
+          "updated_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "When the oldest part was fetched, UTC milliseconds."
+          }
+        }
+      },
+      "EarningsState": {
+        "type": "string",
+        "enum": ["ok", "no_key", "key_rejected", "rate_limited", "unavailable"]
+      },
       "EmailRequest": {
         "type": "object",
         "required": ["email"],
@@ -5786,6 +5999,7 @@
           }
         }
       },
+      "EventKind": { "type": "string", "enum": ["release", "policy", "speech"] },
       "FieldError": {
         "type": "object",
         "description": "One invalid request field.",
@@ -5819,6 +6033,11 @@
             "description": "The entry or the symbol on that line, shortened. Untrusted text."
           }
         }
+      },
+      "Importance": {
+        "type": "string",
+        "description": "How much the release usually moves markets: a fixed list, see\ndocs/api-calendar.md.",
+        "enum": ["low", "medium", "high"]
       },
       "Instrument": {
         "type": "object",
@@ -6089,6 +6308,11 @@
         "type": "string",
         "description": "Which kind of key a user registered. Alpaca serves asset metadata from the\ntrading API, whose host differs for paper and live keys.",
         "enum": ["live", "paper"]
+      },
+      "KeyKind": {
+        "type": "string",
+        "description": "What a user has to copy from the provider's site.",
+        "enum": ["pair", "single"]
       },
       "Library": {
         "type": "object",
@@ -7424,7 +7648,15 @@
       "ProviderEntry": {
         "type": "object",
         "description": "A provider as shown in Settings → Data providers.",
-        "required": ["id", "name", "available", "accepts_keys", "requires_keys"],
+        "required": [
+          "id",
+          "name",
+          "purpose",
+          "available",
+          "accepts_keys",
+          "requires_keys",
+          "key_kind"
+        ],
         "properties": {
           "accepts_keys": {
             "type": "boolean",
@@ -7432,7 +7664,7 @@
           },
           "available": {
             "type": "boolean",
-            "description": "Market data from this provider can be requested."
+            "description": "Data from this provider can be requested."
           },
           "credentials": {
             "oneOf": [
@@ -7448,7 +7680,19 @@
             "description": "Symbol prefix, e.g. `ALPACA`.",
             "example": "ALPACA"
           },
+          "key_kind": {
+            "$ref": "#/components/schemas/KeyKind",
+            "description": "Whether it wants a key id and a secret, or one API key (`secret`)."
+          },
+          "key_url": {
+            "type": ["string", "null"],
+            "description": "Where to make a key, if we know."
+          },
           "name": { "type": "string", "example": "Alpaca" },
+          "purpose": {
+            "$ref": "#/components/schemas/Purpose",
+            "description": "What its data is used for."
+          },
           "requires_keys": {
             "type": "boolean",
             "description": "Data needs the user's own keys (without them, `ALPACA:` symbols fall back to Yahoo)."
@@ -7470,6 +7714,11 @@
             "example": "Range Filter"
           }
         }
+      },
+      "Purpose": {
+        "type": "string",
+        "description": "What a provider's data is used for.",
+        "enum": ["market_data", "earnings"]
       },
       "PushChannelSettings": {
         "type": "object",
@@ -7519,6 +7768,7 @@
         "required": ["refresh_token"],
         "properties": { "refresh_token": { "type": "string" } }
       },
+      "Region": { "type": "string", "enum": ["us", "eu"] },
       "RegisterRequest": {
         "type": "object",
         "required": ["email", "username", "password"],
@@ -7621,7 +7871,7 @@
       "SaveCredentialsRequest": {
         "type": "object",
         "description": "New keys for a provider; replaces any stored ones.",
-        "required": ["key_id", "secret"],
+        "required": ["secret"],
         "properties": {
           "environment": {
             "oneOf": [
@@ -7634,11 +7884,11 @@
           },
           "key_id": {
             "type": "string",
-            "description": "API key id (Alpaca: `APCA-API-KEY-ID`)."
+            "description": "API key id (Alpaca: `APCA-API-KEY-ID`). Leave it out for providers with\n`key_kind: \"single\"`."
           },
           "secret": {
             "type": "string",
-            "description": "API secret (Alpaca: `APCA-API-SECRET-KEY`)."
+            "description": "API secret (Alpaca: `APCA-API-SECRET-KEY`), or the only key (Finnhub)."
           }
         }
       },
@@ -7767,6 +8017,11 @@
           "version": { "type": "integer", "format": "int64" }
         }
       },
+      "Session": {
+        "type": "string",
+        "description": "When in the trading day a company reports.",
+        "enum": ["before_open", "during_market", "after_close"]
+      },
       "SettingsUpdate": {
         "type": "object",
         "description": "Turn channels on or off; absent fields stay as they are.",
@@ -7785,6 +8040,47 @@
         "type": "string",
         "description": "Why a channel was skipped.",
         "enum": ["disabled", "not_configured", "no_target", "rate_limited"]
+      },
+      "SourceId": {
+        "type": "string",
+        "description": "Whose calendar an event comes from.",
+        "enum": ["bls", "bea", "fed", "eurostat", "ecb"]
+      },
+      "SourceState": {
+        "type": "string",
+        "enum": ["ok", "stale", "unavailable", "loading", "off"]
+      },
+      "SourceStatus": {
+        "type": "object",
+        "description": "A source of economic events. Show `name` with its events.",
+        "required": ["id", "name", "url", "state", "ends_soon"],
+        "properties": {
+          "covers_until": {
+            "type": ["string", "null"],
+            "description": "Last date of a list that is part of the server and renewed with updates;\nlater dates are missing. `null` for sources the server fetches."
+          },
+          "ends_soon": {
+            "type": "boolean",
+            "description": "`covers_until` is near: the server needs an update."
+          },
+          "failing_since": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Since when refreshing it fails, UTC milliseconds."
+          },
+          "id": { "$ref": "#/components/schemas/SourceId" },
+          "name": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/SourceState" },
+          "updated_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "When its dates were read, UTC milliseconds."
+          },
+          "url": {
+            "type": "string",
+            "description": "The source's own calendar, for people."
+          }
+        }
       },
       "SubscriptionInput": {
         "type": "object",
@@ -8222,6 +8518,10 @@
     {
       "name": "market",
       "description": "Market data: provider keys, history, symbols, logos and the real-time WebSocket"
+    },
+    {
+      "name": "calendar",
+      "description": "Economic events and company earnings (docs/api-calendar.md)"
     },
     {
       "name": "paper",

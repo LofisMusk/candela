@@ -324,6 +324,47 @@
   min-width: 0;
 }
 
+/* Data providers */
+.st-provider {
+  flex-wrap: wrap;
+}
+
+.st-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  flex-basis: 100%;
+  padding: var(--space-1) 0 var(--space-2);
+}
+
+.st-key-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.st-key-field .st-input {
+  flex: none;
+}
+
+.st-key-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.st-key-form p {
+  margin: 0;
+}
+
+.st-key-form .st-actions {
+  align-items: center;
+}
+
+.st-key-link {
+  color: var(--c-accent);
+}
+
 /* ---------- phones ---------- */
 .st-mobile {
   padding-bottom: env(safe-area-inset-bottom);
@@ -434,4 +475,14 @@ a.pd-btn.st-btn-link {
 /* Drill-in rows: the shared chevron points right. */
 .st-link > .icon {
   transform: rotate(-90deg);
+}
+
+.st-mobile .st-key-check,
+.st-mobile .st-key-link {
+  min-height: 44px;
+  align-content: center;
+}
+
+.st-mobile .st-provider .st-row-actions {
+  margin-left: auto;
 }
