@@ -21,8 +21,16 @@ import {
   type StoredDrawing,
 } from "./storage";
 import { DrawingsSync, drawingsHttp, type SyncProblem } from "./sync";
-import { groupOf } from "./tools";
-import type { DrawingApi, DrawingJson, DrawingTool, MagnetMode } from "./types";
+import { WRITES_TEXT, groupOf } from "./tools";
+import type {
+  DrawingApi,
+  DrawingJson,
+  DrawingKind,
+  DrawingProgress,
+  DrawingTool,
+  KindInfo,
+  MagnetMode,
+} from "./types";
 
 const storage = (() => {
   try {
@@ -69,6 +77,9 @@ const state = createRoot(() => {
   const [list, setList] = createSignal<DrawingJson[]>([]);
   const [textEdit, setTextEdit] = createSignal<string>();
   const [problem, setProblem] = createSignal<SyncProblem>();
+  const [kinds, setKinds] = createSignal<ReadonlyMap<DrawingKind, KindInfo>>(new Map());
+  const [progress, setProgress] = createSignal<DrawingProgress>();
+  const [zoomed, setZoomed] = createSignal(false);
   const [confirmRemoveAll, setConfirmRemoveAll] = createSignal(false);
   return {
     tool,
@@ -85,6 +96,12 @@ const state = createRoot(() => {
     setTextEdit,
     problem,
     setProblem,
+    kinds,
+    setKinds,
+    progress,
+    setProgress,
+    zoomed,
+    setZoomed,
     confirmRemoveAll,
     setConfirmRemoveAll,
   };
@@ -101,6 +118,13 @@ export const drawingCount = state.count;
 export const drawingList = state.list;
 /** Id of a text drawing whose text is being edited. */
 export const textEditId = state.textEdit;
+/** What the engine knows about a kind (undefined until a chart is mounted). */
+export const kindInfo = (kind: DrawingKind): KindInfo | undefined =>
+  state.kinds().get(kind);
+/** The drawing being created, from its first point on. */
+export const drawingProgress = state.progress;
+/** Whether "Zoom out" can go back to the view before the zoom tool. */
+export const canZoomBack = state.zoomed;
 /** Why the shown symbol's drawings are not synced (only set on errors). */
 export const drawingsSyncProblem = state.problem;
 
@@ -268,6 +292,7 @@ export function bindDrawings(chart: DrawingApi, invalidate: () => void): () => v
   };
   bound = b;
   chart.setDrawingIdPrefix(`${idPrefix}-`);
+  state.setKinds(new Map(chart.drawingKinds().map((k) => [k.kind, k])));
   applyPrefs();
   const t = state.tool();
   if (t) chart.setDrawingTool(t);
@@ -277,6 +302,8 @@ export function bindDrawings(chart: DrawingApi, invalidate: () => void): () => v
     batch(() => {
       state.setSelected(undefined);
       state.setTextEdit(undefined);
+      state.setProgress(undefined);
+      state.setZoomed(false);
     });
   };
 }
@@ -294,6 +321,7 @@ export function loadSymbolDrawings(symbol: string): void {
 export function pollDrawings(): void {
   const b = bound;
   if (!b) return;
+  state.setZoomed(b.chart.canZoomBack());
   const ch = b.chart.takeDrawingChanges();
   if (!ch) return;
   batch(() => {
@@ -302,13 +330,14 @@ export function pollDrawings(): void {
       const t = b.chart.drawingTool() ?? null;
       state.setTool(t);
     }
+    if (ch.progress) state.setProgress(b.chart.drawingProgress());
     if (ch.hidden) {
       const hidden = b.chart.drawingsHidden();
       updatePrefs((p) => ({ ...p, hidden }));
     }
     for (const id of ch.created) {
       const d = b.chart.drawings().find((x) => x.id === id);
-      if (d?.kind === "text") {
+      if (d && WRITES_TEXT.has(d.kind)) {
         b.chart.selectDrawing(id);
         state.setTextEdit(id);
       }
@@ -326,6 +355,21 @@ export function pickTool(tool: DrawingTool | null): void {
   }
   bound?.chart.setDrawingTool(tool);
   bound?.invalidate();
+}
+
+/** Ends the path or polyline being drawn. */
+export function finishDrawing(): void {
+  if (bound?.chart.finishDrawing()) bound.invalidate();
+}
+
+/** Drops the drawing being created and goes back to the cursor (like `Esc`). */
+export function cancelDrawing(): void {
+  if (bound?.chart.cancelDrawing()) bound.invalidate();
+}
+
+/** Back to the view before the zoom tool's last box. */
+export function zoomBack(): void {
+  if (bound?.chart.zoomBack()) bound.invalidate();
 }
 
 export function setMagnetMode(mode: MagnetMode): void {

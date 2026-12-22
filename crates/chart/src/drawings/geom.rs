@@ -4,9 +4,11 @@
 
 use candela_model::TimestampMs;
 
-use super::model::{Drawing, DrawingKind, DrawingPoint, LineDash, MagnetMode};
+use super::kinds::DrawingKind;
+use super::model::{Drawing, DrawingPoint, LineDash, MagnetMode};
+use super::stroke::Stroke;
 use crate::chart::Chart;
-use crate::layout::{Rect, text_width};
+use crate::layout::{LABEL_PADDING_X, Rect, text_width};
 use crate::scene::TextAlign;
 use crate::theme::Color;
 
@@ -27,6 +29,12 @@ pub const NOTE_LINE_HEIGHT: f64 = 1.3;
 /// Opacity of a rectangle's default fill.
 pub const RECT_FILL_ALPHA: f32 = 0.2;
 
+/// Font size of statistics and pattern labels (logical px).
+pub(crate) const INFO_FONT: f64 = 12.0;
+
+/// A position in logical px.
+pub(crate) type Pt = (f64, f64);
+
 /// A line segment to draw (logical px).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Seg {
@@ -37,7 +45,7 @@ pub(crate) struct Seg {
     pub dash: LineDash,
 }
 
-/// A text run to draw (logical px), optionally on a filled box.
+/// A text run to draw (logical px).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Label {
     pub text: String,
@@ -48,16 +56,29 @@ pub(crate) struct Label {
     pub align: TextAlign,
 }
 
-/// Everything a drawing consists of on screen.
+/// A filled box behind labels, drawn over the lines.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Panel {
+    pub rect: Rect,
+    pub fill: Color,
+    pub border: Option<Color>,
+}
+
+/// Everything a drawing consists of on screen, in draw order.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Geom {
     pub fills: Vec<(Rect, Color)>,
+    pub polys: Vec<(Vec<Pt>, Color)>,
     pub segs: Vec<Seg>,
+    pub strokes: Vec<Stroke>,
+    pub panels: Vec<Panel>,
     pub labels: Vec<Label>,
-    /// Handle centres, indexed like [`handle_map`].
-    pub handles: Vec<(f64, f64)>,
-    /// Area that also hits the drawing (rectangle interior, text box).
-    pub body: Option<Rect>,
+    /// Handle centres; `Chart::drag_handle` says what each one changes.
+    pub handles: Vec<Pt>,
+    /// Areas that also hit the drawing (rectangle interior, text box).
+    pub body: Vec<Rect>,
+    /// Same, with any outline.
+    pub shapes: Vec<Vec<Pt>>,
 }
 
 /// Which part of a drawing was hit.
@@ -65,19 +86,8 @@ pub(crate) struct Geom {
 pub(crate) enum HitPart {
     /// The drawing itself (moves it as a whole).
     Body,
-    /// Handle `i` (see [`handle_map`]).
+    /// Handle `i` of [`Geom::handles`].
     Handle(usize),
-}
-
-/// What dragging handle `i` changes: `(time from point a, price into point b)` as
-/// `(index of the point whose time is set, index of the point whose price is set)`.
-/// Rectangles have two extra corner handles that mix their points.
-pub(crate) fn handle_map(kind: DrawingKind) -> &'static [(usize, usize)] {
-    match kind {
-        DrawingKind::Rectangle => &[(0, 0), (1, 1), (0, 1), (1, 0)],
-        k if k.point_count() == 1 => &[(0, 0)],
-        _ => &[(0, 0), (1, 1)],
-    }
 }
 
 /// Extends the segment `a`→`b` past `a` (`left`) and/or past `b` (`right`) up to the edges
@@ -157,6 +167,214 @@ pub(crate) fn dist_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f6
     (p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t)
 }
 
+/// Whether `p` is inside the polygon (even-odd rule).
+pub(crate) fn in_polygon(p: Pt, poly: &[Pt]) -> bool {
+    let mut inside = false;
+    for (i, a) in poly.iter().enumerate() {
+        let b = poly[(i + 1) % poly.len()];
+        if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// The point where the lines `a`–`b` and `c`–`d` cross.
+pub(crate) fn intersection(a: Pt, b: Pt, c: Pt, d: Pt) -> Option<Pt> {
+    let (r, s) = ((b.0 - a.0, b.1 - a.1), (d.0 - c.0, d.1 - c.1));
+    let det = r.0 * s.1 - r.1 * s.0;
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let t = ((c.0 - a.0) * s.1 - (c.1 - a.1) * s.0) / det;
+    Some((a.0 + r.0 * t, a.1 + r.1 * t))
+}
+
+/// Builds the geometry of one drawing. The kinds are in `lines.rs`, `position.rs`,
+/// `fib.rs`, `shapes.rs`, `notes.rs` and `patterns.rs`.
+pub(crate) struct Builder<'a> {
+    pub chart: &'a Chart,
+    pub d: &'a Drawing,
+    /// The anchors on screen.
+    pub pts: Vec<Pt>,
+    pub color: Color,
+    /// The price pane.
+    pub r: Rect,
+    pub g: Geom,
+}
+
+impl Builder<'_> {
+    /// A line in the drawing's style.
+    pub(crate) fn seg(&mut self, a: Pt, b: Pt) {
+        self.seg_in(a, b, self.color);
+    }
+
+    /// Same, in another colour.
+    pub(crate) fn seg_in(&mut self, a: Pt, b: Pt, color: Color) {
+        self.g.segs.push(Seg {
+            a,
+            b,
+            color,
+            width: self.d.style.width,
+            dash: self.d.style.line_style,
+        });
+    }
+
+    /// A thin dashed helper line.
+    pub(crate) fn helper(&mut self, a: Pt, b: Pt) {
+        self.g.segs.push(Seg {
+            a,
+            b,
+            color: self.color.with_alpha(0.5 * self.color.a),
+            width: 1.0,
+            dash: LineDash::Dashed,
+        });
+    }
+
+    /// A line through many points in the drawing's style.
+    pub(crate) fn stroke(&mut self, pts: Vec<Pt>, closed: bool, color: Color) {
+        self.g.strokes.push(Stroke {
+            pts,
+            closed,
+            color,
+            width: self.d.style.width,
+            dash: self.d.style.line_style,
+        });
+    }
+
+    /// An open arrow head at `tip` of a line coming from `from`.
+    pub(crate) fn arrow_head(&mut self, from: Pt, tip: Pt) {
+        let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
+        let len = dx.hypot(dy);
+        if len < 1e-6 {
+            return;
+        }
+        let size = 8.0 + 2.0 * self.d.style.width;
+        let (ux, uy) = (dx / len * size, dy / len * size);
+        let (sin, cos) = 0.45f64.sin_cos();
+        let wing = |s: f64| {
+            (
+                tip.0 - ux * cos + uy * sin * s,
+                tip.1 - uy * cos - ux * sin * s,
+            )
+        };
+        self.g.strokes.push(Stroke {
+            pts: vec![wing(1.0), tip, wing(-1.0)],
+            closed: false,
+            color: self.color,
+            width: self.d.style.width,
+            dash: LineDash::Solid,
+        });
+    }
+
+    /// The fill colour, `None` when the user turned the fill off.
+    pub(crate) fn fill_color(&self) -> Option<Color> {
+        let c = self
+            .d
+            .style
+            .fill_color
+            .unwrap_or(self.color.with_alpha(self.d.kind.fill_alpha()));
+        (c.a > 0.0).then_some(c)
+    }
+
+    /// Fills an outline; with `hit` its inside also selects the drawing.
+    pub(crate) fn fill(&mut self, poly: Vec<Pt>, hit: bool) {
+        if let Some(c) = self.fill_color() {
+            if hit {
+                self.g.shapes.push(poly.clone());
+            }
+            self.g.polys.push((poly, c));
+        }
+    }
+
+    pub(crate) fn label(&mut self, text: String, x: f64, y: f64, color: Color, align: TextAlign) {
+        self.g.labels.push(Label {
+            text,
+            x,
+            y,
+            size: INFO_FONT,
+            color,
+            align,
+        });
+    }
+
+    /// A box of centred lines of text, `x` its centre and `y` its top.
+    pub(crate) fn info_box(
+        &mut self,
+        lines: Vec<String>,
+        x: f64,
+        y: f64,
+        fill: Color,
+        border: Option<Color>,
+    ) -> Rect {
+        let lh = INFO_FONT * 1.4;
+        let w = lines
+            .iter()
+            .map(|t| text_width(t, INFO_FONT))
+            .fold(0.0, f64::max)
+            + 2.0 * LABEL_PADDING_X;
+        let rect = Rect::new(x - w / 2.0, y, w, lh * lines.len() as f64 + 4.0);
+        self.g.panels.push(Panel { rect, fill, border });
+        let color = if border.is_some() {
+            self.chart.theme.text_primary
+        } else {
+            self.chart.theme.text_on(fill)
+        };
+        for (i, t) in lines.into_iter().enumerate() {
+            let ly = y + 2.0 + lh * (i as f64 + 0.5);
+            self.label(t, x, ly, color, TextAlign::Center);
+        }
+        rect
+    }
+
+    /// Handles at the anchors.
+    pub(crate) fn anchor_handles(&mut self) {
+        self.g.handles = self.pts.clone();
+    }
+
+    /// The segment `a`→`b`, extended to the pane's sides as the style says.
+    pub(crate) fn extended(&self, a: Pt, b: Pt) -> (Pt, Pt) {
+        let st = &self.d.style;
+        extend_to_sides(a, b, st.extend_left, st.extend_right, &self.r)
+    }
+
+    /// Long enough to leave the pane from `p` in direction `dir`; `None` without one.
+    pub(crate) fn far(&self, p: Pt, dir: Pt) -> Option<Pt> {
+        let len = dir.0.hypot(dir.1);
+        if len < 1e-6 || !len.is_finite() {
+            return None;
+        }
+        let reach = self.r.w + self.r.h + (p.0 - self.r.x).abs() + (p.1 - self.r.y).abs();
+        Some((p.0 + dir.0 / len * reach, p.1 + dir.1 / len * reach))
+    }
+}
+
+/// Extends `a`→`b` past `a` and/or `b` to the left or right side of `r`, whichever lies in
+/// that direction. Parallel lines extended this way end at the same x.
+pub(crate) fn extend_to_sides(a: Pt, b: Pt, left: bool, right: bool, r: &Rect) -> (Pt, Pt) {
+    let dx = b.0 - a.0;
+    if dx.abs() < 1e-6 {
+        return (a, b);
+    }
+    let at = |x: f64| (x, a.1 + (b.1 - a.1) * (x - a.0) / dx);
+    let (mut p, mut q) = (a, b);
+    if left {
+        p = if dx > 0.0 {
+            at(a.0.min(r.x))
+        } else {
+            at(a.0.max(r.right()))
+        };
+    }
+    if right {
+        q = if dx > 0.0 {
+            at(b.0.max(r.right()))
+        } else {
+            at(b.0.min(r.x))
+        };
+    }
+    (p, q)
+}
+
 impl Chart {
     /// The price pane's rectangle (drawings live there).
     pub(crate) fn drawing_rect(&self) -> Rect {
@@ -186,6 +404,14 @@ impl Chart {
     /// and the price at `y`. `None` without bars.
     pub(crate) fn d_point(&self, x: f64, y: f64) -> Option<DrawingPoint> {
         let time = self.time_at(self.d_bar(x))?;
+        let price = self.d_price(y);
+        price.is_finite().then_some(DrawingPoint { time, price })
+    }
+
+    /// The point exactly under (x, y), between bars too.
+    pub(crate) fn d_point_free(&self, x: f64, y: f64) -> Option<DrawingPoint> {
+        let index = self.time.x_to_index(x - self.layout.pane.x);
+        let time = self.time_at_fraction(index)?;
         let price = self.d_price(y);
         price.is_finite().then_some(DrawingPoint { time, price })
     }
@@ -260,155 +486,70 @@ impl Chart {
         }
     }
 
-    /// The drawing's colour (the theme accent unless set).
+    /// The drawing's colour (the theme accent unless set; arrows follow their direction).
     pub(crate) fn drawing_color(&self, d: &Drawing) -> Color {
-        d.style.color.unwrap_or(self.theme.accent)
+        d.style.color.unwrap_or(match d.kind {
+            DrawingKind::ArrowUp => self.theme.up,
+            DrawingKind::ArrowDown => self.theme.down,
+            k if k.is_position() => self.theme.text_secondary,
+            _ => self.theme.accent,
+        })
     }
 
     /// Screen geometry of a drawing; `None` when it cannot be placed (no bars).
     pub(crate) fn drawing_geom(&self, d: &Drawing) -> Option<Geom> {
-        let r = self.drawing_rect();
-        let color = self.drawing_color(d);
-        let st = &d.style;
-        let seg = |a, b| Seg {
-            a,
-            b,
-            color,
-            width: st.width,
-            dash: st.line_style,
-        };
+        use DrawingKind as K;
         let mut pts = Vec::with_capacity(d.points.len());
         for p in &d.points {
             pts.push((self.d_x(p.time)?, self.d_y(p.price)));
         }
-        let mut g = Geom::default();
+        let mut b = Builder {
+            chart: self,
+            d,
+            pts,
+            color: self.drawing_color(d),
+            r: self.drawing_rect(),
+            g: Geom::default(),
+        };
         match d.kind {
-            DrawingKind::TrendLine | DrawingKind::Ray | DrawingKind::ExtendedLine => {
-                let (a, b) = extend_segment(pts[0], pts[1], st.extend_left, st.extend_right, &r);
-                g.segs.push(seg(a, b));
-                g.handles = vec![pts[0], pts[1]];
+            K::TrendLine | K::Ray | K::ExtendedLine | K::ArrowLine => b.straight_line(),
+            K::InfoLine => b.info_line(),
+            K::TrendAngle => b.trend_angle(),
+            K::HorizontalLine | K::HorizontalRay | K::VerticalLine | K::CrossLine => {
+                b.axis_line();
             }
-            DrawingKind::HorizontalLine => {
-                let (x, y) = pts[0];
-                g.segs.push(seg((r.x, y), (r.right(), y)));
-                let hx = if (r.x..=r.right()).contains(&x) {
-                    x
-                } else {
-                    r.x + r.w / 2.0
-                };
-                g.handles = vec![(hx, y)];
+            K::ParallelChannel => b.parallel_channel(),
+            K::FlatChannel => b.flat_channel(),
+            K::RegressionTrend => b.regression(),
+            K::Pitchfork | K::SchiffPitchfork | K::ModifiedSchiffPitchfork | K::InsidePitchfork => {
+                b.pitchfork()
             }
-            DrawingKind::HorizontalRay => {
-                let (x, y) = pts[0];
-                g.segs.push(seg((x, y), (r.right().max(x), y)));
-                g.handles = vec![(x, y)];
-            }
-            DrawingKind::VerticalLine => {
-                let (x, y) = pts[0];
-                g.segs.push(seg((x, r.y), (x, r.bottom())));
-                let hy = if (r.y..=r.bottom()).contains(&y) {
-                    y
-                } else {
-                    r.y + r.h / 2.0
-                };
-                g.handles = vec![(x, hy)];
-            }
-            DrawingKind::FibRetracement => self.fib_geom(d, &pts, color, &mut g),
-            DrawingKind::Rectangle => {
-                let ((xa, ya), (xb, yb)) = (pts[0], pts[1]);
-                let mut x0 = xa.min(xb);
-                let mut x1 = xa.max(xb);
-                if st.extend_left {
-                    x0 = x0.min(r.x);
-                }
-                if st.extend_right {
-                    x1 = x1.max(r.right());
-                }
-                let (y0, y1) = (ya.min(yb), ya.max(yb));
-                let fill = st.fill_color.unwrap_or(color.with_alpha(RECT_FILL_ALPHA));
-                let rect = Rect::new(x0, y0, x1 - x0, y1 - y0);
-                g.fills.push((rect, fill));
-                g.segs.extend([
-                    seg((x0, y0), (x1, y0)),
-                    seg((x1, y0), (x1, y1)),
-                    seg((x1, y1), (x0, y1)),
-                    seg((x0, y1), (x0, y0)),
-                ]);
-                g.body = Some(rect);
-                g.handles = vec![pts[0], pts[1], (xa, yb), (xb, ya)];
-            }
-            DrawingKind::Text => {
-                let (x, y) = pts[0];
-                let size = st.font_size;
-                let lh = size * NOTE_LINE_HEIGHT;
-                let lines: Vec<&str> = st.text.split('\n').collect();
-                let mut w: f64 = 0.0;
-                for (i, line) in lines.iter().enumerate() {
-                    w = w.max(text_width(line, size));
-                    g.labels.push(Label {
-                        text: (*line).to_owned(),
-                        x,
-                        y: y + i as f64 * lh,
-                        size,
-                        color,
-                        align: TextAlign::Left,
-                    });
-                }
-                let top = y - lh / 2.0;
-                g.body = Some(Rect::new(x, top, w.max(size), lh * lines.len() as f64));
-                g.handles = vec![(x, y)];
-            }
+            K::LongPosition | K::ShortPosition => b.position(),
+            K::FibRetracement | K::FibExtension => b.fib_levels(),
+            K::FibChannel => b.fib_channel(),
+            K::FibTimeZones => b.fib_time_zones(),
+            K::FibFan | K::GannFan => b.fan(),
+            K::FibCircles => b.fib_circles(),
+            K::GannBox => b.gann_box(),
+            K::Rectangle => b.rectangle(),
+            K::RotatedRectangle => b.rotated_rectangle(),
+            K::Ellipse | K::Circle => b.ellipse(),
+            K::Triangle => b.triangle(),
+            K::Path | K::Polyline => b.path(),
+            K::Arc | K::Curve => b.curve(),
+            K::Brush | K::Highlighter => b.freehand(),
+            K::ArrowUp | K::ArrowDown => b.arrow_mark(),
+            K::Text => b.text(),
+            K::Callout => b.callout(),
+            K::PriceLabel => b.price_label(),
+            K::Note => b.note(),
+            K::DateRange | K::PriceRange | K::DatePriceRange => b.range(),
+            K::Xabcd | K::Abcd | K::ThreeDrives => b.ratio_pattern(),
+            K::HeadShoulders => b.head_shoulders(),
+            K::TrianglePattern => b.triangle_pattern(),
+            K::ElliottImpulse | K::ElliottCorrection => b.elliott(),
         }
-        Some(g)
-    }
-
-    fn fib_geom(&self, d: &Drawing, pts: &[(f64, f64)], color: Color, g: &mut Geom) {
-        let r = self.drawing_rect();
-        let st = &d.style;
-        let ((xa, _), (xb, _)) = (pts[0], pts[1]);
-        let mut x0 = xa.min(xb);
-        let mut x1 = xa.max(xb);
-        if st.extend_left {
-            x0 = x0.min(r.x);
-        }
-        if st.extend_right {
-            x1 = x1.max(r.right());
-        }
-        // The diagonal between the anchors, thin and dashed.
-        g.segs.push(Seg {
-            a: pts[0],
-            b: pts[1],
-            color: color.with_alpha(0.5 * color.a),
-            width: 1.0,
-            dash: LineDash::Dashed,
-        });
-        for level in st.fib_levels().iter().filter(|l| l.visible) {
-            let price = fib_price(&d.points[0], &d.points[1], level.value);
-            let y = self.d_y(price);
-            let c = level.color.unwrap_or(color);
-            g.segs.push(Seg {
-                a: (x0, y),
-                b: (x1, y),
-                color: c,
-                width: st.width,
-                dash: st.line_style,
-            });
-            if !st.hide_labels {
-                g.labels.push(Label {
-                    text: format!(
-                        "{} ({})",
-                        format_ratio(level.value),
-                        self.format_price(price)
-                    ),
-                    x: x0 + 4.0,
-                    y: y - FIB_LABEL_FONT * 0.75,
-                    size: FIB_LABEL_FONT,
-                    color: c,
-                    align: TextAlign::Left,
-                });
-            }
-        }
-        g.handles = vec![pts[0], pts[1]];
+        Some(b.g)
     }
 
     /// The drawing under (x, y), topmost first; handles of the selected drawing win.
@@ -448,10 +589,24 @@ impl Chart {
                 .segs
                 .iter()
                 .any(|s| dist_to_segment((x, y), s.a, s.b) <= line_tol + s.width / 2.0);
-            let in_body = g.body.is_some_and(|b| {
-                Rect::new(b.x - 2.0, b.y - 2.0, b.w + 4.0, b.h + 4.0).contains(x, y)
-            });
-            if on_line || in_body {
+            let on_stroke = || {
+                g.strokes.iter().any(|s| {
+                    let tol = line_tol + s.width / 2.0;
+                    s.pts
+                        .windows(2)
+                        .any(|w| dist_to_segment((x, y), w[0], w[1]) <= tol)
+                        || s.closed
+                            && s.pts.len() > 2
+                            && dist_to_segment((x, y), s.pts[s.pts.len() - 1], s.pts[0]) <= tol
+                })
+            };
+            let in_body = || {
+                g.body
+                    .iter()
+                    .any(|b| Rect::new(b.x - 2.0, b.y - 2.0, b.w + 4.0, b.h + 4.0).contains(x, y))
+                    || g.shapes.iter().any(|s| in_polygon((x, y), s))
+            };
+            if on_line || on_stroke() || in_body() {
                 return Some((i, HitPart::Body));
             }
         }
@@ -466,7 +621,7 @@ pub fn fib_price(a: &DrawingPoint, b: &DrawingPoint, v: f64) -> f64 {
 }
 
 /// `0.618`, `0.5`, `1`, `1.618`: up to three decimals without trailing zeros.
-fn format_ratio(v: f64) -> String {
+pub(crate) fn format_ratio(v: f64) -> String {
     let s = format!("{v:.3}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" {

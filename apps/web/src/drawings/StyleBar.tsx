@@ -1,28 +1,50 @@
-// Floating toolbar for the selected drawing: colour, width, line style, extend,
-// text, lock and delete. On phones (`touch`) it sits at the bottom of the chart
-// with 44 px targets.
-import { For, Show, createSignal } from "solid-js";
+// Floating toolbar for the selected drawing: the settings its kind has (the engine
+// says which, `kindInfo`), lock and delete. While a drawing with several points is
+// being created it says what to do next. On phones (`touch`) it sits at the bottom
+// of the chart with 44 px targets.
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  type JSX,
+} from "solid-js";
 import Icon from "../ui/Icon";
 import {
+  ColorGrid,
+  FillPopover,
+  LevelsPopover,
+  PositionPopover,
+  swatchStyle,
+} from "./StylePopovers";
+import {
+  cancelDrawing,
   deleteSelected,
   deselectDrawing,
+  drawingProgress,
   editText,
+  finishDrawing,
+  kindInfo,
   patchSelected,
   selectedDrawing,
 } from "./store";
 import {
-  DRAWING_COLORS,
   FONT_SIZES,
+  HIGHLIGHTER_WIDTHS,
   LINE_STYLES,
   LINE_WIDTHS,
-  canExtend,
-  hasLine,
+  progressHint,
   toolInfo,
 } from "./tools";
-import type { LineStyle } from "./types";
+import type { DrawingOption, LineStyle } from "./types";
 import "./drawings.css";
 
-type Pop = "color" | "width" | "style" | "font" | undefined;
+type Pop =
+  "color" | "fill" | "width" | "style" | "font" | "levels" | "position" | undefined;
 
 const DASH: Record<LineStyle, string | undefined> = {
   solid: undefined,
@@ -47,12 +69,100 @@ function LinePreview(props: { width?: number; dash?: LineStyle }) {
   );
 }
 
+/** What to click next, for drawings with more than two points. */
+function CreationHint(props: { touch?: boolean; text: string; canFinish: boolean }) {
+  onMount(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (e.key !== "Enter" || !drawingProgress()?.canFinish) return;
+      if (t instanceof HTMLElement && t.closest("input, textarea, select, button, a"))
+        return;
+      e.preventDefault();
+      finishDrawing();
+    };
+    document.addEventListener("keydown", key);
+    onCleanup(() => document.removeEventListener("keydown", key));
+  });
+  return (
+    <div class="dsb" classList={{ touch: props.touch }} role="status">
+      <span class="dsb-hint">{props.text}</span>
+      <Show when={props.canFinish}>
+        <button
+          type="button"
+          class="dsb-btn dsb-text"
+          title="Finish (Enter)"
+          onClick={finishDrawing}
+        >
+          Done
+        </button>
+      </Show>
+      <button
+        type="button"
+        class="dsb-btn"
+        aria-label="Cancel"
+        title="Cancel (Esc)"
+        onClick={cancelDrawing}
+      >
+        <Icon name="close" />
+      </button>
+    </div>
+  );
+}
+
 export default function StyleBar(props: { touch?: boolean }) {
+  const hint = () => {
+    const p = drawingProgress();
+    const text = p && progressHint(p);
+    return text ? { text, canFinish: p.canFinish } : undefined;
+  };
+  return (
+    <Show when={hint()} fallback={<SelectedStyle touch={props.touch} />}>
+      {(h) => (
+        <CreationHint touch={props.touch} text={h().text} canFinish={h().canFinish} />
+      )}
+    </Show>
+  );
+}
+
+function SelectedStyle(props: { touch?: boolean }) {
   const [pop, setPop] = createSignal<Pop>();
   const toggle = (p: Pop) => setPop(pop() === p ? undefined : p);
+  // Every edit replaces the drawing object; only another drawing closes the popover.
+  const id = createMemo(() => selectedDrawing()?.id);
+  createEffect(on(id, () => setPop(undefined)));
+  /** A button that opens a popover under (on phones: over) it. */
+  const popButton = (
+    id: NonNullable<Pop>,
+    label: string,
+    face: () => JSX.Element,
+    body: () => JSX.Element,
+  ) => (
+    <div class="dsb-item">
+      <button
+        type="button"
+        class="dsb-btn"
+        aria-label={label}
+        aria-expanded={pop() === id}
+        title={label}
+        disabled={selectedDrawing()?.locked}
+        onClick={() => toggle(id)}
+      >
+        {face()}
+      </button>
+      <Show when={pop() === id && !selectedDrawing()?.locked}>
+        <div class="dsb-pop" role="group" aria-label={label}>
+          {body()}
+        </div>
+      </Show>
+    </div>
+  );
   return (
     <Show when={selectedDrawing()}>
       {(d) => {
+        const info = () => kindInfo(d().kind);
+        const has = (o: DrawingOption) => info()?.options.includes(o) ?? false;
+        const widths = () =>
+          d().kind === "highlighter" ? HIGHLIGHTER_WIDTHS : LINE_WIDTHS;
         const color = () => d().style.color ?? null;
         return (
           <div
@@ -61,48 +171,46 @@ export default function StyleBar(props: { touch?: boolean }) {
             role="toolbar"
             aria-label={`${toolInfo(d().kind)?.label ?? "Drawing"} style`}
           >
-            <div class="dsb-item">
-              <button
-                type="button"
-                class="dsb-btn"
-                aria-label="Colour"
-                aria-expanded={pop() === "color"}
-                title="Colour"
-                disabled={d().locked}
-                onClick={() => toggle("color")}
-              >
-                <span
-                  class="dsb-swatch"
-                  classList={{ auto: color() === null }}
-                  style={color() ? { background: color()!.slice(0, 7) } : undefined}
-                />
-              </button>
-              <Show when={pop() === "color"}>
-                <div class="dsb-pop dsb-colors" role="listbox" aria-label="Colour">
-                  <For each={DRAWING_COLORS}>
-                    {(c) => (
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={color() === c}
-                        aria-label={c ?? "Theme accent"}
-                        title={c ? c.slice(0, 7) : "Theme accent (follows the theme)"}
-                        class="dsb-swatch"
-                        classList={{ auto: c === null, on: color() === c }}
-                        style={c ? { background: c.slice(0, 7) } : undefined}
-                        onClick={() => {
-                          // null deletes the key in a merge patch: back to the accent.
-                          patchSelected({ style: { color: c } });
-                          setPop(undefined);
-                        }}
-                      />
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </div>
+            <Show when={has("color")}>
+              {popButton(
+                "color",
+                "Colour",
+                () => (
+                  <span
+                    class="dsb-swatch"
+                    classList={{ auto: color() === null }}
+                    style={swatchStyle(d().style.color, info())}
+                  />
+                ),
+                () => (
+                  <ColorGrid
+                    label="Colour"
+                    value={color()}
+                    auto="Default colour (follows the theme)"
+                    info={info()}
+                    onPick={(c) => {
+                      // null deletes the key in a merge patch: back to the theme's.
+                      patchSelected({ style: { color: c } });
+                      setPop(undefined);
+                    }}
+                  />
+                ),
+              )}
+            </Show>
+            <Show when={has("fill")}>
+              {popButton(
+                "fill",
+                "Fill",
+                () => (
+                  <Icon name="d-fill" />
+                ),
+                () => (
+                  <FillPopover drawing={d()} info={info()} />
+                ),
+              )}
+            </Show>
 
-            <Show when={hasLine(d().kind)}>
+            <Show when={has("line")}>
               <div class="dsb-item">
                 <button
                   type="button"
@@ -113,12 +221,12 @@ export default function StyleBar(props: { touch?: boolean }) {
                   disabled={d().locked}
                   onClick={() => toggle("width")}
                 >
-                  <LinePreview width={d().style.width ?? 1} />
+                  <LinePreview width={Math.min(10, d().style.width ?? 1)} />
                   <span class="dsb-num">{d().style.width ?? 1}px</span>
                 </button>
                 <Show when={pop() === "width"}>
                   <div class="dsb-pop dsb-list" role="listbox" aria-label="Line width">
-                    <For each={LINE_WIDTHS}>
+                    <For each={widths()}>
                       {(w) => (
                         <button
                           type="button"
@@ -130,7 +238,7 @@ export default function StyleBar(props: { touch?: boolean }) {
                             setPop(undefined);
                           }}
                         >
-                          <LinePreview width={w} />
+                          <LinePreview width={Math.min(10, w)} />
                           <span>{w}px</span>
                         </button>
                       )}
@@ -174,7 +282,7 @@ export default function StyleBar(props: { touch?: boolean }) {
               </div>
             </Show>
 
-            <Show when={canExtend(d().kind)}>
+            <Show when={has("extend")}>
               <button
                 type="button"
                 class="dsb-btn dsb-text"
@@ -203,7 +311,65 @@ export default function StyleBar(props: { touch?: boolean }) {
               </button>
             </Show>
 
-            <Show when={d().kind === "text"}>
+            <Show when={has("levels")}>
+              {popButton(
+                "levels",
+                "Levels",
+                () => (
+                  <Icon name="d-levels" />
+                ),
+                () => (
+                  <LevelsPopover drawing={d()} info={info()} />
+                ),
+              )}
+            </Show>
+            <Show when={has("position")}>
+              {popButton(
+                "position",
+                "Account and risk",
+                () => (
+                  <>
+                    <Icon name="gear" />
+                    <span>Account</span>
+                  </>
+                ),
+                () => (
+                  <PositionPopover drawing={d()} />
+                ),
+              )}
+            </Show>
+            <Show when={has("closed")}>
+              <button
+                type="button"
+                class="dsb-btn"
+                aria-label="Closed shape"
+                aria-pressed={!!d().style.closed}
+                classList={{ on: !!d().style.closed }}
+                title="Closed shape"
+                disabled={d().locked}
+                onClick={() => patchSelected({ style: { closed: !d().style.closed } })}
+              >
+                <Icon name="d-triangle" />
+              </button>
+            </Show>
+            <Show when={has("labels")}>
+              <button
+                type="button"
+                class="dsb-btn"
+                aria-label="Labels"
+                aria-pressed={!d().style.hideLabels}
+                classList={{ on: !d().style.hideLabels }}
+                title={d().style.hideLabels ? "Show labels" : "Hide labels"}
+                disabled={d().locked}
+                onClick={() =>
+                  patchSelected({ style: { hideLabels: !d().style.hideLabels } })
+                }
+              >
+                <Icon name="d-labels" />
+              </button>
+            </Show>
+
+            <Show when={has("text")}>
               <div class="dsb-item">
                 <button
                   type="button"

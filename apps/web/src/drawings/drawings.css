@@ -29,7 +29,9 @@
   left: calc(100% + 6px);
   top: 0;
   min-width: 220px;
+  max-height: calc(100vh - 16px);
   padding: 4px;
+  overflow-y: auto;
   background: var(--c-bg-panel);
   border: 1px solid var(--c-border);
   border-radius: var(--radius-popover);
@@ -41,7 +43,7 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 32px;
+  height: 30px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-control);
@@ -49,6 +51,7 @@
   color: var(--c-text-primary);
   font: inherit;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -62,6 +65,19 @@
 
 .dt-flyout span:nth-child(2) {
   flex: 1;
+}
+
+.dt-head,
+.dsh-head {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dt-head {
+  padding: 8px 8px 4px;
 }
 
 .dt-key {
@@ -90,7 +106,20 @@
 .dsb.touch {
   top: auto;
   bottom: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
   max-width: calc(100% - 16px);
+}
+
+.dsb-hint {
+  padding: 0 8px;
+  color: var(--c-text-primary);
+  white-space: nowrap;
+}
+
+.dsb.touch .dsb-hint {
+  white-space: normal;
 }
 
 .dsb-item {
@@ -189,9 +218,176 @@
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
 }
 
+/* On phones popovers are centred over the whole bar, so they never leave the screen. */
+.dsb.touch .dsb-item {
+  position: static;
+}
+
 .dsb.touch .dsb-pop {
   top: auto;
   bottom: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  max-width: calc(100vw - 16px);
+}
+
+/* No fill: a line through an empty swatch. */
+.dsb-swatch.none {
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 1px),
+    var(--c-down) calc(50% - 1px),
+    var(--c-down) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  );
+}
+
+.dsb-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  white-space: nowrap;
+}
+
+.dsb-field > span:first-child {
+  flex: 1;
+  color: var(--c-text-secondary);
+}
+
+.dsb-colors + .dsb-field {
+  margin-top: 6px;
+}
+
+.dsb-field input[type="range"] {
+  width: 84px;
+  accent-color: var(--c-accent);
+}
+
+.dsb-field .dsb-num {
+  width: 32px;
+  text-align: right;
+}
+
+.dsb-pop input[type="text"],
+.dsb-pop select {
+  width: 84px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-chart);
+  color: var(--c-text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsb-pop input[type="text"]:focus,
+.dsb-pop select:focus {
+  outline: none;
+  border-color: var(--c-accent);
+}
+
+.dsb-form {
+  width: 250px;
+}
+
+.dsb-form p {
+  margin: 6px 0 0;
+  color: var(--c-text-secondary);
+  font-size: 11px;
+}
+
+.dsb-levels {
+  max-height: min(340px, 45vh);
+  overflow-y: auto;
+}
+
+.dsb-level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 190px;
+  min-height: 30px;
+}
+
+.dsb-level .dsb-colors {
+  padding: 4px 0 8px;
+}
+
+.dsb-mini {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-secondary);
+  cursor: pointer;
+}
+
+.dsb-mini:hover {
+  background: var(--c-bg-hover);
+  color: var(--c-text-primary);
+}
+
+.dsb-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--c-border);
+}
+
+.dsb-foot button {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsb-foot button:hover:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+.dsb-foot button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 16 px text keeps iOS from zooming into the field. */
+.dsb.touch .dsb-pop input[type="text"],
+.dsb.touch .dsb-pop select {
+  height: 40px;
+  font-size: 16px;
+}
+
+.dsb.touch .dsb-level {
+  width: 270px;
+  min-height: 44px;
+}
+
+.dsb.touch .dsb-level > .dsb-swatch,
+.dsb.touch .dsb-mini {
+  width: 36px;
+  height: 36px;
+}
+
+.dsb.touch .dsb-level > input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+}
+
+.dsb.touch .dsb-foot button {
+  height: 44px;
 }
 
 .dsb-colors {
@@ -278,6 +474,35 @@
   color: var(--c-accent);
 }
 
+.dsh-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 calc(-1 * var(--space-1));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dsh-tabs button {
+  flex: none;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--c-text-secondary);
+  font: inherit;
+  font-size: 14px;
+}
+
+.dsh-tabs button.on {
+  border-bottom-color: var(--c-accent);
+  color: var(--c-text-primary);
+}
+
+.dsh-head {
+  margin: 0 0 var(--space-2);
+}
+
 .dsh-row {
   display: flex;
   align-items: center;
@@ -296,7 +521,7 @@
   height: 22px;
 }
 
-.dsh-danger {
+.dsh-action {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -305,11 +530,15 @@
   border: 1px solid var(--c-border);
   border-radius: var(--radius-control);
   background: none;
-  color: var(--c-down);
+  color: var(--c-text-primary);
   font: inherit;
   font-size: 15px;
 }
 
-.dsh-danger:disabled {
+.dsh-action.danger {
+  color: var(--c-down);
+}
+
+.dsh-action:disabled {
   opacity: 0.4;
 }

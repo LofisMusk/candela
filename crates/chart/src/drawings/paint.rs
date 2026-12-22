@@ -4,18 +4,21 @@
 use super::Measurement;
 use super::Op;
 use super::geom::{Geom, Label, Seg, clip_segment};
-use super::model::{Drawing, LineDash, ToolKind};
+use super::kinds::ToolKind;
+use super::model::{Drawing, LineDash};
+use super::stroke;
 use crate::chart::Chart;
 use crate::layout::{AXIS_FONT_SIZE, LABEL_PADDING_X, Rect, text_width};
+use crate::pine_objects::triangulate;
 use crate::plots::Mesh;
-use crate::scene::{Layer, Painter, TextAlign};
+use crate::scene::{Layer, Painter, TextAlign, Vertex};
 use crate::theme::Color;
 use crate::ticks::format_fixed;
 
 /// Radius of a selection handle (logical px).
 pub const HANDLE_RADIUS: f64 = 4.5;
 /// Dash and gap of dashed drawing lines (logical px).
-const DASH: (f64, f64) = (6.0, 4.0);
+pub(crate) const DASH: (f64, f64) = (6.0, 4.0);
 /// Opacity of the measure area.
 const MEASURE_ALPHA: f32 = 0.15;
 
@@ -28,34 +31,41 @@ impl Chart {
         let pane = self.layout.pane;
         let clip = p.clip(&pane);
         let mut labels: Vec<Label> = Vec::new();
-        {
-            let mut mesh = Mesh::new(&mut layer.tris, clip);
-            if !st.hidden {
-                for d in st.list.iter().filter(|d| d.visible) {
-                    let Some(g) = self.drawing_geom(d) else {
-                        continue;
-                    };
-                    emit(&mut mesh, &clip, &g, s, &mut labels);
-                    if st.selected.as_deref() == Some(d.id.as_str()) {
-                        self.handles(&mut mesh, &g, self.drawing_color(d), s);
-                    }
+        let tris = &mut layer.tris;
+        if !st.hidden {
+            for d in st.list.iter().filter(|d| d.visible) {
+                let Some(g) = self.drawing_geom(d) else {
+                    continue;
+                };
+                emit(tris, &clip, &g, s, &mut labels);
+                if st.selected.as_deref() == Some(d.id.as_str()) {
+                    self.handles(tris, &clip, &g, self.drawing_color(d), s);
                 }
             }
-            if let Some(d) = self.preview_drawing()
-                && let Some(g) = self.drawing_geom(&d)
-            {
-                emit(&mut mesh, &clip, &g, s, &mut labels);
-                self.handles(&mut mesh, &g, self.drawing_color(&d), s);
-            }
-            if let Some(m) = self.measurement()
-                && let Some(g) = self.measure_geom(&m)
-            {
-                emit(&mut mesh, &clip, &g, s, &mut labels);
+        }
+        if let Some(d) = self.preview_drawing()
+            && let Some(g) = self.drawing_geom(&d)
+        {
+            emit(tris, &clip, &g, s, &mut labels);
+            if !d.kind.is_freehand() {
+                self.handles(tris, &clip, &g, self.drawing_color(&d), s);
             }
         }
+        if let Some(m) = self.measurement()
+            && let Some(g) = self.measure_geom(&m)
+        {
+            emit(tris, &clip, &g, s, &mut labels);
+        }
+        if let Some(g) = self.zoom_box_geom() {
+            emit(tris, &clip, &g, s, &mut labels);
+        }
+        let edges = [clip.x, clip.y, clip.right(), clip.bottom()].map(|v| v as f32);
         for l in labels {
             if pane.contains(l.x, l.y) {
                 p.text(layer, l.text, l.x, l.y, l.size, l.color, l.align);
+                if let Some(t) = layer.texts.last_mut() {
+                    t.clip = Some(edges);
+                }
             }
         }
     }
@@ -72,18 +82,25 @@ impl Chart {
             return None;
         };
         let mut pts = points.clone();
-        let n = kind.point_count();
-        if pts.len() < n
+        if kind.is_position() {
+            return self.new_position("", *kind, (*cursor).or(pts.first().copied())?);
+        }
+        let (min, max) = kind.point_range();
+        if pts.len() < max
+            && !kind.is_freehand()
             && let Some(c) = cursor
         {
             pts.push(*c);
         }
         let last = *pts.last()?;
-        pts.resize(n, last);
+        if pts.len() < min {
+            pts.resize(min, last);
+        }
         Some(Drawing::new("", *kind, pts))
     }
 
-    fn handles(&self, mesh: &mut Mesh, g: &Geom, color: Color, s: f64) {
+    fn handles(&self, tris: &mut Vec<Vertex>, clip: &Rect, g: &Geom, color: Color, s: f64) {
+        let mut mesh = Mesh::new(tris, *clip);
         for &(x, y) in &g.handles {
             mesh.circle(color, x * s, y * s, HANDLE_RADIUS * s);
             mesh.circle(self.theme.bg_chart, x * s, y * s, (HANDLE_RADIUS - 1.5) * s);
@@ -158,15 +175,61 @@ impl Chart {
     }
 }
 
-/// Emits fills and lines into `mesh` and collects the labels.
-fn emit(mesh: &mut Mesh, clip: &Rect, g: &Geom, s: f64, labels: &mut Vec<Label>) {
+/// Emits fills, lines and boxes into `tris` and collects the labels.
+fn emit(tris: &mut Vec<Vertex>, clip: &Rect, g: &Geom, s: f64, labels: &mut Vec<Label>) {
+    let mut mesh = Mesh::new(tris, *clip);
     for (r, c) in &g.fills {
         mesh.rect(*c, r.x * s, r.y * s, r.right() * s, r.bottom() * s);
     }
+    for (poly, c) in &g.polys {
+        let pts: Vec<(f64, f64)> = poly.iter().map(|p| (p.0 * s, p.1 * s)).collect();
+        if is_convex(&pts) {
+            mesh.polygon(*c, &pts);
+            continue;
+        }
+        for [a, b, d] in triangulate(&pts) {
+            mesh.polygon(*c, &[pts[a], pts[b], pts[d]]);
+        }
+    }
     for seg in &g.segs {
-        line(mesh, clip, seg, s);
+        line(&mut mesh, clip, seg, s);
+    }
+    for st in &g.strokes {
+        stroke::draw(tris, clip, st, s);
+    }
+    let mut mesh = Mesh::new(tris, *clip);
+    for b in &g.panels {
+        // on the pixel grid, so that a one pixel border stays sharp
+        let (x0, y0) = ((b.rect.x * s).round(), (b.rect.y * s).round());
+        let (x1, y1) = ((b.rect.right() * s).round(), (b.rect.bottom() * s).round());
+        if let Some(c) = b.border {
+            let t = s.floor().max(1.0);
+            mesh.rect(c, x0, y0, x1, y1);
+            mesh.rect(b.fill, x0 + t, y0 + t, x1 - t, y1 - t);
+        } else {
+            mesh.rect(b.fill, x0, y0, x1, y1);
+        }
     }
     labels.extend(g.labels.iter().cloned());
+}
+
+/// Whether the outline turns one way only, once around (ellipses skip the slower general
+/// triangulation).
+fn is_convex(pts: &[(f64, f64)]) -> bool {
+    let n = pts.len();
+    if n < 3 {
+        return false;
+    }
+    let (mut left, mut right, mut turned) = (false, false, 0.0);
+    for i in 0..n {
+        let (a, b, c) = (pts[i], pts[(i + 1) % n], pts[(i + 2) % n]);
+        let (u, v) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
+        let cross = u.0 * v.1 - u.1 * v.0;
+        left |= cross < 0.0;
+        right |= cross > 0.0;
+        turned += cross.atan2(u.0 * v.0 + u.1 * v.1);
+    }
+    !(left && right) && turned.abs() < std::f64::consts::TAU * 1.01
 }
 
 /// One drawing line in physical px: clipped first (so dashes never iterate off-screen),
@@ -248,7 +311,23 @@ pub(crate) fn format_duration(ms: i64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_duration;
+    use super::{format_duration, is_convex};
+
+    #[test]
+    fn convex_outlines() {
+        assert!(is_convex(&[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)]));
+        assert!(!is_convex(&[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (1.0, 1.0),
+            (0.0, 4.0)
+        ]));
+        // a five-pointed star drawn in one line turns one way, but twice around
+        let star: Vec<(f64, f64)> = (0..5)
+            .map(|i| (f64::from(i) * 144f64.to_radians()).sin_cos())
+            .collect();
+        assert!(!is_convex(&star));
+    }
 
     #[test]
     fn durations() {

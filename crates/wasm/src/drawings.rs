@@ -5,7 +5,9 @@
 //! A drawing's JSON is the stable format of [`candela_chart::drawings::model`]; hosts store
 //! it as-is (localStorage now, a server endpoint later).
 
-use candela_chart::{Chart, Drawing, DrawingChanges, Measurement, ToolKind};
+use candela_chart::{
+    Chart, Drawing, DrawingChanges, DrawingKind, DrawingProgress, Measurement, ToolKind,
+};
 use serde_json::{Map, Value, json};
 
 /// All drawings as `DrawingJson[]`, bottom to top.
@@ -96,7 +98,37 @@ pub fn patch_drawing(current: &Drawing, patch_json: &str) -> Result<Drawing, Str
     Ok(d)
 }
 
-/// `{ created, updated, removed, tool, selection, hidden }`.
+/// Every kind with what the toolbar and the style bar need to know about it:
+/// `{ kind, minClicks, maxClicks, options, levels, defaultColor, fillOpacity }[]`.
+pub fn kinds_json() -> Value {
+    let kinds = DrawingKind::ALL.iter().map(|k| {
+        let (min, max) = k.click_range();
+        let options: Vec<&str> = k.options().iter().map(|o| o.as_str()).collect();
+        json!({
+            "kind": k.as_str(),
+            "minClicks": min,
+            "maxClicks": max,
+            "options": options,
+            "levels": k.default_levels(),
+            "defaultColor": k.default_color(),
+            "fillOpacity": (f64::from(k.fill_alpha()) * 100.0).round() / 100.0,
+        })
+    });
+    Value::Array(kinds.collect())
+}
+
+/// `{ tool, placed, min, max, canFinish }`.
+pub fn progress_json(p: &DrawingProgress) -> Value {
+    json!({
+        "tool": p.tool.as_str(),
+        "placed": p.placed,
+        "min": p.min,
+        "max": p.max,
+        "canFinish": p.can_finish,
+    })
+}
+
+/// `{ created, updated, removed, tool, selection, hidden, progress }`.
 pub fn changes_json(c: &DrawingChanges) -> Value {
     json!({
         "created": c.created,
@@ -105,6 +137,7 @@ pub fn changes_json(c: &DrawingChanges) -> Value {
         "tool": c.tool,
         "selection": c.selection,
         "hidden": c.hidden,
+        "progress": c.progress,
     })
 }
 
@@ -122,7 +155,7 @@ pub fn measurement_json(m: &Measurement) -> Value {
     })
 }
 
-/// Parses a tool name (`"trend_line"`, ..., `"measure"`).
+/// Parses a tool name (`"trend_line"`, ..., `"measure"`, `"zoom"`).
 pub fn parse_tool(name: &str) -> Result<ToolKind, String> {
     ToolKind::parse(name).ok_or_else(|| format!("unknown drawing tool {name:?}"))
 }
@@ -137,9 +170,8 @@ mod bindings {
 
     #[wasm_bindgen]
     impl CandelaChart {
-        /// Picks a drawing tool by name (`"trend_line"`, `"ray"`, `"extended_line"`,
-        /// `"horizontal_line"`, `"horizontal_ray"`, `"vertical_line"`, `"fib_retracement"`,
-        /// `"rectangle"`, `"text"`, `"measure"`); `null`/`undefined` = the cursor.
+        /// Picks a drawing tool by name: a drawing kind, `"measure"` or `"zoom"`;
+        /// `null`/`undefined` = the cursor.
         #[wasm_bindgen(js_name = setDrawingTool)]
         pub fn set_drawing_tool(&mut self, tool: Option<String>) -> Result<(), JsError> {
             let tool = tool
@@ -275,7 +307,7 @@ mod bindings {
         }
 
         /// What the user changed since the last call (take semantics): `{ created,
-        /// updated, removed, tool, selection, hidden }`, or `undefined` when nothing changed.
+        /// updated, removed, tool, selection, hidden, progress }`, or `undefined` when nothing changed.
         #[wasm_bindgen(js_name = takeDrawingChanges)]
         pub fn take_drawing_changes(&mut self) -> JsValue {
             let c = self.chart.take_drawing_changes();
@@ -284,6 +316,38 @@ mod bindings {
             } else {
                 to_js(&changes_json(&c))
             }
+        }
+
+        /// Every drawing kind with its clicks, options and default levels.
+        #[wasm_bindgen(js_name = drawingKinds)]
+        pub fn drawing_kinds(&self) -> JsValue {
+            to_js(&kinds_json())
+        }
+
+        /// How far the drawing being created is, `undefined` before its first point.
+        #[wasm_bindgen(js_name = drawingProgress)]
+        pub fn drawing_progress(&self) -> JsValue {
+            self.chart
+                .drawing_progress()
+                .map_or(JsValue::UNDEFINED, |p| to_js(&progress_json(&p)))
+        }
+
+        /// Ends a path or polyline that has enough points.
+        #[wasm_bindgen(js_name = finishDrawing)]
+        pub fn finish_drawing(&mut self) -> bool {
+            self.chart.finish_drawing()
+        }
+
+        /// Whether `zoomBack` has somewhere to go.
+        #[wasm_bindgen(js_name = canZoomBack)]
+        pub fn can_zoom_back(&self) -> bool {
+            self.chart.can_zoom_back()
+        }
+
+        /// Back to the view before the last box of the zoom tool.
+        #[wasm_bindgen(js_name = zoomBack)]
+        pub fn zoom_back(&mut self) -> bool {
+            self.chart.zoom_back()
         }
 
         /// The measure tool's result, or `undefined`.
@@ -305,7 +369,7 @@ mod bindings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use candela_chart::{DrawingKind, DrawingPoint};
+    use candela_chart::DrawingPoint;
 
     fn line() -> Drawing {
         Drawing::new(
@@ -399,10 +463,11 @@ mod tests {
             tool: true,
             selection: false,
             hidden: false,
+            progress: true,
         };
         assert_eq!(
             changes_json(&c),
-            json!({"created": ["a"], "updated": [], "removed": ["b"], "tool": true, "selection": false, "hidden": false})
+            json!({"created": ["a"], "updated": [], "removed": ["b"], "tool": true, "selection": false, "hidden": false, "progress": true})
         );
         let p = DrawingPoint {
             time: 0,
@@ -433,6 +498,67 @@ mod tests {
             parse_tool("fib_retracement"),
             Ok(ToolKind::Draw(DrawingKind::FibRetracement))
         );
-        assert!(parse_tool("pitchfork").is_err());
+        assert_eq!(parse_tool("zoom"), Ok(ToolKind::Zoom));
+        assert!(parse_tool("spiral").is_err());
+    }
+
+    #[test]
+    fn kinds_and_progress_json() {
+        let kinds = kinds_json();
+        let get = |name: &str| {
+            let list = kinds.as_array().unwrap();
+            list.iter().find(|k| k["kind"] == name).unwrap().clone()
+        };
+        assert_eq!(kinds.as_array().unwrap().len(), DrawingKind::ALL.len());
+        let path = get("path");
+        assert_eq!(
+            (&path["minClicks"], &path["maxClicks"]),
+            (&json!(2), &json!(64))
+        );
+        assert_eq!(path["options"], json!(["color", "line"]));
+        assert_eq!(get("long_position")["maxClicks"], 1);
+        assert_eq!(get("arrow_down")["defaultColor"], "down");
+        assert_eq!(get("rectangle")["fillOpacity"], 0.2);
+        let fib = get("fib_retracement");
+        let level = |v: f64| {
+            let levels = fib["levels"].as_array().unwrap();
+            levels.iter().find(|l| l["value"] == v).unwrap()["visible"].clone()
+        };
+        assert_eq!((level(0.618), level(1.618)), (json!(true), json!(false)));
+
+        let p = DrawingProgress {
+            tool: ToolKind::Draw(DrawingKind::Path),
+            placed: 2,
+            min: 2,
+            max: 64,
+            can_finish: true,
+        };
+        assert_eq!(
+            progress_json(&p),
+            json!({"tool": "path", "placed": 2, "min": 2, "max": 64, "canFinish": true})
+        );
+    }
+
+    /// The server checks the points of each kind and the web app names each one; neither
+    /// can use this crate's enum, so their lists are compared with it here.
+    #[test]
+    fn server_and_web_know_every_kind() {
+        let server = include_str!("../../../server/src/drawings.rs");
+        let types = include_str!("../../../apps/web/src/drawings/types.ts");
+        let tools = include_str!("../../../apps/web/src/drawings/tools.ts");
+        for k in DrawingKind::ALL {
+            let (name, (min, max)) = (k.as_str(), k.point_range());
+            let row = format!("(\"{name}\", {min}, {max}),");
+            let row_max = row.replace(", 64)", ", MAX_POINTS)");
+            assert!(
+                server.contains(&row) || server.contains(&row_max),
+                "server: {name}"
+            );
+            assert!(types.contains(&format!("| \"{name}\"")), "types.ts: {name}");
+            assert!(
+                tools.contains(&format!("tool: \"{name}\"")),
+                "tools.ts: {name}"
+            );
+        }
     }
 }
