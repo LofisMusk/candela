@@ -11,6 +11,7 @@ import {
 import PublishDialog from "./PublishDialog";
 import { usePublication } from "./community";
 import { ImportError, fetchScript } from "./importUrl";
+import { ensureLibraries } from "./libraries";
 import {
   addChartIndicator,
   deleteScript,
@@ -67,8 +68,11 @@ export default function ScriptsScreen(props: {
   };
   const publication = usePublication(() => (publishable() ? current()?.id : undefined));
 
-  const openPublish = (id: string) => {
-    const err = compileError(scriptById(id)?.source ?? "");
+  const openPublish = async (id: string) => {
+    const source = scriptById(id)?.source ?? "";
+    const engine = pineEngine();
+    if (engine) await ensureLibraries(engine, [source]);
+    const err = compileError(source);
     if (err) setMessage({ text: `Line ${err.line}: ${err.message}`, error: true });
     else setPublishing(id);
   };
@@ -246,7 +250,7 @@ export default function ScriptsScreen(props: {
                         type="button"
                         class="pd-btn"
                         disabled={!pineEngine()}
-                        onClick={() => openPublish(s().id)}
+                        onClick={() => void openPublish(s().id)}
                       >
                         {publication()?.published ? "Update or unpublish…" : "Publish…"}
                       </button>
