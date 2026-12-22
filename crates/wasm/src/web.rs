@@ -598,6 +598,14 @@ impl CandelaChart {
         self.surface.render(&mut self.chart).map_err(js_err)
     }
 
+    /// Draws even if nothing changed, so that the canvas can be copied (`drawImage`) in the
+    /// same task; later the browser may have dropped its content. `false` if the surface
+    /// was not ready.
+    pub fn redraw(&mut self) -> Result<bool, JsError> {
+        self.chart.mark_dirty();
+        self.render()
+    }
+
     /// Name of the graphics backend in use (`"BrowserWebGpu"` or `"Gl"`).
     pub fn backend(&self) -> String {
         format!("{:?}", self.surface.adapter_info().backend)
