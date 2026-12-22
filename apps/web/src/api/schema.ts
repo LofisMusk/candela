@@ -559,6 +559,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/community/scripts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List and search the scripts published on this server. */
+    get: operations["list_community_scripts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/community/scripts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a published script with its source. */
+    get: operations["get_community_script"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/drawings": {
     parameters: {
       query?: never;
@@ -1205,6 +1239,25 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/scripts/{id}/publication": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The user's publication of a script. */
+    get: operations["get_publication"];
+    /** Publish a script to everyone on this server, or publish it again. */
+    put: operations["publish_script"];
+    post?: never;
+    /** Unpublish a script. */
+    delete: operations["unpublish_script"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/symbols": {
     parameters: {
       query?: never;
@@ -1498,6 +1551,90 @@ export interface components {
        */
       removed: number;
       status: components["schemas"]["DeliveryStatus"];
+    };
+    /** @description A page of published scripts. */
+    CommunityPage: {
+      /** @description Last published first; with `query`, title matches before the others. */
+      scripts: components["schemas"]["CommunityScriptSummary"][];
+      /**
+       * Format: int64
+       * @description Scripts matching the filters (all pages).
+       */
+      total: number;
+    };
+    /** @description A published indicator or strategy with its source. */
+    CommunityScript: {
+      /**
+       * @description The author's username.
+       * @example alice
+       */
+      author: string;
+      /**
+       * Format: int64
+       * @description First published, UTC ms.
+       */
+      created_at: number;
+      /** @description Plain text, possibly empty; may contain line breaks. */
+      description: string;
+      /** Format: uuid */
+      id: string;
+      /** @description `indicator` or `strategy`. */
+      kind: components["schemas"]["ScriptKind"];
+      /** @description The user is the author. */
+      mine: boolean;
+      /** @description `false` only for the author, after unpublishing. */
+      published: boolean;
+      /** @description The author's script it was published from; only sent to the author. */
+      script_id?: string | null;
+      /** @description The published source; empty when not published. */
+      source: string;
+      /** @example Range Filter */
+      title: string;
+      /**
+       * Format: int64
+       * @description Last published, UTC ms.
+       */
+      updated_at: number;
+      /**
+       * Format: int32
+       * @description Grows by one whenever the author publishes changed source.
+       */
+      version: number;
+    };
+    /** @description A published indicator or strategy, without its source. */
+    CommunityScriptSummary: {
+      /**
+       * @description The author's username.
+       * @example alice
+       */
+      author: string;
+      /**
+       * Format: int64
+       * @description First published, UTC ms.
+       */
+      created_at: number;
+      /** @description Plain text, possibly empty; may contain line breaks. */
+      description: string;
+      /** Format: uuid */
+      id: string;
+      /** @description `indicator` or `strategy`. */
+      kind: components["schemas"]["ScriptKind"];
+      /** @description The user is the author. */
+      mine: boolean;
+      /** @description The author's script it was published from; only sent to the author. */
+      script_id?: string | null;
+      /** @example Range Filter */
+      title: string;
+      /**
+       * Format: int64
+       * @description Last published, UTC ms.
+       */
+      updated_at: number;
+      /**
+       * Format: int32
+       * @description Grows by one whenever the author publishes changed source.
+       */
+      version: number;
     };
     /** @description A new alert. */
     CreateAlert: {
@@ -2562,6 +2699,16 @@ export interface components {
       name: string;
       /** @description Data needs the user's own keys (without them, `ALPACA:` symbols fall back to Yahoo). */
       requires_keys: boolean;
+    };
+    /** @description How a script is presented to others. */
+    PublicationInput: {
+      /** @description Plain text, at most 2000 characters. */
+      description?: string;
+      /**
+       * @description 1–100 characters.
+       * @example Range Filter
+       */
+      title: string;
     };
     /** @description Web Push or UnifiedPush channel settings. */
     PushChannelSettings: {
@@ -4659,6 +4806,109 @@ export interface operations {
       };
       /** @description `provider_rate_limited` (with `Retry-After`) */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_community_scripts: {
+    parameters: {
+      query?: {
+        /**
+         * @description Text to find in the title, description or author's username
+         *     (case-insensitive, at most 100 characters).
+         */
+        query?: string;
+        /**
+         * @description Only these scripts: comma-separated ids, at most 100 (e.g. to look for
+         *     newer versions of the ones on a chart). Unpublished ones are left out.
+         */
+        ids?: string;
+        /** @description Page size, default 30, max 100. */
+        limit?: number;
+        /** @description Scripts to skip, default 0. */
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Published scripts without their sources, the user's own included */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CommunityPage"];
+        };
+      };
+      /** @description `bad_request`: malformed parameters */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad `query`, `ids`, `limit` or `offset` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_community_script: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Published script id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The script as last published */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CommunityScript"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such script, or not published any more */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -7450,6 +7700,190 @@ export interface operations {
       };
       /** @description `precondition_required`: no `If-Match` */
       428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_publication: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Script id (the script may be deleted since) */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What is published; after unpublishing, `published` is `false` and `source` empty */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CommunityScript"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: never published */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  publish_script: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The script version to publish, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /** @description An indicator or strategy script of the user */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PublicationInput"];
+      };
+    };
+    responses: {
+      /** @description Published: the source is readable by every user of this server. `version` grows by one when the source changed or the script was not published; otherwise only the title and description change */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CommunityScript"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: no such script, or it was deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: the script changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (`field` `title` or `description`; `source`: not an indicator or strategy, imports a library that is not published, or does not compile — one error per diagnostic with `line:column`) or `limit_reached` (100 published scripts) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  unpublish_script: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Script id (the script may be deleted since) */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No longer listed or readable by others. Charts and alerts that use it keep their own copy of the source. Repeating the request changes nothing */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CommunityScript"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: never published */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id */
+      422: {
         headers: {
           [name: string]: unknown;
         };

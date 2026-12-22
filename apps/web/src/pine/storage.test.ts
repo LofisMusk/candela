@@ -35,6 +35,16 @@ const sample: PineData = {
         inputs: {},
         visible: false,
       },
+      {
+        uid: "c",
+        ref: {
+          kind: "script",
+          source: "indicator('y')",
+          community: { id: "p1", version: 2, title: "Theirs", author: "alice" },
+        },
+        inputs: {},
+        visible: true,
+      },
     ],
   },
 };
@@ -67,6 +77,21 @@ describe("pine storage", () => {
       },
     };
     expect(savePineData(full, sample)).toBe(false);
+  });
+
+  it("keeps the source when the link to a community script is broken", () => {
+    const { data } = migrate({
+      version: 1,
+      scripts: [],
+      charts: {
+        default: [
+          { uid: "a", ref: { kind: "script", source: "x", community: { id: 5 } } },
+        ],
+      },
+    });
+    const ref = data.charts.default?.[0]?.ref;
+    expect(ref).toMatchObject({ kind: "script", source: "x" });
+    expect(ref?.kind === "script" && ref.community).toBeFalsy();
   });
 
   it("drops broken entries and fills defaults", () => {

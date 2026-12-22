@@ -149,3 +149,7 @@ export type LibraryDetail = Schemas["LibraryDetail"];
 export type LibraryVersion = Schemas["LibraryVersion"];
 export type LibraryExport = Schemas["LibraryExport"];
 export type ResolveResult = Schemas["ResolveResult"];
+export type CommunityScript = Schemas["CommunityScript"];
+export type CommunityScriptSummary = Schemas["CommunityScriptSummary"];
+export type CommunityPage = Schemas["CommunityPage"];
+export type PublicationInput = Schemas["PublicationInput"];

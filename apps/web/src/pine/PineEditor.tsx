@@ -63,6 +63,8 @@ import {
   readScriptFile,
   type EditorRequest,
 } from "./actions";
+import PublishDialog from "./PublishDialog";
+import { usePublication } from "./community";
 import { ImportError, fetchScript } from "./importUrl";
 import { pine } from "./language";
 import {
@@ -398,6 +400,20 @@ export default function PineEditor() {
     ),
   );
 
+  // ---- community ----
+
+  /** The script the publish dialog is open for. */
+  const [publishId, setPublishId] = createSignal<string>();
+  const publication = usePublication(() =>
+    result() && result()!.kind !== "library" ? scriptId() : undefined,
+  );
+
+  const openPublish = () => {
+    if (!result()?.ok) return say("Fix the errors before publishing", true);
+    const id = dirty() || !scriptId() ? save() : scriptId();
+    if (id) setPublishId(id);
+  };
+
   // ---- libraries ----
 
   /** The library title when the editor holds a `library()` script. */
@@ -524,7 +540,11 @@ export default function PineEditor() {
     }
     if (
       !window.confirm(
-        `Delete “${name()}”? Indicators already on the chart keep working with their copy.`,
+        `Delete “${name()}”? Indicators already on the chart keep working with their copy.${
+          publication()?.published
+            ? " It stays published in Community; unpublish it first to withdraw it."
+            : ""
+        }`,
       )
     )
       return;
@@ -768,6 +788,23 @@ export default function PineEditor() {
         >
           Export
         </button>
+        <Show when={result() && result()!.kind !== "library"}>
+          <button
+            type="button"
+            class="pe-btn"
+            disabled={!pineEngine()}
+            title={
+              publication()?.published
+                ? "Publish a new version, change the details or unpublish"
+                : "Save and share this script, with its code, with everyone on this server"
+            }
+            onClick={openPublish}
+          >
+            {publication()?.published
+              ? `Published v${publication()!.version}…`
+              : "Publish…"}
+          </button>
+        </Show>
         <Show when={libraryTitle()}>
           <span class="pe-sep" />
           <span class="pe-lib" title="Imported as user/Library/version">
@@ -951,6 +988,17 @@ export default function PineEditor() {
             </For>
           </Show>
         </div>
+      </Show>
+      <Show when={publishId()} keyed>
+        {(id) => (
+          <PublishDialog
+            scriptId={id}
+            onClose={(text) => {
+              setPublishId(undefined);
+              if (text) say(text);
+            }}
+          />
+        )}
       </Show>
     </div>
   );

@@ -23,10 +23,22 @@ export interface UserScript {
   updated: number;
 }
 
+/** The published script an indicator was added from, at the version of its source. */
+export interface CommunityRef {
+  id: string;
+  version: number;
+  title: string;
+  /** Username. */
+  author: string;
+}
+
 export type IndicatorRef =
   | { kind: "builtin"; id: string }
-  /** `scriptId` links it to a user script for "Update on chart". */
-  | { kind: "script"; scriptId?: string; source: string };
+  /**
+   * `scriptId` links it to a user script for "Update on chart", `community` to a
+   * published one (offers newer versions). Either way `source` is its own copy.
+   */
+  | { kind: "script"; scriptId?: string; community?: CommunityRef; source: string };
 
 export interface ChartIndicator {
   /** Stable id of this indicator on the chart (engine ids change per mount). */
@@ -79,13 +91,27 @@ function script(v: unknown): UserScript | undefined {
   };
 }
 
+function communityRef(v: unknown): CommunityRef | undefined {
+  if (!isObj(v) || !str(v.id) || !v.id || !Number.isInteger(v.version)) return undefined;
+  return {
+    id: v.id,
+    version: v.version as number,
+    title: str(v.title) ? v.title : "",
+    author: str(v.author) ? v.author : "",
+  };
+}
+
 function ref(v: unknown): IndicatorRef | undefined {
   if (!isObj(v)) return undefined;
   if (v.kind === "builtin" && str(v.id) && v.id) return { kind: "builtin", id: v.id };
   if (v.kind === "script" && str(v.source)) {
-    return str(v.scriptId)
-      ? { kind: "script", scriptId: v.scriptId, source: v.source }
-      : { kind: "script", source: v.source };
+    const community = communityRef(v.community);
+    return {
+      kind: "script",
+      ...(str(v.scriptId) ? { scriptId: v.scriptId } : {}),
+      ...(community ? { community } : {}),
+      source: v.source,
+    };
   }
   return undefined;
 }

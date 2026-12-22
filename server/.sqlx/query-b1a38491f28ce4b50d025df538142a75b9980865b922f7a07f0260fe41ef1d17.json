@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pine_publications AS p\n             (author_id, script_id, title, description, kind, source)\n           VALUES ($1, $2, $3, $4, $5, $6)\n           ON CONFLICT (author_id, script_id) DO UPDATE\n           SET title = EXCLUDED.title, description = EXCLUDED.description,\n               kind = EXCLUDED.kind, source = EXCLUDED.source,\n               version = p.version + CASE WHEN p.source = EXCLUDED.source THEN 0 ELSE 1 END,\n               published = true, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b1a38491f28ce4b50d025df538142a75b9980865b922f7a07f0260fe41ef1d17"
+}
