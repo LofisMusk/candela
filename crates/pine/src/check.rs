@@ -24,6 +24,7 @@ use crate::drawing::{self, ObjKind};
 use crate::ir::{Block, Expr, FnIr, Mode, SiteKind, SlotInfo, Stmt, UdtInfo};
 use crate::output::{InputInfo, InputKind, OutputKind, PlotInfo, Prop, ScriptInfo};
 use crate::span::Diagnostic;
+use crate::state::length_params;
 use crate::stdlib;
 use crate::strategy::StrategyProps;
 use crate::types::{QType, Qual, Ty, Value};
@@ -43,6 +44,8 @@ pub struct Program {
     pub(crate) enums: Vec<Vec<Arc<str>>>,
     /// Source ranges of imported libraries and the `import` each maps to.
     pub(crate) libs: Vec<modules::LibSpan>,
+    /// Some `request.*` expression contains another request.
+    pub(crate) nested_requests: bool,
 }
 
 impl Program {
@@ -75,6 +78,10 @@ pub(crate) struct InputDef {
     pub options: Vec<Value>,
 }
 
+/// A checked version of a user function: name, overload, argument types and
+/// which arguments are integer quotients.
+type InstanceKey = (String, usize, Vec<QType>, Vec<bool>);
+
 #[derive(Clone, Debug)]
 struct Sym {
     slot: u32,
@@ -82,6 +89,8 @@ struct Sym {
     known: Option<Value>,
     is_const: bool,
     explicit_qual: Option<Qual>,
+    /// Holds the quotient of two integers (see [`Checker::quotients`]).
+    quotient: bool,
 }
 
 #[derive(Default)]
@@ -117,10 +126,14 @@ pub(crate) struct Checker<'a> {
     main_len: u32,
     /// > 0 while checking code that must follow the export rules.
     export_rules: u32,
-    instances: HashMap<(String, usize, Vec<QType>), (u32, QType)>,
+    instances: HashMap<InstanceKey, (u32, QType)>,
     fns: Vec<Option<FnIr>>,
     ctxs: Vec<FnCtx>,
     in_progress: Vec<String>,
+    /// Expressions and arguments that are a quotient of integers, also through
+    /// a variable or a function parameter. Built-ins accept them where they
+    /// want an `int` and truncate: `ta.wma(x, len / 2)`.
+    quotients: HashSet<Span>,
     reassigned: HashSet<String>,
     info: ScriptInfo,
     inputs: Vec<InputDef>,
@@ -129,8 +142,13 @@ pub(crate) struct Checker<'a> {
     strategy_used: Option<Span>,
     /// `request.*` calls checked so far (limit: `request::MAX_REQUESTS`).
     req_count: u32,
-    /// Inside the expression argument of a `request.*` call.
-    req_depth: u32,
+    /// A `request.*` call (or a call of a function with one) was checked; reset
+    /// around the parts of the script that need to know.
+    req_seen: bool,
+    /// Functions (by id) that make requests.
+    req_fns: HashSet<u32>,
+    /// Some request's expression contains another request.
+    nested_requests: bool,
 }
 
 /// Checks a parsed script and lowers it to a [`Program`].
@@ -161,19 +179,22 @@ pub(crate) fn check<'a>(
             ..FnCtx::default()
         }],
         in_progress: Vec::new(),
+        quotients: HashSet::new(),
         reassigned: HashSet::new(),
         info: ScriptInfo::default(),
         inputs: Vec::new(),
         declared: false,
         strategy_used: None,
         req_count: 0,
-        req_depth: 0,
+        req_seen: false,
+        req_fns: HashSet::new(),
+        nested_requests: false,
     };
     let mut stmts = c.load_modules(script, libs);
     collect_reassigned(&script.stmts, &mut c.reassigned);
     c.register_types(&script.stmts);
     for s in &script.stmts {
-        if let Some((st, _)) = c.stmt(s) {
+        if let Some((st, _)) = c.stmt(s, Want::No) {
             stmts.push(st);
         }
     }
@@ -211,6 +232,7 @@ pub(crate) fn check<'a>(
         return (None, diags);
     }
     let libs = c.lib_spans();
+    let nested_requests = c.nested_requests;
     let fns = c.fns.into_iter().flatten().collect();
     let prog = Program {
         main,
@@ -221,6 +243,7 @@ pub(crate) fn check<'a>(
         udts: c.types.udt_infos(),
         enums: c.types.enum_titles(),
         libs,
+        nested_requests,
     };
     (Some(prog), diags)
 }
@@ -268,24 +291,6 @@ fn walk_expr(e: &ast::Expr, out: &mut HashSet<String>) {
     }
 }
 
-/// A clearer message for `strategy.*` functions that exist in Pine but are not
-/// implemented (listed in `docs/pine.md`).
-fn unsupported_strategy_fn(name: &str) -> Option<String> {
-    const NOT_YET: &[&str] = &[
-        "strategy.risk.max_drawdown",
-        "strategy.risk.max_intraday_loss",
-        "strategy.risk.max_cons_loss_days",
-        "strategy.risk.max_intraday_filled_orders",
-        "strategy.convert_to_account",
-        "strategy.convert_to_symbol",
-        "strategy.default_entry_qty",
-        "strategy.opentrades.capital_held",
-    ];
-    NOT_YET
-        .contains(&name)
-        .then(|| format!("'{name}' is not supported yet"))
-}
-
 fn dotted(e: &ast::Expr) -> Option<String> {
     match &e.kind {
         ExprKind::Ident(n) => Some(n.clone()),
@@ -300,6 +305,7 @@ fn tpat_name(p: TPat) -> &'static str {
         TPat::Float => "float",
         TPat::Bool => "bool",
         TPat::Str => "string",
+        TPat::StrInt => "string/int",
         TPat::Color => "color",
         TPat::Plot => "plot",
         TPat::Hline => "hline",
@@ -313,6 +319,7 @@ fn tpat_name(p: TPat) -> &'static str {
             ObjKind::Linefill => "array<linefill>",
             ObjKind::ChartPoint => "array<chart.point>",
         },
+        TPat::FloatArray => "array<float>",
         TPat::T | TPat::Any => "any",
     }
 }
@@ -322,12 +329,13 @@ fn tpat_ty(p: TPat, t: &Option<Ty>) -> Ty {
         TPat::Int => Ty::Int,
         TPat::Float => Ty::Float,
         TPat::Bool => Ty::Bool,
-        TPat::Str => Ty::Str,
+        TPat::Str | TPat::StrInt => Ty::Str,
         TPat::Color => Ty::Color,
         TPat::Plot => Ty::Plot,
         TPat::Hline => Ty::Hline,
         TPat::Obj(k) => Ty::Obj(k),
         TPat::ObjArray(k) => Ty::Array(Box::new(Ty::Obj(k))),
+        TPat::FloatArray => Ty::Array(Box::new(Ty::Float)),
         TPat::T => t.clone().unwrap_or(Ty::Float),
         TPat::Any => Ty::Na,
     }
@@ -346,6 +354,9 @@ fn tmatch(p: TPat, a: &Ty, t: &mut Option<Ty>) -> Option<u32> {
     };
     match p {
         TPat::Any => Some(0),
+        TPat::StrInt => matches!(a, Ty::Str | Ty::Int | Ty::Na).then_some(0),
+        // `label.new(na, na, …)` means coordinates, not a point.
+        TPat::Obj(_) if *a == Ty::Na => Some(1),
         TPat::T => {
             if matches!(a, Ty::Void | Ty::Tuple(_) | Ty::Plot | Ty::Hline) {
                 return None;
@@ -360,8 +371,15 @@ fn tmatch(p: TPat, a: &Ty, t: &mut Option<Ty>) -> Option<u32> {
     }
 }
 
-/// Inserts an `int` → `float` conversion where needed.
+/// Inserts an `int` → `float` conversion where needed (and truncates the
+/// quotients that [`Checker::bind`] accepts as integers).
 fn coerce(e: Expr, from: &Ty, to: &Ty) -> Expr {
+    if *to == Ty::Int && *from == Ty::Float {
+        return match e {
+            Expr::Lit(Value::Float(x)) if x.is_finite() => Expr::Lit(Value::Int(x as i64)),
+            e => Expr::ToInt(Box::new(e)),
+        };
+    }
     if *to == Ty::Float && *from == Ty::Int {
         match e {
             Expr::Lit(Value::Int(i)) => Expr::Lit(Value::Float(i as f64)),
@@ -397,6 +415,12 @@ fn lit_ty(v: &Value) -> Ty {
 }
 
 /// Values of an output that change per bar, and its colour arguments.
+/// The parameters of a gradient `fill()`.
+const GRADIENT: (&[&str], &[&str]) = (
+    &["top_value", "bottom_value"],
+    &["top_color", "bottom_color"],
+);
+
 fn output_params(kind: OutputKind) -> (&'static [&'static str], &'static [&'static str]) {
     match kind {
         OutputKind::Plot => (&["series"], &["color"]),
@@ -485,7 +509,9 @@ impl<'a> Checker<'a> {
 
     // ---------- statements ----------
 
-    fn stmt(&mut self, s: &'a ast::Stmt) -> Option<(Stmt, Option<QType>)> {
+    /// `want` says whether an expression statement's value is used (it is the
+    /// last statement of a block with a value).
+    fn stmt(&mut self, s: &'a ast::Stmt, want: Want) -> Option<(Stmt, Option<QType>)> {
         match &s.kind {
             StmtKind::VarDecl(d) => self.var_decl(d),
             StmtKind::TupleDecl(d) => self.tuple_decl(d, s.span),
@@ -548,7 +574,7 @@ impl<'a> Checker<'a> {
                 ))
             }
             StmtKind::Expr(e) => {
-                let (e, qt) = self.expr_ctx(e, false)?;
+                let (e, qt) = self.expr_ctx(e, want)?;
                 Some((Stmt::Expr(e), Some(qt)))
             }
         }
@@ -604,11 +630,10 @@ impl<'a> Checker<'a> {
         };
         let reassigned = self.reassigned.contains(&self.key(&d.name.name));
         let explicit = d.qualifier.map(Qual::from);
-        let mut qual = if mode != Mode::Normal || reassigned {
-            Qual::Series
-        } else {
-            iqt.qual
-        };
+        let quotient = !reassigned && self.quotients.contains(&d.init.span);
+        // A `var` that is never reassigned keeps its first value, so a constant
+        // (or an input) in it stays one.
+        let mut qual = if reassigned { Qual::Series } else { iqt.qual };
         if let Some(eq) = explicit {
             if iqt.qual > eq {
                 let msg = format!(
@@ -622,9 +647,7 @@ impl<'a> Checker<'a> {
                 qual = eq;
             }
         }
-        let known = if (qual == Qual::Const && !reassigned && mode == Mode::Normal)
-            || matches!(init, Expr::Output { .. })
-        {
+        let known = if (qual == Qual::Const && !reassigned) || matches!(init, Expr::Output { .. }) {
             known_of(&init)
         } else {
             None
@@ -639,6 +662,7 @@ impl<'a> Checker<'a> {
                 known,
                 is_const: explicit == Some(Qual::Const),
                 explicit_qual: explicit,
+                quotient,
             },
         );
         Some((Stmt::Decl { slot, mode, init }, Some(qt)))
@@ -684,6 +708,7 @@ impl<'a> Checker<'a> {
                     known: None,
                     is_const: false,
                     explicit_qual: None,
+                    quotient: false,
                 },
             );
             slots.push(Some(slot));
@@ -722,14 +747,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (value, vqt) = self.expr(&a.value)?;
-        let op = match a.op {
-            ast::AssignOp::Reassign => None,
-            ast::AssignOp::Add => Some(BinaryOp::Add),
-            ast::AssignOp::Sub => Some(BinaryOp::Sub),
-            ast::AssignOp::Mul => Some(BinaryOp::Mul),
-            ast::AssignOp::Div => Some(BinaryOp::Div),
-            ast::AssignOp::Rem => Some(BinaryOp::Rem),
-        };
+        let op = assign_op(a.op);
         let result_ty = match op {
             None => vqt.ty.clone(),
             Some(op) => self.binary_ty(op, &sym.qt.ty, &vqt.ty, span)?,
@@ -765,8 +783,9 @@ impl<'a> Checker<'a> {
         ))
     }
 
-    /// Checks a block in a new scope. Returns the block and its value type.
-    fn block(&mut self, b: &'a ast::Block) -> (Block, QType) {
+    /// Checks a block in a new scope. Returns the block and its value type;
+    /// `want` applies to its last statement.
+    fn block(&mut self, b: &'a ast::Block, want: Want) -> (Block, QType) {
         {
             let ctx = self.ctx();
             ctx.scopes.push(HashMap::new());
@@ -774,8 +793,13 @@ impl<'a> Checker<'a> {
         }
         let mut stmts = Vec::new();
         let mut last_qt = None;
-        for s in &b.stmts {
-            match self.stmt(s) {
+        for (i, s) in b.stmts.iter().enumerate() {
+            let want = if i + 1 == b.stmts.len() {
+                want
+            } else {
+                Want::No
+            };
+            match self.stmt(s, want) {
                 Some((st, qt)) => {
                     last_qt = qt;
                     stmts.push(st);
@@ -810,7 +834,7 @@ impl<'a> Checker<'a> {
     // ---------- expressions ----------
 
     fn expr(&mut self, e: &'a ast::Expr) -> Option<Typed> {
-        self.expr_ctx(e, true)
+        self.expr_ctx(e, Want::Yes)
     }
 
     fn cond(&mut self, e: &'a ast::Expr) -> Option<Typed> {
@@ -826,7 +850,7 @@ impl<'a> Checker<'a> {
         Some((c, qt))
     }
 
-    fn expr_ctx(&mut self, e: &'a ast::Expr, want: bool) -> Option<Typed> {
+    fn expr_ctx(&mut self, e: &'a ast::Expr, want: Want) -> Option<Typed> {
         let c = |v: Value| {
             let ty = lit_ty(&v);
             Some((Expr::Lit(v), QType::new(Qual::Const, ty)))
@@ -846,7 +870,7 @@ impl<'a> Checker<'a> {
                     }
                     let head = path.split('.').next().unwrap_or("");
                     if let Some(v) = registry().vars.get(path.as_str())
-                        && self.lookup(head).is_none()
+                        && self.namespace_field(head)
                     {
                         if matches!(v.imp, VarImpl::Strat(_)) {
                             self.strategy_used.get_or_insert(e.span);
@@ -877,7 +901,7 @@ impl<'a> Checker<'a> {
                     UnaryOp::Not => {
                         if !matches!(qt.ty, Ty::Bool | Ty::Na) {
                             let msg = format!("Cannot apply 'not' to a value of type '{qt}'");
-                            self.err(e.span, msg);
+                            self.err(operand.span, msg);
                             return None;
                         }
                         if let Expr::Lit(v) = &x {
@@ -918,6 +942,12 @@ impl<'a> Checker<'a> {
                     }
                 }
                 let ty = self.binary_ty(*op, &lq.ty, &rq.ty, e.span)?;
+                let whole = |c: &Self, q: &QType, e: &ast::Expr| {
+                    q.ty == Ty::Int || c.quotients.contains(&e.span)
+                };
+                let quotient =
+                    *op == BinaryOp::Div && whole(self, &lq, lhs) && whole(self, &rq, rhs);
+                self.set_quotient(e.span, quotient);
                 let qual = lq.qual.max(rq.qual);
                 if let (Expr::Lit(a), Expr::Lit(b)) = (&l, &r)
                     && let Ok(v) = stdlib::binary(*op, a, b)
@@ -991,12 +1021,12 @@ impl<'a> Checker<'a> {
                 for br in branches {
                     let (c, cq) = self.cond(&br.cond)?;
                     qual = qual.max(cq.qual);
-                    let (b, bq) = self.block(&br.body);
+                    let (b, bq) = self.block(&br.body, want);
                     parts.push((bq, br.body.span));
                     out.push((c, b));
                 }
                 let mut else_b = else_body.as_ref().map(|b| {
-                    let (b2, q) = self.block(b);
+                    let (b2, q) = self.block(b, want);
                     parts.push((q, b.span));
                     b2
                 });
@@ -1012,7 +1042,7 @@ impl<'a> Checker<'a> {
                 let qual = if ty == Ty::Void {
                     Qual::Const
                 } else {
-                    qual.max(Qual::Series)
+                    qual.max(Qual::Simple)
                 };
                 Some((
                     Expr::If {
@@ -1030,6 +1060,7 @@ impl<'a> Checker<'a> {
                 let mut out = Vec::new();
                 let mut parts = Vec::new();
                 let mut has_default = false;
+                let mut qual = subj.as_ref().map_or(Qual::Const, |(_, q)| q.qual);
                 for arm in arms {
                     let pat = match (&arm.pattern, &subj) {
                         (None, _) => {
@@ -1046,16 +1077,22 @@ impl<'a> Checker<'a> {
                                 self.err(p.span, msg);
                                 return None;
                             }
+                            qual = qual.max(pq.qual);
                             Some(x)
                         }
-                        (Some(p), None) => Some(self.cond(p)?.0),
+                        (Some(p), None) => {
+                            let (x, pq) = self.cond(p)?;
+                            qual = qual.max(pq.qual);
+                            Some(x)
+                        }
                     };
-                    let (b, bq) = self.block(&arm.body);
+                    let (b, bq) = self.block(&arm.body, want);
                     parts.push((bq, arm.span));
                     out.push((pat, b));
                 }
                 let ty = self.unify_blocks(&parts, !has_default, want, e.span)?;
                 for ((_, b), (q, _)) in out.iter_mut().zip(&parts) {
+                    qual = qual.max(q.qual);
                     coerce_tail(b, &q.ty, &ty);
                 }
                 Some((
@@ -1067,7 +1104,7 @@ impl<'a> Checker<'a> {
                         if ty == Ty::Void {
                             Qual::Const
                         } else {
-                            Qual::Series
+                            qual.max(Qual::Simple)
                         },
                         ty,
                     ),
@@ -1100,10 +1137,11 @@ impl<'a> Checker<'a> {
                         known: None,
                         is_const: false,
                         explicit_qual: None,
+                        quotient: false,
                     },
                 );
                 self.ctx().loops += 1;
-                let (b, bq) = self.block(body);
+                let (b, bq) = self.block(body, want);
                 self.ctx().loops -= 1;
                 self.ctx().scopes.pop();
                 Some((
@@ -1137,7 +1175,7 @@ impl<'a> Checker<'a> {
                     };
                     let slot = self.declare_loop_var(var_name, ety);
                     self.ctx().loops += 1;
-                    let (b, bq) = self.block(body);
+                    let (b, bq) = self.block(body, want);
                     self.ctx().loops -= 1;
                     self.ctx().scopes.pop();
                     return Some((
@@ -1187,6 +1225,7 @@ impl<'a> Checker<'a> {
                             known: None,
                             is_const: false,
                             explicit_qual: None,
+                            quotient: false,
                         },
                     );
                     slot
@@ -1200,10 +1239,11 @@ impl<'a> Checker<'a> {
                         known: None,
                         is_const: false,
                         explicit_qual: None,
+                        quotient: false,
                     },
                 );
                 self.ctx().loops += 1;
-                let (b, bq) = self.block(body);
+                let (b, bq) = self.block(body, want);
                 self.ctx().loops -= 1;
                 self.ctx().scopes.pop();
                 Some((
@@ -1219,7 +1259,7 @@ impl<'a> Checker<'a> {
             ExprKind::While { cond, body } => {
                 let (c, _) = self.cond(cond)?;
                 self.ctx().loops += 1;
-                let (b, bq) = self.block(body);
+                let (b, bq) = self.block(body, want);
                 self.ctx().loops -= 1;
                 Some((
                     Expr::While {
@@ -1233,8 +1273,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn loop_qt(&self, body: QType, want: bool) -> QType {
-        if want && body.ty != Ty::Void {
+    fn loop_qt(&self, body: QType, want: Want) -> QType {
+        if want != Want::No && body.ty != Ty::Void {
             QType::new(Qual::Series, body.ty)
         } else {
             QType::new(Qual::Const, Ty::Void)
@@ -1255,10 +1295,10 @@ impl<'a> Checker<'a> {
         &mut self,
         parts: &[(QType, Span)],
         missing_else: bool,
-        want: bool,
+        want: Want,
         span: Span,
     ) -> Option<Ty> {
-        if !want {
+        if want == Want::No {
             return Some(Ty::Void);
         }
         let mut ty = if missing_else {
@@ -1272,6 +1312,7 @@ impl<'a> Checker<'a> {
             }
             match Ty::unify(&ty, &q.ty) {
                 Some(t) => ty = t,
+                None if want == Want::Try => return Some(Ty::Void),
                 None => {
                     let msg = format!("The blocks return incompatible types '{ty}' and '{}'", q.ty);
                     self.err(span, msg);
@@ -1316,8 +1357,17 @@ impl<'a> Checker<'a> {
         ty
     }
 
+    fn set_quotient(&mut self, span: Span, yes: bool) {
+        if yes {
+            self.quotients.insert(span);
+        } else {
+            self.quotients.remove(&span);
+        }
+    }
+
     fn ident(&mut self, name: &str, span: Span) -> Option<Typed> {
         if let Some((sym, global)) = self.lookup(name) {
+            self.set_quotient(span, sym.quotient);
             if let Some(v) = &sym.known
                 && (sym.qt.qual == Qual::Const || matches!(v, Value::Id(_)))
             {
@@ -1388,6 +1438,7 @@ impl<'a> Checker<'a> {
                     kind: *kind,
                     name: "ta",
                     site,
+                    rolling: false,
                     args: bars.iter().map(|b| Expr::Bar(*b)).collect(),
                     span: Span::default(),
                 }
@@ -1496,7 +1547,10 @@ impl<'a> Checker<'a> {
                 }
                 None => true,
             };
-            if head_is_value && type_args.is_empty() {
+            if head_is_value
+                && type_args.is_empty()
+                && !self.is_namespace_call(base, &field.name, args)
+            {
                 let lowered = self.lower_args(args)?;
                 return self.method_call(base, field, lowered, span);
             }
@@ -1545,12 +1599,95 @@ impl<'a> Checker<'a> {
         None
     }
 
+    /// Whether `head.x` can mean the built-in variable `head.x`: there is no
+    /// variable `head`, or its value has no fields (`size.small` next to a
+    /// variable `size`).
+    fn namespace_field(&self, head: &str) -> bool {
+        self.lookup(head).is_none_or(|(sym, _)| {
+            !matches!(sym.qt.ty, Ty::Obj(crate::drawing::ObjKind::ChartPoint))
+                && self.udt_of(&sym.qt.ty).is_none()
+        })
+    }
+
+    /// `line.new(…)` or `color.new(color, 50)` next to a variable with the name
+    /// of the namespace: the built-in function, unless it reads as a method
+    /// call on the variable.
+    fn is_namespace_call(&self, base: &ast::Expr, f: &str, args: &[ast::Arg]) -> bool {
+        let Some(path) = dotted(base) else {
+            return false;
+        };
+        let full = format!("{path}.{f}");
+        let overloads = registry().fns.get(full.as_str());
+        let request = matches!(
+            full.as_str(),
+            "request.security" | "request.security_lower_tf"
+        );
+        let special = matches!(full.as_str(), "str.split" | "input.enum");
+        if overloads.is_none() && !ops::is_collection_fn(&full) && !request && !special {
+            return false;
+        }
+        let head = path.split('.').next().unwrap_or("");
+        let Some((sym, _)) = self.lookup(head) else {
+            return false;
+        };
+        let ty = sym.qt.ty;
+        if path != head {
+            return self.udt_of(&ty).is_none();
+        }
+        if self.has_method(f, &ty) || (f == "copy" && self.udt_of(&ty).is_some()) {
+            return false;
+        }
+        let Some(ns) = ty.method_namespace() else {
+            return true;
+        };
+        if ns != path {
+            // An array called `line`: `line.copy()` is `array.copy(line)`.
+            let method = format!("{ns}.{f}");
+            return !ops::is_collection_fn(&method)
+                && !registry().fns.contains_key(method.as_str());
+        }
+        // The variable has the namespace's own type (`box box = …`).
+        if f.starts_with("new") || f.starts_with("from") {
+            return true;
+        }
+        let count = args.len();
+        if let Some(overloads) = overloads {
+            // As a method the variable is the first argument: too many then, or
+            // too few without it, decide.
+            let visible = |b: &Builtin| b.params.iter().filter(|p| !p.hidden).count();
+            let needed = |b: &Builtin| {
+                b.params
+                    .iter()
+                    .filter(|p| !p.hidden && p.default.is_none())
+                    .count()
+            };
+            let as_method = overloads
+                .iter()
+                .any(|b| (count < visible(b) || b.variadic) && count + 1 >= needed(b));
+            let as_function = overloads
+                .iter()
+                .any(|b| (count <= visible(b) || b.variadic) && count >= needed(b));
+            return as_function || !as_method;
+        }
+        // `array.push(array, 1)`: the first argument is a collection, too.
+        let first = args.first().is_some_and(|a| match &a.value.kind {
+            ExprKind::Ident(n) => {
+                a.name.is_some() || self.lookup(n).is_some_and(|(s, _)| s.qt.ty == ty)
+            }
+            _ => false,
+        });
+        first && !(f == "concat" && count == 1)
+    }
+
     fn lower_args(&mut self, args: &'a [ast::Arg]) -> Option<Vec<Arg>> {
         let mut lowered: Vec<Arg> = Vec::new();
         let mut failed = false;
         for a in args {
             match self.expr(&a.value) {
                 Some((x, q)) => {
+                    // Remembered for `bind` and `user_call`.
+                    let quotient = self.quotients.contains(&a.value.span);
+                    self.set_quotient(a.span, quotient);
                     lowered.push((a.name.as_ref().map(|n| n.name.clone()), x, q, a.span))
                 }
                 None => failed = true,
@@ -1563,9 +1700,7 @@ impl<'a> Checker<'a> {
     }
 
     fn unknown_fn(&mut self, name: &str, callee_span: Span, span: Span) {
-        if let Some(what) =
-            unsupported_strategy_fn(name).or_else(|| crate::builtins_ext::unsupported(name))
-        {
+        if let Some(what) = crate::builtins_ext::unsupported(name) {
             self.err(span, what);
         } else {
             self.err(
@@ -1599,6 +1734,8 @@ impl<'a> Checker<'a> {
     ) -> Option<Typed> {
         let mut best: Option<(u32, usize, Vec<Typed>, QType)> = None;
         let mut first_err: Option<(Span, String, bool)> = None;
+        // Every overload rejects the same argument for the same reason.
+        let mut same_err = true;
         for (i, sig) in overloads.iter().enumerate() {
             match self.bind(name, sig, &args, span) {
                 Ok((exprs, ret, cost)) => {
@@ -1607,6 +1744,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 Err((sp, msg, qual_only)) => {
+                    same_err &= first_err.as_ref().is_none_or(|(_, m, _)| *m == msg);
                     let better = match &first_err {
                         None => true,
                         Some((_, _, q)) => qual_only && !q,
@@ -1619,7 +1757,7 @@ impl<'a> Checker<'a> {
         }
         let Some((_, idx, bound, ret)) = best else {
             let (sp, msg, qual_only) = first_err?;
-            if overloads.len() == 1 || qual_only {
+            if same_err || qual_only {
                 self.err(sp, msg);
             } else {
                 let tys: Vec<String> = args.iter().map(|a| a.2.to_string()).collect();
@@ -1683,11 +1821,15 @@ impl<'a> Checker<'a> {
             )),
             Impl::State(kind) => {
                 let site = self.alloc_site(SiteKind::State);
+                let rolling = length_params(kind)
+                    .iter()
+                    .any(|&i| bound.get(i).is_some_and(|(_, q)| q.qual == Qual::Series));
                 Some((
                     Expr::State {
                         kind,
                         name: sig.name,
                         site,
+                        rolling,
                         args: exprs,
                         span,
                     },
@@ -1740,6 +1882,18 @@ impl<'a> Checker<'a> {
                         span,
                     },
                     QType::new(Qual::Series, Ty::Void),
+                ))
+            }
+            Impl::StratFn(func) => {
+                self.strategy_used.get_or_insert(span);
+                let arg = exprs.into_iter().next().unwrap_or(Expr::Lit(Value::Na));
+                Some((
+                    Expr::StratFn {
+                        func,
+                        arg: Box::new(arg),
+                        span,
+                    },
+                    ret,
                 ))
             }
             Impl::Alert => {
@@ -1863,10 +2017,12 @@ impl<'a> Checker<'a> {
         let mut tbind: Option<Ty> = None;
         let mut cost = 0;
         let mut quals = Qual::Const;
+        let quotients = &self.quotients;
         let check = |p: &PSpec, ai: usize, tb: &mut Option<Ty>, src: &str| {
             let (_, _, q, asp) = &args[ai];
             let text = src.get(asp.start as usize..asp.end as usize).unwrap_or("");
-            let Some(c) = tmatch(p.ty, &q.ty, tb) else {
+            let quotient = p.ty == TPat::Int && q.ty == Ty::Float && quotients.contains(asp);
+            let Some(c) = tmatch(p.ty, &q.ty, tb).or(quotient.then_some(2)) else {
                 return Err((
                     *asp,
                     format!(
@@ -2022,8 +2178,20 @@ impl<'a> Checker<'a> {
             return None;
         }
         let id = self.info.plots.len() as u32;
-        let (vals, cols) = output_params(kind);
-        let props = Self::props(sig, &bound, vals);
+        let gradient =
+            kind == OutputKind::Fill && sig.params.iter().any(|p| p.name == GRADIENT.0[0]);
+        let (vals, cols) = if gradient {
+            GRADIENT
+        } else {
+            output_params(kind)
+        };
+        let mut props = Self::props(sig, &bound, vals);
+        if gradient {
+            props.push(Prop {
+                name: "gradient".to_owned(),
+                value: Value::Bool(true).to_lit(),
+            });
+        }
         if kind == OutputKind::Fill {
             let ok = props
                 .iter()
@@ -2270,6 +2438,7 @@ impl<'a> Checker<'a> {
         }
         let mut exprs = Vec::new();
         let mut key = Vec::new();
+        let mut quotients = Vec::new();
         for (p, a) in def.params.iter().zip(assigned) {
             let (e, q, asp) = match a {
                 Some(a) => a,
@@ -2321,17 +2490,21 @@ impl<'a> Checker<'a> {
                 qual = pq;
             }
             exprs.push(coerce(e, &q.ty, &ty));
+            quotients.push(ty == Ty::Float && self.quotients.contains(&asp));
             key.push(QType::new(qual, ty));
         }
-        let cache_key = (name.to_owned(), overload, key.clone());
+        let cache_key = (name.to_owned(), overload, key.clone(), quotients.clone());
         let (func, ret) = match self.instances.get(&cache_key) {
             Some(x) => x.clone(),
             None => {
-                let x = self.with_module(self.def_mod(def), |c| c.instantiate(name, def, key))?;
+                let x = self.with_module(self.def_mod(def), |c| {
+                    c.instantiate(name, def, key, &quotients)
+                })?;
                 self.instances.insert(cache_key, x.clone());
                 x
             }
         };
+        self.req_seen |= self.req_fns.contains(&func);
         let site = self.alloc_site(SiteKind::User(func));
         Some((
             Expr::User {
@@ -2348,6 +2521,7 @@ impl<'a> Checker<'a> {
         name: &str,
         def: &'a ast::FnDef,
         params: Vec<QType>,
+        quotients: &[bool],
     ) -> Option<(u32, QType)> {
         let id = self.fns.len() as u32;
         self.fns.push(None);
@@ -2357,7 +2531,7 @@ impl<'a> Checker<'a> {
             ..FnCtx::default()
         });
         let mut slots = Vec::new();
-        for (p, qt) in def.params.iter().zip(params) {
+        for (i, (p, qt)) in def.params.iter().zip(params).enumerate() {
             let slot = self.alloc_slot(Mode::Normal);
             self.declare(
                 &p.name,
@@ -2367,12 +2541,18 @@ impl<'a> Checker<'a> {
                     known: None,
                     is_const: false,
                     explicit_qual: None,
+                    quotient: quotients.get(i) == Some(&true),
                 },
             );
             slots.push(slot);
         }
         let errors_before = self.diags.len();
-        let (body, ret) = self.block(&def.body);
+        let seen = std::mem::replace(&mut self.req_seen, false);
+        let (body, ret) = self.block(&def.body, Want::Try);
+        if self.req_seen {
+            self.req_fns.insert(id);
+        }
+        self.req_seen = seen;
         let ctx = self.ctxs.pop().unwrap_or_default();
         self.in_progress.pop();
         if self.diags.len() > errors_before {
@@ -2386,6 +2566,30 @@ impl<'a> Checker<'a> {
         });
         Some((id, ret))
     }
+}
+
+/// The operator of a compound assignment.
+fn assign_op(op: ast::AssignOp) -> Option<BinaryOp> {
+    match op {
+        ast::AssignOp::Reassign => None,
+        ast::AssignOp::Add => Some(BinaryOp::Add),
+        ast::AssignOp::Sub => Some(BinaryOp::Sub),
+        ast::AssignOp::Mul => Some(BinaryOp::Mul),
+        ast::AssignOp::Div => Some(BinaryOp::Div),
+        ast::AssignOp::Rem => Some(BinaryOp::Rem),
+    }
+}
+
+/// Whether the value of an `if`, `switch` or loop is used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Want {
+    /// It is a plain statement.
+    No,
+    /// It ends a function body: a value if its blocks agree on a type,
+    /// otherwise the function returns nothing.
+    Try,
+    /// It is assigned or passed on: blocks of different types are an error.
+    Yes,
 }
 
 fn coerce_tail(b: &mut Block, from: &Ty, to: &Ty) {

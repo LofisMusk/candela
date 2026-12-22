@@ -28,10 +28,5 @@
     "column": 5,
     "line": 10,
     "message": "No overload of 'box.new' accepts the arguments (const int, const int, const int, const string)"
-  },
-  {
-    "column": 1,
-    "line": 11,
-    "message": "Only fields of user-defined types can be assigned; 'p' has type 'chart.point'"
   }
 ]

@@ -315,6 +315,20 @@ fn parse_date_string(s: &str) -> Option<i64> {
             return Some(d.and_utc().timestamp_millis());
         }
     }
+    // The same with an offset or zone after a space.
+    if let Some((date_time, zone)) = s.rsplit_once(' ')
+        && s.starts_with(|c: char| c.is_ascii_digit())
+        && date_time.contains('-')
+    {
+        let z = zone.to_ascii_lowercase();
+        let off = match z.as_str() {
+            "z" | "gmt" | "utc" => Some(0),
+            _ => parse_offset(z.trim_start_matches("gmt").trim_start_matches("utc")),
+        };
+        if let Some(off) = off {
+            return parse_date_string(date_time).map(|t| t - i64::from(off) * 1000);
+        }
+    }
     // Word form: day, month name, year, optional time and offset, any order of
     // day/month name ("20 Feb 2020" or "Feb 20 2020"), optional weekday.
     let words: Vec<&str> = s

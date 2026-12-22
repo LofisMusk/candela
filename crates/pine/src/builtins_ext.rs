@@ -119,7 +119,7 @@ pub(crate) fn rows() -> Vec<Row> {
         // ---- ta ----
         (
             "ta.range",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             ext(X::Range),
         ),
@@ -137,19 +137,19 @@ pub(crate) fn rows() -> Vec<Row> {
         ),
         (
             "ta.mode",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             ext(X::Mode),
         ),
         (
             "ta.percentile_linear_interpolation",
-            "series float source, simple int length, simple float percentage",
+            "series float source, series int length, simple float percentage",
             "series float",
             ext(X::PercentileLinear),
         ),
         (
             "ta.percentile_nearest_rank",
-            "series float source, simple int length, simple float percentage",
+            "series float source, series int length, simple float percentage",
             "series float",
             ext(X::PercentileNearest),
         ),
@@ -161,19 +161,19 @@ pub(crate) fn rows() -> Vec<Row> {
         ),
         (
             "ta.cmo",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             ext(X::Cmo),
         ),
         (
             "ta.change",
-            "series int source, simple int length = 1",
+            "series int source, series int length = 1",
             "series int",
             ext(X::ChangeInt),
         ),
         (
             "ta.change",
-            "series bool source, simple int length = 1",
+            "series bool source, series int length = 1",
             "series bool",
             ext(X::ChangeBool),
         ),
@@ -214,12 +214,20 @@ pub(crate) fn rows() -> Vec<Row> {
             "series [float, float, float]",
             ext(X::VwapBands),
         ),
+        (
+            "ta.pivot_point_levels",
+            "series string type, series bool anchor, series bool developing = false, \
+             series float $open = open, series float $high = high, series float $low = low, \
+             series float $close = close",
+            "series array<float>",
+            ext(X::PivotLevels),
+        ),
         // ---- inputs ----
         (
             "input.time",
             "const int defval, const string title = \"\", const string tooltip = \"\", \
              const string inline = \"\", const string group = \"\", const bool confirm = false, \
-             const int display = display.all, const bool active = true",
+             const int display = display.all, input bool active = true",
             "input int",
             Impl::Input(Some(InputKind::Time)),
         ),
@@ -227,7 +235,7 @@ pub(crate) fn rows() -> Vec<Row> {
             "input.price",
             "const float defval, const string title = \"\", const string tooltip = \"\", \
              const string inline = \"\", const string group = \"\", const bool confirm = false, \
-             const int display = display.all, const bool active = true",
+             const int display = display.all, input bool active = true",
             "input float",
             Impl::Input(Some(InputKind::Price)),
         ),
@@ -235,7 +243,7 @@ pub(crate) fn rows() -> Vec<Row> {
             "input.session",
             "const string defval, const string title = \"\", any options = na, \
              const string tooltip = \"\", const string inline = \"\", const string group = \"\", \
-             const bool confirm = false, const int display = display.all, const bool active = true",
+             const bool confirm = false, const int display = display.all, input bool active = true",
             "input string",
             Impl::Input(Some(InputKind::Session)),
         ),
@@ -243,7 +251,7 @@ pub(crate) fn rows() -> Vec<Row> {
             "input.symbol",
             "const string defval, const string title = \"\", const string tooltip = \"\", \
              const string inline = \"\", const string group = \"\", const bool confirm = false, \
-             const int display = display.all, const bool active = true",
+             const int display = display.all, input bool active = true",
             "input string",
             Impl::Input(Some(InputKind::Symbol)),
         ),
@@ -251,7 +259,7 @@ pub(crate) fn rows() -> Vec<Row> {
             "input.text_area",
             "const string defval, const string title = \"\", const string tooltip = \"\", \
              const string group = \"\", const bool confirm = false, \
-             const int display = display.all, const bool active = true",
+             const int display = display.all, input bool active = true",
             "input string",
             Impl::Input(Some(InputKind::TextArea)),
         ),
@@ -553,13 +561,6 @@ pub(crate) fn unsupported(name: &str) -> Option<String> {
             "'{name}' is not available: Candela has no data source for it (fundamental, \
              economic and alternative data are not provided by the market data gateway)"
         ),
-        "ticker.renko" | "ticker.kagi" | "ticker.linebreak" | "ticker.pointfigure" => format!(
-            "'{name}' is not supported yet: only standard and Heikin Ashi tickers can be \
-             requested (see docs/pine-coverage.md)"
-        ),
-        "ta.pivot_point_levels" => format!(
-            "'{name}' is not supported yet: it needs anchor-timeframe state (see docs/pine-coverage.md)"
-        ),
         _ => return None,
     };
     Some(msg)
@@ -584,12 +585,9 @@ mod tests {
     #[test]
     fn unsupported_messages() {
         assert!(unsupported("request.security").is_none());
-        assert!(unsupported("ticker.renko").is_some_and(|m| m.contains("not supported yet")));
+        assert!(unsupported("ticker.renko").is_none());
         assert!(unsupported("request.financial").is_some_and(|m| m.contains("no data source")));
         assert!(unsupported("array.new_float").is_none());
-        assert!(
-            unsupported("ta.pivot_point_levels").is_some_and(|m| m.contains("not supported yet"))
-        );
         assert!(unsupported("label.new").is_none());
         assert!(unsupported_var("line.style_dashed").is_none());
         assert!(unsupported("nope").is_none());

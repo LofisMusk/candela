@@ -75,7 +75,8 @@ pub(crate) enum StateKind {
     Ext(crate::state_ext::ExtKind),
 }
 
-/// `math.sum`: window sum, `na` while the window is incomplete or holds `na`.
+/// `math.sum`: sum of the last `len` valid values, `na` until there are that
+/// many.
 #[derive(Clone, Debug)]
 pub(crate) struct Sum {
     buf: VecDeque<f64>,
@@ -86,10 +87,12 @@ impl Indicator for Sum {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        if self.buf.len() == self.len {
-            self.buf.pop_front();
+        if !x.is_nan() {
+            if self.buf.len() == self.len {
+                self.buf.pop_front();
+            }
+            self.buf.push_back(x);
         }
-        self.buf.push_back(x);
         if self.buf.len() < self.len {
             f64::NAN
         } else {
@@ -390,6 +393,7 @@ impl BState {
                 tuple(&[o.plus, o.minus, o.adx])
             }
             BState::Supertrend(s) => {
+                s.set_factor(x);
                 let o = s.step((f(a, 2), f(a, 3), f(a, 4)), c);
                 Value::Tuple(vec![Value::float(o.value), int_or_na(o.direction)].into())
             }
@@ -428,6 +432,133 @@ impl BState {
                 _ => Value::Na,
             },
         }
+    }
+}
+
+/// How a windowed function picks the bars it looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Span {
+    /// The last `n` bars.
+    Bars(usize),
+    /// The last `n` bars on which the arguments with these indices are valid.
+    Valid(usize, &'static [usize]),
+}
+
+/// The arguments that set the window of a function, by parameter index.
+pub(crate) fn length_params(kind: StateKind) -> &'static [usize] {
+    use crate::state_ext::ExtKind as X;
+    use StateKind as K;
+    match kind {
+        K::Sma | K::Wma | K::Alma | K::Linreg | K::Vwma | K::Cci | K::Mfi | K::Mom | K::Roc => &[1],
+        K::Bb | K::Bbw | K::Change | K::Rising | K::Falling | K::Stdev | K::Variance => &[1],
+        K::Highest | K::Lowest | K::HighestBars | K::LowestBars | K::Dev | K::Median => &[1],
+        K::PercentRank | K::Cog | K::Sum => &[1],
+        K::HighestRev | K::LowestRev | K::HighestBarsRev | K::LowestBarsRev | K::Wpr => &[0],
+        K::Stoch => &[3],
+        K::Correlation => &[2],
+        K::PivotHigh | K::PivotLow => &[1, 2],
+        K::PivotHighRev | K::PivotLowRev => &[0, 1],
+        K::Ext(
+            X::Range
+            | X::Mode
+            | X::PercentileLinear
+            | X::PercentileNearest
+            | X::Cmo
+            | X::ChangeInt
+            | X::ChangeBool,
+        ) => &[1],
+        _ => &[],
+    }
+}
+
+/// The bars `kind` needs to compute its value from scratch.
+fn span(kind: StateKind, lens: &[usize]) -> Span {
+    use crate::state_ext::ExtKind as X;
+    use StateKind as K;
+    let n = lens.iter().sum::<usize>();
+    match kind {
+        K::Sma | K::Wma | K::Cci | K::Bb | K::Bbw | K::Stdev | K::Variance => Span::Valid(n, &[0]),
+        K::Dev | K::Median | K::Cog | K::Sum => Span::Valid(n, &[0]),
+        K::Ext(X::Range | X::Mode) => Span::Valid(n, &[0]),
+        K::Ext(X::Cmo) => Span::Valid(n + 1, &[0]),
+        K::Vwma => Span::Valid(n, &[0, 2]),
+        K::Mfi => Span::Valid(n + 1, &[0, 2]),
+        K::Correlation => Span::Valid(n, &[0, 1]),
+        K::Change | K::Mom | K::Roc | K::Rising | K::Falling | K::PercentRank => Span::Bars(n + 1),
+        K::Ext(X::ChangeInt | X::ChangeBool) => Span::Bars(n + 1),
+        K::PivotHigh | K::PivotLow | K::PivotHighRev | K::PivotLowRev => Span::Bars(n + 1),
+        _ => Span::Bars(n),
+    }
+}
+
+/// A windowed function whose length is a `series`: it keeps the arguments of
+/// the past calls and computes each value from the bars its current length
+/// covers, so the length may change on every bar. With a constant length the
+/// result equals the incremental state's.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Rolling {
+    rows: VecDeque<Box<[Value]>>,
+}
+
+impl Rolling {
+    /// Feeds one call. `cap` limits the window and the arguments kept.
+    pub fn step(
+        &mut self,
+        kind: StateKind,
+        a: &[Value],
+        confirmed: bool,
+        cap: usize,
+    ) -> Result<Value, String> {
+        let out = self.value(kind, a, cap);
+        if confirmed {
+            if self.rows.len() >= cap {
+                self.rows.pop_front();
+            }
+            self.rows.push_back(a.into());
+        }
+        out
+    }
+
+    fn value(&self, kind: StateKind, a: &[Value], cap: usize) -> Result<Value, String> {
+        let params = length_params(kind);
+        if params.iter().any(|&i| a.get(i).is_none_or(Value::is_na)) {
+            return Ok(na_result(kind));
+        }
+        // Reports lengths that are not positive.
+        let mut state = BState::new(kind, a)?;
+        let lens: Vec<usize> = params.iter().map(|&i| f(a, i) as usize).collect();
+        let (need, valid): (usize, &[usize]) = match span(kind, &lens) {
+            Span::Bars(n) => (n, &[]),
+            Span::Valid(n, cols) => (n, cols),
+        };
+        if need > cap {
+            return Err(format!(
+                "a window of {need} bars exceeds max_bars_back ({cap})"
+            ));
+        }
+        let counts = |row: &[Value]| valid.iter().all(|&i| !f(row, i).is_nan());
+        let mut left = need.saturating_sub(usize::from(counts(a)));
+        let mut from = self.rows.len();
+        while left > 0 && from > 0 {
+            from -= 1;
+            left -= usize::from(counts(&self.rows[from]));
+        }
+        for row in self.rows.range(from..) {
+            state.step(kind, row, true);
+        }
+        Ok(state.step(kind, a, true))
+    }
+}
+
+/// The result of a windowed function without a length.
+fn na_result(kind: StateKind) -> Value {
+    use crate::state_ext::ExtKind as X;
+    match kind {
+        StateKind::Bb => Value::Tuple(vec![Value::Na; 3].into()),
+        StateKind::Rising | StateKind::Falling | StateKind::Ext(X::ChangeBool) => {
+            Value::Bool(false)
+        }
+        _ => Value::Na,
     }
 }
 

@@ -20,6 +20,7 @@
 //! rollback), recomputed whenever the host pushes a new version of it.
 
 pub(crate) mod align;
+pub(crate) mod charttypes;
 pub(crate) mod ticker;
 
 use std::collections::{BTreeMap, HashMap};
@@ -33,6 +34,7 @@ use crate::hostfns::Tf;
 use crate::output::{ChartContext, HostContext, Limits, RuntimeError, SymInfo};
 use crate::runtime::Runtime;
 use crate::types::Value;
+use charttypes::Builder;
 use ticker::{ChartType, TickerId};
 
 /// One data series a script needs: load it and push it with
@@ -91,6 +93,14 @@ pub(crate) struct Series {
 }
 
 impl Series {
+    /// Whether `other` is the same state of the same series (a cheap check).
+    fn same(&self, other: &Series) -> bool {
+        self.version == other.version
+            && self.bars.len() == other.bars.len()
+            && self.forming == other.forming
+            && self.error == other.error
+    }
+
     /// Replaces everything.
     pub fn set(&mut self, bars: &[Bar], last_forming: bool) {
         let mut v: Vec<Bar> = bars.to_vec();
@@ -249,6 +259,8 @@ pub(crate) struct Context {
     pub forming: Option<(Row, Bar)>,
     /// Committed Heikin Ashi (open, close) of the last confirmed bar.
     ha_prev: Option<(f64, f64)>,
+    /// Makes the bars of Renko and the other chart types without time.
+    builder: Option<Builder>,
     pub error: Option<RuntimeError>,
 }
 
@@ -273,10 +285,12 @@ pub(crate) enum Mode {
     Discover,
 }
 
-/// A resolved call of the chart script.
-#[derive(Clone, Debug)]
+/// A call of the chart script resolved to one context. A dynamic request (a
+/// `series` symbol or timeframe, a call in a loop) has one per context.
+pub(crate) type CallId = (CallKey, CtxKey);
+
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Call {
-    pub ctx: CtxKey,
     /// Row index selected on the last confirmed chart bar (`gaps_on`).
     pub prev_sel: Option<usize>,
 }
@@ -289,14 +303,20 @@ pub(crate) struct Requests {
     pub data: HashMap<DataKey, Series>,
     /// `syminfo.*` of requested symbols, by plain symbol.
     pub infos: HashMap<String, SymInfo>,
-    pub calls: HashMap<CallKey, Call>,
+    pub calls: HashMap<CallId, Call>,
     pub contexts: HashMap<CtxKey, Context>,
     /// Every series needed so far (discovery and runs).
     pub needed: BTreeMap<DataKey, DataRequest>,
     /// Series that were needed while not loaded.
     pub missing: BTreeMap<DataKey, DataRequest>,
     /// Row selections of this update, committed when it is confirmed.
-    pub sel_now: Vec<(CallKey, Option<usize>)>,
+    pub sel_now: Vec<(CallId, Option<usize>)>,
+    /// A requested context is evaluating a wanted expression: the requests in
+    /// it are its own (nested requests).
+    pub inside: bool,
+    /// Discovery in a requested context: only record which series the
+    /// nested requests need.
+    pub probing: bool,
     /// Discovery (dry run) done.
     pub discovered: bool,
 }
@@ -322,6 +342,19 @@ impl Requests {
             (Some(a), Some(b)) => Some(a.max(b)),
             _ => None,
         };
+    }
+
+    /// Notes the series that a context's own (nested) requests need. `lower` is
+    /// always meant relative to the chart's timeframe.
+    pub fn need_nested(&mut self, inner: Vec<DataRequest>, chart: Tf) -> Vec<DataKey> {
+        let mut keys = Vec::with_capacity(inner.len());
+        for n in inner {
+            let key: DataKey = (n.symbol, n.timeframe);
+            let lower = Tf::parse(&key.1).is_some_and(|t| t.seconds() < chart.seconds());
+            self.need(&key, lower, n.calc_bars_count);
+            keys.push(key);
+        }
+        keys
     }
 
     /// Commits (confirmed update) or drops the row selections of an update.
@@ -378,10 +411,15 @@ impl Context {
             wanted,
             captured: Vec::new(),
         });
+        let builder = match tid.chart {
+            ChartType::Built(kind) => Some(Builder::new(kind, info.mintick)),
+            _ => None,
+        };
         Context {
             rt: Box::new(rt),
             tf,
             info,
+            builder,
             chart: tid.chart,
             data_version: 0,
             fed: start,
@@ -389,6 +427,20 @@ impl Context {
             forming: None,
             ha_prev: None,
             error: None,
+        }
+    }
+
+    /// Gives the context the host's data for the requests nested in its
+    /// expressions.
+    pub fn share(&mut self, data: &HashMap<DataKey, Series>, infos: &HashMap<String, SymInfo>) {
+        let req = self.rt.req_state_mut();
+        for (k, s) in data {
+            if !req.data.get(k).is_some_and(|d| d.same(s)) {
+                req.data.insert(k.clone(), s.clone());
+            }
+        }
+        if req.infos.len() != infos.len() {
+            req.infos = infos.clone();
         }
     }
 
@@ -404,6 +456,9 @@ impl Context {
         if self.error.is_some() {
             return;
         }
+        if self.builder.is_some() {
+            return self.sync_built(series);
+        }
         while self.fed < series.bars.len() {
             let src = series.bars[self.fed];
             let bar = match self.chart {
@@ -412,7 +467,7 @@ impl Context {
                     self.ha_prev = Some((ha.open, ha.close));
                     ha
                 }
-                ChartType::Standard => src,
+                ChartType::Standard | ChartType::Built(_) => src,
             };
             self.fed += 1;
             let Some(row) = self.step(&bar, true) else {
@@ -441,9 +496,45 @@ impl Context {
                 }
                 let bar = match self.chart {
                     ChartType::HeikinAshi => heikin_ashi(&f, self.ha_prev),
-                    ChartType::Standard => f,
+                    ChartType::Standard | ChartType::Built(_) => f,
                 };
                 self.forming = self.step(&bar, false).map(|row| (row, f));
+            }
+        }
+    }
+
+    /// [`Context::sync`] for the chart types without time: every confirmed
+    /// source bar makes zero or more rows, visible from its close.
+    fn sync_built(&mut self, series: &Series) {
+        while self.fed < series.bars.len() {
+            let src = series.bars[self.fed];
+            self.fed += 1;
+            let made = match self.builder.as_mut().map(|b| b.push(&src)) {
+                Some(Ok(bars)) => bars,
+                Some(Err(message)) => {
+                    self.error = Some(RuntimeError {
+                        message,
+                        span: crate::Span::default(),
+                        bar_index: self.fed as i64 - 1,
+                    });
+                    return;
+                }
+                None => return,
+            };
+            let close = align::bar_close(src.time, self.tf, &self.info);
+            // The next source bar's open clips every row of the previous one.
+            for prev in self.rows.iter_mut().rev() {
+                if prev.close <= src.time {
+                    break;
+                }
+                prev.close = src.time;
+            }
+            for bar in &made {
+                let Some(mut row) = self.step(bar, true) else {
+                    return;
+                };
+                row.close = close;
+                self.rows.push(row);
             }
         }
     }

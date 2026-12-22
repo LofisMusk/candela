@@ -1,0 +1,16 @@
+//@version=6
+// compat: runs
+// Hull average with a band; the v5 twin is hull_suite_v5.
+indicator("Hull suite", overlay = true)
+len = 10
+hull = ta.hma(close, len)
+trend = hull > hull[2] ? #00ff00 : #ff0000
+a = plot(hull, "MHULL", trend, 1)
+b = plot(hull[2], "SHULL", trend, 1)
+fill(a, b, color.new(trend, 40), "Band Filler")
+avg = ta.sma(close, 3)
+bool up = ta.crossover(hull, hull[2])
+if up
+    line.new(bar_index, low, bar_index, high, color = color.new(trend, 50), extend = extend.both)
+plot(avg, "Line", color.gray)
+alertcondition(up, "Hull trending up.", "Hull trending up.")

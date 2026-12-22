@@ -1,0 +1,19 @@
+//@version=6
+// compat: runs
+// Trend from Renko, line break, Kagi and point & figure series of the same symbol.
+indicator("Synthetic chart trend", overlay = true)
+box_  = input.float(1.0, "Box %", minval = 0.01, step = 0.1)
+id    = ticker.renko(syminfo.tickerid, "PercentageLTP", box_)
+[ro, rc] = request.security(id, timeframe.period, [open, close])
+lb    = request.security(ticker.linebreak(syminfo.tickerid, 3), timeframe.period, close > open ? 1 : -1)
+kg    = request.security(ticker.kagi(syminfo.tickerid, 2), "60", close)
+pf    = request.security(ticker.pointfigure(syminfo.tickerid, "hl", "ATR", 5, 1), timeframe.period, close)
+rk    = request.security(ticker.renko(syminfo.tickerid, "ATR", 5, true, "OHLC"), timeframe.period, ta.ema(close, 3), barmerge.gaps_off, barmerge.lookahead_off)
+up    = rc > ro
+plot(rc, "Renko close", up ? color.green : color.red, 2, plot.style_stepline)
+plot(rk, "Renko EMA", color.gray)
+plot(kg, "Kagi", color.purple, style = plot.style_stepline)
+plot(pf, "P&F", color.orange, style = plot.style_stepline)
+plotshape(lb > 0 and lb[1] < 0, "LB up", shape.triangleup, location.belowbar, color.green)
+bool turn = (up and not up[1]) or (not up and up[1])
+bgcolor(turn ? color.new(color.yellow, 85) : na)

@@ -1,0 +1,67 @@
+//@version=5
+// compat: runs
+// Liquidity pools at pivots: lines run until price sweeps them (v5 idioms).
+indicator('Liquidity sweeps', overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+
+left   = input.int(4, 'Left', minval=1, group='Pivots')
+right  = input.int(2, 'Right', minval=1, group='Pivots')
+expiry = input(60, 'Expire after (bars)')
+showLb = input(true, 'Labels')
+hiCol  = input.color(color.new(#ff5d00, 0), 'High', inline='col')
+loCol  = input.color(color.new(#2157f3, 0), 'Low', inline='col')
+
+type Pool
+    line ln
+    label lb
+    float level
+    int born
+    bool isHigh
+
+var pools = array.new<Pool>(0)
+var int sweptHigh = 0
+var int sweptLow = 0
+
+newPool(float level, bool isHigh) =>
+    x = bar_index[right]
+    c = isHigh ? hiCol : loCol
+    ln = line.new(x, level, bar_index, level, color=c, width=1, extend=extend.none)
+    lb = showLb ? label.new(x, level, isHigh ? '$$ H' : '$$ L', color=color(na), textcolor=c, size=size.tiny, style=isHigh ? label.style_label_down : label.style_label_up) : na
+    Pool.new(ln, lb, level, bar_index, isHigh)
+
+ph = ta.pivothigh(high, left, right)
+pl = ta.pivotlow(low, left, right)
+if ph
+    array.push(pools, newPool(ph, true))
+if pl
+    array.push(pools, newPool(pl, false))
+
+sweepUp = false
+sweepDn = false
+i = array.size(pools) - 1
+while i >= 0
+    p = array.get(pools, i)
+    line.set_x2(p.ln, bar_index)
+    taken = p.isHigh ? high > p.level : low < p.level
+    rejected = p.isHigh ? close < p.level : close > p.level
+    if taken
+        line.set_style(p.ln, line.style_dashed)
+        if rejected and p.isHigh
+            sweepUp := true
+            sweptHigh += 1
+        else if rejected
+            sweepDn := true
+            sweptLow += 1
+        array.remove(pools, i)
+    else if bar_index - p.born > expiry
+        line.delete(p.ln)
+        label.delete(p.lb)
+        array.remove(pools, i)
+    i -= 1
+
+plotshape(sweepUp, 'Sweep high', shape.triangledown, location.abovebar, hiCol, size=size.tiny)
+plotshape(sweepDn, 'Sweep low', shape.triangleup, location.belowbar, loCol, size=size.tiny)
+plotchar(sweptHigh - sweptLow, 'Balance', '', location.top)
+
+if barstate.islastconfirmedhistory or barstate.islast
+    var tbl = table.new(position.bottom_right, 1, 1, bgcolor=color.new(color.gray, 70))
+    table.cell(tbl, 0, 0, 'Swept: ' + str.tostring(sweptHigh) + ' / ' + str.tostring(sweptLow), text_color=color.white)

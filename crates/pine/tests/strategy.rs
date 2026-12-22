@@ -779,6 +779,174 @@ fn risk_allow_entry_in_and_max_position_size() {
     assert_eq!(fills(&run(&s, &five()))[0].3, 2.0);
 }
 
+/// Up to 110, then down to 90 and flat around 95.
+fn up_and_down() -> Vec<Bar> {
+    bars(&[
+        (100.0, 100.0, 100.0, 100.0),
+        (100.0, 110.0, 100.0, 110.0),
+        (110.0, 110.0, 90.0, 95.0),
+        (95.0, 96.0, 94.0, 95.0),
+        (95.0, 96.0, 94.0, 95.0),
+    ])
+}
+
+/// Buys 5 whenever there is no position.
+const ALWAYS_LONG: &str =
+    "if strategy.position_size == 0\n    strategy.entry(\"L\", strategy.long, qty = 5)";
+
+#[test]
+fn risk_max_drawdown_stops_the_strategy() {
+    // Highest equity 1000 + 5 * 10 = 1050 at 110. Minus 50 in money: 1000, reached at 100.
+    let s = src(
+        &format!("strategy.risk.max_drawdown(50, strategy.cash)\n{ALWAYS_LONG}"),
+        "",
+    );
+    let r = run(&s, &up_and_down());
+    assert_eq!(
+        fills(&r),
+        [
+            (1, "buy", 100.0, 5.0, "L"),
+            (2, "sell", 100.0, 5.0, "Max drawdown"),
+        ]
+    );
+    // 5 % of 1050 is 52.5: 10.5 below 110. Nothing trades afterwards.
+    let s = src(
+        &format!("strategy.risk.max_drawdown(5, strategy.percent_of_equity)\n{ALWAYS_LONG}"),
+        "",
+    );
+    let r = run(&s, &up_and_down());
+    assert_eq!(closed(&r), [(1, 100.0, 2, 99.5, 5.0, -2.5)]);
+    assert_eq!(r.fills.len(), 2);
+    // 20 % (down to 840) is never reached.
+    let s = src(
+        &format!("strategy.risk.max_drawdown(20, strategy.percent_of_equity)\n{ALWAYS_LONG}"),
+        "",
+    );
+    assert_eq!(run(&s, &up_and_down()).fills.len(), 1);
+    // A short: equity 1050 at 90, 52.51 less after a rise of 10.502, on the next tick.
+    let s = src(
+        "strategy.risk.max_drawdown(52.51, strategy.cash)\n\
+         if bar_index == 0\n    strategy.entry(\"S\", strategy.short, qty = 5)",
+        "",
+    );
+    let r = run(
+        &s,
+        &bars(&[
+            (100.0, 100.0, 100.0, 100.0),
+            (100.0, 100.0, 90.0, 90.0),
+            (90.0, 110.0, 90.0, 105.0),
+        ]),
+    );
+    assert_eq!(closed(&r), [(1, 100.0, 2, 100.51, 5.0, -2.55)]);
+}
+
+#[test]
+fn risk_intraday_rules_pause_until_the_next_day() {
+    // Every bar is a day. Day 2 starts with an equity of 1050; 50 less at 100. The order
+    // placed on day 2 is refused, the one placed on day 3 fills on day 4.
+    let s = src(
+        &format!("strategy.risk.max_intraday_loss(50, strategy.cash)\n{ALWAYS_LONG}"),
+        "",
+    );
+    assert_eq!(
+        fills(&run(&s, &up_and_down())),
+        [
+            (1, "buy", 100.0, 5.0, "L"),
+            (2, "sell", 100.0, 5.0, "Max intraday loss"),
+            (4, "buy", 95.0, 5.0, "L"),
+        ]
+    );
+    // One filled order a day: the entry reaches the limit and is closed at once.
+    let s = src(
+        &format!("strategy.risk.max_intraday_filled_orders(1)\n{ALWAYS_LONG}"),
+        "",
+    );
+    assert_eq!(
+        fills(&run(&s, &up_and_down())),
+        [
+            (1, "buy", 100.0, 5.0, "L"),
+            (1, "sell", 100.0, 5.0, "Max intraday filled orders"),
+            (3, "buy", 95.0, 5.0, "L"),
+            (3, "sell", 95.0, 5.0, "Max intraday filled orders"),
+        ]
+    );
+}
+
+#[test]
+fn risk_max_cons_loss_days() {
+    // Equity 1000, 990, 980: two losing days, so the third one starts by closing at 97.
+    let s = src(
+        &format!("strategy.risk.max_cons_loss_days(2)\n{ALWAYS_LONG}"),
+        "",
+    );
+    let r = run(
+        &s,
+        &bars(&[
+            (100.0, 100.0, 100.0, 100.0),
+            (100.0, 100.0, 98.0, 98.0),
+            (98.0, 98.0, 96.0, 96.0),
+            (97.0, 99.0, 97.0, 99.0),
+            (99.0, 99.0, 99.0, 99.0),
+        ]),
+    );
+    assert_eq!(
+        fills(&r),
+        [
+            (1, "buy", 100.0, 5.0, "L"),
+            (3, "sell", 97.0, 5.0, "Max consecutive loss days"),
+        ]
+    );
+}
+
+#[test]
+fn risk_rules_check_their_arguments() {
+    for (call, needle) in [
+        ("max_drawdown(0, strategy.cash)", "must be positive"),
+        (
+            "max_drawdown(101, strategy.percent_of_equity)",
+            "at most 100",
+        ),
+        ("max_intraday_loss(5, strategy.fixed)", "invalid type"),
+        ("max_cons_loss_days(0)", "at least 1"),
+    ] {
+        let mut rt = runtime(&src(&format!("strategy.risk.{call}"), ""));
+        let e = rt.run_history(&five()).unwrap_err();
+        assert!(e.message.contains(needle), "{call}: {}", e.message);
+    }
+}
+
+#[test]
+fn default_entry_qty_and_conversions() {
+    let body = "plot(strategy.default_entry_qty(200))\nplot(strategy.convert_to_account(close))\n\
+                plot(strategy.convert_to_symbol(1.5))\nplot(strategy.default_entry_qty(na))";
+    let last = |args: &str| -> Vec<f64> {
+        let (_, p) = run_full(&src(body, args), &five(), None);
+        p.iter().map(|v| v[4]).collect()
+    };
+    let v = last(", default_qty_type = strategy.percent_of_equity, default_qty_value = 50");
+    assert_eq!(v[..3], [2.5, 98.0, 1.5]); // 1000 * 50 % / 200
+    assert!(v[3].is_nan());
+    assert_eq!(
+        last(", default_qty_type = strategy.cash, default_qty_value = 100")[0],
+        0.5
+    );
+    assert_eq!(last(", default_qty_value = 3")[0], 3.0);
+}
+
+#[test]
+fn capital_held_is_the_margin_of_the_open_trades() {
+    let body = format!("{ALWAYS_LONG}\nplot(strategy.opentrades.capital_held)");
+    // 5 units at 110 with 50 % margin.
+    let (_, p) = run_full(&src(&body, ", margin_long = 50"), &up_and_down(), None);
+    assert_eq!(p[0][..2], [0.0, 275.0]);
+    let (_, p) = run_full(
+        &src(&body, ", margin_long = 0, margin_short = 0"),
+        &up_and_down(),
+        None,
+    );
+    assert!(p[0].iter().all(|x| x.is_nan()));
+}
+
 #[test]
 fn fill_limits_assumption() {
     let body = "if bar_index == 0\n    strategy.entry(\"L\", strategy.long, qty = 1, limit = 100)";
@@ -908,9 +1076,9 @@ fn strategy_functions_need_a_strategy_script() {
     assert!(d[0].message.contains("only be used in strategies"), "{d:?}");
     let d = compile("//@version=6\nindicator(\"x\")\nplot(strategy.equity)\n").unwrap_err();
     assert!(d[0].message.contains("only be used in strategies"), "{d:?}");
-    let d = compile("//@version=6\nstrategy(\"x\")\nstrategy.risk.max_drawdown(10, strategy.percent_of_equity)\n")
+    let d = compile("//@version=6\nindicator(\"x\")\nplot(strategy.default_entry_qty(close))\n")
         .unwrap_err();
-    assert!(d[0].message.contains("not supported yet"), "{d:?}");
+    assert!(d[0].message.contains("only be used in strategies"), "{d:?}");
     let d = compile("//@version=6\nstrategy(\"x\", pyramiding = -1)\n").unwrap_err();
     assert!(d[0].message.contains("pyramiding"), "{d:?}");
     // Indicators have no strategy settings or report.

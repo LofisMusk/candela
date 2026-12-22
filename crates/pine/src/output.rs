@@ -27,6 +27,9 @@ pub enum OutputKind {
     /// `hline()`: value `[price]`, colours `[color]`.
     Hline,
     /// `fill()`: no values, colours `[color]`; `plot1`/`plot2` (or `hline1`/`hline2`) props hold output ids.
+    /// The gradient form ([`PlotInfo::is_gradient`]) has values `[top_value, bottom_value]` and
+    /// colours `[top_color, bottom_color]`: `top_color` at the price `top_value`, `bottom_color` at
+    /// `bottom_value`, interpolated in between.
     Fill,
     /// `bgcolor()`: no values, colours `[color]`.
     Bgcolor,
@@ -78,6 +81,14 @@ impl PlotInfo {
     /// The `title` argument, or an empty string.
     pub fn title(&self) -> &str {
         prop_str(&self.props, "title")
+    }
+
+    /// A `fill()` with a vertical gradient (see [`OutputKind::Fill`]); it has the
+    /// prop `gradient = true`.
+    pub fn is_gradient(&self) -> bool {
+        self.props
+            .iter()
+            .any(|p| p.name == "gradient" && p.value == Lit::Bool(true))
     }
 }
 

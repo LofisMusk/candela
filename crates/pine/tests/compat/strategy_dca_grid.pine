@@ -1,0 +1,45 @@
+//@version=6
+// compat: runs
+// Averaging strategy with pyramiding, OCA groups, per-trade statistics and a monthly table.
+strategy("Averaging grid", overlay = true, pyramiding = 5, default_qty_type = strategy.fixed, default_qty_value = 1, initial_capital = 5000,
+     currency = currency.USD, close_entries_rule = "ANY", commission_type = strategy.commission.cash_per_order, commission_value = 0.1, risk_free_rate = 0)
+stepPct = input.float(0.4, "Grid step %") / 100
+levels  = input.int(4, "Levels", maxval = 5)
+tpPct   = input.float(0.6, "Take profit %") / 100
+strategy.risk.allow_entry_in(strategy.direction.long)
+strategy.risk.max_position_size(5)
+
+rsi = ta.rsi(close, 5)
+if strategy.position_size == 0 and rsi < 45
+    for i = 0 to levels - 1
+        strategy.entry("L" + str.tostring(i), strategy.long, limit = i == 0 ? na : close * (1 - stepPct * i), oca_name = "grid", oca_type = strategy.oca.none)
+if strategy.position_size > 0
+    for t = 0 to strategy.opentrades - 1
+        string id = strategy.opentrades.entry_id(t)
+        strategy.exit("X" + id, id, limit = strategy.opentrades.entry_price(t) * (1 + tpPct), stop = strategy.position_avg_price * 0.97)
+if ta.barssince(strategy.position_size == 0) > 30
+    strategy.cancel_all()
+    strategy.close_all("Timeout", immediately = true)
+
+type Month
+    int   key
+    float pnl = 0
+var array<Month> months = array.new<Month>()
+for i = nz(strategy.closedtrades[1]) to strategy.closedtrades - 1
+    if strategy.closedtrades <= nz(strategy.closedtrades[1])
+        break
+    int k = year(strategy.closedtrades.exit_time(i)) * 100 + month(strategy.closedtrades.exit_time(i))
+    if months.size() == 0 or months.last().key != k
+        months.push(Month.new(k))
+    months.last().pnl += strategy.closedtrades.profit(i) - strategy.closedtrades.commission(i) * 0
+var table tbl = table.new(position.top_right, 2, 14)
+if barstate.islast
+    tbl.cell(0, 0, "Month"), tbl.cell(1, 0, "P&L")
+    for [i, m] in months
+        tbl.cell(0, i + 1, str.format("{0}/{1}", m.key % 100, str.tostring(int(m.key / 100))))
+        tbl.cell(1, i + 1, str.tostring(m.pnl, "#,##0.00"), bgcolor = m.pnl > 0 ? color.new(color.green, 70) : color.new(color.red, 70))
+    tbl.merge_cells(0, 13, 1, 13)
+    tbl.cell(0, 13, str.format("DD {0,number,percent}", strategy.max_drawdown / strategy.initial_capital))
+plot(strategy.equity, "Equity", display = display.data_window)
+plot(strategy.position_avg_price, "Average", color.yellow, style = plot.style_linebr)
+plot(strategy.closedtrades.size(0), "First size", display = display.data_window)

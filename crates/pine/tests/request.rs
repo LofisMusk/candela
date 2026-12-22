@@ -330,12 +330,8 @@ fn invalid_symbols() {
 fn compile_errors() {
     let cases = [
         (
-            "s = close > open ? \"A:B\" : \"A:C\"\nplot(request.security(s, \"60\", close))",
-            "dynamic requests",
-        ),
-        (
-            "plot(request.security(syminfo.tickerid, \"60\", request.security(syminfo.tickerid, \"D\", close)))",
-            "nested requests",
+            "g = close > open ? barmerge.gaps_on : barmerge.gaps_off\nplot(request.security(\"A:B\", \"60\", close, g))",
+            "a 'simple' value is expected",
         ),
         (
             "plot(request.security(syminfo.tickerid, \"60\"))",
@@ -346,18 +342,8 @@ fn compile_errors() {
             "drawing objects",
         ),
         (
-            "plot(request.security(ticker.renko(syminfo.tickerid, \"ATR\", 10), \"60\", close))",
-            "not supported yet",
-        ),
-        (
             "plot(request.financial(syminfo.tickerid, \"EBITDA\", \"FQ\"))",
             "no data source",
-        ),
-        // `ticker.*` accept series strings (v6), but a series id is still a
-        // dynamic request.
-        (
-            "t = ticker.new(\"X\", close > open ? \"TEST\" : \"OTHER\")\nplot(request.security(t, \"60\", close))",
-            "dynamic requests",
         ),
     ];
     for (body, want) in cases {
@@ -566,4 +552,253 @@ fn ticker_and_timeframe_helpers_accept_series_strings() {
     assert_series(&p[2], &[3600., d, 3600., d, 3600., d, 3600., d]);
     assert_series(&p[3], &[1., 0., 0., 0., 1., 0., 0., 0.]);
     assert_series(&p[4], &[NA, NA, NA, 40., 40., 40., 40., 80.]);
+}
+
+// ------------------------------------------------------- dynamic requests
+
+/// Like [`run`], but loads series that are found while running, too.
+/// Returns the plots and the number of runs.
+fn run_until_loaded(body: &str, n: usize) -> (Vec<Vec<f64>>, usize) {
+    let mut data = Vec::new();
+    for runs in 1..20 {
+        let mut rt = runtime(body, "60");
+        data.extend(rt.requests());
+        for r in &data {
+            let bars = resample(&source(&r.symbol, n), tf_ms(&r.timeframe));
+            rt.set_request_bars(&r.symbol, &r.timeframe, &bars, false);
+        }
+        match rt.run_history(&hourly(n, 1.0)) {
+            Ok(outs) => return (plots(&outs), runs),
+            Err(e) => {
+                let missing = rt.missing_requests();
+                assert!(!missing.is_empty(), "{e}\n{body}");
+                data.extend(missing);
+            }
+        }
+    }
+    panic!("still missing data\n{body}");
+}
+
+#[test]
+fn the_symbol_and_timeframe_may_change_from_bar_to_bar() {
+    let body = "s = bar_index % 2 == 0 ? \"X:TEST\" : \"X:OTHER\"
+plot(request.security(s, \"240\", ta.sma(close, 2)))
+plot(request.security(ticker.new(\"X\", \"OTHER\"), bar_index < 8 ? \"240\" : \"120\", close))";
+    let (p, runs) = run_until_loaded(body, 12);
+    // The first bar only shows X:TEST, X:OTHER is found while running. SMA(2) of the
+    // 4-hour closes: 6 from bar 7, 10 from bar 11 (times 10 for X:OTHER), whatever was
+    // requested on the bars before.
+    assert_series(&p[0], &[NA, NA, NA, NA, NA, NA, NA, 60., 6., 60., 6., 100.]);
+    assert_series(
+        &p[1],
+        &[NA, NA, NA, 40., 40., 40., 40., 80., 80., 100., 100., 120.],
+    );
+    assert!(runs > 1);
+}
+
+#[test]
+fn requests_in_loops_run_once_per_symbol() {
+    let body = "var syms = array.from(\"X:TEST\", \"X:OTHER\")
+float total = 0
+for s in syms
+    total += request.security(s, \"240\", ta.sma(close, 2))
+last(s, tf) => request.security(s, tf, close)
+float sum = 0
+for i = 0 to 1
+    sum += last(syms.get(i), \"120\")
+plot(total)
+plot(sum)";
+    let mut rt = runtime(body, "60");
+    let keys: Vec<_> = rt
+        .requests()
+        .iter()
+        .map(|r| format!("{} {}", r.symbol, r.timeframe))
+        .collect();
+    // One dry run finds every iteration.
+    assert_eq!(
+        keys,
+        ["X:OTHER 120", "X:OTHER 240", "X:TEST 120", "X:TEST 240"]
+    );
+    let p = run(body, 12);
+    let mut want = vec![NA; 7];
+    want.extend([66., 66., 66., 66., 110.]);
+    assert_series(&p[0], &want);
+    assert_series(
+        &p[1],
+        &[NA, 22., 22., 44., 44., 66., 66., 88., 88., 110., 110., 132.],
+    );
+}
+
+#[test]
+fn gaps_are_kept_per_context() {
+    let p = run(
+        "for s in array.from(\"X:TEST\", \"X:OTHER\")
+    x = request.security(s, \"240\", close, gaps = barmerge.gaps_on)
+    if not na(x)
+        log.info(\"{0} {1}\", s, x)
+plot(1)",
+        8,
+    );
+    assert_eq!(p[0].len(), 8);
+    let mut rt = runtime(
+        "float n = 0
+for s in array.from(\"X:TEST\", \"X:OTHER\")
+    n += nz(request.security(s, \"240\", close, gaps = barmerge.gaps_on))
+plot(n)",
+        "60",
+    );
+    load(&mut rt, 8);
+    let p = plots(&rt.run_history(&hourly(8, 1.0)).unwrap());
+    assert_series(&p[0], &[0., 0., 0., 44., 0., 0., 0., 88.]);
+}
+
+#[test]
+fn too_many_contexts_are_an_error() {
+    let mut rt = runtime(
+        "for i = 0 to 40\n    request.security(\"X:S\" + str.tostring(i), \"60\", close)\nplot(1)",
+        "60",
+    );
+    for r in rt.requests() {
+        rt.set_request_bars(&r.symbol, &r.timeframe, &[], false);
+    }
+    let e = rt.run_history(&hourly(1, 1.0)).unwrap_err();
+    assert!(e.message.contains("at most 40"), "{e}");
+}
+
+#[test]
+fn nested_requests_start_from_the_outer_context() {
+    // The empty symbol is X:OTHER inside. The daily close reaches the 4-hour bar that
+    // closes at the end of the day, and the chart on that hour.
+    let mut want = vec![NA; 23];
+    want.extend(vec![240.; 24]);
+    want.push(480.);
+    for body in [
+        "plot(request.security(\"X:OTHER\", \"240\", request.security(\"\", \"1D\", close)))",
+        "plot(request.security(\"X:OTHER\", \"240\", request.security(syminfo.tickerid, \"1D\", close)))",
+        "daily() => request.security(\"\", \"1D\", close)
+half(x) => x / 2
+plot(request.security(\"X:OTHER\", \"240\", half(daily()) * 2))",
+    ] {
+        let mut rt = runtime(body, "60");
+        let keys: Vec<_> = rt
+            .requests()
+            .iter()
+            .map(|r| format!("{} {} {}", r.symbol, r.timeframe, r.lower))
+            .collect();
+        assert_eq!(keys, ["X:OTHER 1D false", "X:OTHER 240 false"], "{body}");
+        assert_series(&run(body, 48)[0], &want);
+    }
+    // Three levels, and the outer timeframe again (evaluated in place).
+    let p = run(
+        "plot(request.security(\"X:OTHER\", \"120\", request.security(\"X:TEST\", \"240\", \
+             request.security(\"X:OTHER\", \"\", ta.sma(close, 2)) + close)))
+plot(request.security(\"X:OTHER\", \"240\", request.security(\"\", \"\", close) + close))",
+        12,
+    );
+    let mut want = vec![NA; 7];
+    want.extend([68., 68., 68., 68., 112.]);
+    assert_series(&p[0], &want);
+    assert_series(
+        &p[1],
+        &[NA, NA, NA, 80., 80., 80., 80., 160., 160., 160., 160., 240.],
+    );
+}
+
+#[test]
+fn nested_series_found_late_are_reported() {
+    let body = "inner = bar_index > 1 ? \"1D\" : \"240\"
+plot(request.security(\"X:OTHER\", \"240\", request.security(\"\", inner, close)))";
+    let (p, runs) = run_until_loaded(body, 24);
+    assert!(runs > 1);
+    assert_series(&p[0][..8], &[NA, NA, NA, 40., 40., 40., 40., 80.]);
+    assert!(p[0][11].is_nan());
+    assert_eq!(p[0][23], 240.);
+}
+
+#[test]
+fn nested_requests_on_live_data() {
+    // Yesterday's close through a 4-hour context does not repaint.
+    let body = "plot(request.security(syminfo.tickerid, \"240\", \
+                     request.security(\"\", \"1D\", close[1], lookahead = barmerge.lookahead_on), \
+                     lookahead = barmerge.lookahead_on))
+plot(request.security(syminfo.tickerid, \"240\", request.security(\"\", \"1D\", close)))";
+    let hist = run(body, 60);
+    let (ticks, closes) = run_live(body, 60, true);
+    assert_series(&closes[0], &hist[0]);
+    assert_series(&ticks[0], &hist[0]);
+    // The forming day is visible at the live edge.
+    assert_eq!(closes[1][30], 31.);
+}
+
+// ------------------------------------------------- Renko and other chart types
+
+#[test]
+fn chart_types_without_time() {
+    let p = run(
+        "[o, c, i, t] = request.security(ticker.renko(\"X:TEST\", \"Traditional\", 3), \"60\", \
+             [open, close, bar_index, time])
+plot(o)
+plot(c)
+plot(i)
+plot((t - timestamp(\"2024-01-01\")) / 3600000)
+plot(request.security(ticker.renko(\"X:OTHER\", \"Traditional\", 5), \"60\", bar_index))
+plot(request.security(ticker.linebreak(\"X:TEST\", 3), \"120\", close))
+plot(request.security(ticker.kagi(\"X:TEST\", 2), \"60\", close))
+plot(request.security(ticker.pointfigure(\"X:TEST\", \"close\", \"Traditional\", 1, 3), \"60\", close))
+plot(request.security(ticker.renko(\"X:TEST\", \"Traditional\", 3), \"60\", ta.sma(close, 2)))",
+        7,
+    );
+    // Closes 1, 2, 3, …: the grid starts at 0, a brick ends at 3 and at 6.
+    assert_series(&p[0], &[NA, NA, 0., 0., 0., 3., 3.]);
+    assert_series(&p[1], &[NA, NA, 3., 3., 3., 6., 6.]);
+    assert_series(&p[2], &[NA, NA, 0., 0., 0., 1., 1.]);
+    assert_series(&p[3], &[NA, NA, 2., 2., 2., 5., 5.]);
+    // Two bricks an hour from the second one on; the later one is seen.
+    assert_series(&p[4], &[NA, 1., 3., 5., 7., 9., 11.]);
+    // Two-hour closes 2, 4, 6 (the first one only sets the start).
+    assert_series(&p[5], &[NA, NA, NA, 4., 4., 6., 6.]);
+    // A rising market finishes no Kagi line and no column.
+    assert_series(&p[6], &[NA; 7]);
+    assert_series(&p[7], &[NA; 7]);
+    assert_series(&p[8], &[NA, NA, NA, NA, NA, 4.5, 4.5]);
+}
+
+#[test]
+fn a_forming_bar_makes_no_bricks() {
+    let mut rt = runtime(
+        "plot(request.security(ticker.renko(\"X:OTHER\", \"Traditional\", 10), \"60\", close))",
+        "60",
+    );
+    let (chart, other) = (hourly(3, 1.0), hourly(3, 10.0));
+    let mut seen = Vec::new();
+    for (c, o) in chart.iter().zip(&other) {
+        for confirmed in [false, true] {
+            rt.update_request_bar("X:OTHER", "60", o, confirmed);
+            seen.push(rt.update(c, confirmed).unwrap().plots[0].values[0]);
+        }
+    }
+    assert_series(&seen, &[NA, NA, NA, 20., 20., 30.]);
+}
+
+#[test]
+fn chart_type_errors() {
+    for (body, want) in [
+        (
+            "plot(request.security(ticker.renko(\"X:OTHER\", \"Traditional\", 0.001), \"60\", close))",
+            "larger box size",
+        ),
+        (
+            "plot(request.security(ticker.renko(\"X:OTHER\", \"Box\", 1), \"60\", close))",
+            "invalid style",
+        ),
+        (
+            "plot(request.security(ticker.linebreak(\"X:OTHER\", 0), \"60\", close))",
+            "number_of_lines",
+        ),
+    ] {
+        let mut rt = runtime(body, "60");
+        load(&mut rt, 3);
+        let e = rt.run_history(&hourly(3, 1.0)).unwrap_err();
+        assert!(e.message.contains(want), "{e}");
+    }
 }

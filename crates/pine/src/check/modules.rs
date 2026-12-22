@@ -17,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Arg, Checker, Typed, collect_reassigned, known_of};
+use super::{Arg, Checker, Typed, Want, collect_reassigned, known_of};
 use crate::Span;
 use crate::ast::{self, Qualifier, StmtKind};
 use crate::builtins::registry;
@@ -243,7 +243,7 @@ impl<'a> Checker<'a> {
         for s in &script.stmts {
             match &s.kind {
                 StmtKind::FnDef(_) => {
-                    self.stmt(s);
+                    self.stmt(s, Want::No);
                 }
                 StmtKind::VarDecl(d) => self.library_global(s, std::slice::from_ref(&d.name), out),
                 StmtKind::TupleDecl(d) => self.library_global(s, &d.names, out),
@@ -266,7 +266,7 @@ impl<'a> Checker<'a> {
             self.info.plots.len(),
             self.info.alert_conditions.len(),
         );
-        let lowered = self.stmt(s);
+        let lowered = self.stmt(s, Want::No);
         let input = self.info.inputs.len() > snap.1;
         let output = self.info.plots.len() > snap.3 || self.info.alert_conditions.len() > snap.4;
         let failed = self.diags.len() > snap.0 || lowered.is_none();
@@ -695,7 +695,7 @@ impl<'a> Checker<'a> {
         let try_with = |c: &mut Self, q: Qual| -> Vec<Diagnostic> {
             let before = c.diags.len();
             c.export_rules += 1;
-            c.instantiate(&key, f, params(q));
+            c.instantiate(&key, f, params(q), &[]);
             c.export_rules -= 1;
             c.diags.split_off(before)
         };

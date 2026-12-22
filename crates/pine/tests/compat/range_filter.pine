@@ -1,0 +1,43 @@
+//@version=6
+// compat: runs
+// Range filter with self-referencing series and buy / sell states; the v4 twin is range_filter_v4.
+indicator("Range filter", overlay = true)
+src = input.source(close, "Source")
+per = input.int(5, "Period", minval = 1)
+mult = input.float(1.5, "Multiplier", minval = 0.1)
+smoothRange(float x, int t, float m) =>
+    ta.ema(ta.ema(math.abs(x - x[1]), t), t * 2 - 1) * m
+smrng = smoothRange(src, per, mult)
+rangeFilter(float x, float r) =>
+    float f = x
+    float prev = nz(f[1])
+    f := x > prev ? math.max(x - r, prev) : math.min(x + r, prev)
+    f := na(r) ? (x > prev ? x - r : x + r) : f
+    f
+filt = rangeFilter(src, smrng)
+int upward = 0
+upward := filt > filt[1] ? nz(upward[1]) + 1 : filt < filt[1] ? 0 : nz(upward[1])
+int downward = 0
+downward := filt < filt[1] ? nz(downward[1]) + 1 : filt > filt[1] ? 0 : nz(downward[1])
+hband = filt + smrng
+lband = filt - smrng
+trend = upward > 0 ? color.lime : downward > 0 ? color.red : color.orange
+bars = src > filt and src > src[1] and upward > 0 ? color.lime : src < filt and downward > 0 ? color.maroon : color.orange
+f = plot(filt, "Range Filter", trend, 3)
+h = plot(hband, "High Target", color.new(color.aqua, 100))
+l = plot(lband, "Low Target", color.new(color.fuchsia, 100))
+fill(h, f, color.aqua, "High Target Range")
+fill(l, f, color.fuchsia, "Low Target Range")
+barcolor(bars)
+bool longCond = upward > 0 and src > filt and src != src[1]
+bool shortCond = downward > 0 and src < filt and src != src[1]
+int state = 0
+state := longCond ? 1 : shortCond ? -1 : state[1]
+bool buy = longCond and state[1] == -1
+bool sell = shortCond and state[1] == 1
+plotshape(buy, "Buy Signal", shape.labelup, location.belowbar, color.green, text = "BUY", textcolor = color.white, size = size.normal)
+plotshape(sell, "Sell Signal", shape.labeldown, location.abovebar, color.red, text = "SELL", textcolor = color.white, size = size.normal)
+label tag = na
+if buy
+    tag := label.new(bar_index, na, str.tostring(close), color = color.lime, textcolor = color.black, yloc = yloc.belowbar, style = label.style_label_up)
+label.delete(tag[3])

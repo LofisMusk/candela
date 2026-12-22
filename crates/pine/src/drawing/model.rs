@@ -130,7 +130,7 @@ pub enum LabelStyle {
     TextOutline,
 }
 
-/// Text size (`size.*`).
+/// Text size: a `size.*` constant, or a number of points (JSON: a string or a number).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TextSize {
@@ -147,6 +147,9 @@ pub enum TextSize {
     Large,
     /// `size.huge`
     Huge,
+    /// An explicit size (`size = 14`), at least 1.
+    #[serde(untagged)]
+    Points(u32),
 }
 
 /// Horizontal text alignment (`text.align_left/center/right`).
@@ -589,14 +592,25 @@ names!(LabelStyle {
     Diamond = "diamond",
     TextOutline = "text_outline",
 });
-names!(TextSize {
-    Auto = "auto",
-    Tiny = "tiny",
-    Small = "small",
-    Normal = "normal",
-    Large = "large",
-    Huge = "huge"
-});
+impl TextSize {
+    /// Parses the value of a `size.*` constant.
+    pub(crate) fn parse(s: &str) -> Option<Self> {
+        Self::NAMED
+            .iter()
+            .find(|(_, name)| *name == s)
+            .map(|(size, _)| *size)
+    }
+
+    /// The `size.*` constants and their values.
+    const NAMED: [(TextSize, &'static str); 6] = [
+        (TextSize::Auto, "auto"),
+        (TextSize::Tiny, "tiny"),
+        (TextSize::Small, "small"),
+        (TextSize::Normal, "normal"),
+        (TextSize::Large, "large"),
+        (TextSize::Huge, "huge"),
+    ];
+}
 names!(TextWrap {
     None = "none",
     Auto = "auto"
@@ -670,7 +684,13 @@ mod tests {
         same(YLoc::ALL, YLoc::name);
         same(LineStyle::ALL, LineStyle::name);
         same(LabelStyle::ALL, LabelStyle::name);
-        same(TextSize::ALL, TextSize::name);
+        for (size, name) in TextSize::NAMED {
+            assert_eq!(serde_json::to_value(size).ok(), Some(name.into()));
+        }
+        assert_eq!(
+            serde_json::to_value(TextSize::Points(14)).ok(),
+            Some(14.into())
+        );
         same(TextWrap::ALL, TextWrap::name);
         same(FontFamily::ALL, FontFamily::name);
         same(Position::ALL, Position::name);

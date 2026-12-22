@@ -1,0 +1,71 @@
+//@version=6
+// compat: runs
+// SuperTrend with a factor picked from many candidates by performance, plus a gradient cloud.
+indicator("Adaptive SuperTrend", overlay = true)
+
+atrLen  = input.int(5, "ATR length")
+minMult = input.float(1, "Factor from", minval = 0, inline = "f")
+maxMult = input.float(4, "to", minval = 0, inline = "f")
+step    = input.float(0.5, "Step", minval = 0.01, step = 0.1)
+memory  = input.float(10, "Memory", minval = 2)
+pickBy  = input.string("Best", "Use", options = ["Best", "Average", "Worst"])
+showSig = input(true, "Signals")
+
+if minMult > maxMult
+    runtime.error("Factor from must be below to")
+
+type Trend
+    float upper = hl2
+    float lower = hl2
+    float output = na
+    float perf = 0
+    float factor = 0
+    int   dir = 0
+
+var holder = array.new<Trend>(0)
+var factors = array.new<float>(0)
+if barstate.isfirst
+    for i = 0 to int((maxMult - minMult) / step)
+        factors.push(minMult + i * step)
+        holder.push(Trend.new())
+
+nz2 = nz(close[1], close)
+atr = nz(ta.atr(atrLen), high - low)
+k = 0
+for f in factors
+    tr = holder.get(k)
+    up = hl2 + atr * f
+    dn = hl2 - atr * f
+    tr.dir := close > tr.upper ? 1 : close < tr.lower ? 0 : tr.dir
+    tr.upper := nz2 < tr.upper ? math.min(up, tr.upper) : up
+    tr.lower := nz2 > tr.lower ? math.max(dn, tr.lower) : dn
+    diff = nz(math.sign(nz2 - tr.output))
+    tr.perf += 2 / (memory + 1) * (nz(close - nz2) * diff - tr.perf)
+    tr.output := tr.dir == 1 ? tr.lower : tr.upper
+    tr.factor := f
+    k += 1
+
+perfs = array.new<float>()
+for tr in holder
+    perfs.push(tr.perf)
+order = perfs.sort_indices(order.descending)
+third = math.max(1, math.floor(order.size() / 3))
+chosen = switch pickBy
+    "Best"  => order.slice(0, third)
+    "Worst" => order.slice(order.size() - third, order.size())
+    => order.copy()
+sumF = 0.0
+for ix in chosen
+    sumF += holder.get(ix).factor
+factor = sumF / chosen.size()
+
+[st, dir] = ta.supertrend(factor, atrLen)
+flip = ta.change(dir) != 0 and not na(dir[1])
+body = plot((open + close) / 2, display = display.none)
+upP = plot(dir < 0 ? st : na, "Up", color.green, style = plot.style_linebr, linewidth = 2)
+dnP = plot(dir > 0 ? st : na, "Down", color.red, 2, plot.style_linebr)
+fill(body, upP, hl2, st, color.new(color.green, 90), color.new(color.green, 60), "Up cloud", fillgaps = false)
+fill(body, dnP, st, hl2, color.new(color.red, 60), color.new(color.red, 90), "Down cloud", fillgaps = false)
+plotshape(showSig and flip and dir < 0 ? st : na, "Buy", shape.labelup, location.absolute, color.green, text = "Buy", textcolor = color.white, size = size.tiny)
+plotshape(showSig and flip and dir > 0 ? st : na, "Sell", shape.labeldown, location.absolute, color.red, text = "Sell", textcolor = color.white, size = size.tiny)
+plot(factor, "Factor", display = display.status_line + display.data_window)

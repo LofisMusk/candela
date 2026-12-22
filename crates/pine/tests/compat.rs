@@ -319,3 +319,16 @@ fn upgraded_scripts_report_original_positions() {
         .unwrap();
     assert!(src[iff.span.start as usize..].starts_with("iff("));
 }
+
+/// Every snippet of `tests/data/idioms.txt` compiles and runs.
+#[test]
+fn idioms_compile_and_run() {
+    let text = fs::read_to_string(dir("data").join("idioms.txt")).unwrap();
+    let mut n = 0;
+    for part in text.split("\n//# ").skip(1) {
+        let (name, src) = part.split_once('\n').unwrap();
+        run(name, src);
+        n += 1;
+    }
+    assert!(n >= 50, "only {n} snippets");
+}

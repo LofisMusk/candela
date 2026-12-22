@@ -17,7 +17,7 @@ use crate::drawing::{self, DrawFn, ObjKind};
 use crate::output::{InputKind, OutputKind};
 use crate::state::StateKind as S;
 use crate::stdlib as f;
-use crate::strategy::{StratCmd, StratVar, TradeField};
+use crate::strategy::{StratCmd, StratFn, StratVar, TradeField};
 use crate::types::{QType, Qual, Ty, Value};
 
 /// A pure built-in: arguments in parameter order, `Err` is a runtime error.
@@ -43,6 +43,8 @@ pub(crate) enum Impl {
     Strategy,
     /// A `strategy.*` command.
     Strat(StratCmd),
+    /// A `strategy.*` function of one number.
+    StratFn(StratFn),
     /// `strategy.opentrades.*` (`true`) / `strategy.closedtrades.*` (`false`).
     Trade(bool, TradeField),
     /// `alert()`.
@@ -59,6 +61,8 @@ pub(crate) enum TPat {
     Float,
     Bool,
     Str,
+    /// `string` or `int` (text sizes).
+    StrInt,
     Color,
     Plot,
     Hline,
@@ -66,6 +70,8 @@ pub(crate) enum TPat {
     Obj(ObjKind),
     /// `array<line>`, `array<chart.point>`, ...
     ObjArray(ObjKind),
+    /// `array<float>` (only as a result).
+    FloatArray,
     T,
     Any,
 }
@@ -214,11 +220,13 @@ fn parse_ty(word: &str) -> TPat {
         "float" => TPat::Float,
         "bool" => TPat::Bool,
         "string" => TPat::Str,
+        "string/int" => TPat::StrInt,
         "color" => TPat::Color,
         "plot" => TPat::Plot,
         "hline" => TPat::Hline,
         "T" => TPat::T,
         "any" => TPat::Any,
+        "array<float>" => TPat::FloatArray,
         _ => {
             let (inner, array) = match word
                 .strip_prefix("array<")
@@ -403,6 +411,48 @@ fn build() -> Registry {
             "void",
             Impl::Strat(StratCmd::MaxPositionSize),
         ),
+        (
+            "strategy.risk.max_drawdown",
+            "simple float value, simple string type, simple string alert_message = na",
+            "void",
+            Impl::Strat(StratCmd::MaxDrawdown),
+        ),
+        (
+            "strategy.risk.max_intraday_loss",
+            "simple float value, simple string type, simple string alert_message = na",
+            "void",
+            Impl::Strat(StratCmd::MaxIntradayLoss),
+        ),
+        (
+            "strategy.risk.max_intraday_filled_orders",
+            "simple int count, simple string alert_message = na",
+            "void",
+            Impl::Strat(StratCmd::MaxIntradayFilledOrders),
+        ),
+        (
+            "strategy.risk.max_cons_loss_days",
+            "simple int count, simple string alert_message = na",
+            "void",
+            Impl::Strat(StratCmd::MaxConsLossDays),
+        ),
+        (
+            "strategy.convert_to_account",
+            "series float value",
+            "series float",
+            Impl::StratFn(StratFn::Convert),
+        ),
+        (
+            "strategy.convert_to_symbol",
+            "series float value",
+            "series float",
+            Impl::StratFn(StratFn::Convert),
+        ),
+        (
+            "strategy.default_entry_qty",
+            "series float fill_price",
+            "series float",
+            Impl::StratFn(StratFn::DefaultEntryQty),
+        ),
         // ---- core ----
         ("na", "T x", "bool", Pure(f::na)),
         ("nz", "int source", "int", Pure(f::nz_int)),
@@ -489,7 +539,7 @@ fn build() -> Registry {
         ),
         (
             "math.sum",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Sum),
         ),
@@ -598,7 +648,7 @@ fn build() -> Registry {
         // ---- ta ----
         (
             "ta.sma",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Sma),
         ),
@@ -616,7 +666,7 @@ fn build() -> Registry {
         ),
         (
             "ta.wma",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Wma),
         ),
@@ -634,19 +684,19 @@ fn build() -> Registry {
         ),
         (
             "ta.alma",
-            "series float source, simple int length, simple float offset, simple float sigma, simple bool floor = false",
+            "series float source, series int length, simple float offset, simple float sigma, simple bool floor = false",
             "series float",
             State(S::Alma),
         ),
         (
             "ta.linreg",
-            "series float source, simple int length, simple int offset",
+            "series float source, series int length, simple int offset",
             "series float",
             State(S::Linreg),
         ),
         (
             "ta.vwma",
-            "series float source, simple int length, series float $volume = volume",
+            "series float source, series int length, series float $volume = volume",
             "series float",
             State(S::Vwma),
         ),
@@ -664,31 +714,31 @@ fn build() -> Registry {
         ),
         (
             "ta.stoch",
-            "series float source, series float high, series float low, simple int length",
+            "series float source, series float high, series float low, series int length",
             "series float",
             State(S::Stoch),
         ),
         (
             "ta.cci",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Cci),
         ),
         (
             "ta.mfi",
-            "series float source, simple int length, series float $volume = volume",
+            "series float source, series int length, series float $volume = volume",
             "series float",
             State(S::Mfi),
         ),
         (
             "ta.mom",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Mom),
         ),
         (
             "ta.roc",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Roc),
         ),
@@ -706,13 +756,13 @@ fn build() -> Registry {
         ),
         (
             "ta.bb",
-            "series float source, simple int length, simple float mult",
+            "series float source, series int length, simple float mult",
             "series [float, float, float]",
             State(S::Bb),
         ),
         (
             "ta.bbw",
-            "series float source, simple int length, simple float mult",
+            "series float source, series int length, simple float mult",
             "series float",
             State(S::Bbw),
         ),
@@ -738,7 +788,7 @@ fn build() -> Registry {
         ),
         (
             "ta.supertrend",
-            "simple float factor, simple int atrPeriod, series float $high = high, series float $low = low, series float $close = close",
+            "series float factor, simple int atrPeriod, series float $high = high, series float $low = low, series float $close = close",
             "series [float, int]",
             State(S::Supertrend),
         ),
@@ -762,55 +812,55 @@ fn build() -> Registry {
         ),
         (
             "ta.change",
-            "series float source, simple int length = 1",
+            "series float source, series int length = 1",
             "series float",
             State(S::Change),
         ),
         (
             "ta.highest",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Highest),
         ),
         (
             "ta.highest",
-            "simple int length, series float $source = high",
+            "series int length, series float $source = high",
             "series float",
             State(S::HighestRev),
         ),
         (
             "ta.lowest",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Lowest),
         ),
         (
             "ta.lowest",
-            "simple int length, series float $source = low",
+            "series int length, series float $source = low",
             "series float",
             State(S::LowestRev),
         ),
         (
             "ta.highestbars",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series int",
             State(S::HighestBars),
         ),
         (
             "ta.highestbars",
-            "simple int length, series float $source = high",
+            "series int length, series float $source = high",
             "series int",
             State(S::HighestBarsRev),
         ),
         (
             "ta.lowestbars",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series int",
             State(S::LowestBars),
         ),
         (
             "ta.lowestbars",
-            "simple int length, series float $source = low",
+            "series int length, series float $source = low",
             "series int",
             State(S::LowestBarsRev),
         ),
@@ -834,37 +884,37 @@ fn build() -> Registry {
         ),
         (
             "ta.rising",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series bool",
             State(S::Rising),
         ),
         (
             "ta.falling",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series bool",
             State(S::Falling),
         ),
         (
             "ta.pivothigh",
-            "series float source, simple int leftbars, simple int rightbars",
+            "series float source, series int leftbars, series int rightbars",
             "series float",
             State(S::PivotHigh),
         ),
         (
             "ta.pivothigh",
-            "simple int leftbars, simple int rightbars, series float $source = high",
+            "series int leftbars, series int rightbars, series float $source = high",
             "series float",
             State(S::PivotHighRev),
         ),
         (
             "ta.pivotlow",
-            "series float source, simple int leftbars, simple int rightbars",
+            "series float source, series int leftbars, series int rightbars",
             "series float",
             State(S::PivotLow),
         ),
         (
             "ta.pivotlow",
-            "simple int leftbars, simple int rightbars, series float $source = low",
+            "series int leftbars, series int rightbars, series float $source = low",
             "series float",
             State(S::PivotLowRev),
         ),
@@ -882,49 +932,49 @@ fn build() -> Registry {
         ),
         (
             "ta.stdev",
-            "series float source, simple int length, simple bool biased = true",
+            "series float source, series int length, simple bool biased = true",
             "series float",
             State(S::Stdev),
         ),
         (
             "ta.variance",
-            "series float source, simple int length, simple bool biased = true",
+            "series float source, series int length, simple bool biased = true",
             "series float",
             State(S::Variance),
         ),
         (
             "ta.dev",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Dev),
         ),
         (
             "ta.median",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Median),
         ),
         (
             "ta.percentrank",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::PercentRank),
         ),
         (
             "ta.correlation",
-            "series float source1, series float source2, simple int length",
+            "series float source1, series float source2, series int length",
             "series float",
             State(S::Correlation),
         ),
         (
             "ta.cog",
-            "series float source, simple int length",
+            "series float source, series int length",
             "series float",
             State(S::Cog),
         ),
         (
             "ta.wpr",
-            "simple int length, series float $high = high, series float $low = low, series float $close = close",
+            "series int length, series float $high = high, series float $low = low, series float $close = close",
             "series float",
             State(S::Wpr),
         ),
@@ -945,7 +995,7 @@ fn build() -> Registry {
             "input.int",
             "const int defval, const string title = \"\", const int minval = na, const int maxval = na, \
              const int step = na, const string tooltip = \"\", const string inline = \"\", const string group = \"\", \
-             const bool confirm = false, const int display = display.all, const bool active = true, any options = na",
+             const bool confirm = false, const int display = display.all, input bool active = true, any options = na",
             "input int",
             Impl::Input(Some(InputKind::Int)),
         ),
@@ -953,14 +1003,14 @@ fn build() -> Registry {
             "input.float",
             "const float defval, const string title = \"\", const float minval = na, const float maxval = na, \
              const float step = na, const string tooltip = \"\", const string inline = \"\", const string group = \"\", \
-             const bool confirm = false, const int display = display.all, const bool active = true, any options = na",
+             const bool confirm = false, const int display = display.all, input bool active = true, any options = na",
             "input float",
             Impl::Input(Some(InputKind::Float)),
         ),
         (
             "input.bool",
             "const bool defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", \
-             const string group = \"\", const bool confirm = false, const int display = display.all, const bool active = true",
+             const string group = \"\", const bool confirm = false, const int display = display.all, input bool active = true",
             "input bool",
             Impl::Input(Some(InputKind::Bool)),
         ),
@@ -968,21 +1018,21 @@ fn build() -> Registry {
             "input.string",
             "const string defval, const string title = \"\", any options = na, const string tooltip = \"\", \
              const string inline = \"\", const string group = \"\", const bool confirm = false, \
-             const int display = display.all, const bool active = true",
+             const int display = display.all, input bool active = true",
             "input string",
             Impl::Input(Some(InputKind::Str)),
         ),
         (
             "input.color",
             "const color defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", \
-             const string group = \"\", const bool confirm = false, const int display = display.all, const bool active = true",
+             const string group = \"\", const bool confirm = false, const int display = display.all, input bool active = true",
             "input color",
             Impl::Input(Some(InputKind::Color)),
         ),
         (
             "input.source",
             "series float defval, const string title = \"\", const string tooltip = \"\", const string inline = \"\", \
-             const string group = \"\", const int display = display.all, const bool active = true",
+             const string group = \"\", const int display = display.all, input bool active = true",
             "series float",
             Impl::Input(Some(InputKind::Source)),
         ),
@@ -990,7 +1040,7 @@ fn build() -> Registry {
             "input.timeframe",
             "const string defval, const string title = \"\", any options = na, const string tooltip = \"\", \
              const string inline = \"\", const string group = \"\", const bool confirm = false, \
-             const int display = display.all, const bool active = true",
+             const int display = display.all, input bool active = true",
             "input string",
             Impl::Input(Some(InputKind::Timeframe)),
         ),
@@ -1106,6 +1156,22 @@ fn build() -> Registry {
             "fill",
             "hline hline1, hline hline2, series color color = #2196F3FF, const string title = \"\", \
              const bool editable = true, const bool fillgaps = false, input int display = display.all",
+            "void",
+            Out(OutputKind::Fill),
+        ),
+        (
+            "fill",
+            "plot plot1, plot plot2, series float top_value, series float bottom_value, \
+             series color top_color, series color bottom_color, const string title = \"\", \
+             input int display = display.all, const bool fillgaps = false, const bool editable = true",
+            "void",
+            Out(OutputKind::Fill),
+        ),
+        (
+            "fill",
+            "hline hline1, hline hline2, series float top_value, series float bottom_value, \
+             series color top_color, series color bottom_color, const string title = \"\", \
+             input int display = display.all, const bool fillgaps = false, const bool editable = true",
             "void",
             Out(OutputKind::Fill),
         ),
@@ -1256,6 +1322,11 @@ fn build() -> Registry {
             (
                 "strategy.avg_losing_trade_percent",
                 V::AvgLosingTradePercent,
+                Ty::Float,
+            ),
+            (
+                "strategy.opentrades.capital_held",
+                V::CapitalHeld,
                 Ty::Float,
             ),
             ("strategy.account_currency", V::AccountCurrency, Ty::Str),

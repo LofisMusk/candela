@@ -1,0 +1,70 @@
+//@version=6
+// compat: runs
+// Higher-timeframe candles drawn right of price, lower-timeframe delta and a volume map.
+indicator("HTF candles", overlay = true, max_boxes_count = 500, max_lines_count = 500)
+htf    = input.timeframe("240", "Timeframe")
+count  = input.int(5, "Candles", minval = 1, maxval = 20)
+offset = input.int(4, "Offset")
+bull   = input.color(#26a69a, "Up")
+bear   = input.color(#ef5350, "Down")
+
+type Candle
+    float o
+    float h
+    float l
+    float c
+    int   t
+    box   body
+    line  wickUp
+    line  wickDn
+
+type Set
+    array<Candle> items
+    int max
+
+method draw(Candle this, int x) =>
+    color c = this.c >= this.o ? bull : bear
+    if na(this.body)
+        this.body   := box.new(x, math.max(this.o, this.c), x + 2, math.min(this.o, this.c), c, 1, bgcolor = color.new(c, 50))
+        this.wickUp := line.new(x + 1, this.h, x + 1, math.max(this.o, this.c), color = c)
+        this.wickDn := line.new(x + 1, math.min(this.o, this.c), x + 1, this.l, color = c)
+    else
+        this.body.set_lefttop(x, math.max(this.o, this.c))
+        this.body.set_rightbottom(x + 2, math.min(this.o, this.c))
+        this.wickUp.set_xy1(x + 1, this.h), this.wickUp.set_xy2(x + 1, math.max(this.o, this.c))
+        this.wickDn.set_xy1(x + 1, math.min(this.o, this.c)), this.wickDn.set_xy2(x + 1, this.l)
+
+method remove(Candle this) =>
+    box.delete(this.body)
+    line.delete(this.wickUp)
+    line.delete(this.wickDn)
+
+var Set set = Set.new(array.new<Candle>(), count)
+if timeframe.change(htf)
+    set.items.unshift(Candle.new(open, high, low, close, time))
+    if set.items.size() > set.max
+        set.items.pop().remove()
+else if set.items.size() > 0
+    Candle cur = set.items.first()
+    cur.h := math.max(cur.h, high)
+    cur.l := math.min(cur.l, low)
+    cur.c := close
+if barstate.islast
+    for [i, c] in set.items
+        c.draw(bar_index + offset + (set.max - i) * 3)
+
+ltfDelta = request.security_lower_tf(syminfo.tickerid, "15", math.sign(close - open) * volume)
+delta = ltfDelta.size() > 0 ? ltfDelta.sum() : na
+var perHour = map.new<int, float>()
+hourKey = hour(time, "UTC")
+perHour.put(hourKey, nz(perHour.get(hourKey)) + volume)
+int busiest = na
+float best = 0
+for [k, v] in perHour
+    if v > best
+        best := v
+        busiest := k
+plot(delta, "Delta", color = delta > 0 ? bull : bear, style = plot.style_columns, force_overlay = false)
+plot(busiest, "Busiest hour", display = display.data_window)
+countdown = timeframe.in_seconds(htf) - (time_close - time(htf)) / 1000
+plot(countdown, "Seconds left", display = display.data_window)

@@ -1,0 +1,529 @@
+Short scripts, one per "//# name" line: common Pine idioms that must compile and run
+(tests/compat.rs, `idioms_compile_and_run`). Written by us.
+
+//# multi decl
+//@version=6
+indicator("x")
+int a = 1, float b = 2.5, string c = "x"
+a := 2, b := 3
+plot(a + b)
+
+//# while expr
+//@version=6
+indicator("x")
+int n = 0
+r = while n < 5
+    n += 1
+    if n == 3
+        break
+    n
+plot(r)
+
+//# for in with map tuple and array ref mutation
+//@version=6
+indicator("x")
+m = map.new<string, int>()
+m.put("a", 1)
+for [k, v] in m
+    m.put(k, v + 1)
+plot(m.get("a"))
+
+//# array.sort_indices field; every some
+//@version=6
+indicator("x")
+a = array.from(true, false)
+plot(a.every() ? 1 : a.some() ? 2 : 3)
+
+//# string ops
+//@version=6
+indicator("x")
+s = "Hello World"
+plot(str.length(str.upper(s)) + str.pos(s, "World"))
+plot(str.tonumber(str.substring("12.5abc", 0, 4)))
+plot(str.contains(s, "lo") ? 1 : 0)
+s2 = str.repeat("ab", 3, "-") + str.trim("  x ") + str.replace("aaa", "a", "b", 1) + str.replace_all("aaa", "a", "c")
+plot(str.length(s2))
+plot(str.startswith(s, "He") and str.endswith(s, "ld") ? 1 : 0)
+
+//# format
+//@version=6
+indicator("x")
+label.new(bar_index, high, str.format("{0,date,yyyy-MM-dd HH:mm} {1,number,percent} {2,number,currency} {3,number,integer}", time, 0.5, 3.2, 7.8))
+label.new(bar_index, high, str.format_time(time, "yyyy-MM-dd'T'HH:mm:ssZ", "UTC"))
+label.new(bar_index, high, str.tostring(array.from(1, 2, 3)) + str.tostring(close, format.volume) + str.tostring(close, "0.000") + str.tostring(true))
+
+//# timeframe stuff
+//@version=6
+indicator("x")
+plot(timeframe.in_seconds("1W"))
+plot(timeframe.from_seconds(86400) == "1D" ? 1 : 0)
+plot(timeframe.isintraday and not timeframe.isseconds and timeframe.isminutes ? timeframe.multiplier : 0)
+plot(time("D", "0930-1600", "America/New_York"))
+plot(time("60", bars_back = -1))
+plot(time_close("D", 1))
+
+//# color functions
+//@version=6
+indicator("x")
+c = color.rgb(255, 0, 0, 30)
+plot(color.r(c) + color.g(c) + color.b(c) + color.t(c))
+plot(close, color = color.from_gradient(close, 0, 100, color.new(color.red, 20), color.lime))
+
+//# chart info
+//@version=6
+indicator("x")
+plot(chart.is_heikinashi or chart.is_renko or chart.is_kagi or chart.is_linebreak or chart.is_pnf or chart.is_range ? 1 : chart.is_standard ? 2 : 0)
+plot(chart.left_visible_bar_time)
+
+//# syminfo
+//@version=6
+indicator("x")
+plot(syminfo.pointvalue + syminfo.mintick + syminfo.minmove + syminfo.pricescale)
+label.new(0, 0, syminfo.type + syminfo.currency + syminfo.basecurrency + syminfo.root + syminfo.session + syminfo.timezone + syminfo.description + syminfo.volumetype + syminfo.country + syminfo.sector + syminfo.industry)
+plot(syminfo.expiration_date)
+plot(syminfo.employees)
+plot(syminfo.shares_outstanding_total * close)
+
+//# switch without expr returning tuple
+//@version=6
+indicator("x")
+[a, b] = switch
+    close > open => [1, 2]
+    => [3, 4]
+plot(a + b)
+
+//# method on builtin type
+//@version=6
+indicator("x")
+method half(float x) => x / 2
+method plus(int x, int y) => x + y
+plot(close.half())
+plot(bar_index.plus(2))
+method tag(series string s, simple int n = 2) => str.repeat(s, n)
+label.new(0, 0, "ab".tag())
+
+//# ternary chain newline
+//@version=6
+indicator("x")
+c = close > open ? color.green :
+     close < open ? color.red :
+     color.gray
+plot(close, "a",
+     color = c,
+     linewidth = 2
+     )
+
+//# line wrap ops
+//@version=6
+indicator("x")
+bool cond = close > open and
+     close > close[1] or
+     high > high[1]
+x = close +
+  open -
+  low
+plot(cond ? x : na)
+
+//# tuple in function and underscore
+//@version=6
+indicator("x")
+f() => [close, open, high]
+[_, o, _] = f()
+plot(o)
+
+//# nested types history
+//@version=6
+indicator("x")
+type A
+    float v
+type B
+    A a
+b = B.new(A.new(close))
+plot(bar_index > 1 ? (b[1]).a.v : na)
+
+//# barstate and session
+//@version=6
+indicator("x")
+plot(session.ismarket ? 1 : session.ispremarket ? 2 : session.ispostmarket ? 3 : 0)
+plot(session.isfirstbar_regular or session.islastbar ? 1 : 0)
+plot(barstate.isnew and barstate.ishistory ? 1 : 0)
+
+//# ta tuple functions
+//@version=6
+indicator("x")
+[k, d] = [ta.stoch(close, high, low, 5), ta.sma(ta.stoch(close, high, low, 5), 3)]
+[dp, dm, adx] = ta.dmi(5, 5)
+[u, l2, m] = ta.kc(close, 5, 1.5)
+plot(k + d + dp + dm + adx + u + l2 + m + ta.sar(0.02, 0.02, 0.2) + ta.vwap(close) + ta.swma(close))
+plot(ta.cum(volume) + ta.obv + ta.accdist + ta.wad + ta.pvt + ta.nvi + ta.pvi + ta.iii + ta.wvad)
+plot(ta.max(high) - ta.min(low))
+
+//# math
+//@version=6
+indicator("x")
+plot(math.todegrees(math.pi) + math.toradians(180) + math.log10(100) + math.round_to_mintick(close) + math.acos(0.5) + math.phi + math.rphi + math.e)
+plot(math.avg(1, 2, 3) + math.sum(close, 3) + math.random(0, 1, 5))
+
+//# polyline and closed
+//@version=6
+indicator("x")
+if barstate.islast
+    polyline.new(array.from(chart.point.now(high), chart.point.from_index(bar_index - 2, low), chart.point.from_time(time, close)), closed = true)
+
+//# input all
+//@version=6
+indicator("x")
+a = input.price(100.0, "P", confirm = false)
+b = input.time(timestamp("2024-01-01"), "T")
+c = input.source(close, "S", display = display.none)
+d = input.int(5, "I", options = [5, 10], group = "g")
+e = input.symbol("X:TEST", "Sym")
+plot(a + b + c + d)
+
+//# plot return usage and hidden
+//@version=6
+indicator("x", behind_chart = false, format = format.volume, scale = scale.left)
+p = plot(close, "c", trackprice = true, histbase = 0, join = true, show_last = 10, linestyle = plot.linestyle_dashed)
+plot(close, style = plot.style_steplinebr)
+plot(close, style = plot.style_stepline_diamond)
+plot(close, style = plot.style_areabr)
+
+//# label fields
+//@version=6
+indicator("x")
+l = label.new(bar_index, high, "a", text_formatting = text.format_bold + text.format_italic)
+l.set_text_formatting(text.format_none)
+l.set_text_font_family(font.family_monospace)
+plot(l.get_x() + l.get_y())
+label.set_tooltip(l, "x")
+
+//# comments styles
+//@version=6
+//@strategy_alert_message x
+indicator("x") // trailing
+//#region a
+f(x) => // comment
+    // inner
+    y = x * 2 // c
+
+    // more
+    y + 1
+//#endregion
+plot(f(close))
+
+//# numbers
+//@version=6
+indicator("x")
+plot(1e3 + .5 + 5. + 1.5e-3)
+plot(-close + +open)
+plot(not true ? 1 : 0)
+
+//# series bool na function
+//@version=5
+indicator("x")
+bool b = na
+b := b[1] ? false : true
+plot(b ? 1 : 0)
+x = close > open ? 1 : na
+plot(nz(x))
+
+//# v5 if na condition ints
+//@version=5
+indicator("x")
+c = ta.change(close)
+if c
+    label.new(bar_index, high)
+plot(bar_index % 2 ? 1 : 0)
+plot(volume and close ? 1 : 0)
+
+//# lazy and
+//@version=6
+indicator("x")
+a = array.new<float>()
+if a.size() > 0 and a.get(0) > 1
+    a.clear()
+plot(a.size())
+
+//# neg index
+//@version=6
+indicator("x")
+a = array.from(1, 2, 3)
+plot(a.get(-1))
+
+//# matrix
+//@version=6
+indicator("x")
+m = matrix.new<float>(2, 2, 1)
+m.set(0, 0, 3)
+[a, b] = [m.det(), m.trace()]
+plot(a + b + m.inv().get(0, 0) + m.eigenvalues().get(0) + m.kron(m).rows() + m.row(0).sum())
+m.sort(0)
+plot(m.is_square() ? 1 : 0)
+for r in m
+    r.sum()
+
+//# v5 plot string style input
+//@version=5
+indicator("x", overlay=true)
+styleOption = input.string("solid (─)", title="Line Style", options=["solid (─)", "dotted (┈)", "dashed (╌)"], group="g")
+lineStyle = styleOption == "dotted (┈)" ? line.style_dotted : styleOption == "dashed (╌)" ? line.style_dashed : line.style_solid
+if barstate.islast
+    line.new(bar_index - 1, low, bar_index, high, style=lineStyle, width=2)
+sizeOpt = input.string("small", options=["tiny", "small"])
+labSize(s) =>
+    r = switch s
+        "tiny" => size.tiny
+        "small" => size.small
+    r
+label.new(bar_index, high, "x", size=labSize(sizeOpt))
+
+//# v5 array of line loops with var int
+//@version=5
+indicator("x", overlay=true)
+var line[] lines = array.new_line()
+var float[] lv = array.new_float(3, na)
+f(array<float> a, float v) =>
+    array.unshift(a, v)
+    array.pop(a)
+f(lv, close)
+if array.size(lines) > 5
+    line.delete(array.shift(lines))
+array.push(lines, line.new(bar_index, close, bar_index + 1, close))
+for l in lines
+    line.set_x2(l, bar_index)
+plot(array.get(lv, 0))
+
+//# v5 bool arithmetic compare
+//@version=5
+indicator("x")
+up = close > open
+cnt = 0
+cnt := up ? nz(cnt[1]) + 1 : 0
+plot(cnt)
+trend = 0
+trend := up == up[1] ? nz(trend[1]) : up ? 1 : -1
+plot(trend, color=trend == 1 ? color.green : color.red)
+plotshape(up and not up[1], style=shape.triangleup)
+
+//# v5 security fn wrapper
+//@version=5
+indicator("x")
+rp_security(_symbol, _res, _src) => request.security(_symbol, _res, _src[barstate.isrealtime ? 1 : 0])
+plot(rp_security(syminfo.tickerid, "60", close))
+
+//# v5 lookahead alias and gaps
+//@version=5
+indicator("x", timeframe="60", timeframe_gaps=false)
+plot(request.security(syminfo.tickerid, timeframe.period, close, gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off))
+
+//# v4 misc
+//@version=4
+study("x", overlay=true, resolution="")
+i = input(true, "a", input.bool, group="g", inline="1")
+j = input("SMA", "b", options=["SMA","EMA"])
+s = input(title="Source", type=input.source, defval=hlc3)
+c = input(#ff0000, "col", type=input.color)
+x = color.new(c, 50)
+a = pivothigh(high, 2, 2)
+b = valuewhen(a, high[2], 0)
+plot(b, color=x)
+plot(offset(close, 1))
+plot(highest(5) - lowest(5) + highestbars(5))
+plot(change(close) > 0 ? 1 : 0)
+t = tickerid(syminfo.prefix, syminfo.ticker)
+plot(security(t, "60", close))
+r = rsi(close, 5)
+plot(stoch(r, r, r, 5))
+[m, sg, h] = macd(close, 5, 9, 3)
+plot(h, style=plot.style_histogram, color=(h>=0 ? (h[1] < h ? #26A69A : #B2DFDB) : (h[1] < h ? #FFCDD2 : #EF5350) ))
+bgcolor(hour == 5 ? color.red : na, transp=90)
+hline(50, "m", color=color.gray, linestyle=hline.style_dashed)
+var tbl = table.new(position.top_right, 1, 1)
+table.cell(tbl, 0, 0, tostring(r, "#.##"), bgcolor=color.black, text_color=color.white)
+z = sum(volume, 5) / 5 + atr(5) + cum(1) + tr + tr(true) + dev(close, 5) + round(close, 2) + pow(2, 3) + avg(1, 2) + n
+plot(z)
+
+//# v4 strategy
+//@version=4
+strategy("x", overlay=true, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.1)
+testStartYear = input(2017, "Year")
+testPeriodStart = timestamp(testStartYear, 1, 1, 0, 0)
+testPeriod() => time >= testPeriodStart ? true : false
+longCondition = crossover(sma(close, 3), sma(close, 8))
+if (longCondition)
+    strategy.entry("My Long Entry Id", strategy.long)
+strategy.entry("S", false, when=crossunder(sma(close, 3), sma(close, 8)) and testPeriod())
+strategy.exit("e", "My Long Entry Id", profit=100, loss=50, when=strategy.position_size > 0)
+strategy.close("S", when=close > open, comment="c")
+plot(strategy.equity)
+
+//# v5 int in bool ops
+//@version=5
+indicator("x")
+ph = ta.pivothigh(2, 2)
+pl = ta.pivotlow(2, 2)
+var float lastPh = na
+lastPh := ph ? ph : lastPh[1]
+iff = ph or pl ? 1 : 0
+plot(iff)
+plot(lastPh)
+dir = 0
+dir := ph and not pl ? 1 : pl ? -1 : dir[1]
+plot(dir)
+
+//# v5 rma manual
+//@version=5
+indicator("x")
+pine_rma(src, length) =>
+    alpha = 1/length
+    sum = 0.0
+    sum := na(sum[1]) ? ta.sma(src, length) : alpha * src + (1 - alpha) * nz(sum[1])
+plot(pine_rma(close, 5))
+
+//# time functions
+//@version=5
+indicator("x")
+plot(year + month + weekofyear + dayofmonth + dayofweek + hour + minute + second)
+plot(year(time, "Asia/Tokyo") + dayofweek(time_close))
+plot(timestamp("GMT+2", 2024, 1, 1, 0, 0, 0) + timestamp(year, month, dayofmonth, 9, 30))
+plot(time_tradingday)
+plot(na(time("1", "0930-1000")) ? 1 : 0)
+isLast = barstate.islast ? timenow : na
+plot(isLast)
+
+//# varip
+//@version=5
+indicator("x")
+varip int ticks = 0
+ticks += 1
+plot(ticks)
+varip a = array.new<float>()
+a.push(close)
+
+//# udt with array default & method chaining
+//@version=5
+indicator("x")
+type T
+    array<float> a
+    map<string, float> m
+    line[] ls
+t = T.new(array.new<float>(), map.new<string, float>(), array.new<line>())
+t.a.push(1)
+t.m.put("k", 2)
+t.ls.push(line.new(0, 0, 1, 1))
+plot(t.a.size() + t.m.get("k") + t.ls.last().get_x2())
+t.ls.last().set_x2(5)
+
+//# while with array pops & nested functions
+//@version=5
+indicator("x", max_bars_back = 100)
+g(float[] a) =>
+    float s = 0
+    int i = 0
+    while true
+        if i >= array.size(a)
+            break
+        s += array.get(a, i)
+        i += 1
+    s
+h(x) => g(array.from(x, x[1], x[2]))
+plot(h(close))
+
+//# if returns with else if
+//@version=6
+indicator("x")
+v = if close > 100
+    1
+else if close > 50
+    2
+plot(v)
+for i = 10 to 0 by 2
+    if i == 4
+        continue
+z = for i = 0 to 3
+    i * 2
+plot(z)
+
+//# compare strings and enum input
+//@version=6
+indicator("x")
+enum M
+    a = "Alpha"
+    b
+m = input.enum(M.a, "Mode", options = [M.a, M.b])
+plot(m == M.a ? 1 : 0)
+label.new(0, 0, str.tostring(m))
+mp = map.new<M, float>()
+mp.put(M.b, 1)
+plot(mp.get(M.b))
+
+//# global var in function type arrays of bool
+//@version=6
+indicator("x")
+var bools = array.new<bool>(3, false)
+bools.set(1, true)
+plot(bools.indexof(true) + bools.lastindexof(false) + (bools.includes(true) ? 1 : 0))
+fl = array.from(3.0, 1.0, 2.0, na)
+plot(fl.min() + fl.max(1) + fl.avg() + fl.median() + fl.mode() + fl.range() + fl.variance() + fl.percentile_nearest_rank(50) + fl.percentrank(0))
+fl.fill(0, 1, 3), fl.insert(0, 5), fl.reverse(), fl.sort(order.descending)
+plot(fl.covariance(fl) + fl.binary_search(0) + fl.standardize().size() + fl.abs().sum())
+label.new(0, 0, fl.join(","))
+
+//# plot in ternary color const; show_last input
+//@version=5
+indicator("x")
+show = input(true)
+plot(show ? close : na, color = show ? color.new(color.red, 0) : na, editable = false)
+plotbar(open, high, low, close, color = close > open ? color.green : color.red)
+plotchar(close > open, char = "▲", location = location.belowbar, size = size.auto)
+
+//# indicator positional
+//@version=5
+indicator("My", "M", true, format.price, 2, scale.right, 500, explicit_plot_zorder = true)
+plot(close)
+
+//# alert dynamic & log
+//@version=6
+indicator("x")
+if ta.crossover(close, open)
+    alert('{"a": "' + syminfo.ticker + '", "p": ' + str.tostring(close) + '}', alert.freq_once_per_bar)
+log.warning("a {0}", close)
+log.error("b")
+plot(1)
+
+//# shadow
+//@version=6
+indicator("x")
+color = color.red
+line = 5
+label = close
+size = 3
+plot(close, color = color.new(color.blue, 10))
+l = line.new(0, 1, 2, 3, color = color)
+label.new(0, 1, "a", size = size.small)
+l.set_color(color)
+array = array.new<float>(2)
+array.push(array, 1.0)
+plot(array.size())
+
+//# paramshadow
+//@version=6
+indicator("x")
+f(color, box) => box.new(0, 1, 2, 3, bgcolor = color.new(color, 50))
+f(color.red, 1)
+
+//# strshadow
+//@version=6
+indicator("x")
+table = "a"
+str = "b"
+t = table.new(position.top_left, 1, 1)
+t.cell(0, 0, str.tostring(close) + str)
+
+//# const variables
+//@version=6
+indicator("x")
+const int N = 5
+simple int m = N * 2
+series float s = close
+plot(m + s)

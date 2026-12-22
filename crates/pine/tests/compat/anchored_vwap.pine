@@ -1,0 +1,35 @@
+//@version=6
+// compat: runs
+// Anchored VWAP with bands from several anchors, standard-deviation fills and price tags.
+indicator("Anchored VWAP", overlay = true, max_labels_count = 20)
+anchor = input.string("Day", "Anchor", options = ["Session", "Day", "Week", "Pivot high", "Highest volume"])
+src    = input.source(hlc3, "Source")
+mode   = input.string("Standard Deviation", "Bands mode", options = ["Standard Deviation", "Percentage"])
+m1     = input.float(1.0, "Band 1", minval = 0, step = 0.5)
+m2     = input.float(2.0, "Band 2", minval = 0, step = 0.5)
+int hvBar = ta.highestbars(volume, 20)
+bool isNew = switch anchor
+    "Session"        => session.isfirstbar
+    "Day"            => timeframe.change("D")
+    "Week"           => timeframe.change("W")
+    "Pivot high"     => not na(ta.pivothigh(3, 3))
+    "Highest volume" => hvBar == 0
+    => false
+if bar_index == 0
+    isNew := true
+[vw, up, dn] = ta.vwap(src, isNew, 1)
+float dev = mode == "Standard Deviation" ? up - vw : vw * 0.01
+pv = plot(vw, "VWAP", isNew ? na : color.blue, 2)
+u1 = plot(vw + dev * m1, "Upper 1", color.new(color.green, 40))
+l1 = plot(vw - dev * m1, "Lower 1", color.new(color.green, 40))
+u2 = plot(vw + dev * m2, "Upper 2", color.new(color.olive, 60), display = m2 > 0 ? display.all : display.none)
+l2 = plot(vw - dev * m2, "Lower 2", color.new(color.olive, 60), display = m2 > 0 ? display.all : display.none)
+fill(u1, l1, color = color.new(color.green, 95))
+fill(u1, u2, vw + dev * m2, vw + dev * m1, color.new(color.olive, 70), color.new(color.olive, 100))
+var label tag = na
+label.delete(tag)
+tag := label.new(bar_index + 2, vw, "VWAP\n" + str.tostring(vw, format.mintick), style = label.style_label_left, color = color.blue, textcolor = color.white, textalign = text.align_left, text_font_family = font.family_monospace)
+var float[] touches = array.new_float()
+if low <= vw and high >= vw
+    touches.push(vw)
+plot(touches.size() > 1 ? touches.stdev() : na, "Touch spread", display = display.data_window)

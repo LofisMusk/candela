@@ -1,0 +1,167 @@
+//@version=6
+// compat: runs
+// Market structure in the "smart money" style: swings, BOS / CHoCH, order blocks,
+// equal highs and lows, premium / discount zones.
+indicator("SMC structure", "SMC", overlay = true, max_lines_count = 300, max_labels_count = 300, max_boxes_count = 200, max_bars_back = 500)
+
+//#region ————— Inputs
+const string G1 = "Structure"
+const string G2 = "Order blocks"
+int    swingLen   = input.int(3, "Swing length", minval = 1, maxval = 50, group = G1, tooltip = "Bars on both sides of a swing")
+bool   showEq     = input.bool(true, "Equal highs / lows", group = G1, inline = "eq")
+float  eqTol      = input.float(0.25, "", minval = 0, step = 0.05, group = G1, inline = "eq", active = showEq)
+string breakBy    = input.string("Close", "Break by", options = ["Close", "Wick"], group = G1)
+int    maxBlocks  = input.int(4, "Blocks", 1, 20, group = G2)
+string mitigation = input.string("Wick", "Mitigation", ["Wick", "Close", "Average"], group = G2)
+color  bullCol    = input.color(color.teal, "Bull", inline = "c", group = G2)
+color  bearCol    = input.color(color.maroon, "Bear", inline = "c", group = G2)
+//#endregion
+
+//#region ————— Types
+enum Trend
+    up   = "Bullish"
+    down = "Bearish"
+    none = "Undecided"
+
+type Swing
+    float price
+    int   index
+    int   time
+    bool  broken = false
+
+type Block
+    float  top
+    float  bottom
+    int    left
+    bool   bullish
+    box    bx = na
+    line   mid = na
+
+type Structure
+    Swing        high
+    Swing        low
+    Trend        trend = Trend.none
+    array<Block> blocks
+//#endregion
+
+//#region ————— Methods
+method avg(Block this) => (this.top + this.bottom) / 2
+
+method crossed(Swing this, bool upward) =>
+    float src = breakBy == "Close" ? close : upward ? high : low
+    not na(this) and not this.broken and (upward ? src > this.price : src < this.price)
+
+method erase(Block this) =>
+    this.bx.delete()
+    this.mid.delete()
+
+method mitigated(Block this) =>
+    float probe = switch mitigation
+        "Wick"  => this.bullish ? low : high
+        "Close" => close
+        => hl2
+    this.bullish ? probe < this.bottom : probe > this.top
+
+method add(array<Block> list, Block b) =>
+    list.unshift(b)
+    if list.size() > maxBlocks
+        list.pop().erase()
+    list
+
+label_at(Swing s, string txt, bool up) =>
+    label.new(chart.point.from_index(s.index, s.price), txt, style = up ? label.style_label_down : label.style_label_up,
+         color = color(na), textcolor = up ? bullCol : bearCol, size = size.tiny)
+
+draw_break(Swing s, string txt, bool up) =>
+    color c = up ? bullCol : bearCol
+    line.new(s.index, s.price, bar_index, s.price, color = c, style = txt == "BOS" ? line.style_solid : line.style_dashed)
+    label.new(math.round(math.avg(s.index, bar_index)), s.price, txt, color = #00000000, textcolor = c,
+         style = up ? label.style_label_down : label.style_label_up, size = 9)
+
+find_block(int from, bool bullish) =>
+    int   best  = 0
+    float worst = bullish ? high : low
+    for i = 1 to math.max(1, bar_index - from)
+        float v = bullish ? low[i] : high[i]
+        if bullish ? v <= worst : v >= worst
+            worst := v
+            best  := i
+    Block.new(high[best], low[best], bar_index - best, bullish)
+//#endregion
+
+//#region ————— Calculation
+var Structure s = Structure.new(blocks = array.new<Block>())
+float ph  = ta.pivothigh(swingLen, swingLen)
+float pl  = ta.pivotlow(swingLen, swingLen)
+float atr = ta.atr(10)
+
+if not na(ph)
+    Swing prev = s.high
+    s.high := Swing.new(ph, bar_index - swingLen, time[swingLen])
+    if showEq and not na(prev) and math.abs(prev.price - ph) < eqTol * atr
+        line.new(prev.index, prev.price, s.high.index, ph, style = line.style_dotted)
+        label_at(s.high, "EQH", true)
+    else if not na(prev)
+        label_at(s.high, ph > prev.price ? "HH" : "LH", true)
+if not na(pl)
+    Swing prev = s.low
+    s.low := Swing.new(pl, bar_index - swingLen, time[swingLen])
+    if showEq and not na(prev) and math.abs(prev.price - pl) < eqTol * atr
+        line.new(prev.index, prev.price, s.low.index, pl, style = line.style_dotted)
+        label_at(s.low, "EQL", false)
+    else if not na(prev)
+        label_at(s.low, pl < prev.price ? "LL" : "HL", false)
+
+bool bos   = false
+bool choch = false
+if s.high.crossed(true)
+    choch := s.trend == Trend.down
+    bos   := not choch
+    draw_break(s.high, choch ? "CHoCH" : "BOS", true)
+    s.blocks.add(find_block(s.high.index, true))
+    s.high.broken := true
+    s.trend := Trend.up
+else if s.low.crossed(false)
+    choch := s.trend == Trend.up
+    bos   := not choch
+    draw_break(s.low, choch ? "CHoCH" : "BOS", false)
+    s.blocks.add(find_block(s.low.index, false))
+    s.low.broken := true
+    s.trend := Trend.down
+
+if s.blocks.size() > 0
+    for i = s.blocks.size() - 1 to 0
+        Block b = s.blocks.get(i)
+        if b.mitigated()
+            s.blocks.remove(i).erase()
+if barstate.islast
+    for [i, b] in s.blocks
+        color c = b.bullish ? bullCol : bearCol
+        if na(b.bx)
+            b.bx  := box.new(b.left, b.top, bar_index + 5, b.bottom, border_color = c, bgcolor = color.new(c, 80),
+                 text = str.format("OB {0}", i + 1), text_size = size.small, text_halign = text.align_right)
+            b.mid := line.new(b.left, b.avg(), bar_index + 5, b.avg(), color = c, style = line.style_dotted)
+        b.bx.set_right(bar_index + 5)
+        b.mid.set_x2(bar_index + 5)
+//#endregion
+
+//#region ————— Premium / discount
+float top  = na(s.high) ? na : s.high.price
+float bot  = na(s.low) ? na : s.low.price
+float mid  = math.avg(top, bot)
+plot(mid, "Equilibrium", color.gray, style = plot.style_circles)
+bgcolor(close > mid ? color.new(bearCol, 95) : close < mid ? color.new(bullCol, 95) : na, title = "Zone")
+barcolor(s.trend == Trend.up ? bullCol : s.trend == Trend.down ? bearCol : na)
+
+var table info = table.new(position.top_right, 2, 2, border_width = 1)
+if barstate.islast
+    info.cell(0, 0, "Trend")
+    info.cell(1, 0, str.tostring(s.trend), text_color = s.trend == Trend.up ? bullCol : bearCol)
+    info.cell(0, 1, "Blocks")
+    info.cell(1, 1, str.tostring(s.blocks.size()))
+//#endregion
+
+alertcondition(bos, "Break of structure", "BOS on {{ticker}} at {{close}}")
+alertcondition(choch, "Change of character", "CHoCH on {{ticker}} at {{close}}")
+if bos or choch
+    alert(str.format("{0}: {1} ({2,number,#.##})", syminfo.ticker, bos ? "BOS" : "CHoCH", close), alert.freq_once_per_bar_close)

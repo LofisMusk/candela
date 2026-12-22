@@ -139,7 +139,10 @@ pub(crate) fn upgrade_with(
         };
         let mut added = false;
         for d in diags.iter().filter(|d| is_bool_diag(&d.message)) {
-            let (Some(a), Some(b)) = (out.1.exact(d.span.start), out.1.exact(d.span.end)) else {
+            // For `cond = x` wrap the value only.
+            let text = &out.0[d.span.start as usize..d.span.end as usize];
+            let start = d.span.start + named_value_offset(text);
+            let (Some(a), Some(b)) = (out.1.exact(start), out.1.exact(d.span.end)) else {
                 continue;
             };
             if a >= b || !repaired.insert((a, b)) {
@@ -179,6 +182,26 @@ fn is_bool_diag(m: &str) -> bool {
         || m.starts_with("Cannot apply 'and' to")
         || m.starts_with("Cannot apply 'or' to")
         || m.starts_with("Cannot apply 'not' to")
+        || (m.starts_with("Cannot call '")
+            && ["int", "float"]
+                .iter()
+                .any(|t| m.contains(&format!(" {t}' type was used but a ")))
+            && m.ends_with(" bool' is expected"))
+}
+
+/// Where the value starts in an argument (`condition = x` → `x`).
+fn named_value_offset(arg: &str) -> u32 {
+    let Some((name, value)) = arg.split_once('=') else {
+        return 0;
+    };
+    let name = name.trim_end();
+    if name.is_empty()
+        || value.starts_with('=')
+        || !name.chars().all(|c| c.is_alphanumeric() || c == '_')
+    {
+        return 0;
+    }
+    (arg.len() - value.trim_start().len()) as u32
 }
 
 // ---------- source map ----------
@@ -469,6 +492,7 @@ fn namespaced_var(name: &str) -> Option<&'static str> {
         "ismonthly" => "timeframe.ismonthly",
         "isdwm" => "timeframe.isdwm",
         "tickerid" => "syminfo.tickerid",
+        "n" => "bar_index",
         _ => return None,
     })
 }
@@ -712,9 +736,14 @@ impl<'a> Rewriter<'a> {
             }
             ExprKind::Field { base, .. } => {
                 // Namespaces (`color.red`) are left alone; method bases are walked.
-                if path(e).is_none() {
-                    self.expr(base);
-                }
+                let to = match path(e).as_deref() {
+                    None => return self.expr(base),
+                    Some("label.style_labelup") => "label.style_label_up",
+                    Some("label.style_labeldown") => "label.style_label_down",
+                    Some(_) => return,
+                };
+                self.replace(e.span, to.to_owned());
+                self.note(e.span, format!("old label style name → `{to}`"));
             }
             ExprKind::Call { callee, args, .. } => self.call(e, callee, args, None),
             ExprKind::Index { base, offset } => {
@@ -1354,6 +1383,39 @@ mod tests {
             u.source
         );
         assert!(crate::compile(src).is_ok());
+    }
+
+    #[test]
+    fn numbers_passed_or_negated_as_conditions_get_bool() {
+        let src = "//@version=5\nindicator(\"T\")\nph = ta.pivothigh(2, 2)\n\
+                   x = ta.valuewhen(ph, high[2], 0) + ta.valuewhen(source = low, condition = ph, occurrence = 1)\n\
+                   plot(not ph ? x : ta.barssince(ph))\n";
+        let u = upgrade(src).unwrap();
+        for want in [
+            "ta.valuewhen(bool(ph), high[2], 0)",
+            "condition = bool(ph)",
+            "not bool(ph)",
+            "ta.barssince(bool(ph))",
+        ] {
+            assert!(u.source.contains(want), "{want}: {}", u.source);
+        }
+        assert!(crate::compile(src).is_ok());
+    }
+
+    #[test]
+    fn old_names_of_label_styles_and_bar_index() {
+        let src = "//@version=4\nstudy(\"T\")\nlabel.new(n, high, style=label.style_labelup)\n\
+                   label.new(n, low, style=label.style_labeldown)\n";
+        let u = upgrade(src).unwrap();
+        assert!(
+            u.source
+                .contains("label.new(bar_index, high, style=label.style_label_up)")
+        );
+        assert!(u.source.contains("label.style_label_down"));
+        assert!(crate::compile(src).is_ok());
+        // A script's own `n` stays.
+        let own = "//@version=4\nstudy(\"T\")\nn = 5\nplot(sma(close, n))\n";
+        assert!(upgrade(own).unwrap().source.contains("ta.sma(close, n)"));
     }
 
     #[test]
