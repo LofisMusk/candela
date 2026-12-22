@@ -102,7 +102,7 @@ impl Chart {
                 .and_then(|c| usize::try_from(c.bar_index).ok())
                 .filter(|&i| i <= last)
                 .unwrap_or_else(|| match self.time.visible_range() {
-                    Some((_, end)) if self.newer_available() => end.min(last),
+                    Some((_, end)) if self.windowed() => end.min(last),
                     _ => last,
                 }),
         )
@@ -144,8 +144,9 @@ impl Chart {
     /// Status lines of all indicators, top to bottom per pane.
     pub fn legend(&self) -> Vec<LegendEntry> {
         let mut out = Vec::with_capacity(self.indicators.len());
-        // Row 0 is the main series, then the volume overlay.
+        // Row 0 is the main series, then the volume overlay and compared symbols.
         let mut overlay_row = if self.volume_listed { 2.0 } else { 1.0 };
+        overlay_row += self.compared_main_rows() as f64;
         for ind in &self.indicators {
             let Some(pane) = self.indicator_pane(ind.id()) else {
                 continue;

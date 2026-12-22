@@ -58,6 +58,13 @@ pub struct DataRequest {
 /// A data series key: (plain symbol, normalised timeframe).
 pub(crate) type DataKey = (String, String);
 
+/// When the bar of `timeframe` that opened at `open` closes (UTC ms), for a symbol with
+/// `info`'s session and time zone: the rule that decides when a requested bar is known.
+/// `None` for an invalid timeframe.
+pub fn bar_close_time(open: i64, timeframe: &str, info: &SymInfo) -> Option<i64> {
+    Some(align::bar_close(open, Tf::parse(timeframe)?, info))
+}
+
 /// The key the runtime files a requested series under: the normalised symbol
 /// (`binance:BTCUSDT` → `BINANCE:BTCUSDT`) and timeframe (`"D"` → `"1D"`).
 /// Hosts use it to match pushed series with [`DataRequest`]s (whose fields

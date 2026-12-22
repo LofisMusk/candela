@@ -59,7 +59,7 @@ pub use output::{
     LogEvent, LogLevel, OutputKind, PlotInfo, PlotPoint, Prop, RuntimeError, ScriptInfo,
     ScriptOutput, SymInfo,
 };
-pub use request::{DataRequest, request_key};
+pub use request::{DataRequest, bar_close_time, request_key};
 pub use runtime::{Clock, Runtime};
 pub use span::{Diagnostic, LineCol, LineIndex, Span};
 pub use strategy::{StrategyProps, StrategyReport};

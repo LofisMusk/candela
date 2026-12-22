@@ -295,7 +295,8 @@ impl Chart {
         self.draw_volume(&p, &mut base);
         self.draw_series(&p, &mut base);
 
-        // Indicator plots, fills and shapes.
+        // Compared symbols, then indicator plots, fills and shapes.
+        self.draw_compared(&p, &mut indicators);
         self.draw_indicators(&p, &mut indicators);
         // Pine drawing objects (lines, labels, boxes, tables, ...) above the plots.
         self.draw_pine_objects(&p, &mut indicators);
@@ -341,7 +342,15 @@ impl Chart {
 
         // Axis labels. Tick labels hidden behind the last price / indicator / crosshair
         // labels are skipped.
-        let axis_labels = self.indicator_axis_labels();
+        let axis_labels: Vec<_> = self
+            .indicator_axis_labels()
+            .into_iter()
+            .map(|a| (a, theme.label_text))
+            .chain(self.compared_axis_labels().into_iter().map(|a| {
+                let text = theme.text_on(a.color);
+                (a, text)
+            }))
+            .collect();
         let trading_ys: Vec<f64> = self.trading_line_layout().iter().map(|g| g.y).collect();
         let last_price = self.last_price();
         let half = AXIS_FONT_SIZE / 2.0 + 1.0;
@@ -352,7 +361,12 @@ impl Chart {
                 .iter()
                 .filter(|_| i == 0)
                 .map(|lp| lp.y)
-                .chain(axis_labels.iter().filter(|a| a.pane == i).map(|a| a.y))
+                .chain(
+                    axis_labels
+                        .iter()
+                        .filter(|(a, _)| a.pane == i)
+                        .map(|(a, _)| a.y),
+                )
                 .chain(trading_ys.iter().copied().filter(|_| i == 0))
                 .chain(self.crosshair.as_ref().filter(|c| c.pane == i).map(|c| c.y))
                 .map(|y| y.clamp(lo, hi))
@@ -399,17 +413,8 @@ impl Chart {
         self.indicator_status_lines(&p, &mut labels);
 
         // Indicator values on the axes, then the last price on top.
-        for a in axis_labels {
-            self.axis_label(
-                &p,
-                &mut last,
-                &full,
-                a.pane,
-                a.y,
-                a.label,
-                a.color,
-                theme.label_text,
-            );
+        for (a, text) in axis_labels {
+            self.axis_label(&p, &mut last, &full, a.pane, a.y, a.label, a.color, text);
         }
         if let Some(lp) = last_price {
             let color = if lp.up {
@@ -497,6 +502,8 @@ impl Chart {
                 );
             }
         }
+
+        self.draw_replay_pick(&p, &mut cross);
 
         // Tooltip of a hovered or tapped Pine label / table cell.
         self.draw_pine_tooltip(&p, &mut cross);
@@ -619,6 +626,36 @@ impl Chart {
             if !v.value.is_empty() {
                 let x = STATUS_INSET + text_width(VOLUME_TITLE, size) + gap;
                 p.text(layer, v.value, x, v.y, size, v.color, TextAlign::Left);
+            }
+        }
+        for e in self.compared_legend() {
+            let Some(pl) = self.layout.panes.get(e.pane) else {
+                continue;
+            };
+            if e.y + size / 2.0 > pl.rect.bottom() {
+                continue;
+            }
+            let mut x = STATUS_INSET;
+            let mut put = |text: &str, color: Color| {
+                p.text(layer, text.to_owned(), x, e.y, size, color, TextAlign::Left);
+                x += text_width(text, size) + gap;
+            };
+            let title = if e.visible {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            };
+            put(&e.title, title);
+            for v in &e.values {
+                put(&v.text, v.color);
+            }
+            if let Some(s) = &e.status {
+                let color = if e.failed {
+                    theme.down
+                } else {
+                    theme.text_secondary
+                };
+                put(s, color);
             }
         }
         for e in self.legend() {
