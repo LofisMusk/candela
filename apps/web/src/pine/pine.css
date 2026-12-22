@@ -353,6 +353,127 @@
   color: var(--c-text-secondary);
 }
 
+/* ---------- community scripts ---------- */
+.pd-list li.community[role="option"] {
+  height: 56px;
+}
+
+.pc-sub {
+  display: block;
+  overflow: hidden;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.pc-row-btn {
+  flex: none;
+  height: 28px;
+}
+
+.pc-row-icon {
+  flex: none;
+}
+
+.sheet .pc-row-btn {
+  height: 44px;
+}
+
+.sheet .pc-row-icon {
+  width: 44px;
+  height: 44px;
+  margin-right: calc(-1 * var(--space-3));
+}
+
+.pd-body:has(> .pc-note) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.pd-body:has(> .pc-note) > .pd-cats {
+  grid-row: 1 / 3;
+}
+
+.sheet .pd-body:has(> .pc-note) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.sheet .pd-body:has(> .pc-note) > .pd-cats {
+  grid-row: auto;
+}
+
+.pc-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--c-border);
+  color: var(--c-text-secondary);
+}
+
+.pc-note.error {
+  color: var(--c-down);
+}
+
+.pc-detail .md-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pc-detail p,
+.pc-form p {
+  margin: 0;
+}
+
+.pc-meta {
+  outline: none;
+  color: var(--c-text-secondary);
+}
+
+.pc-desc {
+  max-height: 30%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pc-code {
+  flex: 1 1 320px;
+  min-height: 120px;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-chart);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.pc-notice {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+}
+
+.fm.pc-form textarea {
+  min-height: 96px;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* Phone footers share the width between the buttons. */
+.full .pc-wide {
+  display: none;
+}
+
+.pc-detail.full .md-foot .pd-btn {
+  flex: 1 1 auto;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
 /* ---------- indicator menu ---------- */
 .pm-menu {
   position: fixed;
