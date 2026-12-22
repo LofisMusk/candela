@@ -3,13 +3,9 @@
 // layouts/watchlists API.
 import { createEffect, createRoot, createSignal } from "solid-js";
 import { findRange } from "../market/ranges";
+import type { WatchItem } from "./watchlist";
 
 const KEY = "candela.workspace.v1";
-
-/** Watchlist entries: symbols, or section headers starting with `###`. */
-export type WatchItem = string;
-export const isSection = (item: WatchItem) => item.startsWith("###");
-export const sectionTitle = (item: WatchItem) => item.slice(3);
 
 /** The volume columns on the price pane: shown, hidden (still listed) or removed. */
 export type VolumePref = "shown" | "hidden" | "removed";

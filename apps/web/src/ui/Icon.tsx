@@ -84,20 +84,31 @@ const PATHS = {
       <circle cx="19" cy="5" r="1.8" />
     </>
   ),
-  fib: () => (
+  /** A price move with its retracement levels. */
+  fib: () => <path d="M3.5 20L10 4M10 4h10.5M7.8 9.4h12.7M6 13.9h14.5M3.5 20h17" />,
+  /** Five linked points (an XABCD pattern). */
+  pattern: () => (
     <>
-      <path d="M3 5h18M3 10h18M3 14h18M3 19h18" />
-      <path d="M6 19L18 5" stroke-dasharray="2 2" />
+      <path d="M4.4 16.3L6.6 7.7M8.3 7.2l2.7 4.1M13 11.2l2.9-4.9M17.4 6.4l2.3 10.9" />
+      <circle cx="4" cy="18" r="1.7" />
+      <circle cx="7.2" cy="6" r="1.7" />
+      <circle cx="12" cy="12.8" r="1.7" />
+      <circle cx="16.9" cy="4.8" r="1.7" />
+      <circle cx="20" cy="19" r="1.7" />
     </>
   ),
-  pattern: () => <path d="M3 17l4-8 4 5 4-9 6 12" />,
   rect: () => <rect x="4" y="6" width="16" height="12" rx="1" />,
   text: () => <path d="M5 6h14M12 6v13M9 19h6" />,
+  /** Target zone above the entry, stop zone below. */
   position: () => (
     <>
-      <path d="M4 12h16" />
-      <rect x="4" y="5" width="16" height="7" rx="0.5" />
-      <path d="M4 12v6h16v-6" />
+      <rect x="4" y="3.5" width="16" height="10.5" rx="1" />
+      <path
+        d="M4 14h16v5.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"
+        fill="currentColor"
+        fill-opacity="0.3"
+      />
+      <path d="M12 11.2V6.8M9.7 8.9L12 6.6l2.3 2.3" />
     </>
   ),
   ruler: () => (
@@ -114,8 +125,8 @@ const PATHS = {
   ),
   magnet: () => (
     <>
-      <path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" />
-      <path d="M6 8h4M14 8h4" />
+      <path d="M4.5 3.5v8.7a7.5 7.5 0 0 0 15 0V3.5h-4.7v8.7a2.8 2.8 0 0 1-5.6 0V3.5z" />
+      <path d="M4.5 3.5h4.7v4H4.5zM14.8 3.5h4.7v4h-4.7z" fill="currentColor" />
     </>
   ),
   lock: () => (
@@ -133,8 +144,9 @@ const PATHS = {
   trash: () => <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" />,
   cal: () => (
     <>
-      <rect x="4" y="5.5" width="16" height="14" rx="1.5" />
-      <path d="M4 10h16M8 3.5v4M16 3.5v4" />
+      <rect x="3.5" y="5" width="17" height="15.5" rx="1.5" />
+      <path d="M3.5 9.5h17M8 3v4M16 3v4" />
+      <path d="M8 13h0M12 13h0M16 13h0M8 16.8h0M12 16.8h0" stroke-width="2.2" />
     </>
   ),
   dots: () => (
@@ -158,16 +170,18 @@ const PATHS = {
       <path d="M3 14l9 5 9-5" />
     </>
   ),
+  /** A ring-bound notebook. */
   book: () => (
     <>
-      <path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z" />
-      <path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6" />
+      <rect x="5.5" y="3.5" width="14" height="17" rx="1.5" />
+      <path d="M3.5 7.5h4M3.5 12h4M3.5 16.5h4" />
+      <path d="M11 8h5M11 12h5M11 16h3" />
     </>
   ),
-  inbox: () => (
+  message: () => (
     <>
-      <path d="M4 13l2.5-8h11L20 13v6H4z" />
-      <path d="M4 13h5l1 2h4l1-2h5" />
+      <path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5V6A1.5 1.5 0 0 1 5 4.5z" />
+      <path d="M8 9h8M8 12.5h5" />
     </>
   ),
   help: () => (
@@ -240,11 +254,12 @@ const PATHS = {
       <path d="M14 7l3 3" />
     </>
   ),
-  /** Stay in drawing mode: a pencil that stays down. */
+  /** Stay in drawing mode: the pencil draws again and again. */
   stay: () => (
     <>
-      <path d="M4.5 15.5l1-4L14 3l3 3-8.5 8.5z" />
-      <path d="M4 20.5h16" />
+      <path d="M3.5 13.5l1-3.8L12.2 2l2.8 2.8-7.7 7.7z" />
+      <path d="M12.5 13.8a4.3 4.3 0 0 1 7.4 1.2M20.8 18.4a4.3 4.3 0 0 1-7.4 1.2" />
+      <path d="M20.3 11.8l-.2 3.4-3.3-.5M13 21.4l.2-3.4 3.3.5" />
     </>
   ),
   unlock: () => (
@@ -305,6 +320,30 @@ const PATHS = {
       <path d="M5.5 12.5a9 9 0 0 1 4-2.2M14.5 10.4a9 9 0 0 1 4 2.1" />
       <path d="M9 16a4.5 4.5 0 0 1 6 0M12 19.5h0" />
       <path d="M4 4l16 16" />
+    </>
+  ),
+  /** Paper order ticket: a slip with a buy and a sell arrow. */
+  ticket: () => (
+    <>
+      <path d="M4.5 3.5h15v17l-2.5-1.7-2.5 1.7-2.5-1.7-2.5 1.7L7 18.8l-2.5 1.7z" />
+      <path d="M9 14V7.5M7 9.3l2-2 2 2M15 7.5V14M13 12.2l2 2 2-2" />
+    </>
+  ),
+  buy: () => <path d="M6.5 17.5l11-11M9 6.5h8.5V15" />,
+  sell: () => <path d="M6.5 6.5l11 11M17.5 9v8.5H9" />,
+  up: () => <path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" />,
+  down: () => <path d="M12 5v14M6.5 13.5L12 19l5.5-5.5" />,
+  copy: () => (
+    <>
+      <rect x="8.5" y="8.5" width="11.5" height="11.5" rx="1.5" />
+      <path d="M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3" />
+    </>
+  ),
+  /** A heading above list rows. */
+  section: () => (
+    <>
+      <path d="M4 5.5h9" stroke-width="2.4" />
+      <path d="M4 11h16M4 15.5h16M4 20h16" />
     </>
   ),
 } satisfies Record<string, () => JSX.Element>;

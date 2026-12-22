@@ -70,22 +70,23 @@ type Goal =
   /** The bar open at `time` at the right edge (timeframe change). */
   | { at: "end"; time: number };
 
+/** What a right click hit, with its client coordinates. */
+export type ChartTarget = { x: number; y: number } & (
+  | { on: "priceAxis" }
+  /** An indicator's or the volume's (`VOLUME_UID`) status line. */
+  | { on: "indicator"; uid: string }
+  | { on: "drawing"; id: string }
+  /** Anywhere else; the price only over the price pane. */
+  | { on: "pane"; price?: number }
+);
+
 export interface ChartViewProps {
   /** A click or tap on an indicator's status line (client coordinates). */
   onIndicatorTap?: (uid: string, clientX: number, clientY: number) => void;
   /** The settings button of an indicator's status line (mouse). */
   onIndicatorSettings?: (uid: string) => void;
-  /**
-   * Right click on the chart (desktop): client coordinates, the price at the
-   * pointer when the engine can tell (else undefined), and whether it was on a
-   * price axis (the scale menu) rather than a pane.
-   */
-  onContextMenu?: (
-    clientX: number,
-    clientY: number,
-    price: number | undefined,
-    onPriceAxis: boolean,
-  ) => void;
+  /** Right click on the chart (desktop). */
+  onContextMenu?: (target: ChartTarget) => void;
 }
 
 /**
@@ -182,6 +183,35 @@ export default function ChartView(props: ChartViewProps) {
     else if (hovered()?.uid !== uid) setHovered({ row, uid });
   };
 
+  /** The indicator (or `VOLUME_UID`) whose status line is at (x, y) in CSS px. */
+  const statusLineAt = (x: number, y: number): string | undefined => {
+    const chart = mounted()?.chart;
+    const onVolume = chart
+      ?.statusRows()
+      .some(
+        ({ kind, rect: r }) =>
+          kind === "volume" && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h,
+      );
+    if (onVolume) return VOLUME_UID;
+    const id = chart?.indicatorAt(x, y);
+    return id === undefined ? undefined : sync()?.uidOf(id);
+  };
+
+  /** What is at (x, y) in CSS px, for the context menu. */
+  const targetAt = (x: number, y: number, e: MouseEvent): ChartTarget => {
+    const at = { x: e.clientX, y: e.clientY };
+    const chart = mounted()?.chart;
+    if (!chart) return { ...at, on: "pane" };
+    if (priceScale.onPriceAxis(x, y)) return { ...at, on: "priceAxis" };
+    const uid = statusLineAt(x, y);
+    if (uid) return { ...at, on: "indicator", uid };
+    const id = chart.drawingAt(x, y);
+    if (id) return { ...at, on: "drawing", id };
+    const hit = chart.hitAt(x, y);
+    const price = hit.area === "pane" && hit.pane === 0 ? chart.priceAt(y) : Number.NaN;
+    return { ...at, on: "pane", price: Number.isFinite(price) ? price : undefined };
+  };
+
   const pollTradingLines = useTradingLines(mounted);
 
   onMount(() => {
@@ -201,35 +231,11 @@ export default function ChartView(props: ChartViewProps) {
         },
         onHover: hover,
         onTap: (x, y, e) => {
-          const m = mounted();
-          const id = m?.chart.indicatorAt(x, y);
-          const onVolume = m?.chart
-            .statusRows()
-            .some(
-              ({ kind, rect: r }) =>
-                kind === "volume" &&
-                x >= r.x &&
-                x < r.x + r.w &&
-                y >= r.y &&
-                y < r.y + r.h,
-            );
-          const uid = onVolume
-            ? VOLUME_UID
-            : id === undefined
-              ? undefined
-              : sync()?.uidOf(id);
+          const uid = statusLineAt(x, y);
           if (uid) props.onIndicatorTap?.(uid, e.clientX, e.clientY);
         },
         onContextMenu: props.onContextMenu
-          ? (x, y, e) => {
-              const p = mounted()?.chart.priceAt(y);
-              props.onContextMenu?.(
-                e.clientX,
-                e.clientY,
-                p !== undefined && Number.isFinite(p) ? p : undefined,
-                priceScale.onPriceAxis(x, y),
-              );
-            }
+          ? (x, y, e) => props.onContextMenu?.(targetAt(x, y, e))
           : undefined,
       }),
       loadPine(),
