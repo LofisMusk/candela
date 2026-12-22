@@ -62,24 +62,37 @@ pub struct ReplayState {
     pub waiting: bool,
 }
 
-/// How many of `bars` had closed by `time`.
+/// How many of `bars` had closed by `time`. Without the session and time zone of the symbol
+/// (`None`) only bars that are closed wherever it trades count: the full length has passed,
+/// for a day or longer the next bar has opened.
 pub(crate) fn known_bars(
     bars: &[Bar],
     timeframe: &str,
-    info: &SymInfo,
+    info: Option<&SymInfo>,
     time: TimestampMs,
 ) -> usize {
-    bars.partition_point(|b| {
-        b.time < time && bar_close_time(b.time, timeframe, info).is_some_and(|c| c <= time)
-    })
+    if let Some(info) = info {
+        return bars.partition_point(|b| {
+            b.time < time && bar_close_time(b.time, timeframe, info).is_some_and(|c| c <= time)
+        });
+    }
+    let length = timeframe
+        .parse()
+        .ok()
+        .and_then(|t: Timeframe| t.intraday_ms());
+    match length {
+        Some(ms) => bars.partition_point(|b| b.time + ms <= time),
+        None => bars.partition_point(|b| b.time <= time).saturating_sub(1),
+    }
 }
 
 /// The bars that had closed by `time`, for data that does not go through a chart (the
-/// strategy tester's requested series).
+/// strategy tester's requested series). `info` is the symbol's own session and time zone,
+/// `None` if they are not known.
 pub fn bars_known_at<'a>(
     bars: &'a [Bar],
     timeframe: &str,
-    info: &SymInfo,
+    info: Option<&SymInfo>,
     time: TimestampMs,
 ) -> &'a [Bar] {
     &bars[..known_bars(bars, timeframe, info, time)]
@@ -254,7 +267,7 @@ impl Chart {
         let known = known_bars(
             &self.source,
             &self.script_host.timeframe,
-            &self.script_host.syminfo,
+            Some(&self.script_host.syminfo),
             r.time,
         );
         let mut later = self.source.split_off(known);
@@ -601,6 +614,55 @@ mod tests {
         assert_eq!(last(&c, 2), HOURS as f64);
     }
 
+    /// A coin's day ends at another time than a stock's. Read with the stock's time zone, its
+    /// bar of today would have closed yesterday.
+    #[test]
+    fn a_session_that_is_not_known_shows_nothing_early() {
+        let src = "//@version=6\nindicator(\"R\")\n\
+            plot(request.security(\"X:COIN\", \"D\", close))\n\
+            plot(request.security(\"X:COIN\", \"60\", close))\n";
+        let mut stock = info("S");
+        stock.timezone = "America/New_York".into();
+        stock.session = "0930-1600".into();
+        let mut c = hourly();
+        c.set_script_context(stock, "60");
+        c.add_indicator(src, BTreeMap::new()).unwrap();
+        let id = c.add_compared(
+            CompareStyle {
+                title: "C".into(),
+                color: Color::hex(0xFF9800),
+                scale: CompareScale::Price,
+                visible: true,
+                precision: None,
+            },
+            None,
+        );
+        c.start_replay(at(110));
+        let end = T0 + HOURS * HOUR;
+        assert!(c.set_request_bars("X:COIN", "D", series(T0, end, DAY), true));
+        assert!(c.set_request_bars("X:COIN", "60", series(T0, end, HOUR), true));
+        c.merge_compared_bars(id, series(T0, end, HOUR));
+        for _ in 0..30 {
+            let hour = (c.replay().unwrap().time - T0) / HOUR;
+            assert_nothing_after(&c, hour as f64);
+            assert!(c.step_replay());
+        }
+        let d = &c.indicators()[0].data()[0];
+        assert!(
+            d.value(0, c.bars().len() - 1) >= 96.0,
+            "closed days are shown"
+        );
+        // The same for a daily chart's compared symbol.
+        let days = series(T0, end, DAY);
+        for (hour, n) in [(95, 3), (96, 4), (119, 4), (120, 5)] {
+            assert_eq!(bars_known_at(&days, "1D", None, at(hour)).len(), n);
+            assert_eq!(
+                bars_known_at(&days, "1D", Some(&info("C")), at(hour)).len(),
+                n
+            );
+        }
+    }
+
     #[test]
     fn compared_symbols_are_cut_too() {
         let mut c = hourly();
@@ -611,7 +673,7 @@ mod tests {
             visible: true,
             precision: None,
         };
-        let id = c.add_compared(style, info("O"));
+        let id = c.add_compared(style, Some(info("O")));
         c.start_replay(at(100));
         c.merge_compared_bars(id, series(T0, T0 + HOURS * HOUR, HOUR));
         c.update_compared_bar(id, bar(at(HOURS), HOUR));

@@ -27,7 +27,7 @@ pub(crate) struct Cut<'a> {
     /// The chart's symbol and timeframe, normalised.
     pub(crate) symbol: String,
     pub(crate) timeframe: String,
-    /// The chart's symbol, also for requested symbols without an own one.
+    /// Session and time zone of the chart's symbol.
     pub(crate) info: &'a SymInfo,
     /// The chart's known bars.
     pub(crate) bars: &'a [Bar],
@@ -214,7 +214,9 @@ impl RequestStore {
         };
         let mut out = Vec::new();
         for ((symbol, timeframe), s) in &mut self.series {
-            let info = self.infos.get(symbol).unwrap_or(cut.info);
+            // Not the chart's session for another symbol: its day may end earlier.
+            let own = (*symbol == cut.symbol).then_some(cut.info);
+            let info = self.infos.get(symbol).or(own);
             let bars = known_bars(&s.bars, timeframe, info, cut.time);
             // The bar that is open now looks like the chart's bars so far. Other symbols
             // have no such bars here: their last closed bar stays.

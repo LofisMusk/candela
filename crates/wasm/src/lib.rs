@@ -40,8 +40,10 @@
 
 pub mod alerts;
 pub mod api;
+pub mod compare;
 pub mod drawings;
 pub mod look;
+pub mod replay;
 pub mod requests;
 pub mod scale;
 pub mod strategy;

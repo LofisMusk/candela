@@ -75,12 +75,13 @@ pub fn run_strategy(
     context_json: &str,
     props_json: &str,
 ) -> Result<Value, String> {
-    run_strategy_with(src, inputs_json, bars, context_json, props_json, "")
+    run_strategy_with(src, inputs_json, bars, context_json, props_json, "", None)
 }
 
 /// [`run_strategy`] with data for the script's `request.*` calls (`requestDataJson`, see
 /// [`crate::requests::RequestData`]; `""` = none). A run that fails because requested
-/// data is missing lists it in `missingRequests`.
+/// data is missing lists it in `missingRequests`. `replay_time` is the time of a bar replay:
+/// requested bars that had not closed by then are left out (`bars` has to end there already).
 pub fn run_strategy_with(
     src: &str,
     inputs_json: &str,
@@ -88,8 +89,9 @@ pub fn run_strategy_with(
     context_json: &str,
     props_json: &str,
     request_data_json: &str,
+    replay_time: Option<i64>,
 ) -> Result<Value, String> {
-    let request_data = crate::requests::RequestData::parse(request_data_json)?;
+    let mut request_data = crate::requests::RequestData::parse(request_data_json)?;
     let program = match crate::api::compile(src) {
         Ok(p) => p,
         Err(diags) => {
@@ -125,6 +127,9 @@ pub fn run_strategy_with(
             host.timeframe = timeframe;
         }
     }
+    if let Some(time) = replay_time {
+        request_data.cut(time, &host.syminfo);
+    }
     let mut rt = Runtime::new(program, host, Limits::default());
     rt.set_strategy_props(props);
     request_data.apply(&mut rt);
@@ -158,6 +163,7 @@ mod web {
     /// and returns `{ ok: true, report: StrategyReport }` or `{ ok: false, diagnostics }`.
     /// `inputsJson` uses the same shape as `addIndicator`; `scriptContextJson` the same as
     /// `setScriptContext`; `propsJson` (optional) overrides the `strategy()` properties.
+    /// `replayTime` (optional) hides requested bars that closed after it.
     /// Throws only for malformed JSON or bar data.
     #[wasm_bindgen(js_name = runStrategy)]
     pub fn run_strategy_js(
@@ -167,6 +173,7 @@ mod web {
         script_context_json: &str,
         props_json: Option<String>,
         request_data_json: Option<String>,
+        replay_time: Option<f64>,
     ) -> Result<JsValue, JsError> {
         let bars = super::bars_from_flat(flat_bars).map_err(|e| JsError::new(&e))?;
         let v = super::run_strategy_with(
@@ -176,6 +183,7 @@ mod web {
             script_context_json,
             props_json.as_deref().unwrap_or(""),
             request_data_json.as_deref().unwrap_or(""),
+            replay_time.map(|t| t as i64),
         )
         .map_err(|e| JsError::new(&e))?;
         js_sys::JSON::parse(&v.to_string()).map_err(|_| JsError::new("report is not valid JSON"))
@@ -318,6 +326,36 @@ mod tests {
         assert!(run_strategy(CROSS, "", &bars, "[", "").is_err());
         assert!(run_strategy(CROSS, "", &bars, "", "[1]").is_err());
         assert!(run_strategy(CROSS, "", &bars, "", r#"{"pyramiding": "x"}"#).is_err());
+    }
+
+    #[test]
+    fn a_replay_hides_requested_bars_of_the_future() {
+        // Enters at the requested daily close; day n closes at price n.
+        let src = "//@version=6\nstrategy(\"T\")\n\
+            d = request.security(\"X:B\", \"1D\", close, lookahead = barmerge.lookahead_on)\n\
+            if barstate.isfirst\n    strategy.entry(\"L\", strategy.long, comment = str.tostring(nz(d, -1)))\n";
+        const HOUR: i64 = 3_600_000;
+        let bars: Vec<Bar> = (24..30)
+            .map(|h| Bar {
+                time: h * HOUR,
+                open: 1.0,
+                high: 1.0,
+                low: 1.0,
+                close: 1.0,
+                volume: 1.0,
+            })
+            .collect();
+        let days: Vec<f64> = (0..5)
+            .flat_map(|d| [(d * 24 * HOUR) as f64, 1.0, 9.0, 0.0, d as f64, 1.0])
+            .collect();
+        let data = json!({ "series": [{ "symbol": "X:B", "timeframe": "1D", "bars": days }] });
+        let run = |replay| {
+            let ctx = r#"{"ticker":"A","prefix":"X","timeframe":"60"}"#;
+            let v = run_strategy_with(src, "", &bars, ctx, "", &data.to_string(), replay).unwrap();
+            v["report"]["trades"][0]["entryComment"].clone()
+        };
+        assert_eq!(run(None), "1", "look-ahead shows the day's close");
+        assert_eq!(run(Some(30 * HOUR)), "0", "that day is still open");
     }
 
     #[test]

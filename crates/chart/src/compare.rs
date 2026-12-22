@@ -82,8 +82,8 @@ struct Window {
 pub struct Compared {
     id: CompareId,
     style: CompareStyle,
-    /// Session and time zone.
-    info: SymInfo,
+    /// Session and time zone, once the host knows them.
+    info: Option<SymInfo>,
     bars: Vec<Bar>,
     /// Bars were set, even if there were none.
     loaded: bool,
@@ -193,7 +193,7 @@ fn zone(info: &SymInfo) -> Timezone {
 impl Chart {
     /// Adds a compared symbol. It shows "Loading…" until its bars are set
     /// ([`Chart::merge_compared_bars`]).
-    pub fn add_compared(&mut self, style: CompareStyle, info: SymInfo) -> CompareId {
+    pub fn add_compared(&mut self, style: CompareStyle, info: Option<SymInfo>) -> CompareId {
         let id = CompareId(self.next_compared);
         self.next_compared += 1;
         let own_pane = style.scale == CompareScale::Pane;
@@ -246,7 +246,7 @@ impl Chart {
     /// Session and time zone of a compared symbol: they decide which trading day a daily
     /// bar belongs to and when bars close in a replay.
     pub fn set_compared_info(&mut self, id: CompareId, info: SymInfo) -> bool {
-        self.change_compared(id, |c| c.info = info)
+        self.change_compared(id, |c| c.info = Some(info))
     }
 
     /// Adds bars of the chart's timeframe to a compared symbol. Bars already there with the
@@ -345,11 +345,11 @@ impl Chart {
         let timeframe: Option<candela_model::Timeframe> = self.script_host.timeframe.parse().ok();
         let clock = Clock {
             main: zone(&self.script_host.syminfo),
-            other: zone(&c.info),
+            other: c.info.as_ref().map_or(Timezone::UTC, zone),
             dates: timeframe.is_some_and(|t| !t.is_intraday()),
         };
         let known = match self.replay_time() {
-            Some(t) => known_bars(&c.bars, &self.script_host.timeframe, &c.info, t),
+            Some(t) => known_bars(&c.bars, &self.script_host.timeframe, c.info.as_ref(), t),
             None => c.bars.len(),
         };
         let bars = &c.bars[..known];
@@ -643,7 +643,7 @@ mod tests {
     }
 
     fn with(c: &mut Chart, scale: CompareScale, bars: Vec<Bar>) -> CompareId {
-        let id = c.add_compared(style(scale), info("O", "UTC", "24x7"));
+        let id = c.add_compared(style(scale), Some(info("O", "UTC", "24x7")));
         assert!(c.merge_compared_bars(id, bars));
         id
     }
@@ -714,7 +714,7 @@ mod tests {
         c.set_bars((0..4).map(|d| ny(d, 10.0)).collect());
         let a = c.add_compared(
             style(CompareScale::Percent),
-            info("T", "Asia/Tokyo", "0900-1500"),
+            Some(info("T", "Asia/Tokyo", "0900-1500")),
         );
         c.merge_compared_bars(a, (0..5).map(|d| tokyo(d, d as f64)).collect());
         let b = with(
@@ -800,7 +800,7 @@ mod tests {
         let mut c = hourly(50);
         let src = "//@version=6\nindicator(\"A\", overlay = true)\nplot(close)\n";
         c.add_indicator(src, Default::default()).unwrap();
-        let id = c.add_compared(style(CompareScale::Percent), info("O", "UTC", "24x7"));
+        let id = c.add_compared(style(CompareScale::Percent), Some(info("O", "UTC", "24x7")));
         let l = c.compared_legend().remove(0);
         assert_eq!(l.status.as_deref(), Some("Loading\u{2026}"));
         assert!(!l.failed);
