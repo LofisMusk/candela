@@ -10,8 +10,8 @@ import {
   setLevel,
   withOpacity,
 } from "./levels";
-import { ALL_TOOLS, TOOL_GROUPS, progressHint } from "./tools";
-import type { FibLevel } from "./types";
+import { ALL_TOOLS, TOOL_GROUPS, drawingTitle, progressHint } from "./tools";
+import type { DrawingKind, FibLevel } from "./types";
 
 const defaults: FibLevel[] = [
   { value: 0, visible: true },
@@ -64,12 +64,25 @@ describe("tool groups", () => {
     expect(new Set(TOOL_GROUPS.map((g) => g.id)).size).toBe(TOOL_GROUPS.length);
   });
 
+  it("names a drawing by its own text, if it can have one", () => {
+    const title = (kind: DrawingKind, text?: string) =>
+      drawingTitle({ kind, style: { text } });
+    expect(title("callout", "Retest")).toBe("Retest");
+    expect(title("price_label", "TP")).toBe("TP");
+    expect(title("arrow_up", " ")).toBe("Arrow mark up");
+    expect(title("note", "Text")).toBe("Note");
+    expect(title("ray", "ignored")).toBe("Ray");
+  });
+
   it("explains drawings with more than two points", () => {
     const p = { placed: 1, min: 3, max: 3, canFinish: false };
     expect(progressHint({ ...p, tool: "pitchfork" })).toBe("Pitchfork: point 2 of 3");
     expect(progressHint({ ...p, tool: "ray", min: 2, max: 2 })).toBeUndefined();
     const path = { tool: "path", min: 2, max: 64 } as const;
     expect(progressHint({ ...path, placed: 1, canFinish: false })).toContain("next");
-    expect(progressHint({ ...path, placed: 2, canFinish: true })).toContain("finish");
+    expect(progressHint({ ...path, placed: 2, canFinish: true })).toContain(
+      "click the last",
+    );
+    expect(progressHint({ ...path, placed: 2, canFinish: true }, true)).toContain("tap");
   });
 });

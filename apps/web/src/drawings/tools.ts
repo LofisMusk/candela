@@ -1,7 +1,13 @@
 // Toolbar groups and labels for the drawing tools (docs/design.md: groups open
 // flyouts with the last-used tool remembered; shortcuts from docs/keybindings.md).
 import type { IconName } from "../ui/Icon";
-import type { DrawingKind, DrawingProgress, DrawingTool, LineStyle } from "./types";
+import type {
+  DrawingJson,
+  DrawingKind,
+  DrawingProgress,
+  DrawingTool,
+  LineStyle,
+} from "./types";
 
 export interface ToolInfo {
   tool: DrawingTool;
@@ -283,6 +289,27 @@ export const HIGHLIGHTER_WIDTHS = [8, 12, 16, 24, 32];
 export const LINE_STYLES: LineStyle[] = ["solid", "dashed", "dotted"];
 export const FONT_SIZES = [10, 12, 14, 18, 24, 32];
 
+/**
+ * Kinds that can have a text: the engine's "text" option, for lists and menus that
+ * work without a chart. A test in candela-wasm compares the two.
+ */
+export const HAS_TEXT: ReadonlySet<DrawingKind> = new Set<DrawingKind>([
+  "arrow_up",
+  "arrow_down",
+  "text",
+  "callout",
+  "price_label",
+  "note",
+]);
+
+/** A drawing's name in lists: its own text, else the tool's name. */
+export function drawingTitle(d: Pick<DrawingJson, "kind" | "style">): string {
+  const text = HAS_TEXT.has(d.kind) ? d.style.text?.trim() : undefined;
+  const label = toolInfo(d.kind)?.label ?? d.kind;
+  // "Text" is what a new callout or note says until the user writes something.
+  return text && text !== "Text" ? text : label;
+}
+
 /** Kinds whose text the user writes: the editor opens when one is created. */
 export const WRITES_TEXT: ReadonlySet<DrawingKind> = new Set<DrawingKind>([
   "text",
@@ -294,11 +321,11 @@ export const WRITES_TEXT: ReadonlySet<DrawingKind> = new Set<DrawingKind>([
  * What the user does next while a drawing with more than two points (or as many
  * as they like) is being created; undefined for simpler ones.
  */
-export function progressHint(p: DrawingProgress): string | undefined {
+export function progressHint(p: DrawingProgress, touch = false): string | undefined {
   if (p.max <= 2) return undefined;
   const label = toolInfo(p.tool)?.label ?? "Drawing";
   if (p.min === p.max) return `${label}: point ${p.placed + 1} of ${p.max}`;
   return p.canFinish
-    ? `${label}: click the last point to finish`
+    ? `${label}: ${touch ? "tap" : "click"} the last point to finish`
     : `${label}: place the next point`;
 }

@@ -560,5 +560,14 @@ mod tests {
                 "tools.ts: {name}"
             );
         }
+        let list = tools.split("HAS_TEXT:").nth(1).unwrap();
+        let list = list.split("]);").next().unwrap();
+        for k in DrawingKind::ALL {
+            assert_eq!(
+                list.contains(&format!("\"{}\"", k.as_str())),
+                k.has(candela_chart::DrawingOption::Text),
+                "HAS_TEXT in tools.ts: {k:?}"
+            );
+        }
     }
 }

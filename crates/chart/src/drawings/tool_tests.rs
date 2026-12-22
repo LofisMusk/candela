@@ -775,3 +775,33 @@ fn zoom_to_a_box_and_back() {
     c.reset_view();
     assert!(!c.can_zoom_back());
 }
+
+#[test]
+fn labels_stay_while_part_of_them_is_visible() {
+    let mut c = chart(300);
+    let r = c.drawing_rect();
+    c.set_drawing_tool(Some(ToolKind::Draw(K::DateRange)));
+    click(&mut c, mouse(r.x + 40.0, 200.0));
+    click(&mut c, mouse(r.x + 80.0, 300.0));
+    let id = c.drawings()[0].id.clone();
+    let label = |c: &Chart| geom(c, &id).labels[0].clone();
+    let shown = |c: &Chart, text: &str| {
+        let scene = c.scene();
+        let texts = &scene.layers[LAYER_DRAWINGS].texts;
+        texts.iter().any(|t| t.text == text)
+    };
+    let half = crate::layout::text_width(&label(&c).text, label(&c).size) / 2.0;
+    // scroll until the middle is just off the left edge, then until all of it is
+    for (left, visible) in [(half * 0.5, true), (half + 20.0, false)] {
+        let by = label(&c).x - (r.x - left);
+        c.select_drawing(None);
+        stroke(
+            &mut c,
+            PointerKind::Mouse,
+            &[(600.0, 420.0), (600.0 - by, 420.0)],
+        );
+        let l = label(&c);
+        assert!(l.x < r.x, "the anchor is outside: {}", l.x);
+        assert_eq!(shown(&c, &l.text), visible, "{left}");
+    }
+}

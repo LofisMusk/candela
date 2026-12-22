@@ -112,7 +112,7 @@ function CreationHint(props: { touch?: boolean; text: string; canFinish: boolean
 export default function StyleBar(props: { touch?: boolean }) {
   const hint = () => {
     const p = drawingProgress();
-    const text = p && progressHint(p);
+    const text = p && progressHint(p, props.touch);
     return text ? { text, canFinish: p.canFinish } : undefined;
   };
   return (

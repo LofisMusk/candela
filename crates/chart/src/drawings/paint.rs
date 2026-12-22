@@ -61,7 +61,7 @@ impl Chart {
         }
         let edges = [clip.x, clip.y, clip.right(), clip.bottom()].map(|v| v as f32);
         for l in labels {
-            if pane.contains(l.x, l.y) {
+            if label_visible(&l, &pane) {
                 p.text(layer, l.text, l.x, l.y, l.size, l.color, l.align);
                 if let Some(t) = layer.texts.last_mut() {
                     t.clip = Some(edges);
@@ -173,6 +173,19 @@ impl Chart {
         }
         Some(g)
     }
+}
+
+/// Whether any of the label's text is inside the pane; its anchor may be outside (the
+/// middle of a wide box that is half scrolled away).
+fn label_visible(l: &Label, pane: &Rect) -> bool {
+    let w = text_width(&l.text, l.size);
+    let x = match l.align {
+        TextAlign::Left => l.x,
+        TextAlign::Center => l.x - w / 2.0,
+        TextAlign::Right => l.x - w,
+    };
+    let half = l.size / 2.0;
+    x < pane.right() && x + w > pane.x && l.y + half > pane.y && l.y - half < pane.bottom()
 }
 
 /// Emits fills, lines and boxes into `tris` and collects the labels.
