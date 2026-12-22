@@ -14,6 +14,8 @@ export interface SymbolSearchProps {
   initialQuery?: string;
   /** Full screen with 44 px rows (phones). */
   fullscreen?: boolean;
+  /** What picking a symbol does, when it is not the chart's symbol that changes. */
+  label?: string;
   onPick: (symbol: string) => void;
   onClose: () => void;
 }
@@ -111,7 +113,7 @@ export default function SymbolSearch(props: SymbolSearchProps) {
           classList={{ fullscreen: props.fullscreen }}
           role="dialog"
           aria-modal="true"
-          aria-label="Symbol search"
+          aria-label={props.label ?? "Symbol search"}
         >
           <div class="ss-head">
             <Show when={props.fullscreen}>
@@ -133,7 +135,7 @@ export default function SymbolSearch(props: SymbolSearchProps) {
               value={query()}
               onInput={(e) => setQuery(e.currentTarget.value.toUpperCase())}
               onKeyDown={onKey}
-              placeholder="Symbol or name, e.g. NQ1! or AAPL"
+              placeholder={`${props.label ?? "Symbol or name"}, e.g. NQ1! or AAPL`}
               autocomplete="off"
               autocapitalize="characters"
               spellcheck={false}

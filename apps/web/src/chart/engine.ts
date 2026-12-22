@@ -8,6 +8,7 @@
 // mirror the generated candela_wasm.d.ts; Pine results (typed `any` there) are
 // cast to the contract in ../pine/types.ts.
 import type { DrawingApi } from "../drawings/types";
+import type { CompareTarget } from "./compareFeed";
 import type { AppearanceColors } from "./look";
 import type { PriceScaleApi } from "./priceScale";
 import type { TradingLineEvent } from "../paper/lines";
@@ -26,7 +27,7 @@ import type {
 } from "../pine/types";
 
 // Price scale: crates/AGENTS.md, "TypeScript contract: price scale" (priceScale.ts).
-export interface CandelaChart extends DrawingApi, PriceScaleApi {
+export interface CandelaChart extends DrawingApi, PriceScaleApi, CompareTarget {
   free(): void;
   addIndicator(source: string, inputsJson: string): AddIndicatorResult;
   removeIndicator(id: number): boolean;
@@ -182,7 +183,9 @@ export interface ViewEnd {
 export type StatusRow = {
   rect: { x: number; y: number; w: number; h: number };
   visible: boolean;
-} & ({ kind: "volume" } | { kind: "indicator"; id: number });
+} & (
+  { kind: "volume" } | { kind: "compare"; id: number } | { kind: "indicator"; id: number }
+);
 
 /** shiftKey, ctrlKey, altKey, metaKey. */
 type Modifiers = [shift?: boolean, ctrl?: boolean, alt?: boolean, meta?: boolean];

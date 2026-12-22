@@ -20,6 +20,8 @@ import { canInstall, promptInstall } from "../pwa";
 import ChartView, { type ChartTarget } from "../chart/ChartView";
 import ChartSettings from "../chart/ChartSettings";
 import ChartTypeMenu from "../chart/ChartTypeMenu";
+import CompareDialog from "../chart/CompareDialog";
+import { compared, patchCompared, removeCompared } from "../chart/compareStore";
 import GoToDate from "../chart/GoToDate";
 import { chartTypeInfo } from "../chart/look";
 import ObjectList from "../chart/ObjectList";
@@ -63,10 +65,12 @@ import {
   timeframe,
 } from "../state/workspace";
 import Icon, { type IconName } from "../ui/Icon";
+import ContextMenu from "../ui/ContextMenu";
 import { Confirm } from "../ui/Modal";
 import SymbolLogo from "../ui/SymbolLogo";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
+import { compareMenu } from "./menus";
 import { WatchlistTable } from "./Watchlist";
 import type { PaperSide } from "../api/types";
 import OrderTicket from "../paper/OrderTicket";
@@ -207,6 +211,7 @@ export default function DesktopShell() {
   const [typeMenu, setTypeMenu] = createSignal<HTMLButtonElement>();
   const [chartSettings, setChartSettings] = createSignal(false);
   const [templates, setTemplates] = createSignal(false);
+  const [compareDialog, setCompareDialog] = createSignal(false);
   const [shotMenu, setShotMenu] = createSignal<HTMLButtonElement>();
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
@@ -311,6 +316,7 @@ export default function DesktopShell() {
         dateDialog() ||
         chartSettings() ||
         templates() ||
+        compareDialog() ||
         textEditId() ||
         journalEdit() ||
         alertDialog()
@@ -472,7 +478,12 @@ export default function DesktopShell() {
             {(source) => <small class="ds-symbol-source">{source()}</small>}
           </Show>
         </button>
-        <ToolButton icon="plus-circle" label="Compare or add symbol" disabled />
+        <ToolButton
+          icon="plus-circle"
+          label="Compare or add symbol"
+          active={compareDialog() || compared().length > 0}
+          onClick={() => setCompareDialog(true)}
+        />
         <Sep />
         <For each={TIMEFRAMES}>
           {(tf) => (
@@ -558,6 +569,7 @@ export default function DesktopShell() {
               setIndicatorMenu({ uid, x, y });
             }}
             onIndicatorSettings={setSettingsFor}
+            onCompare={() => setCompareDialog(true)}
             onContextMenu={openChartMenu}
           />
           <StyleBar />
@@ -653,7 +665,10 @@ export default function DesktopShell() {
             <span>Objects on the chart</span>
           </div>
           <div class="ds-panel-body">
-            <ObjectList onSettings={setSettingsFor} />
+            <ObjectList
+              onSettings={setSettingsFor}
+              onCompare={() => setCompareDialog(true)}
+            />
           </div>
         </aside>
       </Show>
@@ -852,6 +867,9 @@ export default function DesktopShell() {
       <Show when={templates()}>
         <TemplatesDialog onClose={() => setTemplates(false)} />
       </Show>
+      <Show when={compareDialog()}>
+        <CompareDialog onClose={() => setCompareDialog(false)} />
+      </Show>
       <Show when={dateDialog()}>
         <GoToDate onClose={() => setDateDialog(false)} />
       </Show>
@@ -901,6 +919,23 @@ export default function DesktopShell() {
               onIndicators={() => setIndicators(true)}
               onObjects={() => setRightPanel("objects")}
               onRemoveIndicators={() => setConfirmIndicators(true)}
+              onClose={() => setChartTarget(undefined)}
+            />
+          ) : t.on === "compare" ? (
+            <ContextMenu
+              x={t.x}
+              y={t.y}
+              label="Compared symbol"
+              title={splitSymbol(t.symbol).ticker}
+              entries={compareMenu(
+                compared().find((i) => i.symbol === t.symbol)?.visible ?? true,
+                {
+                  show: (visible) => patchCompared(t.symbol, { visible }),
+                  settings: () => setCompareDialog(true),
+                  openChart: () => setSymbol(t.symbol),
+                  remove: () => removeCompared(t.symbol),
+                },
+              )}
               onClose={() => setChartTarget(undefined)}
             />
           ) : (

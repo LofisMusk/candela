@@ -2,6 +2,7 @@
 // theme and the look of the chart. Persisted in localStorage for now; moves to the server once it has a
 // layouts/watchlists API.
 import { createEffect, createRoot, createSignal } from "solid-js";
+import { parseComparison, type Comparison } from "../chart/compare";
 import { parseLook, type ChartLook, type ChartTypeId } from "../chart/look";
 import { findRange } from "../market/ranges";
 import type { WatchItem } from "./watchlist";
@@ -20,6 +21,7 @@ interface Saved {
   theme: ThemePref;
   volume: VolumePref;
   look: ChartLook;
+  compare: Comparison;
 }
 
 const DEFAULTS: Saved = {
@@ -41,6 +43,7 @@ const DEFAULTS: Saved = {
   theme: "system",
   volume: "shown",
   look: parseLook(undefined),
+  compare: { items: [] },
 };
 
 function load(): Saved {
@@ -57,6 +60,7 @@ function load(): Saved {
       theme: v.theme === "dark" || v.theme === "light" ? v.theme : "system",
       volume: v.volume === "hidden" || v.volume === "removed" ? v.volume : "shown",
       look: parseLook(v.look),
+      compare: parseComparison(v.compare),
     };
   } catch {
     return DEFAULTS;
@@ -71,6 +75,9 @@ export const [watchlist, setWatchlist] = createSignal<WatchItem[]>(initial.watch
 export const [themePref, setThemePref] = createSignal<ThemePref>(initial.theme);
 
 export const [volumePref, setVolumePref] = createSignal<VolumePref>(initial.volume);
+
+/** Symbols drawn over the chart's own; change them through chart/compareStore.ts. */
+export const [comparison, setComparison] = createSignal<Comparison>(initial.compare);
 
 /** Chart type, its settings and the colours, as saved. */
 export const [chartLook, setChartLook] = createSignal<ChartLook>(initial.look);
@@ -134,6 +141,7 @@ createRoot(() => {
       theme: themePref(),
       volume: volumePref(),
       look: chartLook(),
+      compare: comparison(),
     };
     try {
       localStorage.setItem(KEY, JSON.stringify(saved));
