@@ -35,8 +35,16 @@ const IDLE: Duration = Duration::from_secs(12 * 3600);
 /// checks and to whatever else the user runs with the same key.
 const MAX_REQUESTS: usize = 45;
 const WINDOW: Duration = Duration::from_secs(60);
-/// An answer this long may have been cut: it is asked for again day by day.
-const FULL_ANSWER: usize = 1500;
+/// Answers this long are never trusted to be whole, see [`may_be_cut`].
+const LONG_ANSWER: usize = 500;
+
+/// Whether an answer with this many rows may have been cut. Finnhub documents
+/// no limit on rows and does not say when it applies one, so this is a guess on
+/// the safe side: a long answer, or a round number of rows, as a limit would
+/// leave. A wrong guess costs a few requests.
+pub(super) fn may_be_cut(rows: usize) -> bool {
+    rows >= LONG_ANSWER || (rows > 0 && rows.is_multiple_of(50))
+}
 
 /// Why there is no (fresh) answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,24 +231,24 @@ impl Finnhub {
     ) -> Result<Vec<Earning>, Failure> {
         let day = |n| monday.checked_add_days(Days::new(n)).unwrap_or(monday);
         slot.admit()?;
-        let items = self.fetch(key, monday, day(6)).await?;
-        if items.len() < FULL_ANSWER {
+        let whole = self.fetch(key, monday, day(6)).await?;
+        let mut items = whole.items;
+        if !may_be_cut(whole.rows) {
             return Ok(items);
         }
-        let mut all = Vec::with_capacity(items.len() * 2);
+        // Day by day; repeated rows are dropped by the caller.
         for n in 0..7 {
             slot.admit()?;
-            all.extend(self.fetch(key, day(n), day(n)).await?);
+            let one = self.fetch(key, day(n), day(n)).await?;
+            if one.rows >= LONG_ANSWER {
+                tracing::info!(day = %day(n), rows = one.rows, "earnings of a day may be cut");
+            }
+            items.extend(one.items);
         }
-        Ok(all)
+        Ok(items)
     }
 
-    async fn fetch(
-        &self,
-        key: &str,
-        from: NaiveDate,
-        to: NaiveDate,
-    ) -> Result<Vec<Earning>, Failure> {
+    async fn fetch(&self, key: &str, from: NaiveDate, to: NaiveDate) -> Result<Answer, Failure> {
         let mut url = self
             .url
             .join("calendar/earnings")
@@ -342,16 +350,25 @@ fn or_none<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(
     Ok(serde_json::from_value(Value::deserialize(de)?).ok())
 }
 
+struct Answer {
+    items: Vec<Earning>,
+    /// Rows sent, unusable ones too: what a limit would count.
+    rows: usize,
+}
+
 /// `None` when this is not an earnings calendar. `null` is an empty one.
-fn parse(body: &[u8]) -> Option<Vec<Earning>> {
+fn parse(body: &[u8]) -> Option<Answer> {
     let body: Value = serde_json::from_slice(body).ok()?;
     let rows = match body.get("earningsCalendar")? {
-        Value::Null => return Some(Vec::new()),
+        Value::Null => &Vec::new(),
         Value::Array(rows) => rows,
         _ => return None,
     };
     let items: Vec<Earning> = rows.iter().filter_map(earning).collect();
-    (rows.is_empty() || !items.is_empty()).then_some(items)
+    (rows.is_empty() || !items.is_empty()).then_some(Answer {
+        items,
+        rows: rows.len(),
+    })
 }
 
 fn earning(row: &Value) -> Option<Earning> {

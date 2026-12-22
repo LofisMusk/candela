@@ -610,7 +610,14 @@ async fn one_user_stays_below_finnhubs_limit() {
 }
 
 #[tokio::test]
-async fn a_cut_answer_is_asked_for_day_by_day() {
+async fn an_answer_that_may_be_cut_is_asked_for_day_by_day() {
+    for (rows, cut) in [(0, false), (3, false), (499, false), (50, true)] {
+        assert_eq!(finnhub::may_be_cut(rows), cut, "{rows}");
+    }
+    for rows in [100, 250, 500, 501, 1500, 4321] {
+        assert!(finnhub::may_be_cut(rows), "{rows}");
+    }
+
     let f = Fixture::new().await;
     let rows = |date: &str, n: usize| {
         let rows: Vec<_> = (0..n)
@@ -626,7 +633,13 @@ async fn a_cut_answer_is_asked_for_day_by_day() {
             .mount(&f.server)
             .await;
     }
-    f.earnings(rows("2027-01-31", 1500)).await;
+    // Two of 200 rows are unusable: what was sent counts, not what is left.
+    let mut whole: Vec<_> = (0..198)
+        .map(|i| json!({ "symbol": format!("S{i}"), "date": "2027-01-31" }))
+        .collect();
+    whole.extend([json!({}), json!({ "symbol": "X" })]);
+    f.earnings(ResponseTemplate::new(200).set_body_json(json!({ "earningsCalendar": whole })))
+        .await;
     let calendar = f.calendar();
     let slot = calendar.finnhub.slot(Uuid::new_v4());
     let found = week(&calendar, &slot, "2027-01-25").await;

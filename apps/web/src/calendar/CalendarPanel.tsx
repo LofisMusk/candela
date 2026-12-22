@@ -330,7 +330,7 @@ export default function CalendarPanel(props: CalendarPanelProps) {
                     </>
                   )}
                 </For>
-                .
+                . Selection, titles and importance by Candela.
               </p>
             </Show>
             <Show when={showsEarnings(prefs()) && earnings()?.items.length}>
