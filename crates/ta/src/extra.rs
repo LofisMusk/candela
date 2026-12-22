@@ -120,7 +120,7 @@ impl Indicator for Linreg {
     }
 }
 
-/// Mean absolute deviation around the mean.
+/// Mean absolute deviation around the mean, over the last `len` valid values.
 #[derive(Clone, Debug)]
 pub struct Dev(Window);
 
@@ -134,7 +134,7 @@ impl Indicator for Dev {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        self.0.push(x);
+        self.0.push_valid(x);
         if self.0.full() {
             self.0.mean_abs_dev()
         } else {
@@ -143,7 +143,8 @@ impl Indicator for Dev {
     }
 }
 
-/// Rolling median (mean of the two middle values for an even `len`).
+/// Rolling median of the last `len` valid values (mean of the two middle values for an even
+/// `len`).
 #[derive(Clone, Debug)]
 pub struct Median(Window);
 
@@ -157,8 +158,8 @@ impl Indicator for Median {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        self.0.push(x);
-        if !self.0.ready() {
+        self.0.push_valid(x);
+        if !self.0.full() {
             return f64::NAN;
         }
         let mut v: Vec<f64> = self.0.iter().collect();
@@ -173,7 +174,7 @@ impl Indicator for Median {
 }
 
 /// Offset (`0`, `-1`, ...) from the current bar to the highest (or lowest) bar of the last
-/// `len` bars. On ties the most recent bar wins.
+/// `len` bars. On ties the most recent bar wins. `NaN` bars are ignored.
 #[derive(Clone, Debug)]
 pub struct HighestBars {
     w: Window,
@@ -204,13 +205,13 @@ impl Indicator for HighestBars {
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
         self.w.push(x);
-        if !self.w.ready() {
+        if !self.w.any_valid() {
             return f64::NAN;
         }
         let mut best = 0;
         for i in 0..self.w.cap() {
             let (v, b) = (self.w.get(i), self.w.get(best));
-            if (self.high && v >= b) || (!self.high && v <= b) {
+            if b.is_nan() || (self.high && v >= b) || (!self.high && v <= b) {
                 best = i;
             }
         }
@@ -242,7 +243,8 @@ impl Indicator for PercentRank {
     }
 }
 
-/// Pearson correlation over `len` bars. Input is `(a, b)`; a constant series gives `NaN`.
+/// Pearson correlation over the last `len` bars where both series are valid. Input is
+/// `(a, b)`; a constant series gives `NaN`.
 #[derive(Clone, Debug)]
 pub struct Correlation {
     a: Window,
@@ -262,8 +264,10 @@ impl Indicator for Correlation {
     type Input = (f64, f64);
     type Output = f64;
     fn update(&mut self, (a, b): (f64, f64)) -> f64 {
-        self.a.push(a);
-        self.b.push(b);
+        if !a.is_nan() && !b.is_nan() {
+            self.a.push(a);
+            self.b.push(b);
+        }
         if !self.a.full() {
             return f64::NAN;
         }
@@ -280,7 +284,8 @@ impl Indicator for Correlation {
     }
 }
 
-/// Center of gravity: `-sum(src[i] * (i + 1)) / sum(src[i])` with `i = 0` the current bar.
+/// Center of gravity: `-sum(src[i] * (i + 1)) / sum(src[i])` with `i = 0` the most recent
+/// valid value (`NaN` bars are skipped).
 #[derive(Clone, Debug)]
 pub struct Cog(Window);
 
@@ -294,7 +299,7 @@ impl Indicator for Cog {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        self.0.push(x);
+        self.0.push_valid(x);
         if !self.0.full() {
             return f64::NAN;
         }
@@ -410,6 +415,9 @@ mod tests {
         assert_series(&dev(&[1.0, 2.0, 6.0], 3), &[N, N, 2.0]);
         assert_series(&median(&[5.0, 1.0, 3.0, 9.0], 3), &[N, N, 3.0, 3.0]);
         assert_series(&median(&[4.0, 1.0, 3.0, 2.0], 4), &[N, N, N, 2.5]);
+        // NaN bars are skipped
+        assert_series(&dev(&[1.0, N, 2.0, 6.0], 3), &[N, N, N, 2.0]);
+        assert_series(&median(&[5.0, N, 1.0, N], 2), &[N, N, 3.0, 3.0]);
     }
 
     #[test]
@@ -419,6 +427,11 @@ mod tests {
         assert_series(&highestbars(&s, 3), &[N, N, -1.0, 0.0, -1.0]);
         // lowest: 3 two bars back, 4 one bar back, 1 on the current bar
         assert_series(&lowestbars(&s, 3), &[N, N, -2.0, -1.0, 0.0]);
+        // NaN bars are ignored but keep their place in the window
+        assert_series(
+            &highestbars(&[4.0, 2.0, N, N, N], 3),
+            &[N, N, -2.0, -2.0, N],
+        );
     }
 
     #[test]
@@ -440,6 +453,11 @@ mod tests {
             &correlation(&[1.0, 2.0, 3.0], &[3.0, 2.0, 1.0], 3),
             &[N, N, -1.0],
         );
+        // pairs with a NaN are skipped
+        assert_series(
+            &correlation(&[1.0, 9.0, 2.0, 3.0], &[2.0, N, 4.0, 6.0], 3),
+            &[N, N, N, 1.0],
+        );
         // cov 1, var 2 and 2 -> 1/2
         assert_series(
             &correlation(&[1.0, 2.0, 3.0], &[1.0, 3.0, 2.0], 3),
@@ -455,6 +473,7 @@ mod tests {
     fn cog_value() {
         // weights newest-first 1,2,3 on 3,2,1: 3+4+3 = 10 ; sum 6
         assert_series(&cog(&[1.0, 2.0, 3.0], 3), &[N, N, -10.0 / 6.0]);
+        assert_series(&cog(&[1.0, N, 3.0], 2), &[N, N, -5.0 / 4.0]);
     }
 
     #[test]

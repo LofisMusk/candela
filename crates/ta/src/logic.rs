@@ -47,7 +47,7 @@ impl Indicator for Cross {
     }
 }
 
-/// `src` greater than each of the previous `len` values.
+/// `src` greater than each of the previous `len` values (`NaN` ones are ignored).
 #[derive(Clone, Debug)]
 pub struct Rising(Window);
 
@@ -62,11 +62,11 @@ impl Indicator for Rising {
     type Output = bool;
     fn update(&mut self, x: f64) -> bool {
         self.0.push(x);
-        self.0.full() && self.0.iter().take(self.0.cap() - 1).all(|v| x > v)
+        self.0.full() && beyond(&self.0, |v| x > v)
     }
 }
 
-/// `src` less than each of the previous `len` values.
+/// `src` less than each of the previous `len` values (`NaN` ones are ignored).
 #[derive(Clone, Debug)]
 pub struct Falling(Window);
 
@@ -81,8 +81,18 @@ impl Indicator for Falling {
     type Output = bool;
     fn update(&mut self, x: f64) -> bool {
         self.0.push(x);
-        self.0.full() && self.0.iter().take(self.0.cap() - 1).all(|v| x < v)
+        self.0.full() && beyond(&self.0, |v| x < v)
     }
+}
+
+/// `test` holds for every valid value before the newest one, and there is at least one.
+fn beyond(w: &Window, test: impl Fn(f64) -> bool) -> bool {
+    let mut valid = w
+        .iter()
+        .take(w.cap() - 1)
+        .filter(|v| !v.is_nan())
+        .peekable();
+    valid.peek().is_some() && valid.all(test)
 }
 
 /// Bars since the condition was last `true` (`0` on that bar, `NaN` if never).
@@ -253,6 +263,9 @@ mod tests {
         assert_eq!(rising(&[1.0, 2.0, 3.0, 4.0, 3.0], 2), [F, F, T, T, F]);
         assert_eq!(falling(&[5.0, 4.0, 3.0, 4.0], 2), [F, F, T, F]);
         assert_eq!(rising(&[1.0, N, 3.0, 4.0], 1), [F, F, F, T]);
+        // NaN bars inside the window are ignored
+        assert_eq!(rising(&[1.0, N, 3.0, 2.0], 2), [F, F, T, F]);
+        assert_eq!(falling(&[3.0, N, 1.0, N], 2), [F, F, T, F]);
     }
 
     #[test]

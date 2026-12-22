@@ -48,7 +48,7 @@ impl Indicator for Cum {
     }
 }
 
-/// Highest value of the last `len` bars (current included).
+/// Highest value of the last `len` bars (current included). `NaN` bars are ignored.
 #[derive(Clone, Debug)]
 pub struct Highest(Window);
 
@@ -63,7 +63,7 @@ impl Indicator for Highest {
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
         self.0.push(x);
-        if self.0.ready() {
+        if self.0.any_valid() {
             self.0.iter().fold(f64::NEG_INFINITY, f64::max)
         } else {
             f64::NAN
@@ -71,7 +71,7 @@ impl Indicator for Highest {
     }
 }
 
-/// Lowest value of the last `len` bars (current included).
+/// Lowest value of the last `len` bars (current included). `NaN` bars are ignored.
 #[derive(Clone, Debug)]
 pub struct Lowest(Window);
 
@@ -86,7 +86,7 @@ impl Indicator for Lowest {
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
         self.0.push(x);
-        if self.0.ready() {
+        if self.0.any_valid() {
             self.0.iter().fold(f64::INFINITY, f64::min)
         } else {
             f64::NAN
@@ -94,7 +94,7 @@ impl Indicator for Lowest {
     }
 }
 
-/// Rolling variance. `biased = true` divides by `len` (Pine's default), otherwise `len - 1`.
+/// Rolling variance of the last `len` valid values. `biased = true` divides by `len` (Pine's default), otherwise `len - 1`.
 #[derive(Clone, Debug)]
 pub struct Variance {
     w: Window,
@@ -114,7 +114,7 @@ impl Indicator for Variance {
     type Input = f64;
     type Output = f64;
     fn update(&mut self, x: f64) -> f64 {
-        self.w.push(x);
+        self.w.push_valid(x);
         if !self.w.full() {
             return f64::NAN;
         }
@@ -186,7 +186,9 @@ mod tests {
         let s = [3.0, 1.0, 4.0, 1.0, 5.0];
         assert_series(&highest(&s, 3), &[N, N, 4.0, 4.0, 5.0]);
         assert_series(&lowest(&s, 3), &[N, N, 1.0, 1.0, 1.0]);
-        assert_series(&highest(&[1.0, N, 3.0], 2), &[N, N, N]);
+        // NaN bars are skipped, the window still spans `len` bars
+        assert_series(&highest(&[1.0, N, 3.0], 2), &[N, 1.0, 3.0]);
+        assert_series(&lowest(&[2.0, N, N, 3.0], 2), &[N, 2.0, N, 3.0]);
     }
 
     #[test]
@@ -196,6 +198,11 @@ mod tests {
         assert_series(&variance(&s, 5, true), &[N, N, N, N, 2.0]);
         assert_series(&variance(&s, 5, false), &[N, N, N, N, 2.5]);
         assert_series(&stdev(&s, 5, true), &[N, N, N, N, 2.0_f64.sqrt()]);
+        // the last three valid values; a NaN bar keeps the result
+        assert_series(
+            &variance(&[1.0, N, 2.0, 3.0, N], 3, true),
+            &[N, N, N, 2.0 / 3.0, 2.0 / 3.0],
+        );
         // len 1, unbiased: 0/0 = na
         assert_series(&variance(&[1.0, 2.0], 1, false), &[N, N]);
     }

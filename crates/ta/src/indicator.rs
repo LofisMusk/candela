@@ -91,6 +91,13 @@ impl Window {
         self.buf.push_back(v);
     }
 
+    /// Pushes `v` unless it is `NaN`, so the window holds the last `cap` *valid* values.
+    pub fn push_valid(&mut self, v: f64) {
+        if !v.is_nan() {
+            self.push(v);
+        }
+    }
+
     pub fn cap(&self) -> usize {
         self.cap
     }
@@ -118,6 +125,11 @@ impl Window {
     /// `true` when the window is full and contains no `NaN`.
     pub fn ready(&self) -> bool {
         self.full() && self.buf.iter().all(|v| !v.is_nan())
+    }
+
+    /// `true` when the window is full and holds at least one valid value.
+    pub fn any_valid(&self) -> bool {
+        self.full() && self.buf.iter().any(|v| !v.is_nan())
     }
 
     /// Mean absolute deviation around the mean (`NaN` if any element is `NaN`).
