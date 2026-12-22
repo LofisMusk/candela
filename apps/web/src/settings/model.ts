@@ -1,11 +1,12 @@
 // Pure helpers for the Settings screen (tested in model.test.ts).
 
-export type SectionId = "account" | "security" | "notifications";
+export type SectionId = "account" | "security" | "notifications" | "import";
 
 export const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "account", label: "Account", hint: "Username, email, sign out" },
   { id: "security", label: "Security", hint: "Password and passkeys" },
   { id: "notifications", label: "Notifications", hint: "ntfy, push, email" },
+  { id: "import", label: "Import", hint: "Watchlists, paper trades, scripts" },
 ];
 
 export function sectionId(raw: string | undefined): SectionId | undefined {

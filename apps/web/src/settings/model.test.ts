@@ -13,6 +13,7 @@ describe("sectionId", () => {
   it("accepts known sections only", () => {
     expect(sectionId("security")).toBe("security");
     expect(sectionId("notifications")).toBe("notifications");
+    expect(sectionId("import")).toBe("import");
     expect(sectionId("nope")).toBeUndefined();
     expect(sectionId(undefined)).toBeUndefined();
   });

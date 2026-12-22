@@ -278,7 +278,10 @@ export default function TradeScreen(props: { onChart: (symbol: string) => void }
                                       ? ""
                                       : formatMoney(f.fill.realized_pnl, true)}
                                   </b>
-                                  <span class="muted">{formatTime(f.time)}</span>
+                                  <span class="muted">
+                                    {f.fill.imported ? "Imported · " : ""}
+                                    {formatTime(f.time)}
+                                  </span>
                                 </span>
                               </button>
                             </li>
@@ -418,6 +421,10 @@ export default function TradeScreen(props: { onChart: (symbol: string) => void }
                       <dd>{formatMoney(x().f.fill.commission)}</dd>
                       <dt>Position after</dt>
                       <dd>{formatQty(x().f.fill.position_after)}</dd>
+                      <Show when={x().f.fill.imported}>
+                        <dt>Source</dt>
+                        <dd>Imported from a file</dd>
+                      </Show>
                     </dl>
                     <button
                       type="button"

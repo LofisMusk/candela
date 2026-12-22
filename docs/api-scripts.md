@@ -61,6 +61,10 @@ After `{ "op": "scripts_subscribe" }` on the WebSocket ([api-market.md](api-mark
 
 **Migration from localStorage.** Before this API the web app kept scripts in `candela.pine.v1` (`{ version: 1, scripts: [{ id, name, source, created, updated }], charts }`). On the first sign-in (under a Web Lock, so one tab does it) those scripts are copied into the user's cache as unsynced scripts and removed from `candela.pine.v1`, which keeps only the chart's indicators. The sync then uploads them with their own ids and `If-Match: "0"`; a script already on the server with the same text (a retried upload) is adopted, other text becomes a conflict copy. The per-user cache is `candela.pine.scripts.v1.<userId>` (`@<server>` appended for a server other than the page's origin).
 
+### Importing files (web app)
+
+Settings > Import saves many `.pine`/`.txt` files at once with the ordinary `PUT /scripts/{id}` (`apps/web/src/import/scripts.ts`). A script is named after its declared title, else its file, made unique and at most 100 characters. Scripts that do not compile are saved too and listed with their first error. Files with the same text as a script the user has, or as an earlier file, are skipped (line endings and trailing blank lines do not count). Files over 256 KiB and scripts beyond the limit of 500 are listed and not saved.
+
 ## Libraries
 
 | Request | Success |

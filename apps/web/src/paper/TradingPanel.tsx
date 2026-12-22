@@ -423,6 +423,9 @@ function FillsTable(props: {
                   <Show when={f.fill.liquidation}>
                     <span class="down"> · liquidation</span>
                   </Show>
+                  <Show when={f.fill.imported}>
+                    <span class="muted"> · imported</span>
+                  </Show>
                 </td>
                 <td class="n">{formatQty(f.fill.quantity)}</td>
                 <td class="n">{formatSymbolPrice(f.fill.symbol, f.fill.price)}</td>

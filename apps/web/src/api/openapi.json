@@ -2001,6 +2001,188 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/imports/paper": {
+      "post": {
+        "tags": ["imports"],
+        "summary": "Import a paper trading history. The orders go to a new account, or to the\naccount of an earlier import that the file continues; orders that were\nimported before are never imported again.",
+        "operationId": "import_paper_history",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperImportRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What was imported. `account` is null when there was nothing to import or `report.target` is `conflict`",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperImportResult" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "409": {
+            "description": "`name_taken`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` as for the preview or for `name`, or `limit_reached` (20 accounts per user)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/imports/paper/preview": {
+      "post": {
+        "tags": ["imports"],
+        "summary": "Preview of an import: reads the file and says what importing it would do.\nChanges nothing.",
+        "operationId": "preview_paper_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/PaperImportRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the import would do",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PaperImportReport" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: not an order history (field `content`), or a bad time zone or balance",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/imports/watchlist": {
+      "post": {
+        "tags": ["imports"],
+        "summary": "Read a watchlist file: which entries have a symbol here. Changes nothing;\nthe client edits the watchlist. Symbols are mapped by name only, the data\nprovider is not asked whether it knows them.",
+        "operationId": "preview_watchlist_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WatchlistFile" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Entries of the file",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WatchlistImport" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: more than 2,000 entries",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/journal/attachments/usage": {
       "get": {
         "tags": ["journal"],
@@ -5563,6 +5745,24 @@
         "required": ["status", "version"],
         "properties": { "status": { "type": "string" }, "version": { "type": "string" } }
       },
+      "ImportSkippedLine": {
+        "type": "object",
+        "description": "Part of a file that was left out, with the reason.",
+        "required": ["line", "text", "reason"],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1-based line in the file.",
+            "minimum": 0
+          },
+          "reason": { "type": "string", "description": "Why, in English." },
+          "text": {
+            "type": "string",
+            "description": "The entry or the symbol on that line, shortened. Untrusted text."
+          }
+        }
+      },
       "Instrument": {
         "type": "object",
         "description": "Static instrument metadata.",
@@ -6518,6 +6718,10 @@
             "description": "Per account, never reused (also not after a reset); journal entries\nreference fills by `(account, id)`.",
             "minimum": 0
           },
+          "imported": {
+            "type": "boolean",
+            "description": "`true` for a fill read from another platform's trading history\n(`POST /imports/paper`); omitted otherwise."
+          },
           "liquidation": { "type": "boolean" },
           "order_id": {
             "type": ["integer", "null"],
@@ -6555,6 +6759,222 @@
             "minimum": 0
           }
         }
+      },
+      "PaperImportAccount": {
+        "type": "object",
+        "description": "An account named in an import report.",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" }
+        }
+      },
+      "PaperImportPosition": {
+        "type": "object",
+        "description": "A position that is open after the import.",
+        "required": ["symbol", "quantity", "average_price"],
+        "properties": {
+          "average_price": { "type": "string" },
+          "quantity": { "type": "string", "description": "Signed." },
+          "symbol": { "type": "string" }
+        }
+      },
+      "PaperImportReport": {
+        "type": "object",
+        "description": "What an import does, or did.",
+        "required": [
+          "target",
+          "orders",
+          "already_imported",
+          "not_executed",
+          "skipped_total",
+          "skipped",
+          "warnings",
+          "currency",
+          "leverage",
+          "balance_before",
+          "balance_after",
+          "realized_pnl",
+          "commission",
+          "symbols",
+          "positions"
+        ],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperImportAccount",
+                "description": "The account the orders go to or are in already; none for a new one\nthat does not exist yet."
+              },
+              { "type": "null" }
+            ]
+          },
+          "already_imported": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Orders of the file that were imported before.",
+            "minimum": 0
+          },
+          "balance_after": {
+            "type": "string",
+            "description": "Balance after the last one."
+          },
+          "balance_before": {
+            "type": "string",
+            "description": "Balance before the first imported order."
+          },
+          "commission": { "type": "string" },
+          "conflict": {
+            "type": ["string", "null"],
+            "description": "Why the file cannot be imported (`target` = `conflict`)."
+          },
+          "currency": { "type": "string", "example": "USD" },
+          "first_at": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Execution time of the first and last imported order, UTC ms."
+          },
+          "last_at": { "type": ["integer", "null"], "format": "int64" },
+          "leverage": {
+            "type": "string",
+            "description": "The highest leverage in the file."
+          },
+          "not_executed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Orders without an execution (cancelled, rejected, still working). They\nnever changed the balance and are not imported.",
+            "minimum": 0
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Orders imported.",
+            "minimum": 0
+          },
+          "positions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PaperImportPosition" },
+            "description": "Positions open afterwards; they get live prices."
+          },
+          "realized_pnl": { "type": "string" },
+          "skipped": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ImportSkippedLine" }
+          },
+          "skipped_total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Orders and lines left out or shortened; `skipped` lists the first 200.",
+            "minimum": 0
+          },
+          "symbols": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PaperImportSymbol" },
+            "description": "Symbols with imported orders, most orders first (at most 200)."
+          },
+          "target": { "$ref": "#/components/schemas/PaperImportTarget" },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Things the reader had to assume, in English."
+          }
+        }
+      },
+      "PaperImportRequest": {
+        "type": "object",
+        "description": "An order history export.",
+        "required": ["content", "timezone"],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The CSV file's text, at most 5 MiB and 20,000 rows."
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "Name of the new account, 1–64 characters. Needed for the import unless\nthe orders go to the account of an earlier import.",
+            "example": "Imported history"
+          },
+          "starting_balance": {
+            "type": ["string", "null"],
+            "description": "Balance before the first order of a new account. Default `\"100000\"`.",
+            "example": "100000"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "IANA time zone the file's times are in: exports do not name it.",
+            "example": "Europe/Warsaw"
+          }
+        }
+      },
+      "PaperImportResult": {
+        "type": "object",
+        "description": "Result of an import.",
+        "required": ["report"],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaperAccount",
+                "description": "The account with the imported orders; none when nothing was imported."
+              },
+              { "type": "null" }
+            ]
+          },
+          "report": { "$ref": "#/components/schemas/PaperImportReport" }
+        }
+      },
+      "PaperImportSymbol": {
+        "type": "object",
+        "description": "One symbol of the file.",
+        "required": [
+          "source",
+          "symbol",
+          "substitute",
+          "orders",
+          "realized_pnl",
+          "multiplier",
+          "multiplier_from_file"
+        ],
+        "properties": {
+          "multiplier": {
+            "type": "string",
+            "description": "Value of one unit per point of the price.",
+            "example": "2"
+          },
+          "multiplier_from_file": {
+            "type": "boolean",
+            "description": "The multiplier was computed from the margins in the file: an unknown\ncontract, or a symbol quoted in another currency than the account's."
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Imported orders.",
+            "minimum": 0
+          },
+          "realized_pnl": {
+            "type": "string",
+            "description": "Sum of the realised P&L, before commission."
+          },
+          "source": {
+            "type": "string",
+            "description": "As written in the file.",
+            "example": "CME_MINI:MNQ1!"
+          },
+          "substitute": {
+            "type": "boolean",
+            "description": "Another source of the same pair, not the venue in the file."
+          },
+          "symbol": {
+            "type": "string",
+            "description": "In the account.",
+            "example": "CME:MNQ1!"
+          }
+        }
+      },
+      "PaperImportTarget": {
+        "type": "string",
+        "description": "Where the orders of a file go.",
+        "enum": ["new_account", "existing_account", "nothing", "conflict"]
       },
       "PaperOcoRequest": {
         "type": "object",
@@ -7658,6 +8078,82 @@
             "example": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
           }
         }
+      },
+      "WatchlistEntry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A header; the symbols after it belong to it.",
+            "required": ["title", "type"],
+            "properties": {
+              "title": { "type": "string" },
+              "type": { "type": "string", "enum": ["section"] }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["line", "source", "symbol", "substitute", "type"],
+            "properties": {
+              "line": {
+                "type": "integer",
+                "format": "int32",
+                "description": "1-based line in the file.",
+                "minimum": 0
+              },
+              "source": {
+                "type": "string",
+                "description": "As written in the file.",
+                "example": "COINBASE:BTCUSD"
+              },
+              "substitute": {
+                "type": "boolean",
+                "description": "Another source of the same pair, not the venue in the file."
+              },
+              "symbol": {
+                "type": "string",
+                "description": "The symbol to add.",
+                "example": "YAHOO:BTC-USD"
+              },
+              "type": { "type": "string", "enum": ["symbol"] }
+            }
+          }
+        ],
+        "description": "One entry of a watchlist."
+      },
+      "WatchlistFile": {
+        "type": "object",
+        "description": "A watchlist file.",
+        "required": ["content"],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The file's text, at most 1 MiB and 2,000 entries.",
+            "example": "###Indices,CME_MINI:NQ1!,NASDAQ:AAPL"
+          }
+        }
+      },
+      "WatchlistImport": {
+        "type": "object",
+        "description": "What a watchlist file holds. Nothing is stored: the client changes the\nwatchlist.",
+        "required": ["entries", "skipped", "duplicates"],
+        "properties": {
+          "duplicates": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Entries that name a symbol the file already had.",
+            "minimum": 0
+          },
+          "entries": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/WatchlistEntry" },
+            "description": "Entries in file order, sections included."
+          },
+          "skipped": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ImportSkippedLine" },
+            "description": "Entries without a counterpart here."
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -7673,6 +8169,10 @@
     {
       "name": "paper",
       "description": "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"
+    },
+    {
+      "name": "imports",
+      "description": "Data from files exported from another platform: watchlists and paper trading history (docs/api-paper.md)"
     },
     {
       "name": "journal",

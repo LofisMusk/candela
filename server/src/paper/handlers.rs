@@ -13,6 +13,7 @@ use candela_paper::{
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -45,7 +46,7 @@ fn invalid(field: &'static str, message: impl Into<String>) -> ApiError {
     }])
 }
 
-fn validate_name(name: &str) -> ApiResult<String> {
+pub(crate) fn validate_name(name: &str) -> ApiResult<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
         return Err(invalid(
@@ -59,7 +60,7 @@ fn validate_name(name: &str) -> ApiResult<String> {
     Ok(name.to_owned())
 }
 
-fn validate_config(config: &AccountConfig) -> ApiResult<()> {
+pub(crate) fn validate_config(config: &AccountConfig) -> ApiResult<()> {
     let c = &config.currency;
     if c.is_empty()
         || c.len() > 10
@@ -137,16 +138,43 @@ pub async fn create_account(
     let mut engine = Engine::new(req.config, now_ms()).map_err(engine_error)?;
 
     let mut tx = state.db.begin().await?;
+    let (id, created_at) = insert_account(&mut tx, user.user_id, &name).await?;
+    persist(&mut *tx, id, &engine.take_events()).await?;
+    tx.commit().await?;
+
+    let view = AccountView {
+        id,
+        name: name.clone(),
+        created_at,
+        config: engine.account().config().clone(),
+        summary: engine.summary(),
+        positions: Vec::new(),
+        orders: Vec::new(),
+    };
+    state
+        .paper
+        .insert(id, user.user_id, name, created_at, engine);
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// Adds the row of a new account: its id and creation time. Fails with
+/// `limit_reached` or `name_taken`; the caller persists the opening events in
+/// the same transaction.
+pub(crate) async fn insert_account(
+    tx: &mut PgConnection,
+    user: Uuid,
+    name: &str,
+) -> ApiResult<(Uuid, i64)> {
     // Serialises concurrent creations of one user, so the limit holds.
     sqlx::query!(
         "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 7))",
-        user.user_id
+        user
     )
     .execute(&mut *tx)
     .await?;
     let count = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM paper_accounts WHERE user_id = $1"#,
-        user.user_id
+        user
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -157,7 +185,7 @@ pub async fn create_account(
     }
     let row = sqlx::query!(
         "INSERT INTO paper_accounts (user_id, name) VALUES ($1, $2) RETURNING id, created_at",
-        user.user_id,
+        user,
         name
     )
     .fetch_one(&mut *tx)
@@ -169,23 +197,7 @@ pub async fn create_account(
             e.into()
         }
     })?;
-    persist(&mut *tx, row.id, &engine.take_events()).await?;
-    tx.commit().await?;
-
-    let created_at = ms(row.created_at);
-    let view = AccountView {
-        id: row.id,
-        name: name.clone(),
-        created_at,
-        config: engine.account().config().clone(),
-        summary: engine.summary(),
-        positions: Vec::new(),
-        orders: Vec::new(),
-    };
-    state
-        .paper
-        .insert(row.id, user.user_id, name, created_at, engine);
-    Ok((StatusCode::CREATED, Json(view)))
+    Ok((row.id, ms(row.created_at)))
 }
 
 /// One paper account with its state (balance, equity, margin, P&L,
@@ -439,7 +451,7 @@ pub async fn list_orders(
 }
 
 /// Tick size of `symbol` as `user` trades it (multiplier 1: the gateway has
-/// no contract multipliers yet).
+/// no contract multipliers yet; [`register`] keeps an imported one).
 async fn spec_for(state: &AppState, user: Uuid, symbol: &Symbol) -> ApiResult<SymbolSpec> {
     let (_, instrument) = state.paper.instrument(user, symbol).await?;
     let tick_size = (instrument.tick_size.is_finite() && instrument.tick_size > 0.0)
@@ -463,6 +475,12 @@ fn register(
     let account = engine.account();
     let unused =
         account.position(symbol).is_none() && !account.orders().any(|o| o.symbol == *symbol);
+    // A contract size the account already has came with imported trades; the
+    // gateway knows none.
+    let spec = SymbolSpec {
+        multiplier: account.spec(symbol).multiplier,
+        ..spec
+    };
     if unused && account.spec(symbol) != spec {
         engine.register_symbol(symbol.clone(), spec, time)?;
     }

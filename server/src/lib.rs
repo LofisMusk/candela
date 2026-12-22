@@ -15,6 +15,7 @@ pub mod drawings;
 pub mod email;
 pub mod error;
 pub mod extract;
+pub mod imports;
 pub mod journal;
 pub mod market;
 pub mod openapi;
@@ -199,6 +200,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/auth", auth::router())
         .merge(market::router())
         .merge(paper::router())
+        .merge(imports::router())
         .merge(journal::router(max_attachment))
         .merge(drawings::router())
         .merge(scripts::router())

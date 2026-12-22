@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO paper_imported_orders (user_id, account_id, external_id, source_symbol, symbol, order_id) SELECT $1, $2, * FROM UNNEST($3::text[], $4::text[], $5::text[], $6::bigint[]) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9aa2e644cd81db746df71924887d2728af505fad7c63d37ec25a86229893783b"
+}

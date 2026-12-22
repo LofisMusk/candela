@@ -63,6 +63,14 @@ pub struct Fill {
     /// Whether this fill closed a position during a liquidation.
     #[serde(default)]
     pub liquidation: bool,
+    /// Whether this fill was read from another platform's trading history
+    /// ([`crate::import`]) instead of being executed here.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub imported: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Something that happened to an account. The ledger is `fold(apply, events)`.

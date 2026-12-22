@@ -116,6 +116,19 @@ function dropAccount(id: string) {
   });
 }
 
+/**
+ * Takes over an account that got imported trades and selects it. Its history is
+ * read again: many fills arrived without events.
+ */
+export function putImportedAccount(acc: PaperAccount): void {
+  batch(() => {
+    putAccount(acc);
+    setState("fills", acc.id, undefined!);
+    selectAccount(acc.id);
+  });
+  void loadFills(acc.id);
+}
+
 // ---- account management ----
 
 export async function createAccount(body: Parameters<typeof rest.createAccount>[0]) {

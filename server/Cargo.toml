@@ -59,6 +59,7 @@ webauthn-rs = { version = "0.6.3", features = ["conditional-ui"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
+rust_decimal_macros.workspace = true
 tokio-tungstenite.workspace = true
 webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
 wiremock.workspace = true

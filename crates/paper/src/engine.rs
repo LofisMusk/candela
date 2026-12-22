@@ -423,7 +423,7 @@ impl Engine {
 
     // ----- internals --------------------------------------------------------
 
-    fn emit(&mut self, time: TimestampMs, event: Event) -> Result<(), Error> {
+    pub(crate) fn emit(&mut self, time: TimestampMs, event: Event) -> Result<(), Error> {
         let record = EventRecord {
             seq: self.account.last_seq() + 1,
             time,
@@ -804,6 +804,7 @@ impl Engine {
             realized_pnl: effect.realized_pnl,
             position_after: effect.quantity,
             liquidation: false,
+            imported: false,
         };
         self.emit(time, Event::Filled { fill })?;
         if self.account.order(id).is_some() {
@@ -994,6 +995,7 @@ impl Engine {
                 realized_pnl: effect.realized_pnl,
                 position_after: effect.quantity,
                 liquidation: true,
+                imported: false,
             };
             self.emit(time, Event::Filled { fill })?;
         }

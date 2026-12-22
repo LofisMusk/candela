@@ -22,6 +22,7 @@ import SecuritySection from "./SecuritySection";
 import "./settings.css";
 
 const NotificationsSection = lazy(() => import("./NotificationsSection"));
+const ImportSection = lazy(() => import("../import/ImportSection"));
 
 export default function Settings() {
   const params = useParams<{ section?: string }>();
@@ -61,6 +62,9 @@ export default function Settings() {
       </Match>
       <Match when={id === "notifications"}>
         <NotificationsSection touch={isMobile()} />
+      </Match>
+      <Match when={id === "import"}>
+        <ImportSection touch={isMobile()} />
       </Match>
     </Switch>
   );

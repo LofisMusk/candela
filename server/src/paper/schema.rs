@@ -245,6 +245,10 @@ pub struct FillSchema {
     /// Signed position quantity after the fill.
     pub position_after: String,
     pub liquidation: bool,
+    /// `true` for a fill read from another platform's trading history
+    /// (`POST /imports/paper`); omitted otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub imported: bool,
 }
 
 /// Why an order was cancelled.
