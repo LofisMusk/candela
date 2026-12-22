@@ -53,6 +53,18 @@ Instrument JSON:
   "currency": "USDT", "base_currency": "BTC", "tick_size": 0.01, "timezone": "UTC", "session": "24x7" }
 ```
 
+## Logos
+
+`GET /logos?symbol=BINANCE:BTCUSDT[&free_only=true]`: the logo of the coin or company behind a symbol, as a small PNG or JPEG (128 px, square; show it round, on a white plate). Where the images come from: [data-providers.md](data-providers.md#logos).
+
+- The server maps the symbol to a coin (the base of a pair) or a listed company, so `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` and `COINBASE:BTC-USD` share one image, as do `NASDAQ:AAPL` and `YAHOO:AAPL`. Futures, indices and currencies have no logo.
+- `200` with `ETag` (`If-None-Match` → `304`) and `Cache-Control: private, max-age=604800`.
+- `204` when there is no logo: show the first letter of the ticker. It is the answer for every reason (no such logo, still loading, service down, switched off on this server); `Cache-Control` says how long it holds: 6 hours for a settled answer, 1 minute with `free_only`, `no-store` while the server is still finding out. So a client may simply ask again later while the symbol is on screen. The server waits at most about 4 s for a new logo.
+- `free_only=true`: answer from the server's cache or the free source and spend none of the operator's logo credits. Use it for symbols the user did not pick, such as rows of search results.
+- `401 unauthorized` without an access token, `422 validation_failed` for a malformed symbol.
+
+**Loading it in a browser.** The endpoint needs the access token, which `<img src>` cannot send: fetch the bytes and show them as a `data:` or `blob:` URL (`api.blob()` in the web app; the server's CSP allows both). It is not public on purpose: anyone could otherwise spend the operator's logo credits and use the server as a logo service, which the terms of logo.dev forbid. It is no open proxy either: a request names a symbol, never an address, and an answer says nothing about users.
+
 ## Exchange symbols
 
 One symbol per market; background and routing in [data-providers.md](data-providers.md#exchange-symbols-one-symbol-per-market).
