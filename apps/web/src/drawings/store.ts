@@ -69,6 +69,7 @@ const state = createRoot(() => {
   const [list, setList] = createSignal<DrawingJson[]>([]);
   const [textEdit, setTextEdit] = createSignal<string>();
   const [problem, setProblem] = createSignal<SyncProblem>();
+  const [confirmRemoveAll, setConfirmRemoveAll] = createSignal(false);
   return {
     tool,
     setTool,
@@ -84,6 +85,8 @@ const state = createRoot(() => {
     setTextEdit,
     problem,
     setProblem,
+    confirmRemoveAll,
+    setConfirmRemoveAll,
   };
 });
 
@@ -349,6 +352,12 @@ export function toggleLockAll(): void {
 export function toggleHideAll(): void {
   updatePrefs((p) => ({ ...p, hidden: !p.hidden }));
 }
+
+/** Whether "Remove all drawings?" is being asked (the drawing toolbar shows it). */
+export const confirmingRemoveAll = state.confirmRemoveAll;
+export const askRemoveAll = (ask: boolean): void => {
+  state.setConfirmRemoveAll(ask);
+};
 
 /** Removes every drawing of the current symbol. */
 export function removeAllDrawings(): void {

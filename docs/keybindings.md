@@ -56,6 +56,15 @@ Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on m
 | Next / previous watchlist symbol | `Space` / `Shift+Space` |
 | Paper trading: buy / sell ticket | `Shift+B` / `Shift+S` *(tentative)* |
 
+## Context menus
+
+| Action | Shortcut |
+|---|---|
+| Open | right-click; `Menu` or `Shift+F10` on a focused watchlist row |
+| Move between items | `↑` / `↓`, `Home` / `End` |
+| Run the item | `Enter`, or the shortcut shown next to it |
+| Close | `Esc` |
+
 ## Pine editor
 
 | Action | Shortcut |
