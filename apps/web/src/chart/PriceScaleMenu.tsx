@@ -1,7 +1,8 @@
 // Price scale options: the right-click menu of the price axis (desktop) and the
 // scale sheet on phones. Both show the chart's state from `priceScale`.
-import { For, onCleanup, onMount } from "solid-js";
-import { Portal } from "solid-js/web";
+import { For } from "solid-js";
+import ContextMenu, { type MenuPosition } from "../ui/ContextMenu";
+import type { MenuEntry } from "../ui/menu";
 import { priceScale } from "./priceScale";
 
 interface Item {
@@ -38,68 +39,26 @@ export const SCALE_ITEMS: Item[] = [
   },
 ];
 
-/** Right click on the price axis. Client coordinates. */
-export default function PriceScaleMenu(props: {
-  x: number;
-  y: number;
-  onClose: () => void;
-}) {
-  let menu!: HTMLDivElement;
-  onMount(() => {
-    const r = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(4, Math.min(props.x, innerWidth - r.width - 4))}px`;
-    menu.style.top = `${Math.max(4, Math.min(props.y, innerHeight - r.height - 4))}px`;
-    (menu.querySelector("button") as HTMLButtonElement | null)?.focus();
-    const onDown = (e: PointerEvent) => {
-      if (!menu.contains(e.target as Node)) props.onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") props.onClose();
-    };
-    setTimeout(() => document.addEventListener("pointerdown", onDown), 0);
-    document.addEventListener("keydown", onKey);
-    addEventListener("blur", props.onClose);
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-      removeEventListener("blur", props.onClose);
-    });
-  });
+/** Right click on the price axis. */
+export default function PriceScaleMenu(props: MenuPosition & { onClose: () => void }) {
+  const entries: MenuEntry[] = [
+    ...SCALE_ITEMS.map(({ label, keys, checked, run }) => ({
+      label,
+      keys,
+      checked: checked(),
+      run,
+    })),
+    "separator",
+    { label: "Reset chart view", keys: "Alt+R", run: () => priceScale.resetView() },
+  ];
   return (
-    <Portal>
-      <div class="ps-menu" ref={menu} role="menu" aria-label="Price scale">
-        <For each={SCALE_ITEMS}>
-          {(item) => (
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={item.checked()}
-              onClick={() => {
-                item.run();
-                props.onClose();
-              }}
-            >
-              <span class="ps-check" classList={{ on: item.checked() }} />
-              <span>{item.label}</span>
-              {item.keys && <kbd>{item.keys}</kbd>}
-            </button>
-          )}
-        </For>
-        <hr />
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            priceScale.resetView();
-            props.onClose();
-          }}
-        >
-          <span class="ps-check" />
-          <span>Reset chart view</span>
-          <kbd>Alt+R</kbd>
-        </button>
-      </div>
-    </Portal>
+    <ContextMenu
+      x={props.x}
+      y={props.y}
+      label="Price scale"
+      entries={entries}
+      onClose={() => props.onClose()}
+    />
   );
 }
 
