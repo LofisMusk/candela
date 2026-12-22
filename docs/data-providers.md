@@ -12,7 +12,7 @@ Candela uses **free** data. Each user enters their **own** API keys in Settings 
 | **Databento** (server-wide, optional) | CME futures, US stocks and ETFs | One server-wide key in `.env` (paid, monthly budget) | No (recent bars and live from Yahoo) | Minute bars bought on demand and cached; see [below](#databento-server-wide-history) | Off without `CANDELA_DATABENTO_API_KEY`. |
 | **Yahoo Finance** (unofficial) | Stocks worldwide, indices, futures (CME/CBOT/NYMEX/COMEX), FX | No | Delayed (often 10–20 min for futures); polled every 15 s | Daily: decades; intraday: 1m ≈ 30 days, ≤ 30m ≈ 60 days, 60m ≈ 2 years | Unofficial and may break or rate-limit at any time; best-effort fallback only. |
 
-Candidates for later: Finnhub, Twelve Data, Tiingo, Polygon/Massive free tiers, Kraken, Bybit, OKX.
+Candidates for later: Twelve Data, Tiingo, Polygon/Massive free tiers, Kraken, Bybit, OKX.
 
 ## What "free" means in practice
 
@@ -72,6 +72,49 @@ web3icons licence notice:
 > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Event calendar
+
+Economic releases, central bank meetings and company earnings. Decided by the owner (Dec 2026). API: [api-calendar.md](api-calendar.md); operator settings: [self-hosting.md](self-hosting.md#event-calendar).
+
+| Source | For | How | Terms (read 2026-12-23) |
+|---|---|---|---|
+| Federal Reserve Board | FOMC, statistics, speeches | [`calendar.json`](https://www.federalreserve.gov/json/calendar.json), once a day | [Public domain](https://www.federalreserve.gov/disclaimer.htm); cite the Board |
+| BEA | US GDP, income, trade | `release_dates.json`, once a day | [Free to use](https://www.bea.gov/help/faq/147); a citation is appreciated |
+| Eurostat | EU and euro area statistics | iCalendar feed, once a day | [CC BY 4.0](https://ec.europa.eu/eurostat/help/copyright-notice): name the source and say what was changed |
+| BLS | US jobs and prices | **List in the repository**: the site refuses scripts, and we do not work around that | [Public domain](https://www.bls.gov/opub/copyright-information.htm) |
+| ECB | Rate decisions | **List in the repository**, read from the [Governing Council calendar](https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html) | [Free use](https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html) if the information stays accurate, the ECB is cited, and changes are stated |
+| [Finnhub](https://finnhub.io) | Company earnings | API, **each user's own free key** | [Personal use, no sharing with others; delete the data when the subscription ends](https://finnhub.io/terms-of-service) |
+
+- The app names the sources under the list and says that selection, titles and importance are Candela's.
+- **Public sources** are fetched by the server about once a day and shared by all users. The last good copy is kept in `$CANDELA_DATA_DIR/calendar`; a source that fails is named in the app with the time since when.
+- **The Fed's file lists FOMC meetings only some months ahead.** For months without one, the meetings come from a list read from the Fed's [FOMC calendar page](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm).
+- **None of these sources has forecasts, previous values or results of economic releases**, so Candela shows none.
+- **Finnhub data belongs to one user.** It is kept in memory only, per user, for an hour at a time, never served to anyone else, and dropped when the key is replaced or removed. Only `/calendar/earnings` is used (not its economic calendar or dividends). A user's cache sends at most 45 of the 60 requests a minute that the free plan allows, and waits after a `429`.
+- **Rows per answer:** [Finnhub's documentation](https://finnhub.io/static/swagger.json) names no limit. To be safe, a week whose answer has 500 rows or more, or a multiple of 50, is asked for again day by day. If Finnhub cuts a single day, companies are missing without a notice.
+- Finnhub was built against its documented fields and **has not been tried with a real key**.
+- **What the services see:** the server's address and `candela-server/<version>`; Finnhub also the user's key (in a header, never in an address).
+
+Not allowed or not chosen: ForexFactory (its terms forbid copying the calendar), FRED (its API terms forbid storing), scraping of any site, anything from TradingView. Dividends and splits (through the user's Alpaca key) are not built.
+
+### Renewing the lists (every year)
+
+`server/src/calendar/data/` has three lists that somebody must renew, best in November or December when the next year is published. From 60 days before a list ends, the server logs a warning and the app shows a note.
+
+| File | Page to read |
+|---|---|
+| `bls.json` | <https://www.bls.gov/schedule/> (the year's full list) |
+| `fomc.json` | <https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm> |
+| `ecb.json` | <https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html> |
+
+1. Open the page **in a browser** and read the dates by hand or with an assistant that uses a browser. Do not fetch BLS from code.
+2. Add the new dates, drop past years, and set `read_on` to the day you read the page. `name` must be a name from `server/src/calendar/releases.rs`. `time` is New York time (`HH:MM`); leave it out when only the day is known. The text next to a date is the period or meeting.
+3. Run `cargo test -p candela-server --lib calendar`. The test of the built-in lists checks a few known dates: update it too.
+4. Compare a month with the official pages. This reads the live sources and prints 32 days (no database needed):
+
+   ```bash
+   CALENDAR_FROM=2028-01-01 cargo test -p candela-server --lib live_sources -- --ignored --nocapture
+   ```
 
 ## Provider contract (summary; full spec in `crates/market/AGENTS.md`)
 
