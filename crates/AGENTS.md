@@ -19,10 +19,10 @@ Pure functions and incremental (streaming) versions of technical indicators; Pin
 - exact-value tests (reference values computed independently: hand calculations or published formulas; never copied from TradingView output).
 Priority list: [docs/pine.md](../docs/pine.md#built-in-ta-priority-list-for-candela-ta).
 
-**Status:** the whole priority list is implemented (batch `fn(&[f64], ..) -> Vec<f64>` plus an incremental struct per function, 42 exact-value tests, compiles for `wasm32-unknown-unknown`). Design:
+**Status:** the whole priority list is implemented (batch `fn(&[f64], ..) -> Vec<f64>` plus an incremental struct per function, 44 exact-value tests, compiles for `wasm32-unknown-unknown`). Design:
 - Every state implements `Indicator`: `update(x)` commits a confirmed bar, `peek(x)` evaluates the unconfirmed realtime bar without committing (default = clone + update), `step(x, confirmed)` picks one. Batch functions just run the same state over slices.
 - Multi-series inputs are tuples: `(src, high, low)` for `stoch`/`Stoch`, `(high, low, close)` for `tr/atr/wpr/dmi/supertrend/sar`, `(src, volume)` for `vwma/mfi/obv`, `(src, high, low, close)` for `kc`.
-- `na` = `NaN`. Windowed functions are `NaN` while any value in the window is `NaN`; recursive ones (`ema`, `rma`, `cum`, `rsi`, ...) return `NaN` for a `NaN` input and keep their state. Length `0` is clamped to `1` (the Pine front-end must reject it).
+- `na` = `NaN`. Windowed averages and deviations (`sma`, `wma`, `hma`, `vwma`, `stdev`, `bb`, `median`, `cci`, `mfi`, …) use the last `len` valid values; `highest`/`lowest`, `stoch`, `wpr`, `rising`, `falling` skip `NaN` in the window; `alma`, `linreg`, `swma`, `change`, `mom`, `roc`, `percentrank` are `NaN` while the window holds one; recursive ones (`ema`, `rma`, `cum`, `rsi`, ...) return `NaN` for a `NaN` input and keep their state. Length `0` is clamped to `1` (the Pine front-end must reject it).
 - Choices where Pine's docs are ambiguous (revisit when Pine golden tests exist): `ema` is seeded with the SMA of the first `len` valid values (not the first source value); `pivothigh/low` treat the first bar of a tie as the pivot; `highestbars/lowestbars` prefer the most recent bar on ties; `rising/falling` compare against each of the previous `len` values; `tsi` returns the ratio in `[-1, 1]`; `dmi` has no `fixnan`; `supertrend` direction is `NaN` in warm-up; `sar` follows the pseudo-code from Pine's reference (hand-checked, not verified against another implementation).
 - Not implemented (not on the list): `vwap` standard-deviation bands, `ta.sar` bar-index quirks beyond the reference algorithm.
 
@@ -248,7 +248,7 @@ interface PineLine { id: number; x1: number | null; y1: number | null; x2: numbe
   style: "solid" | "dotted" | "dashed" | "arrow_left" | "arrow_right" | "arrow_both"; width: number; forceOverlay: boolean }
 interface PineLabel { id: number; x: number | null; y: number | null; xloc: ...; yloc: "price" | "abovebar" | "belowbar";
   style: PineLabelStyle; color: string | null; text: PineTextStyle; tooltip: string; forceOverlay: boolean }
-interface PineTextStyle { text: string; color: string | null; size: "auto" | "tiny" | "small" | "normal" | "large" | "huge";
+interface PineTextStyle { text: string; color: string | null; size: "auto" | "tiny" | "small" | "normal" | "large" | "huge" | number;   // number: size = 14
   halign: "left" | "center" | "right"; valign: "top" | "center" | "bottom"; wrap: "none" | "auto";
   font: "default" | "monospace"; format: { bold: boolean; italic: boolean } }
 // PineBox { left, top, right, bottom, xloc, extend, borderColor, borderWidth, borderStyle, bgcolor, text, forceOverlay }
