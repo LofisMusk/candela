@@ -30,6 +30,7 @@ Edit `.env`:
 - `CANDELA_TRUST_PROXY`: `true` when the server is only reachable through your reverse proxy (the compose file binds it to `127.0.0.1`), so rate limiting sees real client IPs from `X-Forwarded-For`. Leave it `false` if clients can reach port 8080 directly.
 - `CANDELA_ATTACHMENT_MAX_SIZE` (default `10MiB`) and `CANDELA_ATTACHMENT_QUOTA` (default `1GiB` per user): limits for journal screenshots. Sizes are bytes or a number with `KiB`/`MiB`/`GiB` (or decimal `KB`/`MB`/`GB`).
 - `CANDELA_DATABENTO_API_KEY`, `CANDELA_DATABENTO_MONTHLY_BUDGET_USD`, `CANDELA_DATABENTO_EQUITY_DATASET`, `CANDELA_ADMINS`: optional paid history for CME futures and US stocks; see [Databento](#databento-optional-paid-history).
+- `CANDELA_LOGOS` (default `true`), `CANDELA_LOGO_DEV_SECRET_KEY`, `CANDELA_LOGO_CACHE_SIZE` (default `50MiB`): logos of coins and companies; see [Logos](#logos).
 - SMTP settings: `SMTP_HOST`, `SMTP_TLS` (`starttls`, `tls` or `none`), `SMTP_PORT` (defaults to 587, or 465 with `tls`), `SMTP_USER` + `SMTP_PASSWORD` (both or neither), `SMTP_FROM`. Without `SMTP_HOST` the server writes every email, including verification and reset links, to its log at info level: handy for a first test, but anyone who can read the log can take over accounts.
 
 The server checks all variables at startup and lists every missing or invalid one before exiting.
@@ -206,6 +207,17 @@ The server checks these values at startup like every other variable (e.g. an ori
 
 Emails link to `<CANDELA_WEB_URL>/verify-email#token=…` and `<CANDELA_WEB_URL>/reset-password#token=…` (`CANDELA_WEB_URL` defaults to `CANDELA_PUBLIC_URL`; routes are appended to it, so a base with a path keeps it). The token sits in the URL fragment, so it never reaches the server or proxy access logs. The server answers these routes with the web app it serves (`CANDELA_WEB_DIR`); for a web app elsewhere, set the variables in [Web app on GitHub Pages](#web-app-on-github-pages).
 
+## Logos
+
+The watchlist and the symbol search show logos of coins and companies. The server fetches them from outside services and keeps them in `$CANDELA_DATA_DIR/logos`; your users' browsers only talk to your server. Sources and terms: [data-providers.md](data-providers.md#logos).
+
+- **Coins** work without any setup (web3icons through `cdn.jsdelivr.net`).
+- **Stocks and ETFs** need a free key: create an account at [logo.dev](https://www.logo.dev), copy the **secret** key (`sk_…`, not the publishable `pk_…`) from [its dashboard](https://www.logo.dev/dashboard/api-keys) and set `CANDELA_LOGO_DEV_SECRET_KEY`. The free plan covers about 250 new logos a month. The key stays on the server: it is never logged and never part of an answer. Commercial use of the free plan requires attribution.
+- `CANDELA_LOGO_CACHE_SIZE` (default `50MiB`): when the cache is full, the logos unused for longest go. A logo is a few KB and is fetched again after 90 days, a missing one after 7.
+- `CANDELA_LOGOS=false` switches logos off: the server contacts neither service.
+
+The services see your server's address and the ticker of a coin or company, nothing about users. A server without internet access or without the key keeps working, with letters instead of logos. With a firewall for outgoing traffic, allow HTTPS to `cdn.jsdelivr.net`, `api.logo.dev` and `img.logo.dev`.
+
 ## Backups
 
 Back up three things together:
@@ -213,6 +225,8 @@ Back up three things together:
 - the PostgreSQL database (`pg_dump`);
 - the journal attachments: `$CANDELA_DATA_DIR/attachments` (the `data` volume with Docker Compose, `/var/lib/candela/data` with systemd), e.g. `docker run --rm -v candela_data:/data -v "$PWD":/backup alpine tar czf /backup/candela-data.tgz -C /data .`;
 - the `CANDELA_SECRET_KEY`.
+
+Cached logos (`$CANDELA_DATA_DIR/logos`) need no backup: the server fetches them again. They are in the archive above; add `--exclude ./logos` to leave them out.
 
 Take the database dump and the attachments copy at about the same time. If they drift apart after a restore, nothing breaks: files without a database row are removed by the server's hourly sweep (once they are an hour old), and an attachment whose file is missing answers `404`.
 

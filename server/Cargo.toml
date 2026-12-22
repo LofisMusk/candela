@@ -56,6 +56,7 @@ url = "2.5"
 utoipa = { version = "6", features = ["uuid"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 webauthn-rs = { version = "0.6.3", features = ["conditional-ui"] }
+resvg = { version = "0.51", default-features = false }
 
 [dev-dependencies]
 http-body-util = "0.1"

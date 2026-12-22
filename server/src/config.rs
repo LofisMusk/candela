@@ -18,6 +18,8 @@ pub const DEFAULT_DATA_DIR: &str = "./data";
 pub const DEFAULT_ATTACHMENT_MAX_BYTES: u64 = 10 * 1024 * 1024;
 /// Default `CANDELA_ATTACHMENT_QUOTA`: 1 GiB per user.
 pub const DEFAULT_ATTACHMENT_QUOTA_BYTES: u64 = 1024 * 1024 * 1024;
+/// Default `CANDELA_LOGO_CACHE_SIZE`: 50 MiB.
+pub const DEFAULT_LOGO_CACHE_BYTES: u64 = 50 * 1024 * 1024;
 /// Default `CANDELA_NATIVE_REDIRECT_URIS`: the native apps' callback.
 pub const DEFAULT_NATIVE_REDIRECT_URI: &str = "candela://auth";
 
@@ -234,6 +236,8 @@ pub struct Config {
     pub native_redirect_uris: Vec<String>,
     /// Databento history (`CANDELA_DATABENTO_*`); `None` without an API key.
     pub databento: Option<DatabentoSettings>,
+    /// Coin and company logos; `None` with `CANDELA_LOGOS=false`.
+    pub logos: Option<LogoSettings>,
     /// `CANDELA_ADMINS` (comma-separated usernames, compared case-insensitively),
     /// default none: accounts that may read server-wide data such as the
     /// Databento spend. Stored lower-cased.
@@ -264,6 +268,34 @@ impl fmt::Debug for DatabentoSettings {
     }
 }
 
+/// Coin and company logos (see [`crate::logos`]). The services' addresses are
+/// fixed: no variable or request changes them, only tests do.
+#[derive(Clone)]
+pub struct LogoSettings {
+    /// `CANDELA_LOGO_CACHE_SIZE`: bytes kept in `logos/` below the data directory.
+    pub cache_bytes: u64,
+    /// `CANDELA_LOGO_DEV_SECRET_KEY`: company logos need it. Never logged.
+    pub logo_dev_secret_key: Option<String>,
+    /// web3icons' files at a pinned version, on jsDelivr.
+    pub web3icons_url: Url,
+    /// logo.dev's API.
+    pub logo_dev_url: Url,
+    /// The only origin logo.dev's download addresses may point at.
+    pub logo_dev_images_url: Url,
+}
+
+impl fmt::Debug for LogoSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogoSettings")
+            .field("cache_bytes", &self.cache_bytes)
+            .field(
+                "logo_dev_secret_key",
+                &self.logo_dev_secret_key.as_ref().map(|_| "<redacted>"),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
@@ -285,6 +317,7 @@ impl fmt::Debug for Config {
             .field("push", &self.push)
             .field("native_redirect_uris", &self.native_redirect_uris)
             .field("databento", &self.databento)
+            .field("logos", &self.logos)
             .field("admins", &self.admins)
             .finish()
     }
@@ -443,6 +476,7 @@ impl Config {
             parse_bool(&get, "CANDELA_PUSH_ALLOW_PRIVATE_ENDPOINTS", &mut errors);
         let ntfy = parse_ntfy(&get, &mut errors);
         let databento = parse_databento(&get, &mut errors);
+        let logos = parse_logos(&get, &mut errors);
         let admins: Vec<String> = get("CANDELA_ADMINS")
             .map(|raw| {
                 raw.split(',')
@@ -524,6 +558,7 @@ impl Config {
                 },
                 native_redirect_uris,
                 databento,
+                logos,
                 admins,
             }),
             _ => Err(ConfigError(errors)),
@@ -815,6 +850,49 @@ fn parse_databento(
     })
 }
 
+/// The icon files of web3icons' npm package, a fixed version, on jsDelivr. Not
+/// the GitHub repository: it is over jsDelivr's size limit, which then answers
+/// 403 for some files.
+const WEB3ICONS_URL: &str = "https://cdn.jsdelivr.net/npm/@web3icons/core@4.0.62/dist/svgs/";
+
+fn parse_logos(
+    get: &impl Fn(&str) -> Option<String>,
+    errors: &mut Vec<String>,
+) -> Option<LogoSettings> {
+    const SWITCH: &str = "CANDELA_LOGOS";
+    const KEY: &str = "CANDELA_LOGO_DEV_SECRET_KEY";
+    // On unless switched off.
+    if get(SWITCH).is_some() && !parse_bool(get, SWITCH, errors)? {
+        return None;
+    }
+    let ByteSize(cache_bytes) = parse_or(
+        get,
+        "CANDELA_LOGO_CACHE_SIZE",
+        Some(ByteSize(DEFAULT_LOGO_CACHE_BYTES)),
+        errors,
+    )?;
+    let logo_dev_secret_key = get(KEY).map(|k| k.trim().to_owned());
+    if let Some(key) = &logo_dev_secret_key {
+        if key.starts_with("pk_") {
+            errors.push(format!(
+                "{KEY} is a publishable key (pk_…); use the secret key (sk_…) from the logo.dev dashboard"
+            ));
+            return None;
+        }
+        if key.len() < 8 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            errors.push(format!("{KEY} does not look like a logo.dev key (sk_…)"));
+            return None;
+        }
+    }
+    Some(LogoSettings {
+        cache_bytes,
+        logo_dev_secret_key,
+        web3icons_url: Url::parse(WEB3ICONS_URL).ok()?,
+        logo_dev_url: Url::parse("https://api.logo.dev").ok()?,
+        logo_dev_images_url: Url::parse("https://img.logo.dev").ok()?,
+    })
+}
+
 fn parse_ntfy(
     get: &impl Fn(&str) -> Option<String>,
     errors: &mut Vec<String>,
@@ -1009,6 +1087,43 @@ mod tests {
             v.push(("CANDELA_DATABENTO_API_KEY", "db-0123456789abcdef"));
             v.push((key, bad));
             assert!(load(&v).is_err(), "{key}={bad} accepted");
+        }
+    }
+
+    #[test]
+    fn logos_are_on_by_default_and_keep_their_key_secret() {
+        let logos = load(MINIMAL).unwrap().logos.unwrap();
+        assert_eq!(logos.cache_bytes, 50 << 20);
+        assert!(logos.logo_dev_secret_key.is_none());
+        assert_eq!(logos.web3icons_url.host_str(), Some("cdn.jsdelivr.net"));
+
+        let with = |extra: &[(&str, &str)]| {
+            let extra: Vec<_> = extra.to_vec();
+            let vars: Vec<_> = MINIMAL.iter().copied().chain(extra).collect();
+            load(&vars)
+        };
+        let key = ("CANDELA_LOGO_DEV_SECRET_KEY", " sk_0123456789abcdef ");
+        let cfg = with(&[key, ("CANDELA_LOGO_CACHE_SIZE", "5MiB")]).unwrap();
+        assert!(!format!("{cfg:?}").contains("0123456789abcdef"));
+        let logos = cfg.logos.unwrap();
+        assert_eq!(logos.cache_bytes, 5 << 20);
+        assert_eq!(
+            logos.logo_dev_secret_key.as_deref(),
+            Some("sk_0123456789abcdef")
+        );
+
+        assert!(with(&[("CANDELA_LOGOS", "off")]).unwrap().logos.is_none());
+        assert!(with(&[("CANDELA_LOGOS", "true")]).unwrap().logos.is_some());
+        for (name, bad) in [
+            ("CANDELA_LOGOS", "maybe"),
+            ("CANDELA_LOGO_CACHE_SIZE", "0"),
+            ("CANDELA_LOGO_DEV_SECRET_KEY", "pk_0123456789abcdef"),
+            ("CANDELA_LOGO_DEV_SECRET_KEY", "sk_0123 456789"),
+            ("CANDELA_LOGO_DEV_SECRET_KEY", "short"),
+        ] {
+            let err = with(&[(name, bad)]).err().unwrap().to_string();
+            assert!(err.contains(name), "{name}={bad}: {err}");
+            assert!(!err.contains("456789"), "the key is repeated: {err}");
         }
     }
 

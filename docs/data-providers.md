@@ -46,6 +46,33 @@ Symbols: `DATABENTO:ES.c.0` (front month, calendar roll), `DATABENTO:ES.v.0` (vo
 
 **Search and routing order.** `GET /symbols` lists [exchange symbols](#exchange-symbols-one-symbol-per-market) first: futures matching the query (`NQ1!`, a root or a name) plus one per market behind the providers' hits (Yahoo `NQ=F`, Databento `NQ.c.0`, Yahoo or Alpaca US stocks on a known exchange), exact matches first. Then come the providers' own symbols: Binance, Alpaca (with keys), Yahoo, then Databento (when configured), exact ticker matches first. Databento adds the continuous front contracts (`ES.c.0`, `ES.v.0`) for a matching root or name, an outright for a contract code (`ESZ6`), and a US equity ticker after `symbology.resolve` confirms it (free, cached a day). Provider symbols are not re-routed: `ALPACA:AAPL`, `YAHOO:ES=F` and `DATABENTO:ES.c.0` each use only their own provider (plus the Yahoo companion for Databento's recent bars).
 
+## Logos
+
+Coins and companies get their logo in the watchlist and the symbol search. Decided by the owner (Dec 2026): the **server** fetches logos and caches them; browsers never contact a third party; without a logo the letter stays. No TradingView logos. API: [api-market.md](api-market.md#logos); operator settings: [self-hosting.md](self-hosting.md#logos).
+
+| Source | For | Key | Terms (read 2026-12-22) |
+|---|---|---|---|
+| [web3icons](https://github.com/0xa3k5/web3icons) | Coins (about 1,800) | No | MIT, notice below. The server downloads single files of the npm package `@web3icons/core` (a fixed version) from jsDelivr, which is [free for any use without a request limit](https://www.jsdelivr.com/terms/terms-of-use). |
+| [logo.dev](https://www.logo.dev) | US and foreign stocks, ETFs, coins web3icons lacks | `CANDELA_LOGO_DEV_SECRET_KEY`, optional | Storing logos on one's own server is [allowed on every plan through its API](https://www.logo.dev/docs/platform/self-hosting) (not by copying its image CDN). [Not allowed](https://www.logo.dev/docs/platform/fair-use): offering a logo service or proxying its API to others, hence the sign-in on our endpoint. [Attribution](https://www.logo.dev/docs/platform/attribution) is asked of commercial projects on the free plan only; Candela is non-commercial. [Terms](https://www.logo.dev/legal/terms). |
+
+- Futures, indices and currencies have no logo. Tokenised stocks and many new coins have none in web3icons.
+- Logos stay trademarks of their owners; Candela only uses them to tell symbols apart.
+- **Credits:** logo.dev's free plan has 500 API credits a month, a logo costs 2, so about 250 new logos a month for the whole server; unknown tickers are free, and an empty account answers `402`, never a bill. A logo is bought once per company and kept for 90 days. Search results cost nothing unless a ticker typed in full stays for a second.
+- **What the services see:** the server's address, `candela-server/<version>` and the ticker of a coin or company. Nothing about users.
+- **Updating web3icons:** change the version in `WEB3ICONS_URL` (`server/src/config.rs`) and check a few coins; files are JavaScript modules with one SVG string, which the server cuts out as text. The GitHub repository is not used: it is larger than jsDelivr accepts, so some files answer `403`.
+
+Not chosen: `spothq/cryptocurrency-icons` (CC0, but not updated since 2022: most coins since then are missing), Elbstream (business customers, self-hosting needs a licence), AllInvestView (a visible link on every page, domain lookup only), `nvstly/icons` and `davidepalazzo/ticker-logos` (no clear licence), `Cryptofonts/cryptoicons` (GPL).
+
+web3icons licence notice:
+
+> MIT License. Copyright (c) 2024 0xa3k5
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ## Provider contract (summary; full spec in `crates/market/AGENTS.md`)
 
 - `search(query) -> [Instrument]`
