@@ -10,7 +10,7 @@ use gtk::prelude::*;
 
 use crate::format;
 use crate::icon::TOOLBAR;
-use crate::widgets::button;
+use crate::widgets::{button, clear_rows};
 
 /// What a row shows besides the symbol.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -113,6 +113,7 @@ impl Watchlist {
             .build();
         let empty = gtk::Label::builder()
             .label("No symbols")
+            .valign(gtk::Align::Start)
             .margin_top(12)
             .css_classes(["secondary"])
             .build();
@@ -166,7 +167,7 @@ impl Watchlist {
         let focused = self.list.focus_child().and_downcast::<gtk::ListBoxRow>();
         let place = focused.as_ref().map(ListBoxRowExt::index);
         let mut old = self.rows.take();
-        self.list.remove_all();
+        clear_rows(&self.list);
         let mut rows = HashMap::new();
         for entry in entries {
             match entry {

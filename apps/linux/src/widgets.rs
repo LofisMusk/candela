@@ -140,3 +140,10 @@ impl Menu {
         self.list.append(&button);
     }
 }
+
+/// Takes all rows off the list. `remove_all` would take the placeholder too.
+pub fn clear_rows(list: &gtk::ListBox) {
+    while let Some(row) = list.row_at_index(0) {
+        list.remove(&row);
+    }
+}

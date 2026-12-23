@@ -11,6 +11,7 @@ use gtk::glib;
 use gtk::{gdk, pango};
 
 use crate::task::Task;
+use crate::widgets::clear_rows;
 
 /// What a search finds, or what to tell the user.
 pub type Found = Result<Vec<Instrument>, String>;
@@ -74,10 +75,7 @@ impl Search {
         self.task.take();
         self.query.take();
         self.pick_first.set(false);
-        // Not `remove_all`, which takes the placeholder too.
-        while let Some(row) = self.list.row_at_index(0) {
-            self.list.remove(&row);
-        }
+        clear_rows(&self.list);
         self.message.set_label(message);
     }
 
