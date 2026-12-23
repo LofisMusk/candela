@@ -123,21 +123,27 @@ const [layoutChoice, setLayoutChoice] = createSignal<LayoutChoice>();
 /** Asked once per browser, when it and the account both have a layout (LayoutChoice.tsx). */
 export { layoutChoice };
 
-const ask = (browser: LayoutContent, account: LayoutContent) =>
+/** Never resolves when the question is dropped. */
+export const askLayout = (browser: LayoutContent, account: LayoutContent) =>
   new Promise<"account" | "browser">((resolve) => {
-    setLayoutChoice({
+    const choice: LayoutChoice = {
       account,
       browser,
       choose: (which) => {
+        if (layoutChoice() !== choice) return;
         setLayoutChoice(undefined);
         resolve(which);
       },
-    });
+    };
+    setLayoutChoice(choice);
   });
+
+/** The session ended: no answer counts any more. */
+export const dropLayoutChoice = () => setLayoutChoice(undefined);
 
 /** One chart without anything on it gives way; otherwise the user picks. */
 export function meetLayouts(
-  choose: typeof ask,
+  choose: typeof askLayout,
   keep: typeof keepLayout,
 ): SyncedState<LayoutContent>["meet"] {
   let answer: "account" | "browser" | undefined;
@@ -191,7 +197,7 @@ const layoutState = (): SyncedState<LayoutContent> => ({
   read: readLayout,
   write: writeLayout,
   readable: layoutReadable,
-  meet: meetLayouts(ask, keepLayout),
+  meet: meetLayouts(askLayout, keepLayout),
 });
 
 const chartBusy = () =>
@@ -254,7 +260,7 @@ function start(user: string): void {
 function stop(): void {
   running?.stop();
   running = undefined;
-  setLayoutChoice(undefined);
+  dropLayoutChoice();
 }
 
 const resync = () => Object.values(running?.docs ?? {}).forEach((d) => d.resync());
@@ -275,7 +281,6 @@ export function startWorkspaceSync(): void {
     if (document.visibilityState === "visible") resync();
   });
   window.addEventListener("storage", (e) => {
-    for (const d of Object.values(running?.docs ?? {}))
-      d.stored(e.key, e.oldValue, e.newValue);
+    for (const d of Object.values(running?.docs ?? {})) d.stored(e.key);
   });
 }

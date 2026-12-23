@@ -5,7 +5,7 @@
 // theme, panels and tools.
 import { parseScalePrefs, type ScalePrefs } from "../chart/priceScale";
 import { VOLUME_UID, parseIndicator, type ChartIndicator } from "../pine/storage";
-import { merge3 } from "../sync/merge";
+import { rewrite } from "../sync/merge";
 import {
   DEFAULT_CHART,
   parseChart,
@@ -153,7 +153,7 @@ export function writeLayout(layout: LayoutContent, stored: unknown): unknown {
   const doc = JSON.parse(JSON.stringify(layoutDoc(layout))) as unknown;
   if (stored === undefined) return doc;
   const read = JSON.parse(JSON.stringify(layoutDoc(readLayout(stored)))) as unknown;
-  return merge3(read, doc, stored);
+  return rewrite(read, doc, stored);
 }
 
 /** Whether there is nothing in it but the symbol and the timeframe of one chart. */

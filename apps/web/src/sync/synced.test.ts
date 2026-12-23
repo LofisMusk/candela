@@ -71,7 +71,7 @@ class Browser {
         this.data.set(key, value);
         if (before === value) return;
         for (const t of this.tabs)
-          if (t !== own()) queueMicrotask(() => t.synced.stored(key, before, value));
+          if (t !== own()) queueMicrotask(() => t.synced.stored(key));
       },
     };
   }
@@ -225,6 +225,53 @@ describe("the first sign-in after the update", () => {
     expect([again.live(), server.list()]).toEqual([["X:A"], ["X:A"]]);
   });
 
+  it("starts again after a sign-out while the user is asked", async () => {
+    const [server, browser] = [new Server(), new Browser()];
+    server.doc = { version: 4, content: writeWatchlist(["X:SERVER"], undefined) };
+    let answer = (_: WatchItem[]) => {};
+    const meet = vi.fn(() => new Promise<WatchItem[]>((r) => (answer = r)));
+    const a = tab(server, browser, MINE, { state: { meet } });
+    await settle();
+    expect(meet).toHaveBeenCalledTimes(1);
+    a.close();
+    const late = answer;
+    const b = tab(server, browser, MINE, { state: { meet } });
+    await settle();
+    expect(meet).toHaveBeenCalledTimes(2);
+    // An answer to the first question counts for nothing any more.
+    late(["X:LATE"]);
+    await settle();
+    expect([server.puts, browser.data.size]).toEqual([0, 0]);
+    answer(MINE);
+    await settle();
+    expect([server.list(), b.live()]).toEqual([MINE, MINE]);
+  });
+
+  it("starts again at once after a sign-out while the server was away", async () => {
+    const [server, browser] = [new Server(), new Browser()];
+    server.online = false;
+    const a = tab(server, browser, MINE);
+    await settle(500);
+    a.close();
+    server.online = true;
+    tab(server, browser, MINE);
+    // Before the first one's next try.
+    await settle(0);
+    expect(browser.data.get(ownerKey("watchlist"))).toBe("alice");
+  });
+
+  it("keeps what a second tab changed while it waited for the first", async () => {
+    const [server, browser] = [new Server(), new Browser()];
+    server.online = false;
+    const [a, b] = [tab(server, browser, MINE), tab(server, browser, MINE)];
+    await settle(100);
+    b.edit([...MINE, "X:WAITING"]);
+    server.online = true;
+    await settle(5000);
+    const all = [...MINE, "X:WAITING"];
+    expect([server.list(), a.live(), b.live()]).toEqual([all, all, all]);
+  });
+
   it("does not give one user's list to the next one", async () => {
     const [alices, bobs, browser] = [new Server(), new Server(), new Browser()];
     const a = tab(alices, browser, MINE);
@@ -322,6 +369,34 @@ describe("changes", () => {
     await settle(60_000);
     const both = ["X:1", ...START, "X:2"];
     expect([a.live(), b.live(), server.list()]).toEqual([both, both, both]);
+  });
+
+  it("made while the other tab is saving are not lost", async () => {
+    const { server, browser, a, b } = await two(true, false);
+    const put = server.http.put;
+    let answer = () => {};
+    vi.spyOn(server.http, "put").mockImplementationOnce(async (...args) => {
+      await new Promise<void>((r) => (answer = r));
+      return put(...args);
+    });
+    a.edit([...START, "X:1"]);
+    await settle();
+    // `a` waits for the server and follows only after it has written its own copy.
+    b.edit(["X:2", "###S", "X:1", "X:B"]);
+    const seen: WatchItem[][] = [];
+    const set = browser.data.set.bind(browser.data);
+    vi.spyOn(browser.data, "set").mockImplementation((k, v) => {
+      if (k === cacheKey("watchlist", "alice"))
+        seen.push(readWatchlist((JSON.parse(v) as { local: unknown }).local));
+      return set(k, v);
+    });
+    answer();
+    await settle(10_000);
+    const all = ["X:2", "###S", "X:1", "X:B"];
+    expect([server.list(), a.live(), b.live()]).toEqual([all, all, all]);
+    // Not even for a moment: the page could be closed then.
+    expect(seen.length).toBeGreaterThan(0);
+    for (const list of seen) expect([...list].sort()).toEqual([...all].sort());
   });
 
   it("wait while the user is in the middle of something", async () => {

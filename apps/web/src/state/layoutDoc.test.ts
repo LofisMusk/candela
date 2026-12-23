@@ -107,6 +107,45 @@ describe("the stored layout", () => {
     expect(writeLayout(read, doc)).toEqual(expected);
   });
 
+  it("loses what the user removed, however it was stored", () => {
+    // As short as the contract allows, and with fields of a newer app.
+    const stored = {
+      version: 1,
+      grid: { kind: "single", charts: ["default"] },
+      charts: [
+        {
+          id: "default",
+          symbol: "X:A",
+          timeframe: "1D",
+          compare: { items: [{ symbol: "X:B" }, { symbol: "X:C", width: 2 }] },
+          indicators: [
+            { uid: "$volume", ref: { kind: "volume" } },
+            { uid: "u1", ref: { kind: "builtin", id: "rsi" } },
+            { uid: "u2", ref: { kind: "builtin", id: "ema" }, pane: 2 },
+            { uid: "u3", ref: { kind: "footprint" } },
+          ],
+        },
+        { id: "b", symbol: "X:B", timeframe: "5", note: "n" },
+      ],
+    };
+    const read = readLayout(stored);
+    const chart = read.charts[0]!;
+    expect([chart.indicators.length, chart.compare.items.length]).toEqual([2, 2]);
+    expect(writeLayout(read, stored)).toEqual(stored);
+
+    chart.volume = "removed";
+    chart.indicators = [];
+    chart.compare = { ...chart.compare, items: [] };
+    read.charts.pop();
+    const expected = structuredClone(stored) as Record<string, any>;
+    expected.charts.pop();
+    expected.charts[0].compare.items = [];
+    expected.charts[0].indicators = [stored.charts[0]!.indicators![3]];
+    const written = writeLayout(read, stored);
+    expect(written).toEqual(expected);
+    expect(readLayout(written)).toEqual(read);
+  });
+
   it("makes the best of a document with holes", () => {
     expect(readLayout({ version: 1 })).toEqual(DEFAULT_CONTENT);
     const read = readLayout({
@@ -158,6 +197,22 @@ describe("the layouts of a browser and an account that meet", async () => {
     expect(await meet(LAYOUT, bare)).toBe(LAYOUT);
     expect(await meet(LAYOUT, structuredClone(LAYOUT))).toEqual(LAYOUT);
     expect(choose).not.toHaveBeenCalled();
+    expect(keep).not.toHaveBeenCalled();
+  });
+
+  it("stores nothing when the session ends while it asks", async () => {
+    const { askLayout, layoutChoice, dropLayoutChoice } = await import("./workspaceSync");
+    const keep = vi.fn(async () => undefined as void);
+    const done = vi.fn();
+    void Promise.resolve(
+      meetLayouts(askLayout, keep)(LAYOUT, { ...LAYOUT, kind: "rows" }),
+    ).then(done);
+    const question = layoutChoice()!;
+    dropLayoutChoice();
+    expect(layoutChoice()).toBeUndefined();
+    question.choose("browser");
+    await new Promise((r) => setTimeout(r));
+    expect(done).not.toHaveBeenCalled();
     expect(keep).not.toHaveBeenCalled();
   });
 

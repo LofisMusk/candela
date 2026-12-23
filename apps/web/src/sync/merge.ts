@@ -8,6 +8,8 @@
 // - Lists of objects merge member by member (see `memberKeys`). Changing a member beats
 //   removing it. The order is that of the side that moved something.
 // - Other lists are one value.
+//
+// `rewrite` is for one side only: it puts a changed state into the document it was read from.
 import { jsonEqual } from "../state/json";
 
 type Obj = Record<string, unknown>;
@@ -24,14 +26,14 @@ function memberKey(o: Obj): string {
   return JSON.stringify(o);
 }
 
-/** What the members of a list are recognised by; equal ones are numbered. */
+/** What the members of a list are recognised by; equal ones are numbered in a second line. */
 function memberKeys(list: readonly Obj[]): string[] {
   const seen = new Map<string, number>();
   return list.map((o) => {
     const key = memberKey(o);
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
-    return n ? `${key} #${n}` : key;
+    return n ? `${key}\n${n}` : key;
   });
 }
 
@@ -47,14 +49,23 @@ function reordered(a: readonly string[], b: readonly string[]): boolean {
   return x.some((k, i) => k !== y[i]);
 }
 
-function mergeLists(base: Obj[], local: Obj[], remote: Obj[]): Obj[] {
+type Merge = (base: unknown, local: unknown, remote: unknown) => unknown;
+/** Whether a member stays that one side does not have. `was`: the one in `base`. */
+type Stays = (key: string, was: Obj | undefined, mine?: Obj, theirs?: Obj) => boolean;
+
+function mergeLists(
+  base: Obj[],
+  local: Obj[],
+  remote: Obj[],
+  merge: Merge,
+  stays: Stays,
+): Obj[] {
   const [b, l, r] = [byKey(base), byKey(local), byKey(remote)];
   const kept = new Map<string, Obj>();
   for (const key of new Set([...l.keys(), ...r.keys()])) {
     const [was, mine, theirs] = [b.get(key), l.get(key), r.get(key)];
-    if (mine && theirs) kept.set(key, merge3(was, mine, theirs) as Obj);
-    // Removed on the other side: only a member that was changed since stays.
-    else if (!was || !jsonEqual(was, mine ?? theirs)) kept.set(key, (mine ?? theirs)!);
+    if (mine && theirs) kept.set(key, merge(was, mine, theirs) as Obj);
+    else if (stays(key, was, mine, theirs)) kept.set(key, (mine ?? theirs)!);
   }
   const mine = reordered([...b.keys()], [...l.keys()]);
   const [first, second] = mine ? [l, r] : [r, l];
@@ -70,19 +81,49 @@ function mergeLists(base: Obj[], local: Obj[], remote: Obj[]): Obj[] {
   return order.map((k) => kept.get(k)!);
 }
 
-export function merge3(base: unknown, local: unknown, remote: unknown): unknown {
+function mergeWith(
+  merge: Merge,
+  stays: (base: Obj[], local: Obj[]) => Stays,
+  base: unknown,
+  local: unknown,
+  remote: unknown,
+): unknown {
   if (jsonEqual(local, remote) || jsonEqual(base, local)) return remote;
   if (jsonEqual(base, remote)) return local;
   if (isObj(local) && isObj(remote) && local.kind === remote.kind) {
     const b = isObj(base) && base.kind === local.kind ? base : {};
     const out: Obj = {};
     for (const key of new Set([...Object.keys(remote), ...Object.keys(local)])) {
-      const v = merge3(b[key], local[key], remote[key]);
+      const v = merge(b[key], local[key], remote[key]);
       if (v !== undefined) out[key] = v;
     }
     return out;
   }
-  if (isObjList(local) && isObjList(remote))
-    return mergeLists(isObjList(base) ? base : [], local, remote);
+  if (isObjList(local) && isObjList(remote)) {
+    const b = isObjList(base) ? base : [];
+    return mergeLists(b, local, remote, merge, stays(b, local));
+  }
   return local;
+}
+
+/** Removed on one side: only a member the other one changed since stays. */
+const unlessChanged: Stays = (_, was, mine, theirs) =>
+  !was || !jsonEqual(was, mine ?? theirs);
+
+export const merge3: Merge = (base, local, remote) =>
+  mergeWith(merge3, () => unlessChanged, base, local, remote);
+
+/**
+ * `next` as a document: `stored` with what changed since `read`, which is `stored` as the app
+ * understands it. A member that was read and is not in `next` goes, however it was stored.
+ * What the app could not read stays.
+ */
+export const rewrite: Merge = (read, next, stored) =>
+  mergeWith(rewrite, stillThere, read, next, stored);
+
+function stillThere(read: Obj[], next: Obj[]): Stays {
+  const now = new Set(memberKeys(next));
+  const gone = new Set(memberKeys(read).filter((key) => !now.has(key)));
+  // Reading may leave out repetitions; they go with the member they repeat.
+  return (key, _, mine) => !!mine || !(gone.has(key) || gone.has(key.split("\n")[0]!));
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { merge3 } from "./merge";
+import { merge3, rewrite } from "./merge";
 
 const S = (...symbols: string[]) =>
   symbols.map((s) =>
@@ -81,5 +81,38 @@ describe("three-way merge", () => {
     expect(merge3(twice, S("#A", "a1", "#A", "a2", "x"), S("#A", "a1", "#A"))).toEqual(
       S("#A", "a1", "#A", "x"),
     );
+    const numbered = S("#A", "#A", "#A #1");
+    expect(
+      merge3(numbered, [...numbered, ...S("x")], S("#A", "#A", "#A #1", "y")),
+    ).toEqual(S("#A", "#A", "#A #1", "x", "y"));
+  });
+});
+
+describe("writing a changed state into the stored document", () => {
+  const sym = (symbol: string, more = {}) => ({ type: "symbol", symbol, ...more });
+
+  it("removes what was read and is gone, whatever else it carried", () => {
+    const stored = [sym("a", { color: "red" }), sym("b"), { type: "note", text: "n" }];
+    expect(rewrite([sym("a"), sym("b")], [sym("b")], stored)).toEqual(stored.slice(1));
+    // Between devices the same difference is a change, and that stays.
+    expect(merge3([sym("a"), sym("b")], [sym("b")], stored)).toEqual(stored);
+  });
+
+  it("removes the repetitions that reading left out", () => {
+    const stored = [sym("a"), sym("a", { color: "red" }), sym("b")];
+    expect(rewrite([sym("a"), sym("b")], [sym("b")], stored)).toEqual([sym("b")]);
+  });
+
+  it("changes only what changed", () => {
+    const stored = [{ uid: "x", inputs: { "0": 1, later: 2 }, pane: 2 }, { uid: "y" }];
+    const read = (n: number) => [
+      { uid: "x", inputs: { "0": n }, visible: true },
+      { uid: "y", inputs: {}, visible: true },
+    ];
+    expect(rewrite(read(1), read(1), stored)).toEqual(stored);
+    expect(rewrite(read(1), read(5), stored)).toEqual([
+      { uid: "x", inputs: { "0": 5, later: 2 }, pane: 2 },
+      { uid: "y" },
+    ]);
   });
 });

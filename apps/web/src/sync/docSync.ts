@@ -8,7 +8,8 @@
 //
 // Like DrawingsSync, the class knows nothing about the app: the host gives it HTTP, the
 // cache and callbacks. Each tab is a client of its own. Changes of another tab arrive
-// through the cache (`follow`), also offline.
+// through the cache (`follow`), also offline. A tab may write before it followed, so every
+// write merges with what is in the cache: nobody's change is ever overwritten there.
 import { errorText, isApiError } from "../api/errors";
 import { jsonEqual } from "../state/json";
 import { merge3 } from "./merge";
@@ -43,6 +44,13 @@ export interface DocProblem {
   message: string;
 }
 
+/** The per-user cache that the tabs of a browser share. */
+export interface DocCache {
+  load(): DocEntry | undefined;
+  /** `false`: could not be written. */
+  save(entry: DocEntry): boolean;
+}
+
 export interface DocHost {
   /** The document changed elsewhere: show it. */
   apply(content: unknown): void;
@@ -58,8 +66,7 @@ type Timer = ReturnType<typeof setTimeout>;
 
 export interface DocSyncOptions {
   http: DocHttp;
-  /** Writes the per-user cache. */
-  save: (entry: DocEntry) => void;
+  cache: DocCache;
   host: DocHost;
   /** Whether this app understands the document's format. */
   readable?: (content: unknown) => boolean;
@@ -85,6 +92,8 @@ const isDirty = (e: DocEntry) => e.version === 0 || !jsonEqual(e.base, e.local);
 export class DocSync {
   private readonly o: Required<DocSyncOptions>;
   private entry: DocEntry | undefined;
+  /** `local` when it last went into the cache or came from there: what the tabs share. */
+  private shared: unknown;
   private chain: Promise<void> = Promise.resolve();
   private queued = false;
   private wantFetch = false;
@@ -106,6 +115,7 @@ export class DocSync {
     };
     this.wait = this.o.retryMs;
     this.entry = entry;
+    this.shared = entry?.local;
   }
 
   /** What the app shows, as a document; `undefined` while there is none. */
@@ -137,15 +147,17 @@ export class DocSync {
     return this.enqueue(true);
   }
 
-  /** Another tab wrote `next` to the cache, over `before`. */
-  follow(before: DocEntry | undefined, next: DocEntry): Promise<void> {
+  /** Another tab wrote to the cache. */
+  follow(): Promise<void> {
     this.chain = this.chain.then(async () => {
       await this.o.host.ready();
-      if (this.disposed || !this.o.readable(next.local)) return;
+      const next = this.disposed ? undefined : this.o.cache.load();
+      if (!next || !this.o.readable(next.local)) return;
       const mine = this.entry;
-      const local = mine ? merge3(before?.local, mine.local, next.local) : next.local;
+      const local = mine ? merge3(this.shared, mine.local, next.local) : next.local;
       const newer = !mine || next.version >= mine.version ? next : mine;
       const entry = { ...newer, local };
+      this.shared = next.local;
       if (jsonEqual(entry, next)) this.entry = entry;
       else this.put(entry);
       this.show(mine?.local, local);
@@ -160,9 +172,16 @@ export class DocSync {
     return this.chain;
   }
 
-  private put(entry: DocEntry): void {
+  /** `fromServer`: the server just said that this is its version. */
+  private put(entry: DocEntry, fromServer = false): void {
     this.entry = entry;
-    this.o.save(entry);
+    const there = this.o.cache.load();
+    // A tab with a newer app wrote it.
+    if (there && !this.o.readable(there.local)) return;
+    // Another tab's change that is not followed yet stays in the cache; `follow` shows it.
+    const local = there ? merge3(this.shared, entry.local, there.local) : entry.local;
+    const known = there && !fromServer && there.version > entry.version ? there : entry;
+    if (this.o.cache.save({ ...known, local })) this.shared = entry.local;
   }
 
   private show(before: unknown, after: unknown): void {
@@ -206,7 +225,7 @@ export class DocSync {
     if (doc === "same" || this.disposed) return;
     if (!doc) {
       // Gone from the server (restored from an older backup): this copy goes there again.
-      if (this.entry?.version) this.put({ version: 0, local: this.entry.local });
+      if (this.entry?.version) this.put({ version: 0, local: this.entry.local }, true);
       return;
     }
     if (!this.o.readable(doc.content)) {
@@ -220,7 +239,7 @@ export class DocSync {
     // server has replaces `base`, also a lower version (restored from a backup).
     const mine = this.entry;
     const local = mine ? merge3(mine.base, mine.local, doc.content) : doc.content;
-    this.put({ version: doc.version, base: doc.content, local });
+    this.put({ version: doc.version, base: doc.content, local }, true);
     this.show(mine?.local, local);
   }
 
@@ -233,7 +252,7 @@ export class DocSync {
         const doc = await this.o.http.put(sending.local, sending.version);
         if (this.disposed) return;
         const { local } = this.entry ?? sending;
-        this.put({ version: doc.version, base: sending.local, local });
+        this.put({ version: doc.version, base: sending.local, local }, true);
       } catch (err) {
         if (!isApiError(err, "version_conflict") || ++conflicts >= MAX_CONFLICTS)
           throw err;

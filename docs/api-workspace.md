@@ -122,6 +122,7 @@ The default layout: one chart `default` with `BINANCE:BTCUSDT`, `1D`, volume sho
 ### Unknown content
 
 - **Keep every field, chart, indicator and value you do not know** and send it back unchanged. An unknown chart type is drawn as candles but stays in the document until the user picks another one. The simplest way: keep the document as read, and write only what the user changed into it.
+- **What the user removes is gone, with everything it carried.** Compare what your app showed before and after the change, not the stored entry with the one you would write: they differ when a field was absent or unknown, and that is not a change made elsewhere (web app: `rewrite` in `apps/web/src/sync/merge.ts`).
 - A change that only adds fields or values keeps the format version. A change old apps would misread raises it.
 - **A document with a higher `layout.version` than yours: do not show it, and do not overwrite it.** Go on with what the device has, tell the user to update, and check again later. The server stores newer versions without looking into them.
 
@@ -162,7 +163,8 @@ Per signed-in user and document the client caches `base` (the document of `versi
 3. **`412`:** `GET`, merge, `PUT` again; after 3 conflicts in a row wait and retry. **`413`/`422`:** keep the document on the device, tell the user, try again after the next change. **Offline, `5xx`:** retry with a growing delay, and when the network is back.
 4. **Notices:** fetch when the version is higher than the cached one. After a reconnect, `workspace_lagged` and when the app comes to the foreground, compare versions.
 5. **Do not change things under the user's hands.** The web app applies a change made elsewhere to its charts only when no button is pressed, no dialog or menu is open, no drawing is being made, no replay runs, and the page is hidden or was not used for 3 s. Merge at that moment, not before, so changes made in the meantime count.
-6. **Another user signs in:** show their cached or default documents, never what the previous user left.
+6. **Several windows sharing one cache:** merge with what is in the cache before writing over it; another window may have put a change there that this one has not shown yet.
+7. **Another user signs in:** show their cached or default documents, never what the previous user left.
 
 ### Merge
 

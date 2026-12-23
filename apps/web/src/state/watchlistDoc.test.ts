@@ -17,6 +17,21 @@ describe("the stored watchlist", () => {
       expect(readWatchlist(writeWatchlist(list, undefined))).toEqual(list);
   });
 
+  it("loses what the user removed, whatever a newer app added to it", () => {
+    const stored = [
+      { type: "section", title: "S", color: "red" },
+      { type: "symbol", symbol: "X:A", flag: 1 },
+      { type: "note", text: "hello" },
+      { type: "symbol", symbol: "X:B", flag: 2 },
+    ];
+    expect(writeWatchlist(["###S", "X:B"], stored)).toEqual([
+      stored[0],
+      stored[2],
+      stored[3],
+    ]);
+    expect(writeWatchlist([], stored)).toEqual([stored[2]]);
+  });
+
   it("holds nothing the server would refuse", () => {
     const long = `###${"é".repeat(150)}`;
     expect(

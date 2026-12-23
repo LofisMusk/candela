@@ -1,7 +1,7 @@
 // The watchlist as it is stored on the server (docs/api-workspace.md "Watchlist"), and
 // what happens to the list a browser had before there was one there. Pure.
 import { addEntries } from "../import/watchlist";
-import { merge3 } from "../sync/merge";
+import { rewrite } from "../sync/merge";
 import { isSection, sectionTitle, type WatchItem } from "./watchlist";
 
 /** The list of somebody who never changed it. Not stored, so it can still improve. */
@@ -51,7 +51,7 @@ export function readWatchlist(items: unknown): WatchItem[] {
 
 /** `list` as stored entries. What `stored` has besides, this app does not know: it stays. */
 export const writeWatchlist = (list: readonly WatchItem[], stored: unknown): unknown =>
-  merge3(
+  rewrite(
     stored && watchlistEntries(readWatchlist(stored)),
     watchlistEntries(list),
     stored ?? watchlistEntries(list),

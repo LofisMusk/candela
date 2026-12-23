@@ -7,9 +7,11 @@
 // belongs to the first user who signs in.
 import { createEffect, createRoot, untrack } from "solid-js";
 import { jsonEqual } from "../state/json";
+import { merge3 } from "./merge";
 import {
   DocSync,
   NEWER_PROBLEM,
+  type DocCache,
   type DocEntry,
   type DocHttp,
   type DocProblem,
@@ -26,7 +28,10 @@ export interface SyncedState<S> {
   /** `state` as a document that keeps what only `stored` has. */
   write: (state: S, stored: unknown) => unknown;
   readable?: (content: unknown) => boolean;
-  /** This browser and the account both have something: what to go on with. */
+  /**
+   * This browser and the account both have something: what to go on with. May stay
+   * unanswered when the sync is stopped.
+   */
   meet: (browser: S, account: S) => S | Promise<S>;
 }
 
@@ -35,7 +40,7 @@ export interface SyncedDeps {
   user: string;
   storage: Pick<Storage, "getItem" | "setItem"> | undefined;
   http: DocHttp;
-  /** Runs one at a time across tabs. */
+  /** Runs one at a time across tabs; free again as soon as the sync is stopped. */
   lock: (name: string, fn: () => Promise<void>) => Promise<void>;
   ready: () => Promise<void>;
   problem: (problem: DocProblem | undefined) => void;
@@ -49,8 +54,8 @@ export interface Synced {
   resync(): void;
   /** The server has `version` now. */
   changed(version: number): void;
-  /** Another tab wrote to localStorage. */
-  stored(key: string | null, before: string | null, after: string | null): void;
+  /** Another tab wrote `key` to localStorage. */
+  stored(key: string | null): void;
   stop(): void;
   /** For tests. */
   idle(): Promise<void>;
@@ -82,6 +87,8 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
   let sync: DocSync | undefined;
   let stopped = false;
   let stopEffect = () => {};
+  let halt = () => {};
+  const halted = new Promise<void>((resolve) => (halt = resolve));
 
   const get = (k: string) => {
     try {
@@ -90,12 +97,30 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
       return null;
     }
   };
-  const set = (k: string, v: string) => {
+  const set = (k: string, v: string): boolean => {
     try {
       storage?.setItem(k, v);
+      return !!storage;
     } catch {
       // Private mode or full storage: this tab still syncs from memory.
+      return false;
     }
+  };
+  // The last value read or written, so that it is not parsed again on every change.
+  let known: { raw: string; entry: DocEntry | undefined } | undefined;
+  const cache: DocCache = {
+    load() {
+      const raw = get(key);
+      if (raw === null) return undefined;
+      if (known?.raw !== raw) known = { raw, entry: parseEntry(raw) };
+      return known.entry;
+    },
+    save(entry) {
+      const raw = serializeEntry(entry);
+      if (!set(key, raw)) return false;
+      known = { raw, entry };
+      return true;
+    },
   };
   const show = (next: S) => {
     if (!jsonEqual(untrack(state.live), next)) state.apply(next);
@@ -104,11 +129,11 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
   /** From here on the state and its document go together. */
   const run = (entry: DocEntry | undefined) => {
     set(ownerKey(state.name), deps.user);
-    if (entry) set(key, serializeEntry(entry));
+    if (entry) cache.save(entry);
     const s = new DocSync(
       {
         http,
-        save: (e) => set(key, serializeEntry(e)),
+        cache,
         host: {
           apply: (content) => show(state.read(content)),
           ready: deps.ready,
@@ -136,11 +161,17 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
   };
 
   /** Nothing is cached for this user: what the server has decides. */
-  const first = async () => {
+  const first = async (before: S) => {
     for (let attempt = 0; !stopped; attempt++) {
       // Another tab may have been here first.
-      const cached = parseEntry(get(key));
-      if (cached) return run(cached);
+      const cached = cache.load();
+      if (cached) {
+        // Together with what was changed here while waiting for it.
+        const now = untrack(state.live);
+        if (jsonEqual(before, now)) return run(cached);
+        const [was, is] = [state.write(before, undefined), state.write(now, undefined)];
+        return run({ ...cached, local: merge3(was, is, cached.local) });
+      }
       try {
         const doc = await http.get();
         if (stopped) return;
@@ -161,31 +192,36 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
           local: state.write(next, doc.content),
         });
       } catch (err) {
+        if (stopped) return;
         console.warn(`${state.name}: not synced yet`, err);
         await deps.retry(attempt);
       }
     }
   };
 
-  const cached = parseEntry(get(key));
+  const cached = cache.load();
   let started: Promise<void> = Promise.resolve();
   if (cached) run(cached);
   else {
     // What another user of this browser left behind is not this user's.
     const owner = get(ownerKey(state.name));
     if (owner !== null && owner !== deps.user) show(state.initial);
-    started = deps.lock(`candela.${state.name}.first`, first);
+    const before = untrack(state.live);
+    // A question or a pause of a stopped sync must not hold up the next one.
+    started = deps.lock(`candela.${state.name}.first`, () =>
+      Promise.race([first(before), halted]),
+    );
   }
 
   return {
     resync: () => void sync?.resync(),
     changed: (version) => sync?.changed(version),
-    stored(k, before, after) {
-      const next = k === key ? parseEntry(after) : undefined;
-      if (next) void sync?.follow(parseEntry(before), next);
+    stored(k) {
+      if (k === key) void sync?.follow();
     },
     stop() {
       stopped = true;
+      halt();
       sync?.dispose();
       stopEffect();
       deps.problem(undefined);
