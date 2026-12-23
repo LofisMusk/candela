@@ -389,6 +389,20 @@
   height: 36px;
   padding: 0 6px;
   flex: none;
+  container: ds-tabs / inline-size;
+}
+
+/* The version gives way to the tabs and the collapse button: cut, then gone. */
+.ds-tabs .version {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@container ds-tabs (max-width: 450px) {
+  .ds-tabs .version {
+    display: none;
+  }
 }
 
 .ds:not(.bottom-closed) .ds-tabs {
