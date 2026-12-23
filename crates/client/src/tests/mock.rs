@@ -1,0 +1,378 @@
+//! The mock server. Tokens are `access-<n>` and `refresh-<n>`; `n` counts every
+//! issued pair.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use axum::extract::{FromRequestParts, Request, State, WebSocketUpgrade};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::{Json, Router};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
+
+use super::soon;
+use crate::ServerUrl;
+
+pub(super) const PASSWORD: &str = "correct horse";
+
+/// One request as the server saw it.
+#[derive(Debug, Clone)]
+pub(super) struct Seen {
+    pub(super) method: String,
+    /// Path and query.
+    pub(super) uri: String,
+    pub(super) headers: HeaderMap,
+    pub(super) body: Value,
+}
+
+impl Seen {
+    pub(super) fn token(&self) -> Option<&str> {
+        self.headers
+            .get(header::AUTHORIZATION)?
+            .to_str()
+            .ok()?
+            .strip_prefix("Bearer ")
+    }
+}
+
+type Canned = (StatusCode, Vec<(&'static str, String)>, Vec<u8>);
+
+pub(super) struct Inner {
+    issued: u64,
+    /// The one valid refresh token; `None` when the session is revoked.
+    refresh: Option<String>,
+    /// Refresh tokens that were used up: showing one again is theft.
+    used: Vec<String>,
+    pub(super) valid_access: Vec<String>,
+    pub(super) expires_in: u64,
+    /// How long the answer of `/refresh` travels.
+    pub(super) refresh_delay: Duration,
+    /// Answers `/refresh` with this instead.
+    pub(super) refresh_answer: Option<Canned>,
+    pub(super) replays: u32,
+    pub(super) user_id: String,
+    /// Answers for everything that is not auth, by path.
+    canned: Vec<(String, Canned)>,
+    pub(super) seen: Vec<Seen>,
+}
+
+impl Inner {
+    fn issue(&mut self) -> Value {
+        self.issued += 1;
+        let (access, refresh) = (
+            format!("access-{}", self.issued),
+            format!("refresh-{}", self.issued),
+        );
+        self.used.extend(self.refresh.replace(refresh.clone()));
+        self.valid_access = vec![access.clone()];
+        json!({
+            "access_token": access, "token_type": "Bearer", "expires_in": self.expires_in,
+            "refresh_token": refresh, "refresh_expires_in": 2_592_000,
+            "user": self.user(),
+        })
+    }
+
+    fn user(&self) -> Value {
+        json!({
+            "id": self.user_id, "email": "ada@example.org", "username": "ada",
+            "email_verified": true, "has_password": true, "created_at": 1_765_000_000_000_i64,
+        })
+    }
+}
+
+#[derive(Clone)]
+struct Shared {
+    inner: Arc<Mutex<Inner>>,
+    sockets: mpsc::UnboundedSender<Peer>,
+}
+
+pub(super) struct Mock {
+    url: ServerUrl,
+    inner: Arc<Mutex<Inner>>,
+    sockets: AsyncMutex<mpsc::UnboundedReceiver<Peer>>,
+}
+
+impl Mock {
+    pub(super) async fn start() -> Self {
+        let inner = Arc::new(Mutex::new(Inner {
+            issued: 0,
+            refresh: None,
+            used: Vec::new(),
+            valid_access: Vec::new(),
+            expires_in: 900,
+            refresh_delay: Duration::ZERO,
+            refresh_answer: None,
+            replays: 0,
+            user_id: "user-1".into(),
+            canned: Vec::new(),
+            seen: Vec::new(),
+        }));
+        let (tx, sockets) = mpsc::unbounded_channel();
+        let app = Router::new().fallback(handle).with_state(Shared {
+            inner: Arc::clone(&inner),
+            sockets: tx,
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        Self {
+            url: url.parse().unwrap(),
+            inner,
+            sockets: AsyncMutex::new(sockets),
+        }
+    }
+
+    pub(super) fn url(&self) -> ServerUrl {
+        self.url.clone()
+    }
+
+    pub(super) fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap()
+    }
+
+    /// Makes `token` the valid refresh token, as if from an earlier start.
+    pub(super) fn accept_refresh(&self, token: &str) {
+        self.inner().refresh = Some(token.into());
+    }
+
+    /// The access tokens stop working (e.g. the server restarted with new keys).
+    pub(super) fn expire_access(&self) {
+        self.inner().valid_access.clear();
+    }
+
+    /// Answers `path` (below `/api/v1`) with JSON.
+    pub(super) fn answer(&self, path: &str, status: u16, body: &Value) {
+        let headers = vec![("content-type", "application/json".to_owned())];
+        self.answer_raw(path, status, headers, body.to_string().into_bytes());
+    }
+
+    pub(super) fn answer_raw(
+        &self,
+        path: &str,
+        status: u16,
+        headers: Vec<(&'static str, String)>,
+        body: Vec<u8>,
+    ) {
+        let status = StatusCode::from_u16(status).unwrap();
+        let mut inner = self.inner();
+        inner.canned.retain(|(p, _)| p != path);
+        inner
+            .canned
+            .push((path.to_owned(), (status, headers, body)));
+    }
+
+    /// Requests whose path ends with `path`.
+    pub(super) fn seen(&self, path: &str) -> Vec<Seen> {
+        self.inner()
+            .seen
+            .iter()
+            .filter(|r| r.uri.split('?').next().unwrap().ends_with(path))
+            .cloned()
+            .collect()
+    }
+
+    /// The next WebSocket a client opens.
+    pub(super) async fn socket(&self) -> Peer {
+        soon("a socket", async {
+            self.sockets.lock().await.recv().await.unwrap()
+        })
+        .await
+    }
+
+    /// The next WebSocket, signed in with a valid token.
+    pub(super) async fn live_socket(&self) -> Peer {
+        let mut peer = self.socket().await;
+        let auth = peer.recv().await;
+        assert_eq!(auth["op"], "auth");
+        let token = auth["token"].as_str().unwrap().to_owned();
+        assert!(self.inner().valid_access.contains(&token), "{token}");
+        peer.ready();
+        peer
+    }
+
+    /// Whether no socket is opened for a while.
+    pub(super) async fn no_socket(&self) -> bool {
+        let mut sockets = self.sockets.lock().await;
+        tokio::time::timeout(Duration::from_millis(150), sockets.recv())
+            .await
+            .is_err()
+    }
+}
+
+/// The server's end of a WebSocket; the test plays the server.
+pub(super) struct Peer {
+    received: mpsc::UnboundedReceiver<Value>,
+    send: mpsc::UnboundedSender<Message>,
+}
+
+impl Peer {
+    /// The client's next message.
+    pub(super) async fn recv(&mut self) -> Value {
+        soon("a message from the client", self.received.recv())
+            .await
+            .expect("the client closed the socket")
+    }
+
+    /// Whether the client says nothing for a while.
+    pub(super) async fn is_quiet(&mut self) -> bool {
+        tokio::time::timeout(Duration::from_millis(100), self.received.recv())
+            .await
+            .is_err()
+    }
+
+    /// Waits until the client closes the socket.
+    pub(super) async fn closed(&mut self) {
+        soon("the client's close", async {
+            while self.received.recv().await.is_some() {}
+        })
+        .await;
+    }
+
+    pub(super) fn send(&self, message: Value) {
+        self.send
+            .send(Message::Text(message.to_string().into()))
+            .unwrap();
+    }
+
+    pub(super) fn ready(&self) {
+        // A time long gone, like that of a server with another clock.
+        self.send(json!({"type": "ready", "user_id": "user-1", "expires_at": 1000}));
+    }
+
+    /// Closes like the server after a refused token.
+    pub(super) fn refuse(&self) {
+        self.send(json!({"type": "error", "code": "token_expired", "message": "expired"}));
+        let frame = CloseFrame {
+            code: 4401,
+            reason: "token_expired".into(),
+        };
+        self.send.send(Message::Close(Some(frame))).unwrap();
+    }
+}
+
+async fn play(mut socket: WebSocket, sockets: mpsc::UnboundedSender<Peer>) {
+    let (received_tx, received) = mpsc::unbounded_channel();
+    let (send, mut to_send) = mpsc::unbounded_channel();
+    let _ = sockets.send(Peer { received, send });
+    loop {
+        tokio::select! {
+            message = socket.recv() => match message {
+                Some(Ok(Message::Text(text))) => {
+                    let _ = received_tx.send(serde_json::from_str(&text).unwrap());
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => {}
+            },
+            message = to_send.recv() => match message {
+                Some(message) => { let _ = socket.send(message).await; }
+                // The test dropped its end: cut the connection without a word.
+                None => return,
+            },
+        }
+    }
+}
+
+fn problem(status: u16, code: &str) -> Response {
+    (
+        StatusCode::from_u16(status).unwrap(),
+        [(header::CONTENT_TYPE, "application/problem+json")],
+        json!({"type": "about:blank", "title": code, "status": status, "code": code}).to_string(),
+    )
+        .into_response()
+}
+
+fn canned((status, headers, body): Canned) -> Response {
+    let mut res = (status, body).into_response();
+    res.headers_mut().remove(header::CONTENT_TYPE);
+    for (name, value) in headers {
+        res.headers_mut().insert(name, value.parse().unwrap());
+    }
+    res
+}
+
+async fn handle(State(shared): State<Shared>, req: Request) -> Response {
+    let (mut parts, body) = req.into_parts();
+    if parts.uri.path() == "/api/v1/ws" {
+        let upgrade = WebSocketUpgrade::from_request_parts(&mut parts, &())
+            .await
+            .unwrap();
+        return upgrade.on_upgrade(move |socket| play(socket, shared.sockets));
+    }
+    let body: Bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+    let seen = Seen {
+        method: parts.method.to_string(),
+        uri: parts.uri.to_string(),
+        headers: parts.headers.clone(),
+        body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+    };
+    let path = parts.uri.path().to_owned();
+    let path = path.strip_prefix("/api/v1").unwrap_or(&path);
+    let delay = {
+        let mut inner = shared.inner.lock().unwrap();
+        inner.seen.push(seen.clone());
+        inner.refresh_delay
+    };
+    let res = answer(&shared, path, &seen);
+    if path == "/auth/refresh" {
+        // After the rotation: the old token is used up while the answer travels.
+        tokio::time::sleep(delay).await;
+    }
+    res
+}
+
+fn answer(shared: &Shared, path: &str, seen: &Seen) -> Response {
+    let mut inner = shared.inner.lock().unwrap();
+    match path {
+        "/auth/login" if seen.body["password"] == PASSWORD => Json(inner.issue()).into_response(),
+        "/auth/login" => problem(401, "invalid_credentials"),
+        "/auth/refresh" => {
+            if let Some(answer) = inner.refresh_answer.clone() {
+                return canned(answer);
+            }
+            let token = seen.body["refresh_token"].as_str().unwrap().to_owned();
+            if inner.refresh.as_ref() == Some(&token) {
+                return Json(inner.issue()).into_response();
+            }
+            if inner.used.contains(&token) {
+                inner.replays += 1;
+                inner.refresh = None;
+            }
+            problem(401, "invalid_token")
+        }
+        "/auth/logout" => {
+            if inner.refresh.as_deref() == seen.body["refresh_token"].as_str() {
+                inner.refresh = None;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        "/healthz" | "/auth/native/token" | "/auth/passkeys/login/options" | "/auth/register" => {
+            match inner.canned.iter().find(|(p, _)| p == path) {
+                Some((_, answer)) => canned(answer.clone()),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+        _ => {
+            let valid = seen
+                .token()
+                .is_some_and(|t| inner.valid_access.iter().any(|v| v == t));
+            if !valid {
+                return problem(401, "unauthorized");
+            }
+            if path == "/auth/me" {
+                return Json(inner.user()).into_response();
+            }
+            match inner.canned.iter().find(|(p, _)| p == path) {
+                Some((_, answer)) => canned(answer.clone()),
+                None => problem(404, "not_found"),
+            }
+        }
+    }
+}
+
+/// Makes the mock issue the pair that `sign_in` would get, as a JSON body.
+pub(super) fn issue(mock: &Mock) -> Value {
+    mock.inner().issue()
+}

@@ -1,0 +1,202 @@
+//! Plain HTTP: builds requests under `/api/v1` and reads whole answers. Tokens
+//! and retries are the session's business (`session.rs`).
+
+use std::time::Duration;
+
+use reqwest::header::{ACCEPT, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderValue};
+use reqwest::{Method, StatusCode};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::error::ApiError;
+use crate::token::Secret;
+use crate::{Error, Result, ServerUrl};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Long, because the server may have to buy or page history before it answers.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// One request below `/api/v1`. It can be sent again (after a token refresh).
+#[derive(Clone)]
+pub(crate) struct Request {
+    method: Method,
+    /// Path below the server's address, not encoded.
+    path: Vec<String>,
+    query: Vec<(&'static str, String)>,
+    /// JSON, serialised once.
+    body: Option<Vec<u8>>,
+    accept: &'static str,
+    timeout: Duration,
+}
+
+impl Request {
+    /// A request to `/api/v1/<path>`.
+    pub(crate) fn new(method: Method, path: &[&str]) -> Self {
+        let mut full = vec!["api".to_owned(), "v1".to_owned()];
+        full.extend(path.iter().map(|&s| s.to_owned()));
+        Self {
+            method,
+            path: full,
+            query: Vec::new(),
+            body: None,
+            accept: "application/json",
+            timeout: REQUEST_TIMEOUT,
+        }
+    }
+
+    pub(crate) fn get(path: &[&str]) -> Self {
+        Self::new(Method::GET, path)
+    }
+
+    /// `GET /healthz`, the only path outside `/api/v1`.
+    pub(crate) fn healthz() -> Self {
+        Self {
+            path: vec!["healthz".to_owned()],
+            ..Self::get(&[])
+        }
+    }
+
+    pub(crate) fn query(mut self, name: &'static str, value: impl ToString) -> Self {
+        self.query.push((name, value.to_string()));
+        self
+    }
+
+    pub(crate) fn query_opt(self, name: &'static str, value: Option<impl ToString>) -> Self {
+        match value {
+            Some(value) => self.query(name, value),
+            None => self,
+        }
+    }
+
+    pub(crate) fn json(mut self, body: &impl Serialize) -> Result<Self> {
+        self.body = Some(serde_json::to_vec(body).map_err(|err| Error::invalid(err.to_string()))?);
+        Ok(self)
+    }
+
+    pub(crate) fn accept(mut self, accept: &'static str) -> Self {
+        self.accept = accept;
+        self
+    }
+
+    pub(crate) fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+}
+
+/// A whole answer, successful or not.
+pub(crate) struct Response {
+    pub(crate) status: StatusCode,
+    headers: HeaderMap,
+    pub(crate) body: Vec<u8>,
+}
+
+impl Response {
+    pub(crate) fn json<T: DeserializeOwned>(&self) -> Result<T> {
+        serde_json::from_slice(&self.body).map_err(|err| Error::InvalidResponse {
+            // serde names fields and positions, never the values around them,
+            // except for a value of the wrong type. Tokens are strings where
+            // strings are expected, so they cannot end up in here.
+            message: err.to_string(),
+        })
+    }
+
+    fn header(&self, name: impl reqwest::header::AsHeaderName) -> Option<&str> {
+        self.headers.get(name).and_then(|v| v.to_str().ok())
+    }
+
+    /// Media type without parameters, lower-cased.
+    pub(crate) fn content_type(&self) -> String {
+        self.header(CONTENT_TYPE)
+            .and_then(|v| v.split(';').next())
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+    }
+
+    /// `max-age` of `Cache-Control`; 0 for `no-store` and when there is none.
+    pub(crate) fn max_age_secs(&self) -> u32 {
+        self.header(CACHE_CONTROL)
+            .into_iter()
+            .flat_map(|v| v.split(','))
+            .find_map(|part| part.trim().strip_prefix("max-age="))
+            .and_then(|secs| secs.parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// The error of a non-2xx answer, and whether a Candela server wrote it.
+    pub(crate) fn api_error(&self) -> (ApiError, bool) {
+        let retry = self
+            .header(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|&secs| secs > 0);
+        ApiError::from_parts(self.status.as_u16(), retry, &self.body)
+    }
+
+    pub(crate) fn into_result(self) -> Result<Self> {
+        if self.status.is_success() {
+            Ok(self)
+        } else {
+            Err(Error::Api(self.api_error().0))
+        }
+    }
+}
+
+/// The connection pool for one server.
+pub(crate) struct Http {
+    client: reqwest::Client,
+    server: ServerUrl,
+}
+
+impl Http {
+    pub(crate) fn new(server: ServerUrl, user_agent: &str) -> Result<Self> {
+        let user_agent = HeaderValue::from_str(user_agent)
+            .map_err(|_| Error::invalid("The app name has characters a header cannot carry"))?;
+        let client = reqwest::Client::builder()
+            .user_agent(user_agent)
+            .connect_timeout(CONNECT_TIMEOUT)
+            // Following a redirect could hand a password or a refresh token (in
+            // the body of a 307) to another host.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+        Ok(Self { client, server })
+    }
+
+    pub(crate) fn server(&self) -> &ServerUrl {
+        &self.server
+    }
+
+    /// Sends once. `Err` only when no whole answer arrived.
+    pub(crate) async fn send(&self, req: &Request, token: Option<&Secret>) -> Result<Response> {
+        let path: Vec<&str> = req.path.iter().map(String::as_str).collect();
+        let mut url = self.server.join(&path)?;
+        if !req.query.is_empty() {
+            url.query_pairs_mut().extend_pairs(&req.query);
+        }
+        let mut builder = self
+            .client
+            .request(req.method.clone(), url)
+            .timeout(req.timeout)
+            .header(ACCEPT, req.accept);
+        if let Some(body) = &req.body {
+            builder = builder
+                .header(CONTENT_TYPE, "application/json")
+                .body(body.clone());
+        }
+        if let Some(token) = token {
+            let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose()))
+                .map_err(|_| Error::NotSignedIn)?;
+            value.set_sensitive(true);
+            builder = builder.header(AUTHORIZATION, value);
+        }
+        let res = builder.send().await?;
+        let status = res.status();
+        let headers = res.headers().clone();
+        let body = res.bytes().await?.to_vec();
+        Ok(Response {
+            status,
+            headers,
+            body,
+        })
+    }
+}
