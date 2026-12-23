@@ -90,7 +90,7 @@ function Bar(props: { touch?: boolean }) {
           title="Pick a date"
           onClick={() => setDateDialog(true)}
         >
-          <Icon name="cal" />
+          <Icon name="cal-search" />
         </button>
         <Show when={!replay.picking() && replay.time()}>
           {(time) => (

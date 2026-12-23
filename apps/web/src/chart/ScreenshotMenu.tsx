@@ -23,7 +23,7 @@ export default function ScreenshotMenu(props: {
       entries={menuEntries([
         {
           label: "Download image",
-          icon: "install",
+          icon: "download",
           keys: "Alt+S",
           run: () => void downloadScreenshot(),
         },

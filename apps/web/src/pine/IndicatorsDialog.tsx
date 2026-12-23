@@ -500,7 +500,7 @@ export default function IndicatorsDialog(props: IndicatorsDialogProps) {
                                 setDetail(s());
                               }}
                             >
-                              <Icon name="eye" />
+                              <Icon name="info" />
                             </button>
                           </>
                         )}

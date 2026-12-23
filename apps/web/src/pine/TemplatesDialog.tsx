@@ -201,7 +201,7 @@ export default function TemplatesDialog(props: { sheet?: boolean; onClose: () =>
                 disabled={busy() || !onChart()}
                 onClick={() => setAsk({ kind: "overwrite", template: t })}
               >
-                <Icon name="refresh" size={16} />
+                <Icon name="save" size={16} />
               </button>
               <button
                 type="button"
@@ -211,7 +211,7 @@ export default function TemplatesDialog(props: { sheet?: boolean; onClose: () =>
                 disabled={busy()}
                 onClick={() => setRenaming(t.id)}
               >
-                <Icon name="pencil" size={16} />
+                <Icon name="edit" size={16} />
               </button>
               <button
                 type="button"
