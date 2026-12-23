@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  drawingsEqual,
-  jsonEqual,
-  mergeDrawings,
-  mergeMigration,
-  refusedIndexes,
-} from "./merge";
+import { drawingsEqual, mergeDrawings, mergeMigration, refusedIndexes } from "./merge";
+import { jsonEqual } from "../state/json";
 import type { StoredDrawing } from "./storage";
 
 const d = (
@@ -89,6 +84,37 @@ describe("mergeDrawings (three-way, docs/api-drawings.md)", () => {
     const L = [d("a", 50)];
     const R = [reordered(d("a"))];
     expect(mergeDrawings(B, L, R)).toEqual([d("a", 50)]);
+  });
+});
+
+describe("mergeDrawings after an undo", () => {
+  const undone = new Set(["a"]);
+  const red = { style: { color: "red" } };
+
+  it("keeps both when the other device changed something else", () => {
+    const m = mergeDrawings([d("a", 1, red)], [d("a", 1)], [d("a", 5, red)], undone);
+    expect(m).toEqual([d("a", 5)]);
+  });
+
+  it("gives way when both changed the same", () => {
+    expect(mergeDrawings([d("a", 2)], [d("a", 1)], [d("a", 5)], undone)).toEqual([
+      d("a", 5),
+    ]);
+  });
+
+  it("does not bring back what was deleted elsewhere", () => {
+    expect(mergeDrawings([d("a", 2)], [d("a", 1)], [], undone)).toEqual([]);
+  });
+
+  it("still restores what this device had deleted", () => {
+    expect(mergeDrawings([], [d("a")], [d("b")], undone)).toEqual([d("b"), d("a")]);
+  });
+
+  it("wins like any change when nobody else touched the drawing", () => {
+    expect(mergeDrawings([d("a", 2)], [d("a", 1)], [d("a", 2), d("b")], undone)).toEqual([
+      d("a", 1),
+      d("b"),
+    ]);
   });
 });
 

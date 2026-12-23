@@ -1,0 +1,48 @@
+.hs-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.hs-pair button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  min-height: 48px;
+  padding: 4px var(--space-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+
+.hs-pair button:disabled {
+  opacity: 0.4;
+}
+
+.hs-pair button:active:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+.hs-pair .icon {
+  grid-row: 1 / span 2;
+}
+
+/* What the step did. */
+.hs-pair small {
+  grid-column: 2;
+  overflow: hidden;
+  color: var(--c-text-secondary);
+  font-size: 11px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hs-pair small:empty {
+  display: none;
+}

@@ -2,25 +2,12 @@
 // Drawings are opaque JSON objects identified by `id`; the server may return
 // them with another key order and number formatting, so they are compared
 // with a deep equality, never as strings.
+import { rebase } from "../history/changes";
+import { jsonEqual } from "../state/json";
 import type { StoredDrawing } from "./storage";
 
-/** Deep equality of JSON values (key order ignored, array order kept). */
-export function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null)
-    return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const bb = b as unknown[];
-    return a.length === bb.length && a.every((v, i) => jsonEqual(v, bb[i]));
-  }
-  const ao = a as Record<string, unknown>;
-  const bo = b as Record<string, unknown>;
-  // `undefined` values are not JSON: treat them as absent keys.
-  const ak = Object.keys(ao).filter((k) => ao[k] !== undefined);
-  const bk = Object.keys(bo).filter((k) => bo[k] !== undefined);
-  return ak.length === bk.length && ak.every((k) => k in bo && jsonEqual(ao[k], bo[k]));
-}
+/** The id of a drawing, for `history/changes.ts`. */
+export const drawingId = (d: Record<string, unknown>): string => d.id as string;
 
 const byId = (list: readonly StoredDrawing[]) => new Map(list.map((d) => [d.id, d]));
 
@@ -29,11 +16,16 @@ const byId = (list: readonly StoredDrawing[]) => new Map(list.map((d) => [d.id, 
  * copy is based on, `local` = what this device has, `remote` = the server's
  * current drawings. Both sides changed one drawing → the local one wins (the
  * device saving now). Order: `remote`'s, then drawings only in `local`.
+ *
+ * `undone`: drawings whose last local change was an undo or redo. There the other
+ * device's change wins and the undo keeps only what does not touch it: going back must
+ * never take away something newer, or bring back what was deleted elsewhere.
  */
 export function mergeDrawings(
   base: readonly StoredDrawing[],
   local: readonly StoredDrawing[],
   remote: readonly StoredDrawing[],
+  undone: ReadonlySet<string> = new Set(),
 ): StoredDrawing[] {
   const B = byId(base);
   const L = byId(local);
@@ -43,6 +35,8 @@ export function mergeDrawings(
     const l = L.get(r.id);
     if (l) {
       if (b && jsonEqual(l, b)) out.push(r);
+      else if (undone.has(l.id) && !jsonEqual(r, b))
+        out.push(((b && rebase(b, l, r)) ?? r) as StoredDrawing);
       else out.push(l); // only we changed it, or both did (we win)
     } else if (!b) {
       out.push(r); // created elsewhere
@@ -56,7 +50,7 @@ export function mergeDrawings(
     if (R.has(l.id)) continue;
     const b = B.get(l.id);
     // Created here, or deleted elsewhere after we changed it: keep.
-    if (!b || !jsonEqual(l, b)) out.push(l);
+    if (!b || (!jsonEqual(l, b) && !undone.has(l.id))) out.push(l);
   }
   return out;
 }

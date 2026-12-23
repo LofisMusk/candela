@@ -1,6 +1,7 @@
 // Drawing tools on phones: a bottom sheet with one group of tools at a time and
 // the toggles.
 import { For, Show, createSignal } from "solid-js";
+import HistoryButtons from "../history/HistoryButtons";
 import Icon from "../ui/Icon";
 import { Confirm } from "../ui/Modal";
 import Modal from "../ui/Modal";
@@ -39,6 +40,7 @@ export default function DrawingSheet(props: { onClose: () => void }) {
     <>
       <Modal title="Drawing tools" mode="sheet" onClose={props.onClose}>
         <div class="dsh">
+          <HistoryButtons />
           <div class="dsh-tabs" role="tablist" aria-label="Tool groups">
             <For each={TOOL_GROUPS}>
               {(g) => (

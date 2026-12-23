@@ -26,6 +26,8 @@ export interface CachedSymbol {
   local: StoredDrawing[];
   /** The server has a newer version: fetch before showing or saving. */
   stale?: boolean;
+  /** Ids whose last unsaved change was an undo or redo: newer changes elsewhere win. */
+  undone?: string[];
   /** Imported from the legacy store and not merged with the server yet. */
   migrate?: boolean;
   /** Imported and not saved yet: drawings the server refuses are set aside. */
@@ -71,6 +73,10 @@ export function parseCache(raw: unknown): CacheSymbols | undefined {
     if (v.stale === true) entry.stale = true;
     if (v.migrate === true) entry.migrate = true;
     if (v.legacy === true) entry.legacy = true;
+    const undone = Array.isArray(v.undone)
+      ? v.undone.filter((id): id is string => typeof id === "string")
+      : [];
+    if (undone.length) entry.undone = undone;
     const rejected = drawingList(v.rejected);
     if (rejected?.length) entry.rejected = rejected;
     out[symbol] = entry;

@@ -3,7 +3,6 @@
 // app is open.
 import { For, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { setSymbol, setTimeframe } from "../state/workspace";
 import Icon from "../ui/Icon";
 import AlertDialog from "./AlertDialog";
 import {
@@ -11,7 +10,7 @@ import {
   alertToasts,
   closeAlertDialog,
   dismissToast,
-  showAlertsPanel,
+  showAlert,
 } from "./store";
 import "./alerts.css";
 
@@ -39,9 +38,7 @@ export default function AlertsHost(props: { sheet?: boolean }) {
                   class="al-toast-body"
                   title="Show the chart and the alert"
                   onClick={() => {
-                    if (t.symbol) setSymbol(t.symbol);
-                    if (t.timeframe) setTimeframe(t.timeframe);
-                    showAlertsPanel(t.alertId);
+                    showAlert({ ...t, id: t.alertId });
                     dismissToast(t.key);
                   }}
                 >

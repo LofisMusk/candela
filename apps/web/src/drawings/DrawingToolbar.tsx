@@ -1,6 +1,7 @@
 // Desktop left toolbar: cursor, tool groups with flyouts (last-used tool
 // remembered), magnet, stay in drawing mode, lock all, hide all, remove all.
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { isApple } from "../shortcuts/keymap";
 import Icon, { type IconName } from "../ui/Icon";
 import { Confirm } from "../ui/Modal";
 import {
@@ -23,9 +24,6 @@ import { TOOL_GROUPS, shortcutLabel, toolsOf, type ToolGroup } from "./tools";
 import type { MagnetMode } from "./types";
 import "../ui/tooltip.css";
 import "./drawings.css";
-
-const isApple =
-  /Mac|iPhone|iPad/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
 
 function Btn(props: {
   icon: IconName;
