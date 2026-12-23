@@ -330,6 +330,25 @@ describe("DrawingsSync: notifications", () => {
     expect(s.cache.get("X:OTHER")?.stale).toBeUndefined();
   });
 
+  it("fetches changes of every symbol on screen until its last chart closes", async () => {
+    const t = setup();
+    t.sync.open(S);
+    t.sync.open("X:OTHER");
+    await t.settle();
+    t.server.write(S, [d("a")]);
+    t.server.write("X:OTHER", [d("o")]);
+    t.sync.changed(S, 1);
+    t.sync.changed("X:OTHER", 1);
+    await t.settle();
+    expect(t.applied.map((a) => a.symbol).sort()).toEqual([S, "X:OTHER"]);
+    t.sync.close("X:OTHER");
+    t.server.write("X:OTHER", [d("o2")]);
+    t.sync.changed("X:OTHER", 2);
+    await t.settle();
+    expect(t.applied).toHaveLength(2);
+    expect(t.cache.get("X:OTHER")?.stale).toBe(true);
+  });
+
   it("resync compares versions and saves unsaved symbols", async () => {
     const t = setup();
     t.cache.set("A:CLEAN", { baseVersion: 1, base: [d("a")], local: [d("a")] });

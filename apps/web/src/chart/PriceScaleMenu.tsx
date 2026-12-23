@@ -3,7 +3,7 @@
 import { For } from "solid-js";
 import ContextMenu, { type MenuPosition } from "../ui/ContextMenu";
 import type { MenuEntry } from "../ui/menu";
-import { priceScale } from "./priceScale";
+import { priceScale } from "../state/workspace";
 
 interface Item {
   label: string;
@@ -16,26 +16,26 @@ interface Item {
 export const SCALE_ITEMS: Item[] = [
   {
     label: "Auto (fit data to screen)",
-    checked: () => priceScale.state().autoScale,
-    run: () => priceScale.toggleAuto(),
+    checked: () => priceScale().state().autoScale,
+    run: () => priceScale().toggleAuto(),
   },
   {
     label: "Logarithmic",
     keys: "Alt+L",
-    checked: () => priceScale.state().mode === "log",
-    run: () => priceScale.toggleMode("log"),
+    checked: () => priceScale().state().mode === "log",
+    run: () => priceScale().toggleMode("log"),
   },
   {
     label: "Percent",
     keys: "Alt+P",
-    checked: () => priceScale.state().mode === "percent",
-    run: () => priceScale.toggleMode("percent"),
+    checked: () => priceScale().state().mode === "percent",
+    run: () => priceScale().toggleMode("percent"),
   },
   {
     label: "Invert scale",
     keys: "Alt+I",
-    checked: () => priceScale.state().inverted,
-    run: () => priceScale.toggleInverted(),
+    checked: () => priceScale().state().inverted,
+    run: () => priceScale().toggleInverted(),
   },
 ];
 
@@ -49,7 +49,7 @@ export default function PriceScaleMenu(props: MenuPosition & { onClose: () => vo
       run,
     })),
     "separator",
-    { label: "Reset chart view", keys: "Alt+R", run: () => priceScale.resetView() },
+    { label: "Reset chart view", keys: "Alt+R", run: () => priceScale().resetView() },
   ];
   return (
     <ContextMenu
@@ -96,7 +96,7 @@ export function PriceScaleSheet(props: { onClose: () => void }) {
           type="button"
           class="ps-row ps-reset"
           onClick={() => {
-            priceScale.resetView();
+            priceScale().resetView();
             props.onClose();
           }}
         >

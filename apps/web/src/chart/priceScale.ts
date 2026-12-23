@@ -3,7 +3,7 @@
 // auto-scale off, a double click on the price axis turns it on, Alt+L/P/I/R
 // work inside the engine), so the buttons follow `takePriceScaleChange()`,
 // which ChartView polls after every frame, instead of keeping their own copy.
-// Mode and inversion are layout settings and persist; auto-scale does not (new
+// Mode and inversion are chart settings and persist; auto-scale does not (new
 // bars turn it back on). Contract: crates/AGENTS.md, "TypeScript contract:
 // price scale".
 import { createSignal, type Accessor } from "solid-js";
@@ -39,28 +39,28 @@ export interface PriceScaleApi {
   resetView(): void;
 }
 
-/** Saved per chart layout (there is one layout until the server has a layouts API). */
+/** Saved per chart: `layouts` in the stored value holds them by chart id. */
 export interface ScalePrefs {
   mode: PriceScaleMode;
   inverted: boolean;
 }
 
 export const SCALE_PREFS_KEY = "candela.chart-scale.v1";
-const LAYOUT = "default";
+const FIRST_CHART = "default";
 
 export const DEFAULT_SCALE_PREFS: ScalePrefs = { mode: "normal", inverted: false };
 
 const isMode = (v: unknown): v is PriceScaleMode =>
   v === "normal" || v === "log" || v === "percent";
 
-/** Reads `{ version: 1, layouts: { [layout]: ScalePrefs } }`; anything unusable is the default. */
-export function parseScalePrefs(raw: string | null, layout = LAYOUT): ScalePrefs {
+/** Reads `{ version: 1, layouts: { [chartId]: ScalePrefs } }`; anything unusable is the default. */
+export function parseScalePrefs(raw: string | null, chartId = FIRST_CHART): ScalePrefs {
   if (!raw) return DEFAULT_SCALE_PREFS;
   try {
     const v = JSON.parse(raw) as { version?: unknown; layouts?: Record<string, unknown> };
     if (v.version !== 1 || typeof v.layouts !== "object" || v.layouts === null)
       return DEFAULT_SCALE_PREFS;
-    const p = v.layouts[layout] as Partial<ScalePrefs> | undefined;
+    const p = v.layouts[chartId] as Partial<ScalePrefs> | undefined;
     return {
       mode: isMode(p?.mode) ? p.mode : "normal",
       inverted: p?.inverted === true,
@@ -70,11 +70,11 @@ export function parseScalePrefs(raw: string | null, layout = LAYOUT): ScalePrefs
   }
 }
 
-/** Writes `prefs` for `layout`, keeping the other layouts in `raw`. */
+/** Writes `prefs` for a chart, keeping the others in `raw`. */
 export function serializeScalePrefs(
   raw: string | null,
   prefs: ScalePrefs,
-  layout = LAYOUT,
+  chartId = FIRST_CHART,
 ): string {
   let layouts: Record<string, unknown> = {};
   try {
@@ -86,7 +86,7 @@ export function serializeScalePrefs(
   }
   return JSON.stringify({
     version: 1,
-    layouts: { ...layouts, [layout]: { mode: prefs.mode, inverted: prefs.inverted } },
+    layouts: { ...layouts, [chartId]: { mode: prefs.mode, inverted: prefs.inverted } },
   });
 }
 
@@ -117,8 +117,11 @@ export class PriceScaleControls {
   private invalidate: () => void = () => {};
   private saved: ScalePrefs;
 
-  constructor(private readonly storage: PrefsStorage | undefined) {
-    this.saved = parseScalePrefs(this.read());
+  constructor(
+    private readonly storage: PrefsStorage | undefined,
+    private readonly chartId = FIRST_CHART,
+  ) {
+    this.saved = parseScalePrefs(this.read(), chartId);
     const [state, setState] = createSignal<PriceScaleState>({
       ...INITIAL,
       mode: this.saved.mode,
@@ -158,7 +161,7 @@ export class PriceScaleControls {
       try {
         this.storage?.setItem(
           SCALE_PREFS_KEY,
-          serializeScalePrefs(this.read(), this.saved),
+          serializeScalePrefs(this.read(), this.saved, this.chartId),
         );
       } catch {
         // Private mode or full storage: keep working in memory.
@@ -210,14 +213,3 @@ export class PriceScaleControls {
     }
   }
 }
-
-/** The app's controls (one chart at a time). */
-export const priceScale = new PriceScaleControls(
-  (() => {
-    try {
-      return globalThis.localStorage;
-    } catch {
-      return undefined;
-    }
-  })(),
-);

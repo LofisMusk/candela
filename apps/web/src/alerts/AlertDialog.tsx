@@ -17,10 +17,10 @@ import { errorText, isApiError } from "../api";
 import type { Alert, NotificationChannel } from "../api/types";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
-import { chartSeries } from "../chart/series";
 import { getSettings } from "../notifications/api";
 import { CHANNEL_LABELS } from "../notifications/model";
 import { chartIndicators, pineEngine } from "../pine/store";
+import { activeChart } from "../state/workspace";
 import Modal from "../ui/Modal";
 import {
   FREQUENCIES,
@@ -165,9 +165,10 @@ export default function AlertDialog(props: AlertDialogProps) {
 
   // Message preview: the template with this bar's values.
   const lastBar = () => {
-    if (chartSeries.symbol !== form.symbol || chartSeries.timeframe !== form.timeframe)
+    const { series } = activeChart();
+    if (series.symbol !== form.symbol || series.timeframe !== form.timeframe)
       return undefined;
-    const b = chartSeries.bars();
+    const b = series.bars();
     const n = b.length;
     if (n < 6) return undefined;
     return {

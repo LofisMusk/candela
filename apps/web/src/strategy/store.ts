@@ -2,7 +2,7 @@
 // `strategy(...)` (its plots are drawn like any indicator; inputs, hide and
 // remove go through the usual indicator menu). The tester backtests one of them,
 // the selected one, else the last added, with `runStrategy` on the bars the
-// chart shows (chart/series.ts), and re-runs when the bars, the symbol, the
+// chart shows (its `series`), and re-runs when the bars, the symbol, the
 // timeframe, the script context or the inputs change. The report's fills become
 // the chart's trade markers (ChartView sets them).
 import { librariesRevision } from "../pine/libraries";
@@ -16,7 +16,6 @@ import {
 } from "solid-js";
 import { chartSpan } from "../chart/chartSpan";
 import { replay } from "../chart/replay";
-import { chartSeries, seriesVersion } from "../chart/series";
 import { flattenBars, getBars } from "../market/api";
 import { scriptContext } from "../chart/scriptContext";
 import { quotes } from "../market/quotes";
@@ -24,7 +23,8 @@ import { inputsJson, validOverrides } from "../pine/inputs";
 import type { ChartIndicator, IndicatorRef } from "../pine/storage";
 import { chartIndicators, pineEngine } from "../pine/store";
 import type { DataRequest, PineDiagnostic } from "../pine/types";
-import { symbol, timeframe } from "../state/workspace";
+import type { ChartState } from "../state/chartState";
+import { activeChart } from "../state/workspace";
 import { scriptKindCache } from "./format";
 import { RequestDataCache } from "./requestData";
 import type { StrategyReport, TradeMarkerJson } from "./types";
@@ -66,18 +66,19 @@ export interface TesterResult {
   took?: number;
 }
 
-const [selectedUid, setSelectedUid] = createSignal<string | null>(null);
-const [result, setResult] = createSignal<TesterResult>({ status: "idle" });
-export { result as testerResult };
-
 /** Asks the shell to show the tester (desktop: the bottom tab). */
 const [testerRequest, setTesterRequest] = createSignal(0);
 export { testerRequest };
 export const showTester = () => setTesterRequest((n) => n + 1);
 
-const root = createRoot(() => {
+/** The tester of one chart: which strategy it runs, and the result. */
+const createTester = (chart: ChartState) => {
+  const { symbol, timeframe, series: chartSeries, seriesVersion } = chart;
+  const [selectedUid, setSelectedUid] = createSignal<string | null>(null);
+  const [result, setResult] = createSignal<TesterResult>({ status: "idle" });
+
   const strategies = createMemo<ChartIndicator[]>(() =>
-    chartIndicators().filter((i) => isStrategyRef(i.ref)),
+    chartIndicators(chart).filter((i) => isStrategyRef(i.ref)),
   );
   const active = createMemo<ChartIndicator | undefined>(() => {
     const list = strategies();
@@ -139,7 +140,7 @@ const root = createRoot(() => {
       lastRun = Date.now();
       // The bars end at the replay time already.
       const replayTime = untrack(replay.time);
-      const span = chartSpan();
+      const span = chartSpan(chart);
       // A copy: loading requested series is async and live bars change the buffer.
       const bars = chartSeries.bars().slice();
       const base = {
@@ -211,15 +212,29 @@ const root = createRoot(() => {
     }
   });
 
-  return { strategies, active, markers };
-});
+  return { strategies, active, result, markers, select: setSelectedUid };
+};
 
-/** Strategies on the chart, in the order they were added. */
-export const chartStrategies = root.strategies;
+const testers = new WeakMap<ChartState, ReturnType<typeof createTester>>();
+
+/** Every chart has its own tester, made when it is first asked for. */
+function testerOf(chart: ChartState) {
+  let tester = testers.get(chart);
+  if (!tester) {
+    tester = createRoot(() => createTester(chart), null);
+    testers.set(chart, tester);
+  }
+  return tester;
+}
+
+/** Strategies on the active chart, in the order they were added. */
+export const chartStrategies = () => testerOf(activeChart()).strategies();
 /** The strategy the tester shows. */
-export const activeStrategy = root.active;
-export const strategyMarkers = root.markers;
+export const activeStrategy = () => testerOf(activeChart()).active();
+export const testerResult = () => testerOf(activeChart()).result();
+/** The trades to draw on `chart`. */
+export const strategyMarkers = (chart: ChartState) => testerOf(chart).markers();
 
 export function selectStrategy(uid: string): void {
-  setSelectedUid(uid);
+  testerOf(activeChart()).select(uid);
 }

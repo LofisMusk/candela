@@ -3,7 +3,7 @@
 // validated, so a hand-edited or half-written value never breaks the app.
 //
 // Layout of `candela.pine.v1`:
-//   { version: 1, scripts: UserScript[], charts: { [workspace]: ChartIndicator[] } }
+//   { version: 1, scripts: UserScript[], charts: { [chart id]: ChartIndicator[] } }
 // Built-ins are stored by id (they pick up library fixes); user scripts on the
 // chart keep a copy of their source so deleting or editing the script never
 // breaks a chart until "Update on chart" is pressed.
@@ -11,8 +11,6 @@ import type { PineValue } from "./types";
 
 export const PINE_STORAGE_KEY = "candela.pine.v1";
 export const PINE_STORAGE_VERSION = 1;
-/** Only one chart layout exists until the server has a layouts API. */
-export const DEFAULT_WORKSPACE = "default";
 
 export interface UserScript {
   id: string;

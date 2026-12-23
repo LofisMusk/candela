@@ -1,9 +1,7 @@
-// Screenshot of the chart (Alt+S): the canvas as it is, with a line below it that says
+// Screenshot of the active chart (Alt+S): the canvas as it is, with a line below it that says
 // what and when it was. Everything happens in the browser; nothing is uploaded.
-import { createSignal } from "solid-js";
 import { splitSymbol, timeframeLabel } from "../market/format";
-import { symbol, timeframe } from "../state/workspace";
-import type { MountedChart } from "./engine";
+import { activeChart } from "../state/workspace";
 import { formatDateTime } from "./dateInput";
 import { showNotice } from "./notice";
 import { replay } from "./replay";
@@ -13,16 +11,7 @@ import { chartTitle } from "./title";
 const CAPTION = { height: 26, pad: 10, font: 12 };
 const FAILED = "The chart could not be captured. Try again.";
 
-const [mounted, setMounted] = createSignal<MountedChart>();
-
-/** The chart screenshots are taken of. Returns the unbind. */
-export function bindScreenshots(chart: MountedChart): () => void {
-  setMounted(() => chart);
-  return () => {
-    if (mounted() === chart) setMounted(undefined);
-  };
-}
-export const canCapture = () => mounted() !== undefined;
+export const canCapture = () => activeChart().mounted() !== undefined;
 
 /** `BTCUSDT_1h_2026-12-22_18-44.png`, safe on every file system. */
 export function screenshotName(ticker: string, tf: string, now: number): string {
@@ -47,7 +36,11 @@ export function ellipsize(text: string, fits: (text: string) => boolean): string
 }
 
 /** Puts the caption under the copied chart. */
-function withCaption(chart: HTMLCanvasElement, now: number): HTMLCanvasElement {
+function withCaption(
+  chart: HTMLCanvasElement,
+  title: string,
+  now: number,
+): HTMLCanvasElement {
   const scale = devicePixelRatio;
   const height = Math.round(CAPTION.height * scale);
   const out = document.createElement("canvas");
@@ -75,7 +68,7 @@ function withCaption(chart: HTMLCanvasElement, now: number): HTMLCanvasElement {
   g.textAlign = "left";
   g.fillStyle = color("--c-text-primary");
   g.fillText(
-    ellipsize(chartTitle(), (t) => g.measureText(t).width <= room),
+    ellipsize(title, (t) => g.measureText(t).width <= room),
     pad,
     middle,
   );
@@ -89,16 +82,17 @@ interface Shot {
 
 /** The picture is taken at once; only packing it as PNG takes a moment. */
 function capture(): Shot | undefined {
-  const chart = mounted()?.capture();
-  if (!chart) {
+  const chart = activeChart();
+  const picture = chart.mounted()?.capture();
+  if (!picture) {
     showNotice(FAILED);
     return undefined;
   }
   const now = Date.now();
   // During a replay the chart shows an earlier time.
-  const image = withCaption(chart, replay.time() ?? now);
+  const image = withCaption(picture, chartTitle(chart), replay.time() ?? now);
   return {
-    name: screenshotName(splitSymbol(symbol()).ticker, timeframe(), now),
+    name: screenshotName(splitSymbol(chart.symbol()).ticker, chart.timeframe(), now),
     png: new Promise((resolve, reject) =>
       image.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error("no image"))),

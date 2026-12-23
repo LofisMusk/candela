@@ -26,7 +26,6 @@ import GoToDate from "../chart/GoToDate";
 import DrawingSheet from "../drawings/DrawingSheet";
 import { PriceScaleSheet } from "../chart/PriceScaleMenu";
 import { chartTypeInfo } from "../chart/look";
-import { priceScale } from "../chart/priceScale";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
 import { activeTool, pickTool, textEditId } from "../drawings/store";
@@ -47,9 +46,11 @@ import { journalEdit } from "../journal/actions";
 import { userScripts } from "../pine/store";
 import { TIMEFRAMES, splitSymbol, timeframeLabel } from "../market/format";
 import {
+  activeChart,
   addToWatchlist,
   chartBackgroundVar,
   chartLook,
+  priceScale,
   setSymbol,
   setThemePref,
   setTimeframe,
@@ -191,22 +192,23 @@ export default function MobileShell() {
           </Show>
           <main class="ms-chart" style={chartBackgroundVar()}>
             <ChartView
+              chart={activeChart()}
               onIndicatorTap={(uid) => setIndicatorMenu(uid)}
               onCompare={() => setCompareSheet(true)}
             />
-            <Show when={priceScale.ready()}>
+            <Show when={priceScale().ready()}>
               <button
                 type="button"
                 class="ps-corner"
                 aria-label="Price scale settings"
                 onClick={() => setScaleSheet(true)}
               >
-                <Show when={priceScale.state().mode !== "normal"}>
+                <Show when={priceScale().state().mode !== "normal"}>
                   <span class="on">
-                    {priceScale.state().mode === "log" ? "log" : "%"}
+                    {priceScale().state().mode === "log" ? "log" : "%"}
                   </span>
                 </Show>
-                <span classList={{ on: priceScale.state().autoScale }}>auto</span>
+                <span classList={{ on: priceScale().state().autoScale }}>auto</span>
               </button>
             </Show>
             <Show when={activeTool()}>

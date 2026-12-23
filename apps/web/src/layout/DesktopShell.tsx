@@ -61,8 +61,10 @@ import {
 import { change } from "../market/quotes";
 import { RANGES } from "../market/ranges";
 import {
+  activeChart,
   addToWatchlist,
   chartLook,
+  priceScale,
   selectRange,
   setSymbol,
   setThemePref,
@@ -85,7 +87,6 @@ import OrderTicket from "../paper/OrderTicket";
 import AlertsPanel from "../alerts/AlertsPanel";
 import ChartContextMenu from "../alerts/ChartContextMenu";
 import PriceScaleMenu from "../chart/PriceScaleMenu";
-import { priceScale } from "../chart/priceScale";
 import { alertDialog, claimAlertsPanelRequest, openCreateAlert } from "../alerts/store";
 import { loadAccounts } from "../paper/store";
 import "../ui/tooltip.css";
@@ -592,6 +593,7 @@ export default function DesktopShell() {
       <main class="ds-center" ref={center} aria-label="Chart">
         <div class="ds-chart">
           <ChartView
+            chart={activeChart()}
             onIndicatorTap={(uid, x, y) => {
               setIndicatorMenu(undefined);
               setIndicatorMenu({ uid, x, y });
@@ -643,33 +645,33 @@ export default function DesktopShell() {
           <button
             type="button"
             class="ds-btn small"
-            classList={{ active: priceScale.state().mode === "percent" }}
-            aria-pressed={priceScale.state().mode === "percent"}
-            disabled={!priceScale.ready()}
+            classList={{ active: priceScale().state().mode === "percent" }}
+            aria-pressed={priceScale().state().mode === "percent"}
+            disabled={!priceScale().ready()}
             title="Percent scale (Alt+P)"
-            onClick={() => priceScale.toggleMode("percent")}
+            onClick={() => priceScale().toggleMode("percent")}
           >
             %
           </button>
           <button
             type="button"
             class="ds-btn small"
-            classList={{ active: priceScale.state().mode === "log" }}
-            aria-pressed={priceScale.state().mode === "log"}
-            disabled={!priceScale.ready()}
+            classList={{ active: priceScale().state().mode === "log" }}
+            aria-pressed={priceScale().state().mode === "log"}
+            disabled={!priceScale().ready()}
             title="Logarithmic scale (Alt+L)"
-            onClick={() => priceScale.toggleMode("log")}
+            onClick={() => priceScale().toggleMode("log")}
           >
             log
           </button>
           <button
             type="button"
             class="ds-btn small"
-            classList={{ active: priceScale.state().autoScale }}
-            aria-pressed={priceScale.state().autoScale}
-            disabled={!priceScale.ready()}
+            classList={{ active: priceScale().state().autoScale }}
+            aria-pressed={priceScale().state().autoScale}
+            disabled={!priceScale().ready()}
             title="Auto scale: fit the visible bars (double-click the price scale to turn it back on)"
-            onClick={() => priceScale.toggleAuto()}
+            onClick={() => priceScale().toggleAuto()}
           >
             auto
           </button>

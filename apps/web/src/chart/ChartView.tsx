@@ -20,26 +20,14 @@ import {
   chartIndicatorsSnapshot,
   removeChartIndicator,
   setChartIndicatorVisible,
-  setIndicatorViews,
-  setLogReader,
 } from "../pine/store";
 import { findRange } from "../market/ranges";
-import {
-  activeLook,
-  chartBackgroundVar,
-  dateRequest,
-  pendingRange,
-  setPendingRange,
-  symbol,
-  theme,
-  timeframe,
-  volumePref,
-} from "../state/workspace";
+import type { ChartState } from "../state/chartState";
+import { theme } from "../state/workspace";
 import {
   bindDrawings,
   drawingsSyncProblem,
-  loadSymbolDrawings,
-  pollDrawings,
+  type DrawingBinding,
 } from "../drawings/store";
 import {
   EngineMissingError,
@@ -60,15 +48,12 @@ import LegendButtons from "./LegendButtons";
 import { LiveFeed, type FeedSeries } from "./liveFeed";
 import { chartTypeJson } from "./look";
 import { notice, showNotice } from "./notice";
-import { bindScreenshots } from "./screenshot";
 import { chartTitle } from "./title";
-import { chartSeries, seriesChanged } from "./series";
 import { chartSpan } from "./chartSpan";
 import { replay } from "./replay";
 import { SessionUnknown, sessionKnown } from "./sessionKnown";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { practice } from "../paper/practiceStore";
-import { priceScale } from "./priceScale";
 import { strategyMarkers } from "../strategy/store";
 import { HISTORY_BARS, NewerPager, SeriesCache, covers, planLoad } from "./window";
 import "./chart.css";
@@ -100,6 +85,8 @@ export type ChartTarget = { x: number; y: number } & (
 );
 
 export interface ChartViewProps {
+  /** The chart to show; it stays the same for the life of the view. */
+  chart: ChartState;
   /** A click or tap on an indicator's status line (client coordinates). */
   onIndicatorTap?: (uid: string, clientX: number, clientY: number) => void;
   /** The settings button of an indicator's status line (mouse). */
@@ -111,13 +98,30 @@ export interface ChartViewProps {
 }
 
 /**
- * The chart for the workspace's symbol and timeframe: history from GET /bars
- * (older pages while scrolling back), live bar updates from the WebSocket, and
- * the indicators from the Pine store.
+ * One chart with its symbol and timeframe: history from GET /bars (older pages
+ * while scrolling back), live bar updates from the WebSocket, and the indicators
+ * from the Pine store.
  */
 export default function ChartView(props: ChartViewProps) {
+  const own = untrack(() => props.chart);
+  const {
+    symbol,
+    timeframe,
+    volumePref,
+    activeLook,
+    dateRequest,
+    pendingRange,
+    setPendingRange,
+    mounted,
+    setMounted,
+    priceScale,
+    series: chartSeries,
+    seriesChanged,
+    setIndicatorViews,
+    setLogReader,
+  } = own;
   let canvas!: HTMLCanvasElement;
-  const [mounted, setMounted] = createSignal<MountedChart>();
+  const [drawings, setDrawings] = createSignal<DrawingBinding>();
   const [sync, setSync] = createSignal<IndicatorSync>();
   const [pine, setPine] = createSignal<PineEngine>();
   const [failure, setFailure] = createSignal<string>();
@@ -151,7 +155,7 @@ export default function ChartView(props: ChartViewProps) {
   const requestFeed = new RequestFeed({
     fetchBars: (q) => getBars(q).then((r) => flattenBars(r.bars)),
     subscribe: (sym, tf, listener) => marketStream.subscribe(sym, tf, listener),
-    chartSpan,
+    chartSpan: () => chartSpan(own),
     onChange: () => {
       refreshViews();
       mounted()?.invalidate();
@@ -273,10 +277,10 @@ export default function ChartView(props: ChartViewProps) {
   const lineActions = (t: LineTarget) => {
     if (t.on === "compare")
       return {
-        visible: compared().find((i) => i.symbol === t.symbol)?.visible ?? true,
-        onVisible: (visible: boolean) => patchCompared(t.symbol, { visible }),
+        visible: compared(own).find((i) => i.symbol === t.symbol)?.visible ?? true,
+        onVisible: (visible: boolean) => patchCompared(t.symbol, { visible }, own),
         onSettings: props.onCompare,
-        onRemove: () => removeCompared(t.symbol),
+        onRemove: () => removeCompared(t.symbol, own),
       };
     const { uid } = t;
     const settings = props.onIndicatorSettings;
@@ -284,10 +288,10 @@ export default function ChartView(props: ChartViewProps) {
       visible:
         uid === VOLUME_UID
           ? volumePref() === "shown"
-          : (chartIndicators().find((i) => i.uid === uid)?.visible ?? true),
-      onVisible: (visible: boolean) => setChartIndicatorVisible(uid, visible),
+          : (chartIndicators(own).find((i) => i.uid === uid)?.visible ?? true),
+      onVisible: (visible: boolean) => setChartIndicatorVisible(uid, visible, own),
       onSettings: uid !== VOLUME_UID && settings ? () => settings(uid) : undefined,
-      onRemove: () => removeChartIndicator(uid),
+      onRemove: () => removeChartIndicator(uid, own),
     };
   };
 
@@ -306,13 +310,11 @@ export default function ChartView(props: ChartViewProps) {
     return { ...at, on: "pane", price: Number.isFinite(price) ? price : undefined };
   };
 
-  const pollTradingLines = useTradingLines(mounted);
+  const pollTradingLines = useTradingLines(own);
 
   onMount(() => {
     let disposed = false;
-    let unbindDrawings: (() => void) | undefined;
     let unbindScale: (() => void) | undefined;
-    let unbindScreenshots: (() => void) | undefined;
     Promise.all([
       mountChart(canvas, {
         afterRender: () => {
@@ -321,7 +323,7 @@ export default function ChartView(props: ChartViewProps) {
           if (mounted()?.chart.takeLatestRequest()) reload?.({ at: "latest" });
           requestFeed.poll();
           replay.poll();
-          pollDrawings();
+          drawings()?.poll();
           pollTradingLines();
           priceScale.poll();
         },
@@ -355,9 +357,8 @@ export default function ChartView(props: ChartViewProps) {
         setSync(s);
         setLogReader(() => (uid: string) => s.logs(uid));
         compareFeed.bind(m.chart);
-        unbindDrawings = bindDrawings(m.chart, m.invalidate);
         unbindScale = priceScale.bind(m.chart, m.invalidate);
-        unbindScreenshots = bindScreenshots(m);
+        setDrawings(bindDrawings(own, m.chart, m.invalidate));
         setMounted(m);
       })
       .catch((err: unknown) => {
@@ -369,9 +370,8 @@ export default function ChartView(props: ChartViewProps) {
       });
     onCleanup(() => {
       disposed = true;
-      unbindDrawings?.();
+      drawings()?.unbind();
       unbindScale?.();
-      unbindScreenshots?.();
       pager.dispose();
       newerPager.stop();
       requestFeed.dispose();
@@ -382,6 +382,7 @@ export default function ChartView(props: ChartViewProps) {
       // chartSeries keeps the last bars: on phones the chart unmounts on other
       // tabs and the strategy tester (More → Strategy Tester) still reads them.
       mounted()?.dispose();
+      setMounted(undefined);
     });
   });
 
@@ -446,7 +447,7 @@ export default function ChartView(props: ChartViewProps) {
   // Drawings belong to the symbol (timeframe changes keep them).
   createEffect(
     on([mounted, symbol], ([m, sym]) => {
-      if (m) loadSymbolDrawings(sym);
+      if (m) drawings()?.load(sym);
     }),
   );
 
@@ -454,7 +455,7 @@ export default function ChartView(props: ChartViewProps) {
   createEffect(() => {
     const m = mounted();
     if (!m) return;
-    const markers = strategyMarkers();
+    const markers = strategyMarkers(own);
     try {
       if (markers.length) m.chart.setTradeMarkers(JSON.stringify(markers));
       else m.chart.clearTradeMarkers();
@@ -465,7 +466,7 @@ export default function ChartView(props: ChartViewProps) {
   });
 
   // Compared symbols; their quotes give the session, the decimals and the time zone.
-  const comparedSymbols = createMemo(() => compared().map((i) => i.symbol), [], {
+  const comparedSymbols = createMemo(() => compared(own).map((i) => i.symbol), [], {
     equals: (a, b) => a.length === b.length && a.every((s, i) => s === b[i]),
   });
   createEffect(() => {
@@ -475,7 +476,7 @@ export default function ChartView(props: ChartViewProps) {
   createEffect(() => {
     if (!mounted()) return;
     compareFeed.setLines(
-      compared().map(({ symbol: sym, color, scale, visible }) => {
+      compared(own).map(({ symbol: sym, color, scale, visible }) => {
         const q = quotes[sym];
         // `decimals` is a guess until the symbol is resolved.
         const precision = q?.tickSize === undefined ? undefined : q.decimals;
@@ -530,7 +531,7 @@ export default function ChartView(props: ChartViewProps) {
     const sym = symbol();
     const q = quotes[sym];
     const delayed = q?.delayedMinutes ? ` · ${q.delayedMinutes} min delayed` : "";
-    m.chart.setTitle(chartTitle() + delayed);
+    m.chart.setTitle(chartTitle(own) + delayed);
     m.chart.setPricePrecision(q ? q.decimals : null);
     m.invalidate();
   });
@@ -560,10 +561,10 @@ export default function ChartView(props: ChartViewProps) {
   // Indicators: the store's list, re-applied on every change and every mount.
   createEffect(
     on(
-      [mounted, sync, () => JSON.stringify(chartIndicators()), librariesRevision],
+      [mounted, sync, () => JSON.stringify(chartIndicators(own)), librariesRevision],
       ([m, s]) => {
         if (!m || !s) return;
-        const list = chartIndicatorsSnapshot();
+        const list = chartIndicatorsSnapshot(own);
         const engine = pine();
         if (engine)
           void ensureLibraries(
@@ -839,7 +840,7 @@ export default function ChartView(props: ChartViewProps) {
   );
 
   return (
-    <div class="chart-view" style={chartBackgroundVar()}>
+    <div class="chart-view" style={own.chartBackgroundVar()}>
       <canvas
         ref={canvas}
         class="chart-canvas"
@@ -876,7 +877,7 @@ export default function ChartView(props: ChartViewProps) {
           {lineError()}
         </div>
       </Show>
-      <Show when={drawingsSyncProblem()}>
+      <Show when={drawingsSyncProblem(own)}>
         {(p) => (
           <div class="chart-older chart-sync-error" role="status">
             Drawings not synced: {p().message}

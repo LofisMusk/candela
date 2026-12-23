@@ -1,6 +1,6 @@
 // Indicator templates: what is saved of the chart's indicators, and how a template is
 // put back on a chart. Pure; the document format is in docs/api-templates.md.
-import type { VolumePref } from "../state/workspace";
+import type { VolumePref } from "../state/chartState";
 import { parseIndicator, type ChartIndicator } from "./storage";
 
 /** The volume columns count as an indicator for the user. */

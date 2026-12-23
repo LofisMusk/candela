@@ -100,7 +100,8 @@ export class DrawingsSync {
 
   private readonly runs = new Map<string, Run>();
   private readonly entries: Map<string, CachedSymbol>;
-  private openSymbol: string | undefined;
+  /** The symbols on screen. */
+  private readonly shown = new Set<string>();
   private resyncing: Promise<void> | undefined;
   private disposed = false;
 
@@ -137,14 +138,19 @@ export class DrawingsSync {
   }
 
   /**
-   * The chart opened `symbol`: returns the cached drawings to show at once and
+   * A chart opened `symbol`: returns the cached drawings to show at once and
    * fetches the server's copy (`apply` follows if it differs).
    */
   open(symbol: string): StoredDrawing[] {
-    this.openSymbol = symbol;
+    this.shown.add(symbol);
     this.host.problem(symbol, this.run(symbol).problem);
     void this.enqueue(symbol, true);
     return this.get(symbol)?.local ?? [];
+  }
+
+  /** No chart shows `symbol` any more: its changes elsewhere are fetched when one does. */
+  close(symbol: string): void {
+    this.shown.delete(symbol);
   }
 
   /**
@@ -173,7 +179,7 @@ export class DrawingsSync {
     const e = this.get(symbol);
     // Usually the echo of our own write.
     if (e && version <= e.baseVersion) return;
-    if (symbol === this.openSymbol) {
+    if (this.shown.has(symbol)) {
       void this.enqueue(symbol, true);
     } else if (e && !e.stale) {
       e.stale = true;
@@ -221,7 +227,7 @@ export class DrawingsSync {
             e.stale = true;
             this.put(symbol, e);
           }
-          const open = symbol === this.openSymbol;
+          const open = this.shown.has(symbol);
           if (open || isDirty(e)) void this.enqueue(symbol, open);
           continue;
         }
@@ -233,9 +239,9 @@ export class DrawingsSync {
       if (isDirty(e) && this.run(symbol).problem?.kind !== "refused")
         void this.enqueue(symbol);
     }
-    const open = this.openSymbol;
-    if (versions && open && !this.entries.has(open) && (versions.get(open) ?? 0) > 0)
-      void this.enqueue(open, true);
+    for (const symbol of this.shown)
+      if (!this.entries.has(symbol) && (versions?.get(symbol) ?? 0) > 0)
+        void this.enqueue(symbol, true);
   }
 
   private run(symbol: string): Run {

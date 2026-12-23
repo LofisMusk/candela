@@ -1,11 +1,11 @@
-// The stretch of time on the chart, for loading what scripts request.
+// The stretch of time on a chart, for loading what scripts request.
 import { replay } from "./replay";
 import { timeframeMs, type ChartSpan } from "./requests";
-import { chartSeries } from "./series";
+import type { ChartState } from "../state/chartState";
 
-export const chartSpan = (): ChartSpan => ({
-  start: chartSeries.length ? chartSeries.bars()[0] : undefined,
-  end: chartSeries.loadedTo,
+export const chartSpan = ({ series }: ChartState): ChartSpan => ({
+  start: series.length ? series.bars()[0] : undefined,
+  end: series.loadedTo,
   replay: replay.time(),
-  barMs: timeframeMs(chartSeries.timeframe),
+  barMs: timeframeMs(series.timeframe),
 });

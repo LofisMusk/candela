@@ -1,8 +1,8 @@
 // A copy of the bars the chart shows, for consumers that need the whole series
 // outside the engine (the strategy tester runs `runStrategy` on it). ChartView
-// feeds it alongside `setBars`, `prependBars` and `updateLastBar`. Bars are flat
-// `[time, open, high, low, close, volume]` groups, oldest first, like the engine.
-import { createSignal } from "solid-js";
+// feeds the one of its chart (`ChartState.series`) alongside `setBars`, `prependBars` and
+// `updateLastBar`. Bars are flat `[time, open, high, low, close, volume]` groups, oldest
+// first, like the engine.
 
 const STRIDE = 6;
 
@@ -91,17 +91,4 @@ export class BarSeries {
     this.data = next;
     return "append";
   }
-}
-
-/** The chart's series (one chart per page). */
-export const chartSeries = new BarSeries();
-
-// Bumped when bars are replaced, prepended or a new bar opens. Ticks inside the
-// last bar do not count: consumers that re-run on every change (the strategy
-// tester) would otherwise recompute several times a second.
-const [seriesVersion, setSeriesVersion] = createSignal(0);
-export { seriesVersion };
-
-export function seriesChanged(): void {
-  setSeriesVersion((v) => v + 1);
 }
