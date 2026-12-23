@@ -1,54 +1,46 @@
-//! Candela for Linux. So far a window with a chart of generated bars.
+//! Candela for Linux. So far with generated bars.
 
 mod bench;
 mod chart_view;
+mod dialogs;
+mod drawing_bar;
+mod format;
+mod generated;
+mod header;
 mod host;
+mod icon;
+mod input;
+mod panel;
 mod sample;
+mod search;
+mod settings;
+mod shell;
+mod shortcuts;
+mod style;
+mod tools;
+mod watchlist;
+mod widgets;
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use candela_chart::{Chart, ThemeKind};
 use gtk::glib;
 
-use chart_view::ChartView;
+use shell::Shell;
 
 const APP_ID: &str = "io.github.lofismusk.Candela";
 
-fn build(app: &adw::Application, bench: Option<Duration>) {
+fn activate(app: &adw::Application, bench: Option<Duration>) {
     // Started a second time: there is only one Candela.
     if let Some(window) = app.active_window() {
         window.present();
         return;
     }
-    let mut chart = Chart::new(800.0, 600.0, 1.0);
-    chart.set_title("SAMPLE · 1h");
-    chart.set_bars(sample::bars(10_000));
-    let style = adw::StyleManager::default();
-    chart.set_theme(if style.is_dark() {
-        ThemeKind::Dark
-    } else {
-        ThemeKind::Light
-    });
-    let chart = Rc::new(RefCell::new(chart));
-    let view = ChartView::new(chart.clone());
-
-    let content = adw::ToolbarView::new();
-    content.add_top_bar(&adw::HeaderBar::new());
-    content.set_content(Some(&view));
-    let window = adw::ApplicationWindow::builder()
-        .application(app)
-        .title("Candela")
-        .default_width(1280)
-        .default_height(800)
-        .content(&content)
-        .build();
+    let shell = Shell::new(app);
     if let Some(time) = bench {
-        bench::run(&view, chart, time);
+        bench::run(&shell.view, shell.chart.clone(), time);
     }
-    window.present();
+    shell.window.present();
 }
 
 fn main() -> glib::ExitCode {
@@ -62,7 +54,12 @@ fn main() -> glib::ExitCode {
         _ => return usage(),
     };
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_activate(move |app| build(app, bench));
+    app.connect_startup(|_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            style::install(&display);
+        }
+    });
+    app.connect_activate(move |app| activate(app, bench));
     app.run_with_args::<&str>(&[])
 }
 
