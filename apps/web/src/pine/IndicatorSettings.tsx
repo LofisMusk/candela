@@ -1,4 +1,13 @@
-import { For, Match, Show, Switch, createMemo, createSignal, onMount } from "solid-js";
+import {
+  For,
+  Match,
+  Show,
+  Switch,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js";
 import { Portal } from "solid-js/web";
 import Icon from "../ui/Icon";
 import {
@@ -17,6 +26,7 @@ import {
   chartIndicators,
   indicatorTitle,
   indicatorViews,
+  recordChartIndicatorInputs,
   setChartIndicatorInputs,
 } from "./store";
 import type { PineInput, PineValue } from "./types";
@@ -39,6 +49,9 @@ export default function IndicatorSettings(props: IndicatorSettingsProps) {
   const state = () => indicatorViews()[props.uid]?.state;
   const inputs = createMemo(() => state()?.inputs ?? []);
   const original = { ...(ind()?.inputs ?? {}) };
+  // However the settings are closed, what they changed is one undo step.
+  const uid = props.uid;
+  onCleanup(() => recordChartIndicatorInputs(uid, original));
   const [values, setValues] = createSignal<Record<string, PineValue>>({ ...original });
   const [errors, setErrors] = createSignal<Record<string, string>>({});
   /** What is typed in number fields, so "2." or "-" are not rewritten while typing. */

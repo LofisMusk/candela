@@ -31,6 +31,11 @@ import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
 import { activeTool, pickTool, textEditId } from "../drawings/store";
 import { toolInfo } from "../drawings/tools";
+import HelpPanel from "../help/HelpPanel";
+import HistoryButtons from "../history/HistoryButtons";
+import { useHistoryKeys } from "../history/keys";
+import NotificationsPanel from "../notifications/NotificationsPanel";
+import { unread } from "../notifications/inboxStore";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import { chartStrategies } from "../strategy/store";
@@ -54,6 +59,7 @@ import {
   type ThemePref,
 } from "../state/workspace";
 import Icon, { type IconName } from "../ui/Icon";
+import Screen from "../ui/Screen";
 import SymbolSearch from "../ui/SymbolSearch";
 import { Portal } from "solid-js/web";
 import AlertsPanel from "../alerts/AlertsPanel";
@@ -98,6 +104,8 @@ export default function MobileShell() {
   const [journal, setJournal] = createSignal(false);
   const [calendar, setCalendar] = createSignal(false);
   const [tester, setTester] = createSignal(false);
+  const [notifications, setNotifications] = createSignal(false);
+  const [help, setHelp] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
   const [templates, setTemplates] = createSignal(false);
   const [compareSheet, setCompareSheet] = createSignal(false);
@@ -107,6 +115,7 @@ export default function MobileShell() {
   const [typeSheet, setTypeSheet] = createSignal(false);
   const [chartSettings, setChartSettings] = createSignal(false);
   const landscape = useLandscape();
+  useHistoryKeys();
   const fullChart = () => landscape() && tab() === "chart";
 
   const openChart = (sym: string) => {
@@ -236,7 +245,11 @@ export default function MobileShell() {
               type="button"
               class="ms-btn ms-text-btn"
               aria-pressed={editing()}
-              onClick={() => setEditing(!editing())}
+              onClick={() => {
+                // Saves a section name being typed; Safari keeps the focus on a tap.
+                (document.activeElement as HTMLElement | null)?.blur();
+                setEditing(!editing());
+              }}
             >
               {editing() ? "Done" : "Edit"}
             </button>
@@ -255,6 +268,23 @@ export default function MobileShell() {
             <AlertsPanel
               touch
               highlight={alertHighlight()}
+              headerExtra={
+                <button
+                  type="button"
+                  class="al-icon"
+                  aria-label={
+                    unread() ? `Notifications (${unread()} new)` : "Notifications"
+                  }
+                  onClick={() => setNotifications(true)}
+                >
+                  <span class="nt-badge">
+                    <Icon name="message" />
+                    <Show when={unread()}>
+                      <i class="nt-dot" />
+                    </Show>
+                  </span>
+                </button>
+              }
               onOpen={(a) => {
                 setTimeframe(a.timeframe);
                 openChart(a.symbol);
@@ -273,6 +303,7 @@ export default function MobileShell() {
               onJournal={() => setJournal(true)}
               onCalendar={() => setCalendar(true)}
               onTester={() => setTester(true)}
+              onHelp={() => setHelp(true)}
               onChartSettings={() => {
                 // The changes show on the chart.
                 setTab("chart");
@@ -293,7 +324,12 @@ export default function MobileShell() {
                 aria-current={tab() === t.id ? "page" : undefined}
                 onClick={() => setTab(t.id)}
               >
-                <Icon name={t.icon} size={24} />
+                <span class="nt-badge">
+                  <Icon name={t.icon} size={24} />
+                  <Show when={t.id === "alerts" && unread()}>
+                    <i class="nt-dot" role="img" aria-label={`${unread()} new`} />
+                  </Show>
+                </span>
                 <span>{t.label}</span>
               </button>
             )}
@@ -385,6 +421,7 @@ export default function MobileShell() {
       </Show>
       <Show when={toolSheet()}>
         <ChartToolsSheet
+          head={<HistoryButtons />}
           tools={[
             { label: "Create alert…", icon: "bell", run: () => openCreateAlert() },
             { label: "Go to date…", icon: "cal", run: () => setDateSheet(true) },
@@ -475,6 +512,22 @@ export default function MobileShell() {
           />
         </Suspense>
       </Show>
+      <Show when={notifications()}>
+        <Screen title="Notifications" onClose={() => setNotifications(false)}>
+          <NotificationsPanel
+            touch
+            onOpen={() => {
+              setNotifications(false);
+              setTab("chart");
+            }}
+          />
+        </Screen>
+      </Show>
+      <Show when={help()}>
+        <Screen title="Help" onClose={() => setHelp(false)}>
+          <HelpPanel touch />
+        </Screen>
+      </Show>
       <Show when={journalEdit()} keyed>
         {(req) => (
           <Suspense>
@@ -521,6 +574,7 @@ function More(props: {
   onCalendar: () => void;
   onTester: () => void;
   onChartSettings: () => void;
+  onHelp: () => void;
 }) {
   return (
     <div class="ms-more">
@@ -590,31 +644,31 @@ function More(props: {
           <Icon name="chev" />
         </button>
       </section>
-      <Show when={canInstall() || iosCanAddToHomeScreen()}>
-        <section>
-          <h2>App</h2>
-          <Show
-            when={canInstall()}
-            fallback={
-              <div class="ms-row ms-note">
-                <Icon name="share" />
-                <span>
-                  To install, tap Share in Safari, then <b>Add to Home Screen</b>.
-                </span>
-              </div>
-            }
+      <section>
+        <h2>App</h2>
+        <button type="button" class="ms-row" onClick={() => props.onHelp()}>
+          <span>Help</span>
+          <Icon name="chev" />
+        </button>
+        <Show when={canInstall()}>
+          <button
+            type="button"
+            class="ms-row ms-start"
+            onClick={() => void promptInstall()}
           >
-            <button
-              type="button"
-              class="ms-row ms-start"
-              onClick={() => void promptInstall()}
-            >
-              <Icon name="install" />
-              Install app
-            </button>
-          </Show>
-        </section>
-      </Show>
+            <Icon name="install" />
+            Install app
+          </button>
+        </Show>
+        <Show when={!canInstall() && iosCanAddToHomeScreen()}>
+          <div class="ms-row ms-note">
+            <Icon name="share" />
+            <span>
+              To install, tap Share in Safari, then <b>Add to Home Screen</b>.
+            </span>
+          </div>
+        </Show>
+      </section>
       <section>
         <button type="button" class="ms-row ms-danger" onClick={() => void signOut()}>
           <Icon name="logout" />

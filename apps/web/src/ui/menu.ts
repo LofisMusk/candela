@@ -56,7 +56,14 @@ type KeyInput = Pick<
   "key" | "code" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey"
 >;
 
-/** Whether a key press is the shortcut `keys` ("Alt+A", "Shift+B", "Del", "/"). */
+const ARROWS: Readonly<Record<string, string>> = {
+  "←": "ArrowLeft",
+  "→": "ArrowRight",
+  "↑": "ArrowUp",
+  "↓": "ArrowDown",
+};
+
+/** Whether a key press is the shortcut `keys` ("Alt+A", "Shift+→", "Del", "/"). */
 export function matchesKeys(keys: string, e: KeyInput, apple: boolean): boolean {
   const parts = keys.split("+");
   const key = parts.pop()!;
@@ -68,10 +75,13 @@ export function matchesKeys(keys: string, e: KeyInput, apple: boolean): boolean 
   )
     return false;
   // Where "/" is depends on the keyboard layout, so Shift may be part of typing it.
-  if (!/^[A-Z]$|^Del$/.test(key)) return e.key === key;
+  if (!/^[A-Z←→↑↓]$|^Del$/.test(key)) return e.key === key;
   if (e.shiftKey !== parts.includes("Shift")) return false;
-  // `code`, since Alt+A types "å" on macOS.
-  return key === "Del"
-    ? e.key === "Delete" || e.key === "Backspace"
+  if (key in ARROWS) return e.key === ARROWS[key];
+  if (key === "Del") return e.key === "Delete" || e.key === "Backspace";
+  // The letter on the key (Ctrl+Z on a QWERTZ keyboard); its place where that types
+  // something else: Alt+A is "å" on macOS, and other alphabets have no such letter.
+  return !e.altKey && /^[a-z]$/i.test(e.key)
+    ? e.key.toUpperCase() === key
     : e.code === `Key${key}`;
 }

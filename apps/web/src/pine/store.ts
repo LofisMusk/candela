@@ -18,8 +18,10 @@ import { serverKey } from "../api/server";
 import type { CommunityScript } from "../api/types";
 import { currentUser } from "../auth/session";
 import { loadPine } from "../chart/engine";
+import { applyChanges, diffDocs, type Doc } from "../history/changes";
+import { recordStep, registerDomain } from "../history/store";
 import { marketStream } from "../market/stream";
-import { setVolumePref, volumePref } from "../state/workspace";
+import { setVolumePref, volumePref, type VolumePref } from "../state/workspace";
 import { takeVersion } from "./communityModel";
 import { scriptsHttp } from "./scriptsApi";
 import {
@@ -239,6 +241,59 @@ export const chartIndicators = (): ChartIndicator[] => data.charts[ws] ?? [];
 export const chartIndicatorsSnapshot = (): ChartIndicator[] =>
   structuredClone(unwrap(data.charts[ws] ?? []));
 
+/**
+ * Stands for the volume columns wherever an indicator uid is expected (status line
+ * buttons, menu, object list): they are drawn by the chart itself, not by a script.
+ */
+export const VOLUME_UID = "$volume";
+
+// ---- undo and redo (history/store.ts) ----
+
+const DOMAIN = "indicators";
+const uidOf = (d: Doc) => d.uid as string;
+/** What the history compares: the volume columns, then the indicators in order. */
+const chartDocs = (): Doc[] => [
+  { uid: VOLUME_UID, volume: volumePref() },
+  ...(chartIndicatorsSnapshot() as unknown as Doc[]),
+];
+
+/** Puts indicators and volume on the chart at once. */
+function setChart(indicators: ChartIndicator[], volume: VolumePref) {
+  batch(() => {
+    setData("charts", ws, reconcile(indicators, { key: "uid" }));
+    setVolumePref(volume);
+  });
+}
+
+registerDomain(DOMAIN, {
+  shown: () => true,
+  apply: (_, changes) => {
+    const r = applyChanges(chartDocs(), changes, uidOf);
+    if (r.applied.length) {
+      const [volume, ...indicators] = structuredClone(r.list);
+      setChart(indicators as unknown as ChartIndicator[], volume!.volume as VolumePref);
+    }
+    return r.applied;
+  },
+});
+
+/** Runs a change of the chart's indicators as one undo step. */
+function recorded(label: string | (() => string), change: () => void): void {
+  const before = chartDocs();
+  change();
+  recordStep({
+    domain: DOMAIN,
+    label: typeof label === "string" ? label : label(),
+    changes: diffDocs(before, chartDocs(), uidOf),
+  });
+}
+
+const titleOf = (uid: string): string => {
+  if (uid === VOLUME_UID) return "Volume";
+  const ind = chartIndicators().find((i) => i.uid === uid);
+  return ind ? indicatorTitle(ind) : "indicator";
+};
+
 /** Puts a template on the chart (all changes at once). */
 export function applyTemplateToChart(template: TemplateContent, mode: ApplyMode): void {
   const next = applyTemplate(
@@ -246,20 +301,11 @@ export function applyTemplateToChart(template: TemplateContent, mode: ApplyMode)
     template,
     mode,
   );
-  batch(() => {
-    setData("charts", ws, reconcile(next.indicators, { key: "uid" }));
-    setVolumePref(next.volume);
-  });
+  recorded("apply template", () => setChart(next.indicators, next.volume));
 }
 
 const setIndicators = (fn: (list: ChartIndicator[]) => ChartIndicator[]) =>
   setData("charts", ws, (list) => fn(list ?? []));
-
-/**
- * Stands for the volume columns wherever an indicator uid is expected (status line
- * buttons, menu, object list): they are drawn by the chart itself, not by a script.
- */
-export const VOLUME_UID = "$volume";
 
 /** Adds an indicator to the chart; returns its uid. */
 export function addChartIndicator(
@@ -267,20 +313,39 @@ export function addChartIndicator(
   inputs: Record<string, PineValue> = {},
 ): string {
   const uid = newId();
-  setIndicators((list) => [...list, { uid, ref, inputs, visible: true }]);
+  recorded(
+    () => `add ${titleOf(uid)}`,
+    () => setIndicators((list) => [...list, { uid, ref, inputs, visible: true }]),
+  );
   return uid;
 }
 
 export function removeChartIndicator(uid: string): void {
-  if (uid === VOLUME_UID) return void setVolumePref("removed");
-  setIndicators((list) => list.filter((i) => i.uid !== uid));
+  recorded(`remove ${titleOf(uid)}`, () => {
+    if (uid === VOLUME_UID) setVolumePref("removed");
+    else setIndicators((list) => list.filter((i) => i.uid !== uid));
+  });
+}
+
+/** Clears the chart of indicators, volume included. */
+export function removeAllIndicators(): void {
+  recorded("remove all indicators", () => setChart([], "removed"));
 }
 
 export function setChartIndicatorVisible(uid: string, visible: boolean): void {
-  if (uid === VOLUME_UID) return void setVolumePref(visible ? "shown" : "hidden");
-  setIndicators((list) => list.map((i) => (i.uid === uid ? { ...i, visible } : i)));
+  const added = uid === VOLUME_UID && volumePref() === "removed";
+  const verb = added ? "add" : visible ? "show" : "hide";
+  recorded(`${verb} ${titleOf(uid)}`, () => {
+    if (uid === VOLUME_UID) setVolumePref(visible ? "shown" : "hidden");
+    else
+      setIndicators((list) => list.map((i) => (i.uid === uid ? { ...i, visible } : i)));
+  });
 }
 
+/**
+ * Shows other inputs at once, while the settings are open. Not an undo step: closing
+ * them is (`recordChartIndicatorInputs`).
+ */
 export function setChartIndicatorInputs(
   uid: string,
   inputs: Record<string, PineValue>,
@@ -288,22 +353,43 @@ export function setChartIndicatorInputs(
   setIndicators((list) => list.map((i) => (i.uid === uid ? { ...i, inputs } : i)));
 }
 
+/** Records what the settings changed since they were opened with the inputs `before`. */
+export function recordChartIndicatorInputs(
+  uid: string,
+  before: Record<string, PineValue>,
+): void {
+  const after = chartDocs();
+  recordStep({
+    domain: DOMAIN,
+    label: `change settings of ${titleOf(uid)}`,
+    changes: diffDocs(
+      after.map((d) => (d.uid === uid ? { ...d, inputs: before } : d)),
+      after,
+      uidOf,
+    ),
+  });
+}
+
 /** Puts `source` on every chart indicator made from script `scriptId`; returns how many. */
 export function updateScriptOnChart(scriptId: string, source: string): number {
   let n = 0;
-  setIndicators((list) =>
-    list.map((i) => {
-      if (i.ref.kind !== "script" || i.ref.scriptId !== scriptId) return i;
-      n++;
-      return { ...i, ref: { kind: "script", scriptId, source } };
-    }),
+  recorded(`update ${scriptById(scriptId)?.name ?? "script"}`, () =>
+    setIndicators((list) =>
+      list.map((i) => {
+        if (i.ref.kind !== "script" || i.ref.scriptId !== scriptId) return i;
+        n++;
+        return { ...i, ref: { kind: "script", scriptId, source } };
+      }),
+    ),
   );
   return n;
 }
 
 /** Moves the chart's older copies of a published script to the version given. */
 export const takeCommunityVersion = (script: CommunityScript): void =>
-  setIndicators((list) => takeVersion(list, script));
+  recorded(`update ${script.title}`, () =>
+    setIndicators((list) => takeVersion(list, script)),
+  );
 
 export const scriptOnChart = (scriptId: string): boolean =>
   chartIndicators().some((i) => i.ref.kind === "script" && i.ref.scriptId === scriptId);

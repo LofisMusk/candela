@@ -451,3 +451,56 @@ describe("DrawingsSync: legacy migration", () => {
     expect(t.problems.at(-1)?.kind).toBe("refused");
   });
 });
+
+describe("DrawingsSync: undo", () => {
+  const start = async () => {
+    const t = setup();
+    t.sync.open(S);
+    await t.settle();
+    t.sync.edited(S, [d("a", 1)]);
+    await t.fire();
+    t.sync.edited(S, [d("a", 2)]);
+    await t.fire();
+    return t;
+  };
+
+  it("does not overwrite a newer change of another device", async () => {
+    const t = await start();
+    t.server.write(S, [d("a", 7), d("theirs")]); // not heard of here yet
+    t.sync.edited(S, [d("a", 1)], true);
+    await t.fire();
+    expect(t.applied.at(-1)?.drawings.map((x) => x.id)).toEqual(["a", "theirs"]);
+    expect(t.server.doc(S).drawings[0]!.points).toEqual([{ time: 1, price: 7 }]);
+  });
+
+  it("does not bring back a drawing deleted on another device", async () => {
+    const t = await start();
+    t.server.write(S, []);
+    t.sync.edited(S, [d("a", 1)], true);
+    await t.fire();
+    expect(t.server.doc(S).drawings).toEqual([]);
+    expect(t.applied.at(-1)?.ids).toEqual([]);
+  });
+
+  it("remembers it over a reload, until it is saved", async () => {
+    const t = await start();
+    t.server.write(S, []);
+    t.sync.edited(S, [d("a", 1)], true);
+    expect(t.cache.get(S)?.undone).toEqual(["a"]);
+    const next = setup(t.server, t.storage);
+    next.sync.open(S);
+    await next.settle();
+    expect(t.server.doc(S).drawings).toEqual([]);
+    expect(next.cache.get(S)?.undone).toBeUndefined();
+  });
+
+  it("is an ordinary change again after the next edit", async () => {
+    const t = await start();
+    t.server.write(S, [d("a", 7)]);
+    t.sync.edited(S, [d("a", 1)], true);
+    t.sync.edited(S, [d("a", 3)]);
+    expect(t.cache.get(S)?.undone).toBeUndefined();
+    await t.fire();
+    expect(t.server.doc(S).drawings[0]!.points).toEqual([{ time: 1, price: 3 }]);
+  });
+});

@@ -1,6 +1,8 @@
 # Keyboard shortcuts
 
-Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on macOS, `Ctrl` elsewhere; `Alt` = `⌥` on macOS. Shortcuts are defined once in `candela-chart` (`keymap` module, planned) and mapped to native menu items/accelerators on each platform. Users can rebind them (stored on the server, synced).
+Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on macOS, `Ctrl` elsewhere; `Alt` = `⌥` on macOS. Users can rebind them later (stored on the server, synced).
+
+Where they are defined: the chart's own keys in `crates/chart/src/keymap.rs`, the web app's in `apps/web/src/shortcuts/keymap.ts` (a test compares its list with `keymap.rs`). The web app's **Help** panel is built from that list, so it shows exactly what works today; the tables below also hold what is planned (`Mod+S` for layouts, `Alt+C`, copy and paste of drawings, `Alt+W`, `Space`).
 
 > Each entry should be checked against current platform conventions when the keymap is implemented. Mark verified entries in the code, not here.
 
@@ -22,7 +24,7 @@ Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on m
 | Zoom in / out | `Mod+↑` / `Mod+↓`, mouse wheel (the right edge stays), `Mod` + wheel (around the cursor), pinch |
 | Scroll | `←` / `→`, drag |
 | Scroll to latest bar | `Alt+Shift+→` *(tentative)* |
-| Undo / Redo | `Mod+Z` / `Mod+Y` (`⌘⇧Z` on macOS) |
+| Undo / Redo (drawings, indicators) | `Mod+Z` / `Mod+Y` or `Mod+Shift+Z` (macOS: only `⌘⇧Z`, `⌘Y` opens the browser history). Text fields and the Pine editor keep their own undo |
 | Save layout | `Mod+S` |
 | Fullscreen chart | `Shift+F` |
 | Screenshot | `Alt+S` |

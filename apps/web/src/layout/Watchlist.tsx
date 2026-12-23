@@ -1,6 +1,8 @@
 import {
   For,
+  Index,
   Show,
+  batch,
   createMemo,
   createSignal,
   onCleanup,
@@ -23,8 +25,8 @@ import {
 import {
   addSection,
   isSection,
-  moveItem,
-  moveSection,
+  moveEntry,
+  moveToSection,
   removeAt,
   renameSection,
   sectionTitle,
@@ -41,7 +43,8 @@ import ContextMenu from "../ui/ContextMenu";
 import Icon from "../ui/Icon";
 import SymbolLogo from "../ui/SymbolLogo";
 import { copyText } from "../ui/clipboard";
-import { watchMenu } from "./menus";
+import type { MenuItem } from "../ui/menu";
+import { watchMenu, watchSheet } from "./menus";
 import "./watchlist.css";
 
 const tone = (v: number | undefined) =>
@@ -63,7 +66,6 @@ export function WatchlistTable(props: { onTrade: (side: PaperSide) => void }) {
   const entries = (i: number) => {
     const list = watchlist();
     const item = list[i]!;
-    const move = isSection(item) ? moveSection : moveItem;
     return watchMenu(list, i, {
       open: () => setSymbol(item),
       // The alert dialog and the order ticket work on the chart's symbol.
@@ -76,7 +78,7 @@ export function WatchlistTable(props: { onTrade: (side: PaperSide) => void }) {
         props.onTrade(side);
       },
       copySymbol: () => void copyText(item),
-      move: (by) => setWatchlist(move(list, i, by)),
+      move: (by) => setWatchlist(moveEntry(list, i, by).list),
       addSection: () => {
         setWatchlist(addSection(list, i, "New section"));
         setRenaming(i);
@@ -165,6 +167,7 @@ function SectionName(props: { name: string; onDone: (name?: string) => void }) {
       class="wl-section-input"
       aria-label="Section name"
       maxLength={60}
+      enterkeyhint="done"
       value={props.name}
       onBlur={() => finish(input.value)}
       onKeyDown={(e) => {
@@ -234,31 +237,175 @@ function TableRow(props: {
   );
 }
 
-/** Phone watchlist: 60 px rows, a coloured change pill, tap opens the chart. */
+/**
+ * Phone watchlist: 60 px rows, a coloured change pill, tap opens the chart. In edit mode
+ * a tap opens a sheet that moves, renames and removes entries and adds sections.
+ */
 export function WatchlistList(props: {
   editing: boolean;
   onOpen: (symbol: string) => void;
 }) {
+  /** Index of the entry whose sheet is open. */
+  const [selected, setSelected] = createSignal<number>();
+  /** Index of the section whose name is being edited. */
+  const [renaming, setRenaming] = createSignal<number>();
+  const add = (i: number) => {
+    setWatchlist(addSection(watchlist(), i, "New section"));
+    setRenaming(i);
+  };
   return (
-    <div class="wl-list">
-      <For each={watchlist()}>
-        {(item) =>
-          isSection(item) ? (
-            <div class="wl-list-section">{sectionTitle(item)}</div>
-          ) : (
-            <ListRow symbol={item} editing={props.editing} onOpen={props.onOpen} />
-          )
-        }
-      </For>
+    <>
+      <div class="wl-list">
+        <For each={watchlist()}>
+          {(item, i) =>
+            isSection(item) ? (
+              <Show
+                when={props.editing}
+                fallback={<div class="wl-list-section">{sectionTitle(item)}</div>}
+              >
+                <Show
+                  when={renaming() === i()}
+                  fallback={
+                    <button
+                      type="button"
+                      class="wl-list-section edit"
+                      aria-label={`Edit section ${sectionTitle(item)}`}
+                      onClick={() => setSelected(i())}
+                    >
+                      <span>{sectionTitle(item)}</span>
+                      <Icon name="dots" />
+                    </button>
+                  }
+                >
+                  <div class="wl-list-section edit">
+                    <SectionName
+                      name={sectionTitle(item)}
+                      onDone={(name) => {
+                        setRenaming(undefined);
+                        if (name !== undefined)
+                          setWatchlist(renameSection(watchlist(), i(), name));
+                      }}
+                    />
+                  </div>
+                </Show>
+              </Show>
+            ) : (
+              <ListRow
+                symbol={item}
+                editing={props.editing}
+                onOpen={() => (props.editing ? setSelected(i()) : props.onOpen(item))}
+              />
+            )
+          }
+        </For>
+        <Show when={props.editing}>
+          <button
+            type="button"
+            class="wl-list-add"
+            onClick={() => add(watchlist().length)}
+          >
+            <Icon name="plus" />
+            Add section
+          </button>
+        </Show>
+      </div>
+      <Show when={props.editing && watchlist()[selected() ?? -1]}>
+        {(item) => (
+          <EditSheet
+            item={item()}
+            index={selected()!}
+            onMoved={setSelected}
+            onAddSection={add}
+            onRename={setRenaming}
+            onClose={() => setSelected(undefined)}
+          />
+        )}
+      </Show>
+    </>
+  );
+}
+
+function EditSheet(props: {
+  item: string;
+  index: number;
+  onMoved: (index: number) => void;
+  onAddSection: (index: number) => void;
+  onRename: (index: number) => void;
+  onClose: () => void;
+}) {
+  const title = () =>
+    isSection(props.item) ? sectionTitle(props.item) : splitSymbol(props.item).ticker;
+  const entries = createMemo(() => {
+    const [list, i] = [watchlist(), props.index];
+    const { onAddSection, onMoved, onRename } = props;
+    return watchSheet(list, i, {
+      move: (by) => {
+        const moved = moveEntry(list, i, by);
+        batch(() => {
+          setWatchlist(moved.list);
+          onMoved(moved.index);
+        });
+      },
+      moveTo: (header) => setWatchlist(moveToSection(list, i, header)),
+      addSection: () => onAddSection(i),
+      rename: () => onRename(i),
+      remove: () => setWatchlist(removeAt(list, i)),
+    });
+  });
+  const row = (entry: MenuItem) => (
+    <button
+      type="button"
+      class="wl-sheet-row"
+      classList={{ danger: entry.danger }}
+      onClick={() => {
+        props.onClose();
+        entry.run();
+      }}
+    >
+      <span>{entry.label}</span>
+      <Show when={entry.icon} keyed>
+        {(name) => <Icon name={name} />}
+      </Show>
+    </button>
+  );
+  return (
+    <div class="ms-scrim" onClick={() => props.onClose()}>
+      <div
+        class="ms-sheet wl-sheet"
+        role="dialog"
+        aria-label={`Edit ${title()}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <span class="ms-grab" />
+        <h2>{title()}</h2>
+        <div class="wl-steps">
+          {/* By index, so the button keeps the focus after a move. */}
+          <Index each={entries().steps}>
+            {(step) => (
+              <button
+                type="button"
+                disabled={step().disabled}
+                onClick={() => step().run()}
+              >
+                <Icon name={step().icon!} />
+                {step().label}
+              </button>
+            )}
+          </Index>
+        </div>
+        <Show when={entries().to.length}>
+          <h3>Move to section</h3>
+          <For each={entries().to}>{row}</For>
+        </Show>
+        <div class="wl-sheet-rest">
+          <For each={entries().rest}>{row}</For>
+        </div>
+      </div>
     </div>
   );
 }
 
-function ListRow(props: {
-  symbol: string;
-  editing: boolean;
-  onOpen: (symbol: string) => void;
-}) {
+function ListRow(props: { symbol: string; editing: boolean; onOpen: () => void }) {
   onCleanup(watchQuote(props.symbol));
   const q = () => visibleQuote(props.symbol);
   const ch = () => change(q());
@@ -268,7 +415,8 @@ function ListRow(props: {
       <button
         type="button"
         class="wl-list-main"
-        onClick={() => props.onOpen(props.symbol)}
+        aria-label={props.editing ? `Edit ${ticker}` : undefined}
+        onClick={() => props.onOpen()}
       >
         <SymbolLogo symbol={props.symbol} class="wl-badge large" />
         <span class="wl-list-name">
@@ -282,12 +430,21 @@ function ListRow(props: {
               .join(" · ")}
           </span>
         </span>
-        <span class="wl-list-last">
-          {q()?.last !== undefined ? formatPrice(q()!.last!, q()!.decimals) : "—"}
-        </span>
-        <span class={`wl-pill ${tone(ch()?.abs) || "flat"}`}>
-          {ch() ? formatPercent(ch()!.pct) : "—"}
-        </span>
+        <Show
+          when={!props.editing}
+          fallback={
+            <span class="wl-list-dots">
+              <Icon name="dots" />
+            </span>
+          }
+        >
+          <span class="wl-list-last">
+            {q()?.last !== undefined ? formatPrice(q()!.last!, q()!.decimals) : "—"}
+          </span>
+          <span class={`wl-pill ${tone(ch()?.abs) || "flat"}`}>
+            {ch() ? formatPercent(ch()!.pct) : "—"}
+          </span>
+        </Show>
       </button>
       <Show when={props.editing}>
         <button

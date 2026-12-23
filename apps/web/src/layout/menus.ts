@@ -6,9 +6,11 @@ import {
   canMoveItem,
   canMoveSection,
   isSection,
+  sectionOf,
+  sections,
   type WatchItem,
 } from "../state/watchlist";
-import { menuEntries, type MenuEntry } from "../ui/menu";
+import { menuEntries, type MenuEntry, type MenuItem } from "../ui/menu";
 
 export interface ChartMenuState {
   ticker: string;
@@ -184,6 +186,62 @@ export function watchMenu(
     "separator",
     { label: "Remove from watchlist", icon: "trash", danger: true, run: a.remove },
   ]);
+}
+
+export interface WatchSheetActions {
+  move: (by: -1 | 1) => void;
+  /** Index of the section's header; -1 = above all sections. */
+  moveTo: (header: number) => void;
+  addSection: () => void;
+  rename: () => void;
+  remove: () => void;
+}
+
+/**
+ * The phone watchlist's edit sheet for the entry at `i`. The sheet stays open for
+ * `steps`, so one can tap "Move up" several times.
+ */
+export function watchSheet(
+  list: readonly WatchItem[],
+  i: number,
+  a: WatchSheetActions,
+): { steps: MenuItem[]; to: MenuItem[]; rest: MenuItem[] } {
+  const section = isSection(list[i] ?? "");
+  const canMove = section ? canMoveSection : canMoveItem;
+  const step = (by: -1 | 1): MenuItem => ({
+    label: by < 0 ? "Move up" : "Move down",
+    icon: by < 0 ? "up" : "down",
+    disabled: !canMove(list, i, by),
+    run: () => a.move(by),
+  });
+  const steps = [step(-1), step(1)];
+  if (section)
+    return {
+      steps,
+      to: [],
+      rest: [
+        { label: "Rename section", icon: "edit", run: a.rename },
+        {
+          label: "Remove section, keep symbols",
+          icon: "trash",
+          danger: true,
+          run: a.remove,
+        },
+      ],
+    };
+  const own = sectionOf(list, i);
+  const targets = sections(list);
+  if (targets.length) targets.unshift({ index: -1, title: "No section" });
+  return {
+    steps,
+    to: targets
+      .filter((t) => t.index !== own)
+      .map((t) => ({ label: t.title, icon: "section", run: () => a.moveTo(t.index) })),
+    rest: [
+      { label: "Add section above", icon: "plus", run: a.addSection },
+      { label: "Remove from watchlist", icon: "trash", danger: true, run: a.remove },
+    ],
+  };
 }
 
 export interface CompareMenuActions {
