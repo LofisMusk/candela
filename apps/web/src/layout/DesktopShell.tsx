@@ -23,6 +23,8 @@ import ChartTypeMenu from "../chart/ChartTypeMenu";
 import GoToDate from "../chart/GoToDate";
 import { chartTypeInfo } from "../chart/look";
 import ObjectList from "../chart/ObjectList";
+import ScreenshotMenu from "../chart/ScreenshotMenu";
+import { canCapture, downloadScreenshot } from "../chart/screenshot";
 import DrawingToolbar from "../drawings/DrawingToolbar";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
@@ -32,6 +34,7 @@ import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog, { STRATEGIES } from "../pine/IndicatorsDialog";
+import TemplatesDialog from "../pine/TemplatesDialog";
 import { VOLUME_UID, chartIndicators, removeChartIndicator } from "../pine/store";
 import { testerRequest } from "../strategy/store";
 import {
@@ -61,6 +64,7 @@ import {
 } from "../state/workspace";
 import Icon, { type IconName } from "../ui/Icon";
 import { Confirm } from "../ui/Modal";
+import SymbolLogo from "../ui/SymbolLogo";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
 import { WatchlistTable } from "./Watchlist";
@@ -115,7 +119,7 @@ function ToolButton(props: ToolButtonProps) {
     >
       <Icon name={props.icon} size={props.rail ? 24 : 18} />
       <Show when={props.text}>
-        <span>{props.text}</span>
+        <span class="ds-btn-text">{props.text}</span>
       </Show>
     </button>
   );
@@ -202,6 +206,8 @@ export default function DesktopShell() {
   /** The chart type menu, by the button it belongs to. */
   const [typeMenu, setTypeMenu] = createSignal<HTMLButtonElement>();
   const [chartSettings, setChartSettings] = createSignal(false);
+  const [templates, setTemplates] = createSignal(false);
+  const [shotMenu, setShotMenu] = createSignal<HTMLButtonElement>();
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
     "watchlist" | "order" | "alerts" | "objects"
@@ -304,37 +310,30 @@ export default function DesktopShell() {
         settingsFor() ||
         dateDialog() ||
         chartSettings() ||
+        templates() ||
         textEditId() ||
         journalEdit() ||
         alertDialog()
       )
         return;
-      // Alt+A: add alert (docs/keybindings.md). `code`, since Alt+A types "å" on macOS.
+      // Alt+A: add alert, Alt+G: go to date, Alt+S: screenshot (docs/keybindings.md).
+      // `code`, since Alt+A types "å" on macOS.
+      const altAction = {
+        KeyA: () => openCreateAlert(),
+        KeyG: () => setDateDialog(true),
+        KeyS: () => void downloadScreenshot(),
+      }[e.code];
       if (
+        altAction &&
         e.altKey &&
         !e.ctrlKey &&
         !e.metaKey &&
         !e.shiftKey &&
-        e.code === "KeyA" &&
         !inField &&
         !t?.isContentEditable
       ) {
         e.preventDefault();
-        openCreateAlert();
-        return;
-      }
-      // Alt+G: go to date.
-      if (
-        e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.shiftKey &&
-        e.code === "KeyG" &&
-        !inField &&
-        !t?.isContentEditable
-      ) {
-        e.preventDefault();
-        setDateDialog(true);
+        altAction();
         return;
       }
       // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
@@ -467,6 +466,7 @@ export default function DesktopShell() {
           onClick={() => setSearch({ query: "", add: false })}
         >
           <Icon name="search" />
+          <SymbolLogo symbol={symbol()} class="wl-badge" />
           <span>{ticker()}</span>
           <Show when={symbolSource(symbol())}>
             {(source) => <small class="ds-symbol-source">{source()}</small>}
@@ -508,7 +508,12 @@ export default function DesktopShell() {
           active={!!indicators()}
           onClick={() => setIndicators(true)}
         />
-        <ToolButton icon="grid" label="Indicator templates" disabled />
+        <ToolButton
+          icon="grid"
+          label="Indicator templates"
+          active={templates()}
+          onClick={() => setTemplates(true)}
+        />
         <Sep />
         <ToolButton
           icon="bell"
@@ -533,7 +538,14 @@ export default function DesktopShell() {
           onClick={() => setChartSettings(true)}
         />
         <ToolButton icon="full" label="Fullscreen (Shift+F)" onClick={toggleFullscreen} />
-        <ToolButton icon="camera" label="Screenshot" disabled />
+        <ToolButton
+          icon="camera"
+          label="Screenshot (Alt+S)"
+          disabled={!canCapture()}
+          active={!!shotMenu()}
+          menuOpen={!!shotMenu()}
+          onClick={(button) => setShotMenu(shotMenu() ? undefined : button)}
+        />
       </header>
 
       <DrawingToolbar />
@@ -837,6 +849,9 @@ export default function DesktopShell() {
           }}
         />
       </Show>
+      <Show when={templates()}>
+        <TemplatesDialog onClose={() => setTemplates(false)} />
+      </Show>
       <Show when={dateDialog()}>
         <GoToDate onClose={() => setDateDialog(false)} />
       </Show>
@@ -847,6 +862,11 @@ export default function DesktopShell() {
             onClose={() => setTypeMenu(undefined)}
             onSettings={() => setChartSettings(true)}
           />
+        )}
+      </Show>
+      <Show when={shotMenu()} keyed>
+        {(button) => (
+          <ScreenshotMenu anchor={button} onClose={() => setShotMenu(undefined)} />
         )}
       </Show>
       <Show when={chartSettings()}>
@@ -943,7 +963,7 @@ function Details(): JSX.Element {
   return (
     <div class="ds-details">
       <div class="ds-details-title">
-        <span class="wl-badge">{splitSymbol(symbol()).ticker.slice(0, 1)}</span>
+        <SymbolLogo symbol={symbol()} class="wl-badge" />
         <b>{splitSymbol(symbol()).ticker}</b>
         <span class="muted">{subtitle()}</span>
       </div>

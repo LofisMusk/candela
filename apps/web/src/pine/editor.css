@@ -4,6 +4,8 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  /* The bar follows the panel's width, not the window's. */
+  container-type: inline-size;
 }
 
 .pe-bar {
@@ -29,6 +31,34 @@
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
+  flex: none;
+}
+
+/* A narrow panel (a 1024 px window): the less used actions move into the "…" menu,
+   sooner for libraries and old scripts, which have more of them. */
+.pe-more {
+  display: none;
+  flex: none;
+}
+
+@container (max-width: 800px) {
+  .pe-wide {
+    display: none;
+  }
+
+  .pe-more {
+    display: inline-flex;
+  }
+}
+
+@container (max-width: 1400px) {
+  .pe.long .pe-wide {
+    display: none;
+  }
+
+  .pe.long .pe-more {
+    display: inline-flex;
+  }
 }
 
 .pe-btn:hover:not(:disabled) {
@@ -50,7 +80,7 @@
 }
 
 .pe-name {
-  max-width: 260px;
+  max-width: min(260px, 100%);
   font-weight: 600;
 }
 
@@ -122,6 +152,13 @@ button.pe-status:hover {
 
 .pe-pop {
   position: relative;
+  flex: none;
+}
+
+/* A long script name gives way first. */
+.pe-pop:first-child {
+  flex: 0 1 auto;
+  min-width: 80px;
 }
 
 .pe-menu {

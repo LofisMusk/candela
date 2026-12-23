@@ -2183,6 +2183,268 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/indicator-templates": {
+      "get": {
+        "tags": ["templates"],
+        "summary": "List the user's indicator templates.",
+        "operationId": "list_indicator_templates",
+        "responses": {
+          "200": {
+            "description": "Every template, without its indicators",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/IndicatorTemplateList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/indicator-templates/{id}": {
+      "get": {
+        "tags": ["templates"],
+        "summary": "Get a template with its indicators.",
+        "operationId": "get_indicator_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The template; `ETag` = its version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The quoted version, e.g. `\"3\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/IndicatorTemplate" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["templates"],
+        "summary": "Create, overwrite or rename a template.",
+        "operationId": "put_indicator_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id, chosen by the client",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this write is based on, as sent in `ETag` (`\"0\"` creates the template)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/IndicatorTemplateInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; `version` (and `ETag`) is the new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/IndicatorTemplate" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: deleted since that version",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over 2 MiB",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (bad id, name, `If-Match` or indicator) or `limit_reached` (100 templates)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["templates"],
+        "summary": "Delete a template.",
+        "operationId": "delete_indicator_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this delete is based on, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id or `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/journal/attachments/usage": {
       "get": {
         "tags": ["journal"],
@@ -5820,6 +6082,87 @@
           }
         }
       },
+      "IndicatorTemplate": {
+        "type": "object",
+        "description": "An indicator template.",
+        "required": ["id", "name", "version", "updated_at", "indicators"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`.",
+            "example": "6f1c2a7e-3b9d-4d55-9a49-0d1e6c1b2f10"
+          },
+          "indicators": {
+            "type": "array",
+            "items": { "type": "object" },
+            "description": "The indicators as the client wrote them (`docs/api-templates.md`).",
+            "example": [
+              { "ref": { "kind": "volume" }, "visible": true },
+              {
+                "inputs": { "0": 21 },
+                "ref": { "id": "ema", "kind": "builtin" },
+                "visible": true
+              }
+            ]
+          },
+          "name": { "type": "string", "example": "Trend" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grows by one on every write. Also the `ETag`."
+          }
+        }
+      },
+      "IndicatorTemplateInput": {
+        "type": "object",
+        "description": "The new content of a template (`PUT`).",
+        "required": ["name"],
+        "properties": {
+          "indicators": {
+            "type": ["array", "null"],
+            "items": { "type": "object" },
+            "description": "1–100 indicators, at most 2 MiB as compact JSON. Absent keeps the stored\nones (rename); a new template needs them."
+          },
+          "name": { "type": "string", "description": "1–100 characters." }
+        }
+      },
+      "IndicatorTemplateList": {
+        "type": "object",
+        "description": "Every template of the user.",
+        "required": ["templates"],
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/IndicatorTemplateSummary" },
+            "description": "Sorted by name (ignoring case), then id."
+          }
+        }
+      },
+      "IndicatorTemplateSummary": {
+        "type": "object",
+        "description": "A template without its indicators.",
+        "required": ["id", "name", "version", "count", "updated_at"],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of indicators."
+          },
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": { "type": "integer", "format": "int64" }
+        }
+      },
       "Instrument": {
         "type": "object",
         "description": "Static instrument metadata.",
@@ -8250,6 +8593,10 @@
     {
       "name": "libraries",
       "description": "Pine libraries: immutable published versions, visibility to other users, import resolution (docs/api-scripts.md)"
+    },
+    {
+      "name": "templates",
+      "description": "Indicator templates: named sets of chart indicators, with optimistic concurrency (`If-Match`) (docs/api-templates.md)"
     },
     {
       "name": "notifications",

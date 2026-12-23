@@ -116,7 +116,8 @@ function ref(v: unknown): IndicatorRef | undefined {
   return undefined;
 }
 
-function indicator(v: unknown): ChartIndicator | undefined {
+/** A stored chart indicator; `undefined` when it is not one. */
+export function parseIndicator(v: unknown): ChartIndicator | undefined {
   if (!isObj(v) || !str(v.uid) || !v.uid) return undefined;
   const r = ref(v.ref);
   if (!r) return undefined;
@@ -162,7 +163,7 @@ export function migrate(raw: unknown): Loaded {
   for (const [ws, list] of Object.entries(charts)) {
     if (!Array.isArray(list)) continue;
     data.charts[ws] = uniqueBy(
-      list.map(indicator).filter((i): i is ChartIndicator => !!i),
+      list.map(parseIndicator).filter((i): i is ChartIndicator => !!i),
       (i) => i.uid,
     );
   }

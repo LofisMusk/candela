@@ -258,7 +258,7 @@ pub(crate) fn parse_id(raw: &str) -> ApiResult<String> {
 }
 
 /// A script name or title: 1–100 characters without control characters, trimmed.
-fn valid_name(field: &'static str, raw: &str) -> ApiResult<String> {
+pub(crate) fn valid_name(field: &'static str, raw: &str) -> ApiResult<String> {
     let name = raw.trim();
     if name.is_empty()
         || name.chars().count() > MAX_NAME_CHARS

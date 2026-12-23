@@ -153,3 +153,9 @@ export type CommunityScript = Schemas["CommunityScript"];
 export type CommunityScriptSummary = Schemas["CommunityScriptSummary"];
 export type CommunityPage = Schemas["CommunityPage"];
 export type PublicationInput = Schemas["PublicationInput"];
+
+// Indicator templates (docs/api-templates.md).
+export type IndicatorTemplate = Schemas["IndicatorTemplate"];
+export type IndicatorTemplateSummary = Schemas["IndicatorTemplateSummary"];
+export type IndicatorTemplateList = Schemas["IndicatorTemplateList"];
+export type IndicatorTemplateInput = Schemas["IndicatorTemplateInput"];
