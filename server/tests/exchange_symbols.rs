@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use candela_market::HistoryLimit;
 use candela_market::databento::dbn::encode_ohlcv;
 use candela_model::{Bar, Instrument, InstrumentKind, Session, Symbol, Timeframe};
+use candela_server::market::MAX_SPAN_BARS;
 use common::{TestApp, now_ms};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -56,6 +57,35 @@ fn wednesday_15z(t: i64) -> i64 {
         day -= DAY;
     }
     day + 15 * H
+}
+
+/// 15:00Z of a weekday (inside the Globex session) that Yahoo's 30 days of
+/// minutes no longer reach, yet close enough for one `/bars` request of
+/// minutes to span it: 31 to 35 days before `now`, whatever day that is.
+fn before_yahoo_minutes(now: i64) -> i64 {
+    let mut day = (now - 32 * DAY).div_euclid(DAY) * DAY;
+    // Sunday is 0 and Saturday 6, as in `wednesday_15z`.
+    while matches!((day / DAY + 4) % 7, 0 | 6) {
+        day -= DAY;
+    }
+    day + 15 * H
+}
+
+#[test]
+fn before_yahoo_minutes_suits_every_hour_of_the_week() {
+    // Two weeks from Monday 2026-12-21, to the last minute of each hour.
+    let monday = 1_797_811_200_000;
+    for minute in (0..14 * 24 * 60).filter(|m| m % 60 == 0 || m % 60 == 59) {
+        let now = monday + minute * MIN;
+        let old = before_yahoo_minutes(now);
+        assert!(now - old > 31 * DAY, "{minute}: Yahoo still has it");
+        assert!((now - (old - H)) / MIN < MAX_SPAN_BARS, "{minute}: too far");
+        let date = time::OffsetDateTime::from_unix_timestamp(old / 1000).unwrap();
+        assert!(
+            date.weekday().number_from_monday() <= 5 && date.hour() == 15,
+            "{minute}: {date}"
+        );
+    }
 }
 
 /// A Databento mock with `ohlcv-1m` data until yesterday, a fixed quote and
@@ -119,7 +149,7 @@ fn yahoo_depth(app: &TestApp) {
 #[sqlx::test]
 async fn nq1_is_yahoo_until_its_history_ends_then_databento(pool: PgPool) {
     let now = now_ms();
-    let old = wednesday_15z(now - 33 * DAY);
+    let old = before_yahoo_minutes(now);
     let recent = (now - 2 * DAY).div_euclid(MIN) * MIN;
     let db = databento(&[bar(old, 100.0)]).await;
     let app = app_with(pool.clone(), &db);
