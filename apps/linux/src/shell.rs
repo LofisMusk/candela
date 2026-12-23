@@ -28,6 +28,8 @@ use crate::{dialogs, format, input, sample, search, shortcuts, style, tools, wid
 const BARS: usize = 5_000;
 /// Below this width the timeframes are in a menu and the panel is above the chart.
 const NARROW: f64 = 860.0;
+/// More frames than a change of the layout takes.
+const LAYOUT_FRAMES: u32 = 30;
 
 pub struct Shell {
     pub window: adw::ApplicationWindow,
@@ -636,6 +638,7 @@ impl Shell {
             let this = Rc::downgrade(self);
             let change = move |_: &adw::Breakpoint| {
                 let Some(shell) = this.upgrade() else { return };
+                shell.keep_focus();
                 shell.narrow.set(on);
                 shell.panel.split.set_collapsed(on);
                 shell.header.show_timeframe(shell.timeframe.get(), on);
@@ -649,6 +652,43 @@ impl Shell {
             }
         }
         self.window.add_breakpoint(narrow);
+    }
+
+    /// Gives the focus back after a change of the layout: moving or hiding the widget that has
+    /// it makes GTK pick another one, a button in the header. A widget that is gone leaves it
+    /// to the chart, but not while a dialog is open.
+    fn keep_focus(self: &Rc<Self>) {
+        let focus = |window: &adw::ApplicationWindow| gtk::prelude::GtkWindowExt::focus(window);
+        let Some(before) = focus(&self.window) else {
+            return;
+        };
+        let this = Rc::downgrade(self);
+        let frames = Cell::new(0);
+        self.window.add_tick_callback(move |window, _| {
+            let Some(shell) = this.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            // libadwaita takes everything off the screen and puts it back with the next layout.
+            // Until then the focus would be lost again.
+            frames.set(frames.get() + 1);
+            let back = shell.view.is_mapped() || before.is_mapped();
+            if !back && frames.get() < LAYOUT_FRAMES {
+                return glib::ControlFlow::Continue;
+            }
+            if focus(window).as_ref() == Some(&before) {
+                return glib::ControlFlow::Break;
+            }
+            if before.is_mapped() {
+                // Without selecting the text, which the next key would replace.
+                match before.downcast_ref::<gtk::Text>() {
+                    Some(text) => text.grab_focus_without_selecting(),
+                    None => before.grab_focus(),
+                };
+            } else if window.visible_dialog().is_none() {
+                shell.view.grab_focus();
+            }
+            glib::ControlFlow::Break
+        });
     }
 
     fn follow_theme(self: &Rc<Self>) {

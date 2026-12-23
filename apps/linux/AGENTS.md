@@ -39,7 +39,16 @@ Why it is done this way, with measurements: [docs/architecture.md](../../docs/ar
 - Pointer: `input.rs` passes raw events on. Scroll events have no position, and asking an event's own device for it ends the app on X11, so ask the seat. Enter and leave only reach an `EventControllerMotion`.
 - `~/.config/candela/settings.json` has what belongs to this computer (theme, window, panel). No secrets, and nothing that belongs to the account.
 
-To see it without a window on your desktop: `xvfb-run` with `GDK_BACKEND=x11`, inside `dbus-run-session` (there is one Candela per session bus) and with its own `XDG_CONFIG_HOME`; `xdotool` for input, `import -window root` for pictures.
+To see it without a window on your desktop, in a script that uses `xdotool` for input and `import -window root` for pictures:
+
+```bash
+T=$(mktemp -d)
+env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$T XDG_CONFIG_HOME=$T/config \
+  GDK_BACKEND=x11 GDK_DEBUG=no-portals ADW_DISABLE_PORTAL=1 GTK_A11Y=none GIO_USE_VFS=local GSETTINGS_BACKEND=memory \
+  xvfb-run -a -s "-screen 0 1360x860x24" dbus-run-session -- bash your-script.sh
+```
+
+The private bus is needed because there is one Candela per session bus. Don't leave out the rest: the private bus can start portals and other services of its own, and with the real `XDG_RUNTIME_DIR` a second `xdg-document-portal` takes over the mount of the one on your desktop (`/run/user/<id>/doc`). The same goes for a headless compositor such as gamescope.
 
 ## Commands
 
