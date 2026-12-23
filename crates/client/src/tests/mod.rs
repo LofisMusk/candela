@@ -5,8 +5,11 @@
 
 mod market;
 mod mock;
+mod rest;
 mod session;
 mod stream;
+mod sync;
+mod topics;
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -85,6 +88,9 @@ fn quick() -> Timing {
         backoff_min: Duration::from_millis(30),
         backoff_max: Duration::from_millis(200),
         rejected: Duration::from_millis(10),
+        debounce: Duration::from_millis(20),
+        retry_min: Duration::from_millis(30),
+        retry_max: Duration::from_millis(200),
         ..Timing::default()
     }
 }
@@ -99,6 +105,7 @@ fn client_with(mock: &Mock, store: &Arc<TestStore>, timing: Timing) -> Client {
             server: mock.url(),
             user_agent: "Candela/test".into(),
             token_store: store.clone(),
+            data_dir: None,
         },
         timing,
     )

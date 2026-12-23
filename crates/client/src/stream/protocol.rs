@@ -1,10 +1,13 @@
 //! Messages on the wire (`docs/api-market.md#real-time-websocket-apiv1ws`).
 
 use candela_model::{Bar, Quote, Symbol, Tick, Timeframe};
+use candela_paper::EventRecord;
 use serde::{Deserialize, Serialize};
 
 use super::StreamStatus;
+use crate::alerts::{Alert, AlertTrigger};
 use crate::market::Realtime;
+use crate::paper::{PaperAccount, known_events};
 use crate::token::Secret;
 
 /// Client → server.
@@ -25,6 +28,32 @@ pub(super) enum ClientMessage {
         symbol: Symbol,
         #[serde(skip_serializing_if = "Option::is_none")]
         timeframe: Option<Timeframe>,
+    },
+    AccountSubscribe {
+        id: u64,
+        account: String,
+    },
+    AccountUnsubscribe {
+        id: u64,
+        account: String,
+    },
+    AlertsSubscribe {
+        id: u64,
+    },
+    AlertsUnsubscribe {
+        id: u64,
+    },
+    DrawingsSubscribe {
+        id: u64,
+    },
+    DrawingsUnsubscribe {
+        id: u64,
+    },
+    ScriptsSubscribe {
+        id: u64,
+    },
+    ScriptsUnsubscribe {
+        id: u64,
     },
 }
 
@@ -60,6 +89,50 @@ pub(super) enum ServerMessage {
         symbol: Symbol,
         state: StreamStatus,
     },
+    AccountSubscribed {
+        id: Option<u64>,
+    },
+    Account {
+        account: Box<PaperAccount>,
+    },
+    AccountEvents {
+        account: String,
+        #[serde(deserialize_with = "known_events")]
+        events: Vec<EventRecord>,
+    },
+    AccountDeleted {
+        account: String,
+    },
+    AlertsSubscribed {
+        id: Option<u64>,
+    },
+    AlertTriggered {
+        trigger: AlertTrigger,
+    },
+    AlertState {
+        alert: Box<Alert>,
+    },
+    AlertDeleted {
+        alert_id: String,
+    },
+    AlertsLagged {},
+    DrawingsSubscribed {
+        id: Option<u64>,
+    },
+    DrawingsChanged {
+        symbol: String,
+        version: i64,
+    },
+    DrawingsLagged {},
+    ScriptsSubscribed {
+        id: Option<u64>,
+    },
+    ScriptsChanged {
+        id: String,
+        version: i64,
+        deleted: bool,
+    },
+    ScriptsLagged {},
     Error {
         id: Option<u64>,
         code: String,

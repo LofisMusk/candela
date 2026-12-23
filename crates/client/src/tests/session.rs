@@ -178,6 +178,7 @@ async fn an_unreachable_server_keeps_the_session() {
         server: "http://127.0.0.1:9".parse().unwrap(),
         user_agent: "Candela/test".into(),
         token_store: store.clone(),
+        data_dir: None,
     })
     .unwrap();
     let err = client.resume().await.unwrap_err();

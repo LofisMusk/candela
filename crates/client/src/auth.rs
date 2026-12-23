@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::ErrorCode;
 use crate::http::Request;
+use crate::random;
 use crate::token::Secret;
 use crate::{Client, Error, Result};
 
@@ -62,8 +63,8 @@ impl PasskeySignIn {
     }
 
     fn new(client: &Client, screen: PasskeyScreen) -> Result<Self> {
-        let verifier = random(32)?;
-        let state = random(16)?;
+        let verifier = random::secret(32)?;
+        let state = random::secret(16)?;
         let mut url = client
             .server()
             .join(&["api", "v1", "auth", "native", "passkey"])?;
@@ -108,14 +109,6 @@ impl std::fmt::Debug for PasskeySignIn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PasskeySignIn").finish_non_exhaustive()
     }
-}
-
-/// `n` random bytes as base64url without padding.
-fn random(n: usize) -> Result<String> {
-    let mut bytes = vec![0; n];
-    getrandom::fill(&mut bytes)
-        .map_err(|err| Error::invalid(format!("No random numbers from the system: {err}")))?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 /// The `S256` code challenge of RFC 7636.
@@ -288,8 +281,8 @@ mod tests {
             challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
-        assert_eq!(random(32).unwrap().len(), 43);
-        assert_ne!(random(16).unwrap(), random(16).unwrap());
+        assert_eq!(random::secret(32).unwrap().len(), 43);
+        assert_ne!(random::secret(16).unwrap(), random::secret(16).unwrap());
     }
 
     #[test]

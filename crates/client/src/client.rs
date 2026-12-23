@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
@@ -15,6 +16,7 @@ use tokio::task::JoinHandle;
 use crate::http::{Http, Request, Response};
 use crate::session::{Session, SessionEvents};
 use crate::stream::{MarketStream, Timing};
+use crate::sync::Sync;
 use crate::token::TokenStore;
 use crate::{Error, Result, ServerUrl};
 
@@ -30,6 +32,10 @@ pub struct ClientConfig {
     pub user_agent: String,
     /// Where the platform keeps the refresh token.
     pub token_store: Arc<dyn TokenStore>,
+    /// The app's own folder for data (not one for caches: changes made offline
+    /// wait there). Drawings and scripts are readable files in it, one folder per
+    /// user. `None`: nothing survives the end of the app.
+    pub data_dir: Option<PathBuf>,
 }
 
 impl fmt::Debug for ClientConfig {
@@ -60,6 +66,7 @@ pub struct ServerInfo {
 pub struct Client {
     session: Arc<Session>,
     stream: MarketStream,
+    sync: Arc<Sync>,
     handle: Handle,
 }
 
@@ -86,9 +93,17 @@ impl Client {
         let http = Arc::new(Http::new(config.server, &config.user_agent)?);
         let session = Session::new(http, config.token_store, handle.clone());
         let stream = MarketStream::start(Arc::clone(&session), &handle, timing)?;
+        let sync = Arc::new(Sync::new(
+            Arc::clone(&session),
+            stream.clone(),
+            handle.clone(),
+            timing,
+            config.data_dir,
+        ));
         Ok(Self {
             session,
             stream,
+            sync,
             handle,
         })
     }
@@ -137,13 +152,21 @@ impl Client {
     /// Closes the stream and refuses further calls. The stored session stays, so
     /// the next start can resume it. Call it before the app quits; a refresh that
     /// is under way still stores its token if the process lives long enough.
+    ///
+    /// Unsaved drawings and scripts are on the disk when it returns and are sent
+    /// after the next start.
     pub async fn shut_down(&self) {
         self.session.shut_down();
         self.stream.shut_down().await;
+        self.sync.shut_down().await;
     }
 
     pub(crate) fn session(&self) -> &Arc<Session> {
         &self.session
+    }
+
+    pub(crate) fn sync(&self) -> &Arc<Sync> {
+        &self.sync
     }
 
     pub(crate) fn handle(&self) -> &Handle {
