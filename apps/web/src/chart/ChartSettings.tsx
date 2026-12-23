@@ -14,13 +14,7 @@ import {
   type JSX,
 } from "solid-js";
 import { visibleQuote } from "./replay";
-import {
-  chartLook,
-  setChartLook,
-  setLookPreview,
-  symbol,
-  theme,
-} from "../state/workspace";
+import { activeChart, chartLook, setChartLook, symbol, theme } from "../state/workspace";
 import Modal from "../ui/Modal";
 import { loadPine } from "./engine";
 import {
@@ -98,6 +92,7 @@ function NumberField(props: {
 export default function ChartSettings(props: { sheet?: boolean; onClose: () => void }) {
   const [draft, setDraft] = createSignal<ChartLook>(chartLook());
   const id = createUniqueId();
+  const { setLookPreview } = activeChart();
   const change = (look: ChartLook) => {
     setDraft(look);
     setLookPreview(look);

@@ -21,7 +21,8 @@ import { loadPine } from "../chart/engine";
 import { applyChanges, diffDocs, type Doc } from "../history/changes";
 import { recordStep, registerDomain } from "../history/store";
 import { marketStream } from "../market/stream";
-import { setVolumePref, volumePref, type VolumePref } from "../state/workspace";
+import type { ChartState, VolumePref } from "../state/chartState";
+import { activeChart } from "../state/workspace";
 import { takeVersion } from "./communityModel";
 import { scriptsHttp } from "./scriptsApi";
 import {
@@ -31,7 +32,6 @@ import {
   type ScriptsProblem,
 } from "./sync";
 import {
-  DEFAULT_WORKSPACE,
   PINE_STORAGE_KEY,
   loadPineData,
   migrate,
@@ -95,8 +95,6 @@ globalThis.addEventListener?.("storage", (e: StorageEvent) => {
     // ignore a half-written value
   }
 });
-
-const ws = DEFAULT_WORKSPACE;
 
 // ---- the user's scripts ----
 
@@ -236,10 +234,14 @@ export const scriptSyncState = (id: string | undefined) =>
 
 /** Sends unsaved scripts now (e.g. before publishing a library version). */
 export const flushScripts = (): Promise<void> => sync?.flush() ?? Promise.resolve();
-export const chartIndicators = (): ChartIndicator[] => data.charts[ws] ?? [];
+
+// ---- the indicators of a chart (the active one unless another is given) ----
+
+export const chartIndicators = (chart = activeChart()): ChartIndicator[] =>
+  data.charts[chart.id] ?? [];
 /** Plain copy of the chart's indicators (for the engine sync). */
-export const chartIndicatorsSnapshot = (): ChartIndicator[] =>
-  structuredClone(unwrap(data.charts[ws] ?? []));
+export const chartIndicatorsSnapshot = (chart = activeChart()): ChartIndicator[] =>
+  structuredClone(unwrap(data.charts[chart.id] ?? []));
 
 /**
  * Stands for the volume columns wherever an indicator uid is expected (status line
@@ -252,93 +254,116 @@ export const VOLUME_UID = "$volume";
 const DOMAIN = "indicators";
 const uidOf = (d: Doc) => d.uid as string;
 /** What the history compares: the volume columns, then the indicators in order. */
-const chartDocs = (): Doc[] => [
-  { uid: VOLUME_UID, volume: volumePref() },
-  ...(chartIndicatorsSnapshot() as unknown as Doc[]),
+const chartDocs = (chart: ChartState): Doc[] => [
+  { uid: VOLUME_UID, volume: chart.volumePref() },
+  ...(chartIndicatorsSnapshot(chart) as unknown as Doc[]),
 ];
 
 /** Puts indicators and volume on the chart at once. */
-function setChart(indicators: ChartIndicator[], volume: VolumePref) {
+function setChart(chart: ChartState, indicators: ChartIndicator[], volume: VolumePref) {
   batch(() => {
-    setData("charts", ws, reconcile(indicators, { key: "uid" }));
-    setVolumePref(volume);
+    setData("charts", chart.id, reconcile(indicators, { key: "uid" }));
+    chart.setVolumePref(volume);
   });
 }
 
+// Steps belong to the chart they were made on.
 registerDomain(DOMAIN, {
-  shown: () => true,
+  shown: (step) => step.scope === activeChart().id,
   apply: (_, changes) => {
-    const r = applyChanges(chartDocs(), changes, uidOf);
+    const chart = activeChart();
+    const r = applyChanges(chartDocs(chart), changes, uidOf);
     if (r.applied.length) {
       const [volume, ...indicators] = structuredClone(r.list);
-      setChart(indicators as unknown as ChartIndicator[], volume!.volume as VolumePref);
+      setChart(
+        chart,
+        indicators as unknown as ChartIndicator[],
+        volume!.volume as VolumePref,
+      );
     }
     return r.applied;
   },
 });
 
 /** Runs a change of the chart's indicators as one undo step. */
-function recorded(label: string | (() => string), change: () => void): void {
-  const before = chartDocs();
+function recorded(
+  chart: ChartState,
+  label: string | (() => string),
+  change: () => void,
+): void {
+  const before = chartDocs(chart);
   change();
   recordStep({
     domain: DOMAIN,
+    scope: chart.id,
     label: typeof label === "string" ? label : label(),
-    changes: diffDocs(before, chartDocs(), uidOf),
+    changes: diffDocs(before, chartDocs(chart), uidOf),
   });
 }
 
-const titleOf = (uid: string): string => {
+const titleOf = (chart: ChartState, uid: string): string => {
   if (uid === VOLUME_UID) return "Volume";
-  const ind = chartIndicators().find((i) => i.uid === uid);
-  return ind ? indicatorTitle(ind) : "indicator";
+  const ind = chartIndicators(chart).find((i) => i.uid === uid);
+  return ind ? indicatorTitle(ind, chart) : "indicator";
 };
 
 /** Puts a template on the chart (all changes at once). */
 export function applyTemplateToChart(template: TemplateContent, mode: ApplyMode): void {
+  const chart = activeChart();
   const next = applyTemplate(
-    { indicators: chartIndicatorsSnapshot(), volume: volumePref() },
+    { indicators: chartIndicatorsSnapshot(chart), volume: chart.volumePref() },
     template,
     mode,
   );
-  recorded("apply template", () => setChart(next.indicators, next.volume));
+  recorded(chart, "apply template", () => setChart(chart, next.indicators, next.volume));
 }
 
-const setIndicators = (fn: (list: ChartIndicator[]) => ChartIndicator[]) =>
-  setData("charts", ws, (list) => fn(list ?? []));
+const setIndicators = (
+  chart: ChartState,
+  fn: (list: ChartIndicator[]) => ChartIndicator[],
+) => setData("charts", chart.id, (list) => fn(list ?? []));
 
 /** Adds an indicator to the chart; returns its uid. */
 export function addChartIndicator(
   ref: IndicatorRef,
   inputs: Record<string, PineValue> = {},
 ): string {
+  const chart = activeChart();
   const uid = newId();
   recorded(
-    () => `add ${titleOf(uid)}`,
-    () => setIndicators((list) => [...list, { uid, ref, inputs, visible: true }]),
+    chart,
+    () => `add ${titleOf(chart, uid)}`,
+    () => setIndicators(chart, (list) => [...list, { uid, ref, inputs, visible: true }]),
   );
   return uid;
 }
 
-export function removeChartIndicator(uid: string): void {
-  recorded(`remove ${titleOf(uid)}`, () => {
-    if (uid === VOLUME_UID) setVolumePref("removed");
-    else setIndicators((list) => list.filter((i) => i.uid !== uid));
+export function removeChartIndicator(uid: string, chart = activeChart()): void {
+  recorded(chart, `remove ${titleOf(chart, uid)}`, () => {
+    if (uid === VOLUME_UID) chart.setVolumePref("removed");
+    else setIndicators(chart, (list) => list.filter((i) => i.uid !== uid));
   });
 }
 
 /** Clears the chart of indicators, volume included. */
 export function removeAllIndicators(): void {
-  recorded("remove all indicators", () => setChart([], "removed"));
+  const chart = activeChart();
+  recorded(chart, "remove all indicators", () => setChart(chart, [], "removed"));
 }
 
-export function setChartIndicatorVisible(uid: string, visible: boolean): void {
-  const added = uid === VOLUME_UID && volumePref() === "removed";
+export function setChartIndicatorVisible(
+  uid: string,
+  visible: boolean,
+  chart = activeChart(),
+): void {
+  const added = uid === VOLUME_UID && chart.volumePref() === "removed";
   const verb = added ? "add" : visible ? "show" : "hide";
-  recorded(`${verb} ${titleOf(uid)}`, () => {
-    if (uid === VOLUME_UID) setVolumePref(visible ? "shown" : "hidden");
+  recorded(chart, `${verb} ${titleOf(chart, uid)}`, () => {
+    if (uid === VOLUME_UID) chart.setVolumePref(visible ? "shown" : "hidden");
     else
-      setIndicators((list) => list.map((i) => (i.uid === uid ? { ...i, visible } : i)));
+      setIndicators(chart, (list) =>
+        list.map((i) => (i.uid === uid ? { ...i, visible } : i)),
+      );
   });
 }
 
@@ -350,7 +375,9 @@ export function setChartIndicatorInputs(
   uid: string,
   inputs: Record<string, PineValue>,
 ): void {
-  setIndicators((list) => list.map((i) => (i.uid === uid ? { ...i, inputs } : i)));
+  setIndicators(activeChart(), (list) =>
+    list.map((i) => (i.uid === uid ? { ...i, inputs } : i)),
+  );
 }
 
 /** Records what the settings changed since they were opened with the inputs `before`. */
@@ -358,10 +385,12 @@ export function recordChartIndicatorInputs(
   uid: string,
   before: Record<string, PineValue>,
 ): void {
-  const after = chartDocs();
+  const chart = activeChart();
+  const after = chartDocs(chart);
   recordStep({
     domain: DOMAIN,
-    label: `change settings of ${titleOf(uid)}`,
+    scope: chart.id,
+    label: `change settings of ${titleOf(chart, uid)}`,
     changes: diffDocs(
       after.map((d) => (d.uid === uid ? { ...d, inputs: before } : d)),
       after,
@@ -372,9 +401,10 @@ export function recordChartIndicatorInputs(
 
 /** Puts `source` on every chart indicator made from script `scriptId`; returns how many. */
 export function updateScriptOnChart(scriptId: string, source: string): number {
+  const chart = activeChart();
   let n = 0;
-  recorded(`update ${scriptById(scriptId)?.name ?? "script"}`, () =>
-    setIndicators((list) =>
+  recorded(chart, `update ${scriptById(scriptId)?.name ?? "script"}`, () =>
+    setIndicators(chart, (list) =>
       list.map((i) => {
         if (i.ref.kind !== "script" || i.ref.scriptId !== scriptId) return i;
         n++;
@@ -386,10 +416,12 @@ export function updateScriptOnChart(scriptId: string, source: string): number {
 }
 
 /** Moves the chart's older copies of a published script to the version given. */
-export const takeCommunityVersion = (script: CommunityScript): void =>
-  recorded(`update ${script.title}`, () =>
-    setIndicators((list) => takeVersion(list, script)),
+export function takeCommunityVersion(script: CommunityScript): void {
+  const chart = activeChart();
+  recorded(chart, `update ${script.title}`, () =>
+    setIndicators(chart, (list) => takeVersion(list, script)),
   );
+}
 
 export const scriptOnChart = (scriptId: string): boolean =>
   chartIndicators().some((i) => i.ref.kind === "script" && i.ref.scriptId === scriptId);
@@ -475,13 +507,8 @@ export interface IndicatorView {
   diagnostics?: PineDiagnostic[];
 }
 
-const [indicatorViews, setIndicatorViews] = createSignal<Record<string, IndicatorView>>(
-  {},
-);
-export { indicatorViews, setIndicatorViews };
-
-const [logReader, setLogReader] = createSignal<(uid: string) => PineLog[]>(() => []);
-export { setLogReader };
+/** The active chart's; ChartView sets them on its `ChartState`. */
+export const indicatorViews = () => activeChart().indicatorViews();
 
 /**
  * `log.*()` messages of a chart indicator. Re-read when the chart reports new
@@ -489,12 +516,12 @@ export { setLogReader };
  */
 export function indicatorLogs(uid: string): PineLog[] {
   indicatorViews();
-  return logReader()(uid);
+  return activeChart().logReader()(uid);
 }
 
 /** Display name of a chart indicator. */
-export function indicatorTitle(ind: ChartIndicator): string {
-  const v = indicatorViews()[ind.uid];
+export function indicatorTitle(ind: ChartIndicator, chart = activeChart()): string {
+  const v = chart.indicatorViews()[ind.uid];
   if (v?.state) return v.state.shortTitle || v.state.title;
   if (ind.ref.kind === "builtin") {
     const id = ind.ref.id;

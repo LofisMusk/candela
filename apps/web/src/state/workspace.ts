@@ -1,32 +1,33 @@
-// What the user is looking at: active symbol and timeframe, the watchlist and the
-// theme and the look of the chart. Persisted in localStorage for now; moves to the server once it has a
-// layouts/watchlists API.
+// What the user is looking at: the active chart, the watchlist and the theme. Persisted in
+// localStorage for now; moves to the server once it has a layouts/watchlists API.
+//
+// The names for one chart (`symbol`, `setTimeframe`, …) mean the active chart: what the
+// toolbar, the panels and the dialogs work on. Code that belongs to a certain chart, such
+// as ChartView, takes its `ChartState` instead.
 import { createEffect, createRoot, createSignal } from "solid-js";
-import { parseComparison, type Comparison } from "../chart/compare";
-import { parseLook, type ChartLook, type ChartTypeId } from "../chart/look";
-import { findRange } from "../market/ranges";
+import type { ChartLook, ChartTypeId } from "../chart/look";
+import {
+  DEFAULT_CHART,
+  createChartState,
+  parseChart,
+  type ChartState,
+  type SavedChart,
+} from "./chartState";
 import type { WatchItem } from "./watchlist";
 
 const KEY = "candela.workspace.v1";
-
-/** The volume columns on the price pane: shown, hidden (still listed) or removed. */
-export type VolumePref = "shown" | "hidden" | "removed";
+/** The id of the first chart, under which its indicators and price scale are saved. */
+const FIRST_CHART = "default";
 
 export type ThemePref = "system" | "dark" | "light";
 
-interface Saved {
-  symbol: string;
-  timeframe: string;
+interface Saved extends SavedChart {
   watchlist: WatchItem[];
   theme: ThemePref;
-  volume: VolumePref;
-  look: ChartLook;
-  compare: Comparison;
 }
 
 const DEFAULTS: Saved = {
-  symbol: "BINANCE:BTCUSDT",
-  timeframe: "1D",
+  ...DEFAULT_CHART,
   watchlist: [
     "###Crypto",
     "BINANCE:BTCUSDT",
@@ -41,26 +42,27 @@ const DEFAULTS: Saved = {
     "ALPACA:SPY",
   ],
   theme: "system",
-  volume: "shown",
-  look: parseLook(undefined),
-  compare: { items: [] },
 };
+
+const storage = (() => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+})();
 
 function load(): Saved {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = storage?.getItem(KEY);
     if (!raw) return DEFAULTS;
     const v = JSON.parse(raw) as Partial<Saved>;
     return {
-      symbol: typeof v.symbol === "string" ? v.symbol : DEFAULTS.symbol,
-      timeframe: typeof v.timeframe === "string" ? v.timeframe : DEFAULTS.timeframe,
+      ...parseChart(v),
       watchlist: Array.isArray(v.watchlist)
         ? v.watchlist.filter((s): s is string => typeof s === "string")
         : DEFAULTS.watchlist,
       theme: v.theme === "dark" || v.theme === "light" ? v.theme : "system",
-      volume: v.volume === "hidden" || v.volume === "removed" ? v.volume : "shown",
-      look: parseLook(v.look),
-      compare: parseComparison(v.compare),
     };
   } catch {
     return DEFAULTS;
@@ -69,47 +71,29 @@ function load(): Saved {
 
 const initial = load();
 
-export const [symbol, setSymbol] = createSignal(initial.symbol);
-export const [timeframe, setTimeframe] = createSignal(initial.timeframe);
+const chart = createChartState(FIRST_CHART, initial, storage);
+
+/** The chart that the toolbar, the panels and the shortcuts work on. */
+export const activeChart = (): ChartState => chart;
+
+export const symbol = () => activeChart().symbol();
+export const setSymbol = (sym: string): void => void activeChart().setSymbol(sym);
+export const timeframe = () => activeChart().timeframe();
+export const setTimeframe = (tf: string): void => void activeChart().setTimeframe(tf);
+export const volumePref = () => activeChart().volumePref();
+export const comparison = () => activeChart().comparison();
+export const chartLook = () => activeChart().chartLook();
+export const setChartLook = (look: ChartLook): void =>
+  void activeChart().setChartLook(look);
+export const setChartType = (type: ChartTypeId): void =>
+  void activeChart().setChartType(type);
+export const chartBackgroundVar = () => activeChart().chartBackgroundVar();
+export const goToDate = (time: number): void => void activeChart().goToDate(time);
+export const selectRange = (label: string): void => activeChart().selectRange(label);
+export const priceScale = () => activeChart().priceScale;
+
 export const [watchlist, setWatchlist] = createSignal<WatchItem[]>(initial.watchlist);
 export const [themePref, setThemePref] = createSignal<ThemePref>(initial.theme);
-
-export const [volumePref, setVolumePref] = createSignal<VolumePref>(initial.volume);
-
-/** Symbols drawn over the chart's own; change them through chart/compareStore.ts. */
-export const [comparison, setComparison] = createSignal<Comparison>(initial.compare);
-
-/** Chart type, its settings and the colours, as saved. */
-export const [chartLook, setChartLook] = createSignal<ChartLook>(initial.look);
-/** What the open settings dialog shows on the chart; not saved. */
-export const [lookPreview, setLookPreview] = createSignal<ChartLook>();
-/** The look in effect. */
-export const activeLook = () => lookPreview() ?? chartLook();
-export const setChartType = (type: ChartTypeId) => setChartLook({ ...chartLook(), type });
-/** For the elements around and over the canvas: the background the user picked. */
-export const chartBackgroundVar = () => {
-  const color = activeLook().appearance.background;
-  return color ? { "--c-bg-chart": color } : undefined;
-};
-
-/** "Go to date": the chart centres the bar at `time` (UTC ms), loading it if needed. */
-const [dateRequest, setDateRequest] = createSignal<{ time: number }>();
-export { dateRequest };
-export const goToDate = (time: number) => setDateRequest({ time });
-
-/**
- * A range button the chart still has to apply ("1M", "All", …): set together with the
- * timeframe, applied by the chart once bars of that timeframe are loaded. Not saved.
- */
-export const [pendingRange, setPendingRange] = createSignal<string | null>(null);
-
-/** Range button: switch to the range's timeframe and show that period. */
-export function selectRange(label: string) {
-  const range = findRange(label);
-  if (!range) return;
-  setPendingRange(label);
-  setTimeframe(range.timeframe);
-}
 
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const [systemDark, setSystemDark] = createSignal(darkQuery.matches);
@@ -135,16 +119,12 @@ createRoot(() => {
   });
   createEffect(() => {
     const saved: Saved = {
-      symbol: symbol(),
-      timeframe: timeframe(),
+      ...chart.saved(),
       watchlist: watchlist(),
       theme: themePref(),
-      volume: volumePref(),
-      look: chartLook(),
-      compare: comparison(),
     };
     try {
-      localStorage.setItem(KEY, JSON.stringify(saved));
+      storage?.setItem(KEY, JSON.stringify(saved));
     } catch {
       // Private mode or full storage: keep working in memory.
     }

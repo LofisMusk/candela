@@ -1,14 +1,13 @@
-// Feeds the chart's order and position lines from the account in use (desk.ts)
+// Feeds a chart's order and position lines from the account in use (desk.ts)
 // and carries out what the user does to them (see lines.ts for the mapping and
 // the "confirm by setting" rule). Used by ChartView; `poll` runs after every
 // rendered frame.
-import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import { errorText } from "../api";
 import type { PaperAccount } from "../api/types";
-import type { MountedChart } from "../chart/engine";
 import { replay } from "../chart/replay";
 import { quotes } from "../market/quotes";
-import { symbol } from "../state/workspace";
+import type { ChartState } from "../state/chartState";
 import { currentUser } from "../auth/session";
 import { currentDesk } from "./desk";
 import {
@@ -58,8 +57,8 @@ function showError(msg: string) {
   errorTimer = setTimeout(() => setLineError(undefined), 6000);
 }
 
-/** Binds the lines to a mounted chart; returns the per-frame poll. */
-export function useTradingLines(mounted: Accessor<MountedChart | undefined>): () => void {
+/** Keeps the lines of `chart` while its view is there; returns the per-frame poll. */
+export function useTradingLines({ mounted, symbol }: ChartState): () => void {
   /** Prices of lines the user moved, while the request is in flight. */
   const [pending, setPending] = createSignal<ReadonlyMap<string, number>>(new Map());
   const setPendingPrice = (id: string, price: number | undefined) =>

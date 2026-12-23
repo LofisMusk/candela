@@ -5,9 +5,14 @@ import { createEffect, createRoot, createSignal, onCleanup } from "solid-js";
 import { currentUser } from "../auth/session";
 import { marketStream } from "../market/stream";
 import { blockedByReplay, visibleQuote } from "../chart/replay";
-import { chartSeries } from "../chart/series";
 import { chartIndicators, indicatorTitle, pineEngine } from "../pine/store";
-import { setSymbol, setTimeframe, symbol, timeframe } from "../state/workspace";
+import {
+  activeChart,
+  setSymbol,
+  setTimeframe,
+  symbol,
+  timeframe,
+} from "../state/workspace";
 import type { Alert, AlertTrigger, CreateAlert, UpdateAlert } from "../api/types";
 import * as rest from "./api";
 import {
@@ -210,8 +215,9 @@ export const editAlert = (alert: Alert) => {
 export function lastPrice(sym = symbol()): number | undefined {
   const q = visibleQuote(sym)?.last;
   if (q !== undefined && Number.isFinite(q)) return q;
-  if (chartSeries.symbol === sym && chartSeries.length) {
-    const bars = chartSeries.bars();
+  const { series } = activeChart();
+  if (series.symbol === sym && series.length) {
+    const bars = series.bars();
     return bars[bars.length - 2];
   }
   return undefined;

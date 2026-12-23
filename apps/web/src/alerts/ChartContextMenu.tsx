@@ -3,7 +3,6 @@
 // in layout/menus.ts; status lines and the price axis have their own menus.
 import type { PaperSide } from "../api/types";
 import type { ChartTarget } from "../chart/ChartView";
-import { priceScale } from "../chart/priceScale";
 import {
   askRemoveAll,
   deselectDrawing,
@@ -19,7 +18,13 @@ import { chartMenu, drawingMenu } from "../layout/menus";
 import { autoDecimals, formatPrice, splitSymbol } from "../market/format";
 import { quotes } from "../market/quotes";
 import { chartIndicators } from "../pine/store";
-import { addToWatchlist, symbol, volumePref, watchlist } from "../state/workspace";
+import {
+  addToWatchlist,
+  priceScale,
+  symbol,
+  volumePref,
+  watchlist,
+} from "../state/workspace";
 import ContextMenu from "../ui/ContextMenu";
 import { copyText } from "../ui/clipboard";
 import type { MenuEntry } from "../ui/menu";
@@ -74,7 +79,7 @@ export default function ChartContextMenu(props: {
         copyPrice: () => void copyText(price!.toFixed(decimals)),
         addToWatchlist: () => addToWatchlist(sym),
         goToDate: () => props.onGoToDate(),
-        resetView: () => priceScale.resetView(),
+        resetView: () => priceScale().resetView(),
         openIndicators: () => props.onIndicators(),
         openObjects: () => props.onObjects(),
         removeIndicators: () => props.onRemoveIndicators(),
