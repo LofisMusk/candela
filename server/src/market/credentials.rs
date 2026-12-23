@@ -15,17 +15,21 @@ use uuid::Uuid;
 
 use super::{
     crypto::{Sealed, SecretBox},
-    providers::{self, Credentials, KeyEnvironment, ProviderInfo},
+    providers::{self, Credentials, KeyEnvironment, KeyKind, ProviderInfo, Purpose},
 };
 use crate::{
     AppState,
     auth::{AuthUser, epoch_millis},
+    calendar::Failure,
     error::{ApiError, ApiResult, FieldError, Problem},
     extract::ApiJson,
+    rate_limit::Quota,
 };
 
 const KEY_ID_MAX: usize = 256;
 const SECRET_MAX: usize = 1024;
+/// Saves that ask the provider whether it accepts the key, per user.
+const CHECKS: Quota = Quota::new(5, std::time::Duration::from_secs(30));
 
 /// A provider as shown in Settings → Data providers.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -35,12 +39,18 @@ pub struct ProviderEntry {
     pub id: String,
     #[schema(example = "Alpaca")]
     pub name: String,
-    /// Market data from this provider can be requested.
+    /// What its data is used for.
+    pub purpose: Purpose,
+    /// Data from this provider can be requested.
     pub available: bool,
     /// The user can store API keys for it.
     pub accepts_keys: bool,
     /// Data needs the user's own keys (without them, `ALPACA:` symbols fall back to Yahoo).
     pub requires_keys: bool,
+    /// Whether it wants a key id and a secret, or one API key (`secret`).
+    pub key_kind: KeyKind,
+    /// Where to make a key, if we know.
+    pub key_url: Option<String>,
     /// The user's stored keys, masked; `null` if none.
     pub credentials: Option<CredentialsInfo>,
 }
@@ -50,7 +60,8 @@ pub struct ProviderEntry {
 pub struct CredentialsInfo {
     #[schema(example = "ALPACA")]
     pub provider: String,
-    /// Start and end of the key id, e.g. `PKAB…7Q2X`.
+    /// Start and end of the key id, e.g. `PKAB…7Q2X`; for a single API key
+    /// only its end.
     #[schema(example = "PKAB…7Q2X")]
     pub key_hint: String,
     pub environment: KeyEnvironment,
@@ -61,9 +72,11 @@ pub struct CredentialsInfo {
 /// New keys for a provider; replaces any stored ones.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct SaveCredentialsRequest {
-    /// API key id (Alpaca: `APCA-API-KEY-ID`).
+    /// API key id (Alpaca: `APCA-API-KEY-ID`). Leave it out for providers with
+    /// `key_kind: "single"`.
+    #[serde(default)]
     pub key_id: String,
-    /// API secret (Alpaca: `APCA-API-SECRET-KEY`).
+    /// API secret (Alpaca: `APCA-API-SECRET-KEY`), or the only key (Finnhub).
     pub secret: String,
     /// Alpaca only: `paper` or `live` keys. Default `live`.
     #[serde(default)]
@@ -144,6 +157,9 @@ pub async fn list_providers(
                 && (p.id != providers::DATABENTO || state.market.databento.is_some()),
             accepts_keys: p.accepts_keys,
             requires_keys: p.requires_keys,
+            purpose: p.purpose,
+            key_kind: p.key_kind,
+            key_url: p.key_url.map(str::to_owned),
             credentials: rows
                 .iter()
                 .find(|r| r.provider == p.id)
@@ -194,7 +210,9 @@ pub async fn get(
 /// Store (or replace) the caller's keys for one provider.
 ///
 /// Streams that used the previous keys are closed (subscribers get a
-/// `closed` status and resubscribe).
+/// `closed` status and resubscribe). A Finnhub key is tried before it is stored:
+/// one that Finnhub refuses is `422`, and nothing is stored while Finnhub cannot
+/// be asked.
 #[utoipa::path(put, path = "/api/v1/providers/{provider}/credentials", tag = "market", operation_id = "save_provider_credentials",
     security(("bearer" = [])),
     params(("provider" = String, Path, description = "Provider id, e.g. `ALPACA`")),
@@ -204,7 +222,9 @@ pub async fn get(
         (status = 400, description = "`bad_request`", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "`unauthorized`", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`not_found`: unknown provider", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "`validation_failed`", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`validation_failed`, also when the provider refuses the key", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "`rate_limited`: too many keys tried", body = Problem, content_type = "application/problem+json"),
+        (status = 502, description = "`provider_error`: the key could not be checked", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn save(
     State(state): State<AppState>,
@@ -216,7 +236,14 @@ pub async fn save(
     let key_id = req.key_id.trim().to_owned();
     let secret = req.secret.trim().to_owned();
     let mut errors = Vec::new();
-    check_key("key_id", &key_id, KEY_ID_MAX, &mut errors);
+    match info.key_kind {
+        KeyKind::Pair => check_key("key_id", &key_id, KEY_ID_MAX, &mut errors),
+        KeyKind::Single if !key_id.is_empty() => errors.push(FieldError {
+            field: "key_id",
+            message: format!("{} has a single key: send it as secret", info.name),
+        }),
+        KeyKind::Single => {}
+    }
     check_key("secret", &secret, SECRET_MAX, &mut errors);
     if !errors.is_empty() {
         return Err(ApiError::Validation(errors));
@@ -227,7 +254,14 @@ pub async fn save(
         KeyEnvironment::Live
     };
 
-    let key_hint = providers::key_hint(&key_id);
+    if info.id == providers::FINNHUB {
+        try_finnhub(&state, user.user_id, &secret).await?;
+    }
+
+    let key_hint = match info.key_kind {
+        KeyKind::Pair => providers::key_hint(&key_id),
+        KeyKind::Single => providers::secret_hint(&secret),
+    };
     let plain = serde_json::to_vec(&Credentials { key_id, secret }).map_err(ApiError::internal)?;
     let sealed = state
         .market
@@ -250,7 +284,7 @@ pub async fn save(
     )
     .fetch_one(&state.db)
     .await?;
-    state.market.invalidate(user.user_id, info.id);
+    forget(&state, user.user_id, info);
     Ok(Json(CredentialsInfo {
         provider: info.id.to_owned(),
         key_hint,
@@ -282,8 +316,34 @@ pub async fn delete(
     )
     .execute(&state.db)
     .await?;
-    state.market.invalidate(user.user_id, info.id);
+    forget(&state, user.user_id, info);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Drops what was built or fetched with the previous keys.
+fn forget(state: &AppState, user: Uuid, info: &ProviderInfo) {
+    match info.purpose {
+        Purpose::MarketData => state.market.invalidate(user, info.id),
+        Purpose::Earnings => state.calendar.finnhub.forget(user),
+    }
+}
+
+/// Refuses a key that Finnhub does not accept.
+async fn try_finnhub(state: &AppState, user: Uuid, key: &str) -> ApiResult<()> {
+    state
+        .limiter
+        .check("finnhub_key", &user.to_string(), CHECKS)?;
+    match state.calendar.finnhub.check(key).await {
+        // Finnhub limits only keys it knows.
+        Ok(()) | Err(Failure::RateLimited(_)) => Ok(()),
+        Err(Failure::Rejected) => Err(ApiError::Validation(vec![FieldError {
+            field: "secret",
+            message: "Finnhub does not accept this key".into(),
+        }])),
+        Err(Failure::Unavailable) => Err(ApiError::Provider(
+            "Finnhub does not answer, so the key could not be checked; try again later".into(),
+        )),
+    }
 }
 
 fn check_key(field: &'static str, value: &str, max: usize, errors: &mut Vec<FieldError>) {
