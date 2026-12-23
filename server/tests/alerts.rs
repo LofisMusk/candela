@@ -678,7 +678,7 @@ async fn pine_alert_uses_requested_symbols(pool: PgPool) {
 indicator(\"Other symbol\")
 eth = request.security(\"BINANCE:ETHUSDT\", \"1\", close)
 plot(eth)
-alertcondition(eth > 2000, \"ETH\", \"ETH at {{plot_0}} while {{ticker}} is {{close}}\")
+alertcondition(eth > 2000 or close == 103, \"ETH\", \"ETH at {{plot_0}} while {{ticker}} is {{close}}\")
 ";
     let (status, a) = create(&app, &token, pine_alert(source)).await;
     assert_eq!(status, StatusCode::CREATED, "{a}");
@@ -686,28 +686,37 @@ alertcondition(eth > 2000, \"ETH\", \"ETH at {{plot_0}} while {{ticker}} is {{cl
     wait_streaming(&app, "BTCUSDT").await;
     wait_streaming(&app, "ETHUSDT").await;
 
-    // The requested series closed at 1990: nothing.
+    // The first trigger shows that the warm-up is over. An open stream does
+    // not: updates that arrive during the warm-up wait and run together.
     b.minute("BTCUSDT", bar(now, 103.0));
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(triggers(&app, &token, &id).await.is_empty());
-    // ETH moves first; the chart's next tick sees it (lookahead_off on a
-    // realtime bar shows the requested forming bar).
-    b.minute("ETHUSDT", bar(now, 2100.0));
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert!(
-        triggers(&app, &token, &id).await.is_empty(),
-        "requested updates alone do not evaluate"
-    );
-    b.minute("BTCUSDT", bar(now, 104.0));
-
-    let fired = eventually("the trigger", || async {
+    let fired = eventually("the first trigger", || async {
         let t = triggers(&app, &token, &id).await;
         (!t.is_empty()).then_some(t)
     })
     .await;
     assert_eq!(fired.len(), 1);
-    assert_eq!(fired[0]["bar_time"], now);
-    assert_eq!(fired[0]["message"], "ETH at 2100 while BTCUSDT is 104");
+    assert_eq!(fired[0]["message"], "ETH at 1990 while BTCUSDT is 103");
+
+    // ETH moves first in the next minute; the chart's next tick sees it
+    // (lookahead_off on a realtime bar shows the requested forming bar).
+    let next = now + MINUTE;
+    b.minute("ETHUSDT", bar(next, 2100.0));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(
+        triggers(&app, &token, &id).await.len(),
+        1,
+        "requested updates alone do not evaluate"
+    );
+    let fired = eventually("the second trigger", || async {
+        // Repeated: the two symbols' updates take separate ways to the alert.
+        b.minute("BTCUSDT", bar(next, 104.0));
+        let t = triggers(&app, &token, &id).await;
+        (t.len() > 1).then_some(t)
+    })
+    .await;
+    assert_eq!(fired.len(), 2);
+    let second = fired.iter().find(|t| t["bar_time"] == next).unwrap();
+    assert_eq!(second["message"], "ETH at 2100 while BTCUSDT is 104");
 }
 
 #[sqlx::test]
