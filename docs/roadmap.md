@@ -96,6 +96,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 - [ ] `apps/android` (+ UnifiedPush, self-update)
 - [ ] `apps/windows` (+ self-update)
 - [ ] `apps/linux` (+ Flatpak/AppImage)
+  - [x] The chart in GTK
 
 ### M5: Polish
 - [x] Multi-chart layouts (web, desktop; saved in the browser until the server has a layouts API)
@@ -108,7 +109,6 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 
 | # | Question | Context |
 |---|---|---|
-| 2 | Linux chart surface approach (texture via GdkTexture vs. GtkGLArea) | Spike in the `chart` workstream. |
 | 6 | Windows distribution: MSIX + App Installer (auto-update) vs. Velopack-style installer | Windows workstream; signing affects SmartScreen. |
 | 7 | Docker Hub namespace, once Docker Hub publishing is wanted | Owner picked GHCR-only for now. |
 
@@ -146,6 +146,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Web: Settings | A page per section at `/settings/:section` (Account, Security, Notifications, Data providers, Import), drawn over the shell so the chart stays mounted; desktop: section list on the left; phones: More → grouped list → one screen per section. Passwords are set or changed through the reset email (no change-password endpoint). Provisional, confirm with owner |
 | Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
 | v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Twelve Data later (was open decision #5). Finnhub is used for company earnings only |
+| Linux chart surface | wgpu (Vulkan) draws into dmabufs that GTK shows as `GdkTexture`s; when that cannot be set up or fails while running, frames are copied through memory instead. No `GtkGLArea` (owner, 23 Dec 2026) (was open decision #2). Measurements: [architecture.md](architecture.md#linux-chart-surface) |
 | Journal attachments | Stored on a local disk volume only (a directory mounted into the server container, backed up with the database); no S3-compatible storage for now (owner, Dec 2026) (was open decision #4) |
 | GitHub Actions versions | Keep the versions currently pinned in the workflows; Dependabot bump PRs were declined by the owner |
 | Pine: numeric semantics | `int / int` always yields `float` (v6 manual); division or `%` by zero yields `na`; comparisons with `na` are `false`; `bool` is never `na`. Provisional (overnight), confirm with owner |

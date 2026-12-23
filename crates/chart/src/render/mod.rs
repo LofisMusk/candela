@@ -483,6 +483,25 @@ impl Renderer {
         self.atlas.trim();
         Ok(())
     }
+
+    /// Draws `chart` into `view`, the whole of a texture of `width` x `height` physical
+    /// pixels, and marks it clean. For hosts that own the texture themselves (a toolkit that
+    /// takes textures instead of a window handle); it draws even when nothing changed.
+    pub fn render_chart(
+        &mut self,
+        view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        chart: &mut Chart,
+    ) -> Result<(), RenderError> {
+        let mut scene = chart.scene();
+        // The target's size is authoritative; the scene was built for the chart's size.
+        scene.width = width;
+        scene.height = height;
+        self.render(view, &scene)?;
+        chart.mark_clean();
+        Ok(())
+    }
 }
 
 /// A chart drawn into a window or canvas surface.
@@ -623,13 +642,9 @@ impl ChartSurface {
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let mut scene = chart.scene();
-        // The surface size is authoritative; the scene was built for the chart's size.
-        scene.width = self.config.width;
-        scene.height = self.config.height;
-        self.renderer.render(&view, &scene)?;
+        self.renderer
+            .render_chart(&view, self.config.width, self.config.height, chart)?;
         self.renderer.queue().present(frame);
-        chart.mark_clean();
         Ok(true)
     }
 }
