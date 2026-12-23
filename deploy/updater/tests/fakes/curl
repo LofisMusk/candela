@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# A pretend curl for run.sh: GitHub's check runs (ci/<commit> says which) and
+# an ntfy server (messages go to the file `ntfy`, the --config text to
+# `ntfy.config`). Command lines go to `calls`, where no secret may show up.
+set -u
+W=$(cd "$(dirname "$0")/.." && pwd)
+printf 'curl %s\n' "$*" >>"$W/calls"
+
+out='' headers='' config='' title='' priority='' url=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) out=$2; shift ;;
+    -D) headers=$2; shift ;;
+    --config) config=$2; shift ;;
+    -H)
+      case $2 in Title:*) title=${2#Title: } ;; Priority:*) priority=${2#Priority: } ;; esac
+      shift
+      ;;
+    http*) url=$1 ;;
+  esac
+  shift
+done
+
+if [ -n "$config" ]; then
+  cat "$config" >"$W/ntfy.config"
+  if [ -e "$W/fail/ntfy" ]; then echo "curl: could not reach SECRET-topic" >&2; exit 22; fi
+  { printf '[%s] %s: ' "$priority" "$title"; cat; } >>"$W/ntfy"
+  exit 0
+fi
+
+commit=${url#*/commits/} commit=${commit%%/*}
+state=$(cat "$W/ci/$commit" 2>/dev/null || echo missing)
+: >"$headers"
+run() { # <id> <name> <status> <conclusion> [app]
+  jq -nc --argjson id "$1" --arg n "$2" --arg s "$3" --arg c "$4" --arg a "${5:-github-actions}" \
+    '{id: $id, name: $n, status: $s, conclusion: (if $c == "" then null else $c end), app: {slug: $a}}'
+}
+rust='Rust (fmt, clippy, test)' web='Web (typecheck, test, build)'
+case $state in
+  success) runs=$(run 1 "$rust" completed success; run 2 "$web" completed success; run 3 "Deploy pages" completed failure) ;;
+  pending) runs=$(run 1 "$rust" completed success; run 2 "$web" in_progress "") ;;
+  failed) runs=$(run 1 "$rust" completed failure; run 2 "$web" completed success) ;;
+  rerun) runs=$(run 1 "$rust" completed failure; run 2 "$web" completed success; run 3 "$rust" completed success) ;;
+  half) runs=$(run 1 "$rust" completed success) ;;
+  foreign) runs=$(run 1 "$rust" completed success other-app; run 2 "$web" completed success) ;;
+  missing) runs='' ;;
+  limit)
+    printf 'HTTP/2 403\r\nX-RateLimit-Reset: 99999999999\r\n\r\n' >"$headers"
+    echo '{"message":"API rate limit exceeded"}' >"$out"
+    printf 403
+    exit 0
+    ;;
+  down) printf 000; exit 6 ;;
+esac
+jq -s '{total_count: length, check_runs: .}' <<<"$runs" >"$out"
+printf 200

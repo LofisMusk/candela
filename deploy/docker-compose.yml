@@ -74,6 +74,46 @@ services:
     depends_on:
       - server
 
+  # Optional automatic updates: builds new commits of main (with green CI) on this machine
+  # and replaces only `server`, with a database dump first and a way back:
+  #   docker compose --profile updater up -d
+  # Needs the setup in docs/self-hosting.md ("Automatic updates"). The Docker socket gives
+  # this container full control over the Docker daemon it belongs to: use rootless Docker
+  # under a user of its own.
+  updater:
+    build: ./updater
+    image: candela-updater:local
+    pull_policy: never
+    profiles: ["updater"]
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: ${CANDELA_UPDATER_USER:-0:0}
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+    environment:
+      CANDELA_UPDATER_INTERVAL: ${CANDELA_UPDATER_INTERVAL:-}
+      CANDELA_UPDATER_REPO: ${CANDELA_UPDATER_REPO:-}
+      CANDELA_UPDATER_BRANCH: ${CANDELA_UPDATER_BRANCH:-}
+      CANDELA_UPDATER_CHECKS: ${CANDELA_UPDATER_CHECKS:-}
+      CANDELA_UPDATER_HEALTH_URL: ${CANDELA_UPDATER_HEALTH_URL:-}
+      CANDELA_UPDATER_HEALTH_TIMEOUT: ${CANDELA_UPDATER_HEALTH_TIMEOUT:-}
+      CANDELA_UPDATER_BUILD_TIMEOUT: ${CANDELA_UPDATER_BUILD_TIMEOUT:-}
+      CANDELA_UPDATER_KEEP_DUMPS: ${CANDELA_UPDATER_KEEP_DUMPS:-}
+      CANDELA_UPDATER_KEEP_IMAGES: ${CANDELA_UPDATER_KEEP_IMAGES:-}
+      CANDELA_UPDATER_BUILD_CACHE_MAX: ${CANDELA_UPDATER_BUILD_CACHE_MAX:-}
+      CANDELA_UPDATER_NTFY_URL: ${CANDELA_UPDATER_NTFY_URL:-}
+      CANDELA_UPDATER_NTFY_TOKEN: ${CANDELA_UPDATER_NTFY_TOKEN:-}
+    volumes:
+      - ${CANDELA_UPDATER_DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock
+      # This directory at the same path as on the host, so that ./Caddyfile and other
+      # relative paths mean the same when the updater calls compose.
+      - ${CANDELA_DEPLOY_DIR:-.}:${CANDELA_DEPLOY_DIR:-/deploy}:ro
+      - ${CANDELA_UPDATER_BACKUP_DIR:-./backups}:/backups
+      - updater:/var/lib/candela-updater   # state, git checkout, logs
+
   # Optional DuckDNS updater, only for a dynamic IP: points CANDELA_HOST
   # (<name>.duckdns.org) at this network's public IP every 5 minutes. With a static
   # IP, point your domain's A record at it and leave this profile off. Plain alpine +
@@ -116,3 +156,4 @@ volumes:
   ntfy:
   caddy_data:
   caddy_config:
+  updater:

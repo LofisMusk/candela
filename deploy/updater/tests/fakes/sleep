@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# No waiting in tests. The pause between two polls (300 s) counts down the
+# file `polls` and ends the loop at zero.
+W=$(cd "$(dirname "$0")/.." && pwd)
+if [ "$1" = 300 ]; then
+  n=$(($(cat "$W/polls") - 1))
+  echo "$n" >"$W/polls"
+  [ ! -x "$W/between_polls" ] || "$W/between_polls" "$n"
+  if [ "$n" -le 0 ]; then pkill -9 -s 0; fi
+fi

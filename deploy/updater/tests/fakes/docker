@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# A pretend Docker for run.sh: images, one `server` and one `db` container, and
+# the server's habit of migrating the database when it starts. The world is in
+# files next to this directory:
+#   images/<tag>      image id                 labels/<id>    its commit label
+#   server            container id, image, status, restarts, start time
+#   migrations        rows of _sqlx_migrations (no file: no table)
+#   bad/<id>          this image crashes       migrates/<id>  rows it adds
+#   fail/<what>       make a step fail         calls          every call
+set -u
+W=$(cd "$(dirname "$0")/.." && pwd)
+printf 'docker %s\n' "$*" >>"$W/calls"
+
+# kill_at holds a pattern: the updater dies when it makes a matching call.
+if [ -s "$W/kill_at" ] && [[ "$*" == *"$(cat "$W/kill_at")"* ]]; then
+  rm -f "$W/kill_at"
+  pkill -9 -s 0
+fi
+
+fails() { [ -e "$W/fail/$1" ]; }
+file_of() { printf '%s/images/%s' "$W" "$(tr '/:' '__' <<<"$1")"; }
+resolve() { if [[ $1 == sha256:* ]]; then echo "$1"; else cat "$(file_of "$1")" 2>/dev/null; fi; }
+field() { cut -d ' ' -f "$1" "$W/server"; }
+
+start_server() { # <image id>
+  local n
+  n=$(($(cat "$W/counter") + 1))
+  echo "$n" >"$W/counter"
+  if [ -e "$W/migrates/$1" ]; then cat "$W/migrates/$1" >>"$W/migrations"; rm -f "$W/migrates/$1"; fi
+  if [ -e "$W/bad/$1" ]; then
+    echo "container$n $1 restarting 5 start$n" >"$W/server"
+  else
+    echo "container$n $1 running 0 start$n" >"$W/server"
+  fi
+}
+
+case $1 in
+  version) if fails docker; then exit 1; fi ;;
+  ps)
+    case "$*" in
+      *service=server*) [ ! -s "$W/server" ] || field 1 ;;
+      *service=db*) echo dbcontainer ;;
+    esac
+    ;;
+  inspect)
+    case "$3 $4" in
+      '{{json .Config.Labels}} updater1') cat "$W/labels.json" ;;
+      '{{.Image}} updater1') echo sha256:updater ;;
+      '{{.State.Status}} dbcontainer') if fails db; then echo exited; else echo running; fi ;;
+      '{{.Image}} {{.State.Status}}'*)
+        [ "$4" = "$(field 1)" ] || exit 1
+        r=false; [ "$(field 3)" != restarting ] || r=true
+        echo "$(field 2) $(field 3) $r $(field 4) $(field 5)"
+        ;;
+      *) echo "fake docker: inspect $*" >&2; exit 1 ;;
+    esac
+    ;;
+  image)
+    case $2 in
+      inspect)
+        id=$(resolve "$5")
+        [ -n "$id" ] && grep -qxr -- "$id" "$W/images" || exit 1
+        case $4 in
+          '{{.Id}}') echo "$id" ;;
+          *candela.updater.commit*) cat "$W/labels/$id" 2>/dev/null || echo ;;
+          *) echo ;;
+        esac
+        ;;
+      rm) rm "$(file_of "$3")" ;;
+    esac
+    ;;
+  tag) id=$(resolve "$2"); [ -n "$id" ] || exit 1; echo "$id" >"$(file_of "$3")" ;;
+  run)
+    [ -s "$W/server" ] && [ "$(field 3)" = running ] || exit 7
+    [[ "$*" == *"--network container:$(field 1) "* ]] || exit 7
+    if fails health; then exit 22; fi
+    ;;
+  stop) read -r c i _ n s <"$W/server"; echo "$c $i exited $n $s" >"$W/server" ;;
+  start) start_server "$(field 2)" ;;
+  logs) echo "verification link with SECRET-link" ;;
+  exec)
+    shift
+    [ "$1" != -i ] || shift
+    [ "$1" = dbcontainer ] || exit 1
+    case "$*" in
+      *to_regclass*) if fails sql; then exit 2; fi; if [ -e "$W/migrations" ]; then echo t; else echo f; fi ;;
+      *_sqlx_migrations*) if fails sql; then exit 2; fi; cat "$W/migrations" ;;
+      *pg_dump*)
+        echo "pg_dump: something with SECRET-db" >&2
+        if fails dump; then echo partial; exit 1; fi
+        if fails empty_dump; then exit 0; fi
+        echo "PGDMP TABLE DATA public _sqlx_migrations"
+        fails cut_dump || echo END
+        ;;
+      *'pg_restore --list'*) if fails list; then exit 1; fi; head -n 1 ;;
+      *'pg_restore -f /dev/null'*) grep -qx END ;;
+    esac
+    ;;
+  buildx)
+    case $2 in
+      build)
+        if fails build; then echo "error: could not compile"; exit 1; fi
+        tag='' commit=''
+        while [ $# -gt 0 ]; do
+          case $1 in
+            -t) tag=$2; shift ;;
+            candela.updater.commit=*) commit=${1#*=} ;;
+          esac
+          shift
+        done
+        [ ! -x "$W/during_build" ] || "$W/during_build"
+        echo "sha256:$commit" >"$(file_of "$tag")"
+        echo "$commit" >"$W/labels/sha256:$commit"
+        ;;
+      prune) ;;
+    esac
+    ;;
+  compose)
+    case "$*" in
+      *' config '*)
+        if fails config; then echo 'failed to read .env: line 3: unexpected character in "SECRET-db"' >&2; exit 1; fi
+        printf '{"services":{"server":{"image":"%s","environment":{"POSTGRES_PASSWORD":"SECRET-db"}}}}\n' \
+          "ghcr.io/lofismusk/candela-server:$(cat "$W/version")"
+        ;;
+      *--dry-run*) if fails network; then echo ' DRY-RUN MODE -  Network candela_default Removed'; fi ;;
+      *' up '*)
+        if fails up; then echo 'bad port in "SECRET-db"' >&2; exit 1; fi
+        if fails up_once; then rm "$W/fail/up_once"; echo 'no luck' >&2; exit 1; fi
+        start_server "$(resolve ghcr.io/lofismusk/candela-server:deployed)"
+        ;;
+    esac
+    ;;
+  *) echo "fake docker: $*" >&2; exit 1 ;;
+esac
