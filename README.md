@@ -6,53 +6,9 @@ Candela is a hobby project for a small group of friends: a charting workstation 
 
 > **Status: early development.** The repository is scaffolded and the architecture is defined; most features below are planned, not yet implemented. The first milestone is the web app for desktop and phones (installable PWA); native apps follow. See [docs/roadmap.md](docs/roadmap.md).
 
-## Features (planned)
+## How to start?
 
-- **Charts:** candles, bars, line, area and Heikin-Ashi charts on a fast GPU renderer (wgpu), multi-chart layouts, synced crosshair, replay.
-- **Drawings:** trend lines, rays, horizontal and vertical lines, Fibonacci tools, rectangles, text, measure. Synced across devices.
-- **Indicators:** a built-in `ta.*` library plus a **Pine Script v6 interpreter**, so community scripts can be pasted, uploaded as `.pine` files or imported from GitHub. Unlimited indicators per chart.
-- **Paper trading:** several paper accounts per user with custom starting balance, commission model, leverage and margin, plus a trading **journal** (notes, tags, screenshots, stats).
-- **Alerts:** price and Pine `alertcondition()` / `alert()` alerts evaluated on the server and delivered via **ntfy** and **UnifiedPush**, with no Google or Apple push services required on Android.
-- **Market data:** pluggable providers, each user brings their own free API keys:
-  - US stocks: Alpaca (IEX real-time, history since 2016)
-  - Crypto: Binance, Coinbase (real-time, full history)
-  - Futures and indices: Yahoo Finance (unofficial, delayed; best effort)
-- **Accounts:** email + username registration, email verification, password reset, **passkeys**.
-- **Native apps, no Electron:**
-
-  | Platform | UI toolkit |
-  |---|---|
-  | iOS / iPadOS | SwiftUI (Liquid Glass) |
-  | macOS | SwiftUI + AppKit |
-  | Android | Jetpack Compose (Material 3) |
-  | Windows | WinUI 3 (Windows App SDK) |
-  | Linux | GTK 4 + libadwaita |
-  | Web (desktop + phones, installable PWA) | SolidJS + TypeScript + WebAssembly |
-
-  All apps share one Rust core: Pine interpreter, indicators, chart renderer and API client.
-
-- **Keyboard first:** shortcuts that follow the conventions traders already know ([docs/keybindings.md](docs/keybindings.md)).
-
-## Architecture in one picture
-
-```
- ┌───────────── native apps (SwiftUI / Compose / WinUI 3 / GTK4 / Web) ─────────────┐
- │  thin platform UI  ──►  candela-ffi / candela-wasm  ──►  Rust core               │
- │                         (pine, ta, chart renderer, paper engine, API client)      │
- └───────────────────────────────────────┬──────────────────────────────────────────┘
-                                         │ HTTPS + WebSocket
-                         ┌───────────────▼────────────────┐
-                         │  candela-server (Rust, axum)   │──► ntfy / UnifiedPush
-                         │  auth, sync, paper accounts,   │
-                         │  market-data gateway + cache,  │──► Alpaca / Binance /
-                         │  server-side Pine alerts       │    Coinbase / Yahoo
-                         └───────────────┬────────────────┘
-                                         │
-                                   PostgreSQL
-```
-
-Details: [docs/architecture.md](docs/architecture.md).
-
+Just go on https://candelatrade.online and make an account, that's it, you're using out infrastructure. If you'd like to host it yourself see Self-hosting below.
 ## Self-hosting
 
 Quick start with Docker:
@@ -60,15 +16,24 @@ Quick start with Docker:
 ```bash
 git clone https://github.com/LofisMusk/candela.git
 cd candela/deploy
-cp .env.example .env    # then edit it: domain, SMTP, secrets
+cp .env.example .env
 docker compose up -d
 ```
 
-The server image is published to `ghcr.io/lofismusk/candela-server`. For bare-metal installs (systemd + PostgreSQL + reverse proxy), see [docs/self-hosting.md](docs/self-hosting.md).
+Make sure to configure the .env properly, here's the minimal config 
+```bash
+# --- Required ---
+CANDELA_PUBLIC_URL=https://candela.example.com   # public HTTPS address of the server
+POSTGRES_PASSWORD= # a strong password here
+CANDELA_SECRET_KEY= # openssl rand -base64 32 (or whatever lenght you need)
+CANDELA_JWT_SECRET= # openssl rand -base64 32 (or whatever lenght you need)
+```
+
+The server image is published to `ghcr.io/lofismusk/candela-server`. For bare-metal installs see [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Downloads
 
-Builds for every platform are attached to [GitHub Releases](https://github.com/LofisMusk/candela/releases). Desktop and Android apps update themselves from GitHub Releases. See [docs/distribution.md](docs/distribution.md) for signing status and installing unsigned builds.
+Builds for every platform are attached to [GitHub Releases](https://github.com/LofisMusk/candela/releases). Desktop and Android apps update themselves from GitHub Releases (we are working on F-Droid and SideStore support). See [docs/distribution.md](docs/distribution.md) for signing status and installing unsigned builds.
 
 ## Repository layout
 
