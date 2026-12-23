@@ -287,6 +287,11 @@ impl Account {
         });
     }
 
+    /// The client, whether or not someone is signed in yet.
+    pub fn client_in_use(&self) -> Option<Client> {
+        self.client.borrow().clone()
+    }
+
     /// The client for the address in the form, for one attempt to sign in.
     fn client(&self) -> Result<Client> {
         let server = ServerUrl::parse(self.server.text().into())?;

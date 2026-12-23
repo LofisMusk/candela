@@ -316,7 +316,8 @@ impl Shell {
                     (s.width, s.height) = window.default_size();
                 }
             });
-            let Some(client) = shell.client() else {
+            // Also while it still connects: the server may have replaced the token already.
+            let Some(client) = shell.account.client_in_use() else {
                 return glib::Propagation::Proceed;
             };
             window.set_visible(false);
