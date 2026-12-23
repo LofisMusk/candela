@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { MenuEntry, MenuItem } from "../ui/menu";
+import { isMenuItem, type MenuEntry, type MenuItem } from "../ui/menu";
 import {
   chartMenu,
   compareMenu,
@@ -12,12 +12,11 @@ import {
   type WatchMenuActions,
 } from "./menus";
 
-const labels = (list: MenuEntry[]) =>
-  list.map((e) => (e === "separator" ? "-" : e.label));
+const labels = (list: MenuEntry[]) => list.map((e) => (isMenuItem(e) ? e.label : "-"));
 const find = (list: MenuEntry[], label: string | RegExp) =>
   list.find(
     (e): e is MenuItem =>
-      e !== "separator" &&
+      isMenuItem(e) &&
       (typeof label === "string" ? e.label === label : label.test(e.label)),
   )!;
 

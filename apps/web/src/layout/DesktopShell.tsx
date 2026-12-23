@@ -604,6 +604,7 @@ export default function DesktopShell() {
       <main class="ds-center" ref={center} aria-label="Chart">
         <div class="ds-chart">
           <ChartGrid
+            onTitle={() => setSearch({ query: "", add: false })}
             onIndicatorTap={(uid, x, y) => {
               setIndicatorMenu(undefined);
               setIndicatorMenu({ uid, x, y });

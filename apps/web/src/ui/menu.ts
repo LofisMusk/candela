@@ -14,7 +14,25 @@ export interface MenuItem {
   run: () => void;
 }
 
-export type MenuEntry = MenuItem | "separator";
+/** A checkbox in a menu. It does not close the menu. */
+export interface MenuCheck {
+  label: string;
+  /** Read again after every change: give it as a getter. */
+  readonly checked: boolean;
+  disabled?: boolean;
+  toggle: (on: boolean) => void;
+}
+
+/** Checkboxes under a heading. */
+export interface MenuChecks {
+  heading: string;
+  checks: MenuCheck[];
+}
+
+export type MenuEntry = MenuItem | MenuChecks | "separator";
+
+export const isMenuItem = (e: MenuEntry): e is MenuItem =>
+  e !== "separator" && "run" in e;
 
 /** Drops absent entries, and separators at the ends or next to each other. */
 export function menuEntries(

@@ -199,6 +199,7 @@ export default function MobileShell() {
               {(chart) => (
                 <ChartView
                   chart={chart}
+                  onTitle={() => setSearch({ add: false })}
                   onIndicatorTap={(uid) => setIndicatorMenu(uid)}
                   onCompare={() => setCompareSheet(true)}
                 />

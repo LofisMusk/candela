@@ -95,7 +95,7 @@ pub enum Cursor {
     EwResize,
     /// Over a pane separator.
     RowResize,
-    /// Over a drawing (click selects it).
+    /// Over a drawing (click selects it) or the title (see [`Chart::title_at`]).
     Pointer,
     /// Over a drawing handle, or dragging a drawing.
     Move,
@@ -360,6 +360,7 @@ impl Chart {
                 let (old_d, new_d) = (dist(&pa, &pb), dist(&ca, &cb));
                 let old_mid = ((pa.x + pb.x) / 2.0, (pa.y + pb.y) / 2.0);
                 let new_mid = ((ca.x + cb.x) / 2.0, (ca.y + cb.y) / 2.0);
+                let before = self.time.clone();
                 self.time.pan(new_mid.0 - old_mid.0);
                 if !self.price.auto_scale() {
                     self.price.pan(new_mid.1 - old_mid.1);
@@ -367,6 +368,7 @@ impl Chart {
                 if old_d > 1.0 && new_d > 1.0 {
                     self.time.zoom(new_mid.0, new_d / old_d);
                 }
+                self.time_moved_from(&before);
                 self.relayout();
             }
             Gesture::Crosshair { id, .. } if id == ev.id => {
@@ -567,6 +569,9 @@ impl Chart {
         }
         if let Some(c) = self.drawing_cursor(x, y) {
             return c;
+        }
+        if self.title_at(x, y) {
+            return Cursor::Pointer;
         }
         match self.layout.hit(x, y) {
             HitArea::Pane(_) => Cursor::Crosshair,

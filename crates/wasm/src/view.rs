@@ -4,14 +4,18 @@
 //! natively. The TypeScript contract is in `crates/AGENTS.md` (section "TypeScript
 //! contract: view and status lines").
 
-use candela_chart::Chart;
+use candela_chart::{Chart, Rect};
 use candela_model::{Bar, Instrument, InstrumentKind, Timeframe, preview_timeframe};
 use serde_json::{Value, json};
+
+fn rect_json(r: Rect) -> Value {
+    json!({ "x": r.x, "y": r.y, "w": r.w, "h": r.h })
+}
 
 /// `StatusRow[]`: the volume overlay (if on the chart), every compared symbol and every
 /// indicator, with the area of its status line in CSS px.
 pub fn status_rows(chart: &Chart) -> Value {
-    let rect = |r: candela_chart::Rect| json!({ "x": r.x, "y": r.y, "w": r.w, "h": r.h });
+    let rect = rect_json;
     let volume = chart
         .volume_legend()
         .map(|v| json!({ "kind": "volume", "rect": rect(v.rect), "visible": v.visible }));
@@ -60,6 +64,7 @@ pub fn preview(
 mod bindings {
     use super::*;
     use crate::web::{CandelaChart, bars_from_flat, to_js};
+    use candela_chart::ViewSpan;
     use wasm_bindgen::prelude::*;
 
     /// Bars of `target` built from flat `base` bars the page already has, to show at once
@@ -137,6 +142,62 @@ mod bindings {
         #[wasm_bindgen(js_name = centerOnTime)]
         pub fn center_on_time(&mut self, time: f64) {
             self.chart.center_on_time(time as i64);
+        }
+
+        /// `ViewSpan`: the part of time on the chart, for charts that follow it; `undefined`
+        /// without bars.
+        #[wasm_bindgen(js_name = viewSpan)]
+        pub fn view_span(&self) -> JsValue {
+            match self.chart.view_span() {
+                Some(v) => to_js(&json!({
+                    "from": v.from, "to": v.to, "bars": v.bars, "space": v.space, "live": v.live,
+                })),
+                None => JsValue::UNDEFINED,
+            }
+        }
+
+        /// Goes to the `ViewSpan` of another chart: the same stretch of time with
+        /// `same_interval`, else the same time at the right edge.
+        #[wasm_bindgen(js_name = followView)]
+        pub fn follow_view(
+            &mut self,
+            from: f64,
+            to: f64,
+            bars: f64,
+            space: f64,
+            live: bool,
+            same_interval: bool,
+        ) {
+            let span = ViewSpan {
+                from: from as i64,
+                to: to as i64,
+                bars,
+                space,
+                live,
+            };
+            self.chart.follow_view(span, same_interval);
+        }
+
+        /// Whether the user moved the view along the time axis (take semantics).
+        #[wasm_bindgen(js_name = takeViewMove)]
+        pub fn take_view_move(&mut self) -> bool {
+            self.chart.take_view_move()
+        }
+
+        /// `{ x, y, w, h }`: area of the title in the status line (CSS px); `undefined`
+        /// without a title.
+        #[wasm_bindgen(js_name = titleRect)]
+        pub fn title_rect(&self) -> JsValue {
+            match self.chart.title_rect() {
+                Some(r) => to_js(&super::rect_json(r)),
+                None => JsValue::UNDEFINED,
+            }
+        }
+
+        /// Whether a press at (x, y) is for the title (ask before `pointerDown`).
+        #[wasm_bindgen(js_name = titleAt)]
+        pub fn title_at(&self, x: f64, y: f64) -> bool {
+            self.chart.title_at(x, y)
         }
 
         /// Puts the volume overlay on the chart (shown or hidden) or removes it.

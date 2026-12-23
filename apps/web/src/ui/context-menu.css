@@ -42,7 +42,8 @@
 }
 
 /* Pointer and arrow keys move the focus, so there is only ever one highlight. */
-.cm-item:focus {
+.cm-item:focus,
+.cm-check:focus-within {
   outline: none;
   background: var(--c-bg-hover);
 }
@@ -51,9 +52,27 @@
   color: var(--c-down);
 }
 
-.cm-item:disabled {
+.cm-item:disabled,
+.cm-check:has(:disabled) {
   opacity: 0.4;
   cursor: default;
+}
+
+.cm-heading {
+  padding: 6px var(--space-3) 4px;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+}
+
+/* The box stands where the icons of the other items do. */
+.cm-check > input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 2px;
+  accent-color: var(--c-accent);
+  outline: none;
+  cursor: inherit;
 }
 
 .cm-icon {

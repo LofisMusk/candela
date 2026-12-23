@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clampToViewport,
+  isMenuItem,
   matchesKeys,
   menuEntries,
   nextIndex,
@@ -24,6 +25,9 @@ it("drops absent entries and needless separators", () => {
     ]),
   ).toEqual([a, "separator", b]);
   expect(menuEntries(["separator", false])).toEqual([]);
+  const sync: MenuEntry = { heading: "Sync", checks: [] };
+  expect(menuEntries([a, "separator", sync])).toEqual([a, "separator", sync]);
+  expect([a, "separator" as const, sync].map(isMenuItem)).toEqual([true, false, false]);
 });
 
 it("keeps the menu on screen", () => {

@@ -30,6 +30,8 @@ export interface LayoutSync {
   symbol: boolean;
   interval: boolean;
   crosshair: boolean;
+  /** Moving one chart moves the others (chart/viewLink.ts). */
+  time: boolean;
 }
 
 export interface SavedLayout {
@@ -46,7 +48,7 @@ export const DEFAULT_LAYOUT: Readonly<SavedLayout> = {
   kind: "single",
   active: FIRST_CHART,
   shown: [FIRST_CHART],
-  sync: { symbol: false, interval: false, crosshair: true },
+  sync: { symbol: false, interval: false, crosshair: true, time: false },
   charts: [],
 };
 
@@ -119,6 +121,7 @@ export function parseLayout(raw: string | null | undefined): {
         symbol: sync.symbol === true,
         interval: sync.interval === true,
         crosshair: sync.crosshair !== false,
+        time: sync.time === true,
       },
       charts,
     },

@@ -103,6 +103,26 @@ export interface CandelaChart
   viewEnd(): ViewEnd | undefined;
   scrollToViewEnd(time: number): void;
   centerOnTime(time: number): void;
+  /** The part of time on the chart, for charts that follow it. */
+  viewSpan(): ViewSpan | undefined;
+  /**
+   * Goes to the `ViewSpan` of another chart: the same stretch of time with `sameInterval`,
+   * else the same time at the right edge. Bars loaded later put it right.
+   */
+  followView(
+    from: number,
+    to: number,
+    bars: number,
+    space: number,
+    live: boolean,
+    sameInterval: boolean,
+  ): void;
+  /** Take semantics: the user moved the view along the time axis. */
+  takeViewMove(): boolean;
+  /** Area of the title in the status line (CSS px). */
+  titleRect(): StatusRow["rect"] | undefined;
+  /** Whether a press there is for the title: ask before `pointerDown`. */
+  titleAt(x: number, y: number): boolean;
   setVolume(listed: boolean, visible: boolean): void;
   statusRows(): StatusRow[];
   /** `TradeMarkerJson[]`; throws for invalid entries. */
@@ -193,6 +213,19 @@ export interface CandelaChart
 export interface ViewEnd {
   time: number;
   /** The latest bar is on screen and the view follows new bars. */
+  live: boolean;
+}
+
+/** The part of time on a chart. */
+export interface ViewSpan {
+  /** Time at the left edge (UTC ms). */
+  from: number;
+  /** Time at the right edge; when `live`, the time of the latest bar. */
+  to: number;
+  /** Bars that fit between the edges. */
+  bars: number;
+  /** Empty bars right of the latest one. */
+  space: number;
   live: boolean;
 }
 
@@ -354,6 +387,8 @@ export interface MountOptions {
   afterRender?: (chart: CandelaChart) => void;
   /** A click or tap that did not move (status line hits). CSS px. */
   onTap?: (x: number, y: number, e: PointerEvent) => void;
+  /** The same on the title in the status line, instead of `onTap`. */
+  onTitle?: () => void;
   /** The mouse moved over the canvas without a button pressed. CSS px. */
   onHover?: (x: number, y: number) => void;
   /** Right click with a mouse (chart context menu). CSS px. */
@@ -428,7 +463,7 @@ export async function mountChart(
 
   canvas.style.touchAction = "none";
   canvas.tabIndex = 0;
-  const presses = new Map<number, { x: number; y: number; t: number }>();
+  const presses = new Map<number, { x: number; y: number; t: number; title: boolean }>();
   let multiTouch = false; // a pinch is never a tap
   let cursor = "";
   const setCursor = (x: number, y: number) => {
@@ -437,7 +472,9 @@ export async function mountChart(
   };
   on("pointerdown", (e) => {
     if (presses.size > 0) multiTouch = true;
-    presses.set(e.pointerId, { x: e.offsetX, y: e.offsetY, t: e.timeStamp });
+    // Asked now: this press may end a drawing, and the tool with it.
+    const title = chart.titleAt(e.offsetX, e.offsetY);
+    presses.set(e.pointerId, { x: e.offsetX, y: e.offsetY, t: e.timeStamp, title });
     canvas.setPointerCapture(e.pointerId);
     canvas.focus({ preventScroll: true });
     chart.pointerDown(
@@ -490,8 +527,10 @@ export async function mountChart(
       e.button <= 0 &&
       Math.hypot(e.offsetX - p.x, e.offsetY - p.y) < TAP_SLOP_PX &&
       e.timeStamp - p.t < TAP_MAX_MS
-    )
-      options.onTap?.(e.offsetX, e.offsetY, e);
+    ) {
+      if (p.title) options.onTitle?.();
+      else options.onTap?.(e.offsetX, e.offsetY, e);
+    }
     if (e.pointerType === "mouse") setCursor(e.offsetX, e.offsetY);
   });
   on("pointercancel", (e) => {

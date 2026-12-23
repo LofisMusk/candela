@@ -58,6 +58,7 @@ import { SessionUnknown, sessionKnown } from "./sessionKnown";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { practice } from "../paper/practiceStore";
 import { strategyMarkers } from "../strategy/store";
+import { viewLink, within, type SharedView } from "./viewLink";
 import { HISTORY_BARS, NewerPager, SeriesCache, covers, planLoad } from "./window";
 import "./chart.css";
 
@@ -67,6 +68,9 @@ const MIN_PREVIEW_BARS = 60;
 /** A replay starts with at least this many bars before it, if there are any. */
 const REPLAY_LEAD = 150;
 
+/** How long the leading chart has to rest before a far away one loads other bars. */
+const FOLLOW_DELAY_MS = 300;
+
 /** Where to put the view once bars are on the chart. */
 type Goal =
   | { at: "latest" }
@@ -74,6 +78,12 @@ type Goal =
   | { at: "center"; time: number }
   /** The bar open at `time` at the right edge (timeframe change). */
   | { at: "end"; time: number };
+
+/**
+ * Why other bars are loaded: the user asked for the place (the charts that follow this one
+ * go there, too), or another chart is there.
+ */
+type LoadReason = "user" | "follow";
 
 /** What a right click hit, with its client coordinates. */
 export type ChartTarget = { x: number; y: number } & (
@@ -90,6 +100,8 @@ export type ChartTarget = { x: number; y: number } & (
 export interface ChartViewProps {
   /** The chart to show; it stays the same for the life of the view. */
   chart: ChartState;
+  /** A click or tap on the title (symbol, interval, source) of the chart. */
+  onTitle?: () => void;
   /** A click or tap on an indicator's status line (client coordinates). */
   onIndicatorTap?: (uid: string, clientX: number, clientY: number) => void;
   /** The settings button of an indicator's status line (mouse). */
@@ -220,7 +232,7 @@ export default function ChartView(props: ChartViewProps) {
   // Newer pages of a window of the past (go to date); see window.ts.
   let feed: LiveFeed | undefined;
   /** Loads the active series again and puts the view at the goal. */
-  let reload: ((goal: Goal) => void) | undefined;
+  let reload: ((goal: Goal, why?: LoadReason) => void) | undefined;
   /** The chart shows bars that end before the present. */
   let windowed = false;
   const newerPager = new NewerPager({
@@ -259,7 +271,14 @@ export default function ChartView(props: ChartViewProps) {
 
   // Status line under the mouse, for its buttons.
   const [hovered, setHovered] = createSignal<{ row: StatusRow; target: LineTarget }>();
+  /** The title's area while the mouse is over it. */
+  const [titleHover, setTitleHover] = createSignal<StatusRow["rect"]>();
   const hover = (x: number, y: number) => {
+    const chart = mounted()?.chart;
+    const onTitle = props.onTitle && chart?.titleAt(x, y);
+    setTitleHover((was) => (onTitle ? (was ?? chart?.titleRect()) : undefined));
+    // The crosshair would cross the title out.
+    if (onTitle) chart?.pointerLeave();
     const row = mounted()
       ?.chart.statusRows()
       .find(
@@ -327,15 +346,21 @@ export default function ChartView(props: ChartViewProps) {
         afterRender: () => {
           pager.poll();
           newerPager.poll();
-          if (mounted()?.chart.takeLatestRequest()) reload?.({ at: "latest" });
+          if (mounted()?.chart.takeLatestRequest()) {
+            // The others go there once the bars are here.
+            mounted()?.chart.takeViewMove();
+            reload?.({ at: "latest" }, "user");
+          }
           requestFeed.poll();
           if (replay.leader() === own.id) replay.poll();
           crosshair?.poll();
+          link?.poll();
           drawings()?.poll();
           pollTradingLines();
           priceScale.poll();
         },
         onHover: hover,
+        onTitle: () => props.onTitle?.(),
         onTap: (x, y, e) => {
           if (replay.picking()) {
             const chart = mounted()?.chart;
@@ -367,6 +392,12 @@ export default function ChartView(props: ChartViewProps) {
         compareFeed.bind(m.chart);
         unbindScale = priceScale.bind(m.chart, m.invalidate);
         crosshair = crosshairLink.bind(m.chart, m.invalidate);
+        link = viewLink.bind({
+          id: own.id,
+          chart: m.chart,
+          timeframe: () => shown?.timeframe,
+          follow,
+        });
         setDrawings(bindDrawings(own, m.chart, m.invalidate));
         setMounted(m);
       })
@@ -382,6 +413,8 @@ export default function ChartView(props: ChartViewProps) {
       drawings()?.unbind();
       unbindScale?.();
       crosshair?.unbind();
+      link?.unbind();
+      clearTimeout(followTimer);
       pager.dispose();
       newerPager.stop();
       requestFeed.dispose();
@@ -395,6 +428,48 @@ export default function ChartView(props: ChartViewProps) {
       setMounted(undefined);
     });
   });
+
+  // Time sync: another chart was moved (viewLink.ts).
+  let link: ReturnType<typeof viewLink.bind> | undefined;
+  let followTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The bars of the active symbol and timeframe are on the chart, and no others come. */
+  let settled = false;
+  /** Asking for bars of `key` at `time` (`before`: or earlier) brought none. */
+  let missing: { key: string; time: number; before: boolean } | undefined;
+  const follow = (view: SharedView) => {
+    clearTimeout(followTimer);
+    const m = mounted();
+    // `load` comes back here.
+    if (!m || !settled || !chartSeries.length) return;
+    const { symbol: sym, timeframe: tf } = series;
+    const flat = chartSeries.bars();
+    const now = replay.time();
+    const reachable = within(view, {
+      timeframe: tf,
+      first: flat[0]!,
+      last: flat[flat.length - 6]!,
+      oldest: pager.done || pager.blocked,
+      latest: now === undefined ? !windowed : complete(now),
+    });
+    if (reachable) {
+      const { from, to, bars, space, live } = view;
+      m.chart.followView(from, to, bars, space, live, view.timeframe === tf);
+      return m.invalidate();
+    }
+    // The leader of a replay keeps the bars it steps through.
+    if (now !== undefined && replay.leader() === own.id) return;
+    const time = view.to - 1;
+    if (
+      !view.live &&
+      missing?.key === `${sym} ${tf}` &&
+      (missing.before ? time <= missing.time : time === missing.time)
+    )
+      return;
+    followTimer = setTimeout(
+      () => reload?.(view.live ? { at: "latest" } : { at: "end", time }, "follow"),
+      FOLLOW_DELAY_MS,
+    );
+  };
 
   // Bar replay: the engine hides what came later, `load` gets the bars around its time.
   const covered = (time: number) =>
@@ -718,7 +793,9 @@ export default function ChartView(props: ChartViewProps) {
         m.invalidate();
       };
 
-      const load = (wanted?: Goal) => {
+      const load = (wanted?: Goal, why?: LoadReason) => {
+        clearTimeout(followTimer);
+        settled = false;
         abort.abort();
         abort = new AbortController();
         const { signal } = abort;
@@ -731,17 +808,30 @@ export default function ChartView(props: ChartViewProps) {
         takeReplayTime(m.chart, replay.time());
         const replayed = replay.time();
         const sameSymbol = shown?.symbol === sym;
+        const shared = link?.view();
+        const start: Goal =
+          shared && !shared.live && !pendingRange()
+            ? { at: "end", time: shared.to - 1 }
+            : { at: "latest" };
         const goal: Goal =
-          wanted ?? (sameSymbol && !pendingRange() ? keepView(m) : { at: "latest" });
+          wanted ?? (sameSymbol && !pendingRange() ? keepView(m) : start);
         if (sameSymbol && shown?.timeframe !== tf && !pendingRange()) showInterim(goal);
         const plan = planLoad(
           goal.at === "latest" ? replayed : goal.time,
           tf,
           Date.now(),
         );
-        const giveUp = (why: string) => {
-          showNotice(why);
-          load({ at: "latest" });
+        /** The past that was asked for is not there; the replay's own time has to be. */
+        const past = plan.window && goal.at !== "latest" ? goal.time : undefined;
+        const giveUp = (time: number, message: string, before: boolean) => {
+          const key = `${sym} ${tf}`;
+          // What was missed on the way back does not replace what was asked for.
+          if (why === "follow" || missing?.key !== key) missing = { key, time, before };
+          showNotice(
+            why === "follow" ? `${splitSymbol(sym).ticker}: ${message}` : message,
+          );
+          // A chart that only follows stays where it is.
+          load(why === "follow" ? keepView(m) : { at: "latest" });
         };
         Promise.all([
           loadBars({
@@ -756,8 +846,8 @@ export default function ChartView(props: ChartViewProps) {
         ])
           .then(([res]) => {
             const flat = flattenBars(res.bars);
-            if (plan.window && flat.length === 0 && replayed === undefined)
-              return giveUp(`No ${timeframeLabel(tf)} bars that far back.`);
+            if (past !== undefined && flat.length === 0)
+              return giveUp(past, `No ${timeframeLabel(tf)} bars that far back.`, true);
             // The user may have scrolled the preview meanwhile.
             const moved =
               !wanted && shown?.symbol === sym && !pendingRange() ? keepView(m) : goal;
@@ -791,13 +881,16 @@ export default function ChartView(props: ChartViewProps) {
                 return n;
               },
             });
-            if (applyRange(m)) carried = undefined;
+            const ranged = applyRange(m);
+            if (ranged) carried = undefined;
             else if (first && view.at === "latest") m.chart.resetView();
             else applyGoal(m, view);
             if (windowed) {
               newerPager.start(m.chart, tf);
               live.detach();
             } else live.loaded();
+            settled = true;
+            link?.loaded(ranged || goal.at === "center" || why === "user");
             coverCompared();
             seriesChanged();
             requestFeed.extendHistory();
@@ -811,7 +904,7 @@ export default function ChartView(props: ChartViewProps) {
               isApiError(err) || err instanceof SessionUnknown
                 ? err.message
                 : "Could not load bars.";
-            if (plan.window && replayed === undefined) return giveUp(message);
+            if (past !== undefined) return giveUp(past, message, false);
             m.chart.setBars(new Float64Array());
             shown = undefined;
             windowed = false;
@@ -862,8 +955,22 @@ export default function ChartView(props: ChartViewProps) {
           const to = e.relatedTarget;
           if (!(to instanceof Element && to.closest(".lg-buttons")))
             setHovered(undefined);
+          setTitleHover(undefined);
         }}
       />
+      <Show when={titleHover()}>
+        {(r) => (
+          <div
+            class="chart-title-hover"
+            style={{
+              left: `${r().x}px`,
+              top: `${r().y}px`,
+              width: `${r().w}px`,
+              height: `${r().h}px`,
+            }}
+          />
+        )}
+      </Show>
       <Show when={hovered()}>
         {(h) => {
           const target = () => h().target;

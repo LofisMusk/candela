@@ -26,6 +26,7 @@ use crate::theme::{Theme, ThemeKind};
 use crate::ticks::{TimeTick, auto_decimals, format_crosshair_time, format_fixed, time_ticks};
 use crate::time_scale::TimeScale;
 use crate::trading::TradingState;
+use crate::view_link::Followed;
 
 /// Minimum vertical distance between price axis labels (logical px).
 pub const PRICE_TICK_SPACING: f64 = 36.0;
@@ -158,6 +159,10 @@ pub struct Chart {
     pub(crate) pointer: Option<(f64, f64)>,
     /// Time under the crosshair of another chart; a pointer on this one wins.
     pub(crate) linked_time: Option<TimestampMs>,
+    /// The user moved the view since the last [`Chart::take_view_move`].
+    pub(crate) view_moved: bool,
+    /// The view of another chart this one follows, until the user moves it.
+    pub(crate) followed: Option<Followed>,
     /// Last tap on a Pine label or table cell with a tooltip (logical px).
     pub(crate) pine_tap: Option<(f64, f64)>,
     pub(crate) crosshair: Option<Crosshair>,
@@ -248,6 +253,8 @@ impl Chart {
             history: HistoryState::default(),
             requests: RequestStore::new(),
             scale_reported: None,
+            view_moved: false,
+            followed: None,
         };
         chart.relayout();
         chart
@@ -264,6 +271,7 @@ impl Chart {
         bars.reverse();
         self.source = bars;
         self.last_closed = false;
+        self.followed = None;
         self.history = HistoryState::default();
         if let Some(r) = &mut self.replay {
             r.new_series();
@@ -310,6 +318,7 @@ impl Chart {
         self.source = bars;
         if self.chart_type.is_timeless() {
             self.source_prepended(n);
+            self.keep_following();
             self.relayout();
             return n;
         }
@@ -319,6 +328,7 @@ impl Chart {
             ind.bars_prepended(n);
         }
         self.sync_indicators(BarsChange::All);
+        self.keep_following();
         self.relayout();
         n
     }
@@ -400,6 +410,7 @@ impl Chart {
             self.last_closed = false;
             self.source_appended_behind();
         }
+        self.keep_following();
         self.relayout();
         n
     }
@@ -1199,13 +1210,17 @@ impl Chart {
 
     /// Zooms the time scale by `factor` around `anchor_x`.
     pub fn zoom(&mut self, anchor_x: f64, factor: f64) {
+        let before = self.time.clone();
         self.time.zoom(anchor_x, factor);
+        self.time_moved_from(&before);
         self.relayout();
     }
 
     /// Pans by `dx`, `dy` pixels. A vertical move turns the main pane's auto-scale off.
     pub fn pan(&mut self, dx: f64, dy: f64) {
+        let before = self.time.clone();
         self.time.pan(dx);
+        self.time_moved_from(&before);
         self.price.pan(dy);
         self.relayout();
     }
@@ -1213,7 +1228,9 @@ impl Chart {
     /// Pans the time scale by `dx` and pane `pane`'s price scale by `dy` (a vertical move
     /// turns that pane's auto-scale off).
     pub fn pan_pane(&mut self, pane: usize, dx: f64, dy: f64) {
+        let before = self.time.clone();
         self.time.pan(dx);
+        self.time_moved_from(&before);
         if let Some(scale) = self.pane_price_scale_mut(pane) {
             scale.pan(dy);
         }
@@ -1222,6 +1239,7 @@ impl Chart {
 
     /// Fits all bars into the pane, auto-scale on in every pane.
     pub fn fit(&mut self) {
+        self.view_moved();
         self.time.fit();
         self.auto_scale_all();
         self.relayout();
@@ -1236,6 +1254,7 @@ impl Chart {
             self.fit();
             return;
         }
+        self.view_moved();
         self.time.fit_last(self.bars.len() - first);
         self.auto_scale_all();
         self.relayout();
@@ -1265,6 +1284,7 @@ impl Chart {
     /// Scrolls so that the bar open at `time` is the last one at the right edge, keeping the
     /// bar spacing (the counterpart of [`Chart::view_end`]).
     pub fn scroll_to_view_end(&mut self, time: TimestampMs) {
+        self.followed = None;
         self.time.align_right(self.bar_at_time(time));
         self.auto_scale_all();
         self.relayout();
@@ -1272,6 +1292,7 @@ impl Chart {
 
     /// Scrolls the bar open at `time` into the middle (go to date), keeping the spacing.
     pub fn center_on_time(&mut self, time: TimestampMs) {
+        self.view_moved();
         self.time.center_on(self.bar_at_time(time));
         self.auto_scale_all();
         self.relayout();
@@ -1280,6 +1301,7 @@ impl Chart {
     /// Default spacing, latest bar in view, auto-scale on in every pane (`Alt+R`).
     pub fn reset_view(&mut self) {
         self.want_latest();
+        self.view_moved();
         self.time.reset();
         self.auto_scale_all();
         self.relayout();
@@ -1322,6 +1344,7 @@ impl Chart {
     /// Scrolls the latest bar back into its default position.
     pub fn scroll_to_latest(&mut self) {
         self.want_latest();
+        self.view_moved();
         self.time.scroll_to_latest();
         self.relayout();
     }

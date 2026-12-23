@@ -62,6 +62,7 @@ impl Chart {
         let Some(view) = self.view() else {
             return false;
         };
+        self.view_moved();
         let last = self.time.bar_count() as f64 - 1.0;
         let (lo, hi) = (a.price.min(b.price), a.price.max(b.price));
         // twice: new prices can change the width of the axis, and with it the pane
@@ -101,6 +102,7 @@ impl Chart {
         let Some(v) = self.drawings.views.pop() else {
             return false;
         };
+        self.view_moved();
         self.time.set_bar_spacing(v.spacing);
         match v.right {
             Ok(offset) => self.time.set_right_offset(offset),

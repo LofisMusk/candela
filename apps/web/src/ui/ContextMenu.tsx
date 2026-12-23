@@ -1,15 +1,17 @@
 // The right-click menu used everywhere on desktop: chart, drawings, watchlist, price
-// axis. Closes on a choice, Escape, Tab, a press outside, window blur and resize. While
+// axis. Closes on a choice (not on a checkbox), Escape, Tab, a press outside, window blur and resize. While
 // it is open it owns the keyboard: arrows move, and the shortcuts it lists run its items.
-import { For, Show, onCleanup, onMount } from "solid-js";
+import { For, Show, createUniqueId, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { shortcutLabel } from "../drawings/tools";
 import { isApple } from "../shortcuts/keymap";
 import Icon from "./Icon";
 import {
   clampToViewport,
+  isMenuItem,
   matchesKeys,
   nextIndex,
+  type MenuChecks,
   type MenuEntry,
   type MenuItem,
 } from "./menu";
@@ -34,9 +36,9 @@ export default function ContextMenu(
   },
 ) {
   let menu!: HTMLDivElement;
-  const items = () => props.entries.filter((e): e is MenuItem => e !== "separator");
-  const buttons = () => [
-    ...menu.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+  const items = () => props.entries.filter(isMenuItem);
+  const stops = () => [
+    ...menu.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)"),
   ];
   const choose = (item: MenuItem) => {
     if (item.disabled) return;
@@ -69,9 +71,13 @@ export default function ContextMenu(
         key === "End"
       ) {
         e.preventDefault();
-        const list = buttons();
-        const at = list.indexOf(document.activeElement as HTMLButtonElement);
+        const list = stops();
+        const at = list.indexOf(document.activeElement as HTMLElement);
         list[nextIndex(key, at, list.length)]?.focus();
+      } else if (key === "Enter" && document.activeElement instanceof HTMLInputElement) {
+        // Like on the other items; Space is the browser's own.
+        e.preventDefault();
+        document.activeElement.click();
       } else {
         const item = items().find((i) => i.keys && matchesKeys(i.keys, e, isApple));
         if (item) {
@@ -115,6 +121,8 @@ export default function ContextMenu(
           {(entry) =>
             entry === "separator" ? (
               <hr />
+            ) : !isMenuItem(entry) ? (
+              <Checks {...entry} />
             ) : (
               <button
                 type="button"
@@ -145,5 +153,38 @@ export default function ContextMenu(
         </For>
       </div>
     </Portal>
+  );
+}
+
+function Checks(props: MenuChecks) {
+  const id = createUniqueId();
+  return (
+    <div role="group" aria-labelledby={id}>
+      <div class="cm-heading" id={id}>
+        {props.heading}
+      </div>
+      <For each={props.checks}>
+        {(c) => (
+          <label
+            class="cm-item cm-check"
+            onPointerMove={(e) => {
+              const input = e.currentTarget.control;
+              if (input && document.activeElement !== input)
+                input.focus({ preventScroll: true });
+            }}
+          >
+            <input
+              type="checkbox"
+              role="menuitemcheckbox"
+              tabIndex={-1}
+              checked={c.checked}
+              disabled={c.disabled}
+              onChange={(e) => c.toggle(e.currentTarget.checked)}
+            />
+            <span class="cm-label">{c.label}</span>
+          </label>
+        )}
+      </For>
+    </div>
   );
 }
