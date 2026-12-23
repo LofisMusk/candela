@@ -30,11 +30,23 @@ Why it is done this way, with measurements: [docs/architecture.md](../../docs/ar
 - **Every major version of wgpu means checking `dmabuf.rs`.** It uses `wgpu-hal` below wgpu's API. `ash` must be the version `wgpu-hal` uses. Then: `cargo run --release -- --bench 5` must say `dmabuf (fence)` and take about as long per frame as before (1–2 ms of the main thread at 1440p), and the same with `CANDELA_CHART_HOST=memory` and `GSK_RENDERER=gl`.
 - Show frames with `Snapshot::append_texture` on whole device pixels (`device_rect`). `append_scaled_texture` blurs them at fractional scales.
 
+## The window (`src/shell.rs`)
+
+- Everything a button, menu or key does is a window action (`win.…`), and buttons show the action's state; `widgets.rs` makes them. The chart owns what it can change itself (tool, hidden drawings, price scale): `Shell::follow_chart` copies it after input and after each frame.
+- Drawing tools, chart types, timeframes and icons are the web app's: `src/generated.rs` is made by `node scripts/generate.mjs` from `apps/web/src`. Run it after changing them there; CI checks it. Icons are drawn as paths (`icon.rs`), because symbolic icons of GTK 4.14 cannot have lines.
+- Colours are the design tokens put over libadwaita's names (`style.rs`), shapes are in `style.css`. Don't name a CSS class like a GTK node or style class (`.down` also colours the arrows of menu buttons).
+- Keys: the window gets what the focused widget did not want and asks the interval input, then the chart's keymap, then opens the symbol search. The list in `shortcuts.rs` is tested against the keymap.
+- Pointer: `input.rs` passes raw events on. Scroll events have no position, and asking an event's own device for it ends the app on X11, so ask the seat. Enter and leave only reach an `EventControllerMotion`.
+- `~/.config/candela/settings.json` has what belongs to this computer (theme, window, panel). No secrets, and nothing that belongs to the account.
+
+To see it without a window on your desktop: `xvfb-run` with `GDK_BACKEND=x11`, inside `dbus-run-session` (there is one Candela per session bus) and with its own `XDG_CONFIG_HOME`; `xdotool` for input, `import -window root` for pictures.
+
 ## Commands
 
 ```bash
 cd apps/linux                      # not in the root workspace
 cargo run                          # the app
+node scripts/generate.mjs          # after changing tools, icons or chart types of the web app
 cargo run --release -- --bench 5   # pans the chart for 5 s and prints what a frame costs
 cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
 ```
@@ -43,4 +55,6 @@ CI: `.github/workflows/linux.yml`, on Ubuntu 24.04 because it has the oldest GTK
 
 ## Status
 
-A window with a chart of generated bars. No input, toolbars or server yet.
+The window with generated bars: symbol search, intervals, chart types, all drawing tools, watchlist, price scale buttons, light and dark, narrow windows. Drawings are kept until the app closes.
+
+Not yet: the server (sign-in, bars, live prices, synced watchlists and drawings), indicators, a style bar for drawings, context menus, date ranges, undo, several charts, paper trading, alerts, settings dialog, packaging.

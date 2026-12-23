@@ -186,10 +186,13 @@ dependencies = [
  "anyhow",
  "ash",
  "candela-chart",
+ "candela-model",
  "gtk4",
  "libadwaita",
  "libc",
  "pollster",
+ "serde",
+ "serde_json",
  "wgpu",
 ]
 

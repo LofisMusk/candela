@@ -9,6 +9,13 @@ on:
       - ".github/workflows/linux.yml"
       - "apps/linux/**"
       - "crates/**"
+      - "docs/design-tokens.json"
+      # What scripts/generate.mjs reads.
+      - "apps/web/src/ui/lucide.ts"
+      - "apps/web/src/ui/ownIcons.ts"
+      - "apps/web/src/drawings/tools.ts"
+      - "apps/web/src/chart/look.ts"
+      - "apps/web/src/market/format.ts"
       - "Cargo.toml"
       - "rust-toolchain.toml"
   pull_request:
@@ -45,6 +52,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/linux
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: generated.rs is up to date
+        run: node scripts/generate.mjs && git diff --exit-code src/generated.rs
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
