@@ -65,7 +65,14 @@
 }
 
 .ms-symbol {
+  min-width: 0;
   font-weight: 600;
+}
+
+.ms-symbol span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ms-text-btn {

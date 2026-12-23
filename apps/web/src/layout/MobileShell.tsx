@@ -17,6 +17,7 @@ import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import ChartSettings from "../chart/ChartSettings";
 import { ChartTypeSheet } from "../chart/ChartTypeMenu";
+import ChartToolsSheet from "../chart/ChartToolsSheet";
 import GoToDate from "../chart/GoToDate";
 import DrawingSheet from "../drawings/DrawingSheet";
 import { PriceScaleSheet } from "../chart/PriceScaleMenu";
@@ -30,6 +31,7 @@ import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import { chartStrategies } from "../strategy/store";
 import IndicatorsDialog from "../pine/IndicatorsDialog";
+import TemplatesDialog from "../pine/TemplatesDialog";
 import ScriptsScreen from "../pine/ScriptsScreen";
 import TradeScreen from "../paper/TradeScreen";
 import { journalEdit } from "../journal/actions";
@@ -93,6 +95,8 @@ export default function MobileShell() {
   const [calendar, setCalendar] = createSignal(false);
   const [tester, setTester] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
+  const [templates, setTemplates] = createSignal(false);
+  const [toolSheet, setToolSheet] = createSignal(false);
   const [dateSheet, setDateSheet] = createSignal(false);
   const [scaleSheet, setScaleSheet] = createSignal(false);
   const [typeSheet, setTypeSheet] = createSignal(false);
@@ -129,7 +133,7 @@ export default function MobileShell() {
                 class="ms-btn ms-symbol"
                 onClick={() => setSearch({ add: false })}
               >
-                {splitSymbol(symbol()).ticker}
+                <span>{splitSymbol(symbol()).ticker}</span>
                 <Icon name="chev" size={14} />
               </button>
               <button type="button" class="ms-btn ms-tf" onClick={() => setTfSheet(true)}>
@@ -164,10 +168,10 @@ export default function MobileShell() {
               <button
                 type="button"
                 class="ms-btn"
-                aria-label="Create alert"
-                onClick={() => openCreateAlert()}
+                aria-label="Chart tools"
+                onClick={() => setToolSheet(true)}
               >
-                <Icon name="bell" />
+                <Icon name="dots" />
               </button>
             </header>
           </Show>
@@ -363,6 +367,23 @@ export default function MobileShell() {
       </Show>
       <Show when={dateSheet()}>
         <GoToDate sheet onClose={() => setDateSheet(false)} />
+      </Show>
+      <Show when={templates()}>
+        <TemplatesDialog sheet onClose={() => setTemplates(false)} />
+      </Show>
+      <Show when={toolSheet()}>
+        <ChartToolsSheet
+          tools={[
+            { label: "Create alert…", icon: "bell", run: () => openCreateAlert() },
+            { label: "Go to date…", icon: "cal", run: () => setDateSheet(true) },
+            {
+              label: "Indicator templates…",
+              icon: "grid",
+              run: () => setTemplates(true),
+            },
+          ]}
+          onClose={() => setToolSheet(false)}
+        />
       </Show>
       <Show when={scaleSheet()}>
         <PriceScaleSheet onClose={() => setScaleSheet(false)} />

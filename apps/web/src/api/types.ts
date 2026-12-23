@@ -166,3 +166,9 @@ export type Earning = Schemas["Earning"];
 export type ProviderEntry = Schemas["ProviderEntry"];
 export type ProviderCredentials = Schemas["CredentialsInfo"];
 export type SaveCredentials = Schemas["SaveCredentialsRequest"];
+
+// Indicator templates (docs/api-templates.md).
+export type IndicatorTemplate = Schemas["IndicatorTemplate"];
+export type IndicatorTemplateSummary = Schemas["IndicatorTemplateSummary"];
+export type IndicatorTemplateList = Schemas["IndicatorTemplateList"];
+export type IndicatorTemplateInput = Schemas["IndicatorTemplateInput"];

@@ -714,6 +714,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/indicator-templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the user's indicator templates. */
+    get: operations["list_indicator_templates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/indicator-templates/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a template with its indicators. */
+    get: operations["get_indicator_template"];
+    /** Create, overwrite or rename a template. */
+    put: operations["put_indicator_template"];
+    post?: never;
+    /** Delete a template. */
+    delete: operations["delete_indicator_template"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/journal/attachments/usage": {
     parameters: {
       query?: never;
@@ -1970,6 +2006,80 @@ export interface components {
      * @enum {string}
      */
     Importance: "low" | "medium" | "high";
+    /** @description An indicator template. */
+    IndicatorTemplate: {
+      /**
+       * @description Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`.
+       * @example 6f1c2a7e-3b9d-4d55-9a49-0d1e6c1b2f10
+       */
+      id: string;
+      /**
+       * @description The indicators as the client wrote them (`docs/api-templates.md`).
+       * @example [
+       *       {
+       *         "ref": {
+       *           "kind": "volume"
+       *         },
+       *         "visible": true
+       *       },
+       *       {
+       *         "inputs": {
+       *           "0": 21
+       *         },
+       *         "ref": {
+       *           "id": "ema",
+       *           "kind": "builtin"
+       *         },
+       *         "visible": true
+       *       }
+       *     ]
+       */
+      indicators: Record<string, never>[];
+      /** @example Trend */
+      name: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /**
+       * Format: int64
+       * @description Grows by one on every write. Also the `ETag`.
+       */
+      version: number;
+    };
+    /** @description The new content of a template (`PUT`). */
+    IndicatorTemplateInput: {
+      /**
+       * @description 1–100 indicators, at most 2 MiB as compact JSON. Absent keeps the stored
+       *     ones (rename); a new template needs them.
+       */
+      indicators?: Record<string, never>[] | null;
+      /** @description 1–100 characters. */
+      name: string;
+    };
+    /** @description Every template of the user. */
+    IndicatorTemplateList: {
+      /** @description Sorted by name (ignoring case), then id. */
+      templates: components["schemas"]["IndicatorTemplateSummary"][];
+    };
+    /** @description A template without its indicators. */
+    IndicatorTemplateSummary: {
+      /**
+       * Format: int64
+       * @description Number of indicators.
+       */
+      count: number;
+      id: string;
+      name: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /** Format: int64 */
+      version: number;
+    };
     /** @description Static instrument metadata. */
     Instrument: {
       /**
@@ -5868,6 +5978,255 @@ export interface operations {
       };
       /** @description `validation_failed`: more than 2,000 entries */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_indicator_templates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every template, without its indicators */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IndicatorTemplateList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_indicator_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Template id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template; `ETag` = its version */
+      200: {
+        headers: {
+          /** @description The quoted version, e.g. `"3"` */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IndicatorTemplate"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  put_indicator_template: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this write is based on, as sent in `ETag` (`"0"` creates the template) */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Template id, chosen by the client */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IndicatorTemplateInput"];
+      };
+    };
+    responses: {
+      /** @description Stored; `version` (and `ETag`) is the new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IndicatorTemplate"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: deleted since that version */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: over 2 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (bad id, name, `If-Match` or indicator) or `limit_reached` (100 templates) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_indicator_template: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this delete is based on, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Template id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id or `If-Match` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
         headers: {
           [name: string]: unknown;
         };

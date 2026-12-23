@@ -25,6 +25,7 @@ pub mod paper;
 pub mod push;
 pub mod rate_limit;
 pub mod scripts;
+pub mod templates;
 pub mod web;
 pub mod ws;
 
@@ -221,6 +222,7 @@ pub fn router(state: AppState) -> Router {
         .merge(journal::router(max_attachment))
         .merge(drawings::router())
         .merge(scripts::router())
+        .merge(templates::router())
         .merge(push::router())
         .merge(alerts::router())
         .route("/ws", get(ws::handler))
