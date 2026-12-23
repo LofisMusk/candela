@@ -154,3 +154,40 @@ async fn servers_without_logos_answer_with_nothing(pool: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(headers[header::CACHE_CONTROL], "no-store");
 }
+
+#[sqlx::test]
+async fn stocks_are_named_at_elbstream_unless_switched_off(pool: PgPool) {
+    let services = services().await;
+    let on = app(pool.clone(), &[], &services);
+    let (_, token) = on.user("alice").await;
+    let aapl = "/api/v1/logos?symbol=NASDAQ:AAPL";
+    let (status, headers, body) = get(&on, aapl, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=3600");
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "url": "https://api.elbstream.com/logos/symbol/AAPL?exchange=NASDAQ&format=webp&size=128",
+            "source": "elbstream",
+        })
+    );
+    // A provider's ticker needs the exchange it is listed on.
+    let san = "/api/v1/logos?symbol=YAHOO:SAN";
+    let (status, _, _) = get(&on, san, Some(&token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, _, body) = get(&on, &format!("{san}&exchange=NYQ"), Some(&token), None).await;
+    assert!(String::from_utf8_lossy(&body).contains("/symbol/SAN?exchange=NYSE&"));
+
+    for switch in ["CANDELA_ELBSTREAM_LOGOS", "CANDELA_LOGOS"] {
+        let off = app(pool.clone(), &[(switch, "false")], &services);
+        let (status, _, body) = get(&off, aapl, Some(&token), None).await;
+        assert_eq!(
+            (status, body.len()),
+            (StatusCode::NO_CONTENT, 0),
+            "{switch}"
+        );
+    }
+    assert!(services.received_requests().await.unwrap().is_empty());
+}

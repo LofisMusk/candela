@@ -106,3 +106,26 @@ async fn without_web_dir_nothing_is_served(pool: PgPool) {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(body.is_empty());
 }
+
+#[sqlx::test]
+async fn pages_may_load_elbstream_logos_unless_switched_off(pool: PgPool) {
+    let build = Build::new();
+    let dir = ("CANDELA_WEB_DIR", build.0.to_str().unwrap());
+    let off = |name| vec![dir, (name, "false")];
+    for (env, images) in [
+        (
+            vec![dir],
+            "img-src 'self' data: blob: https://api.elbstream.com;",
+        ),
+        (
+            off("CANDELA_ELBSTREAM_LOGOS"),
+            "img-src 'self' data: blob:;",
+        ),
+        (off("CANDELA_LOGOS"), "img-src 'self' data: blob:;"),
+    ] {
+        let app = TestApp::with_env(pool.clone(), &env);
+        let (_, headers, _) = get(&app, "/").await;
+        let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        assert!(csp.contains(images), "{env:?}: {csp}");
+    }
+}

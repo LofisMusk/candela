@@ -147,10 +147,14 @@ impl AppState {
                 .ok()
         });
         let calendar = calendar::Calendar::open(&config.data_dir, &config.calendar)?;
+        let images: &[&str] = match &config.logos {
+            Some(l) if l.elbstream => &[logos::elbstream::ORIGIN],
+            _ => &[],
+        };
         let web = config
             .web_dir
             .as_deref()
-            .map(|dir| web::WebApp::open(dir, &config.public_url))
+            .map(|dir| web::WebApp::open(dir, &config.public_url, images))
             .transpose()?;
         let webauthn = auth::passkeys::relying_party(config.webauthn.as_ref()).map(Arc::new);
         if let Some(rp) = &config.webauthn

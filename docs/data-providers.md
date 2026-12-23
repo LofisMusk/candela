@@ -48,20 +48,32 @@ Symbols: `DATABENTO:ES.c.0` (front month, calendar roll), `DATABENTO:ES.v.0` (vo
 
 ## Logos
 
-Coins and companies get their logo in the watchlist and the symbol search. Decided by the owner (Dec 2026): the **server** fetches logos and caches them; browsers never contact a third party; without a logo the letter stays. No TradingView logos. API: [api-market.md](api-market.md#logos); operator settings: [self-hosting.md](self-hosting.md#logos).
+Coins and companies get their logo in the watchlist and the symbol search. Decided by the owner (Dec 2026): the **server** fetches logos and caches them, and browsers contact no third party, **with one exception: Elbstream** (decided later the same month, after seeing the trade-offs below); without a logo the letter stays. No TradingView logos. API: [api-market.md](api-market.md#logos); operator settings: [self-hosting.md](self-hosting.md#logos).
 
 | Source | For | Key | Terms (read 2026-12-22) |
 |---|---|---|---|
 | [web3icons](https://github.com/0xa3k5/web3icons) | Coins (about 1,800) | No | MIT, notice below. The server downloads single files of the npm package `@web3icons/core` (a fixed version) from jsDelivr, which is [free for any use without a request limit](https://www.jsdelivr.com/terms/terms-of-use). |
 | [logo.dev](https://www.logo.dev) | US and foreign stocks, ETFs, coins web3icons lacks | `CANDELA_LOGO_DEV_SECRET_KEY`, optional | Storing logos on one's own server is [allowed on every plan through its API](https://www.logo.dev/docs/platform/self-hosting) (not by copying its image CDN). [Not allowed](https://www.logo.dev/docs/platform/fair-use): offering a logo service or proxying its API to others, hence the sign-in on our endpoint. [Attribution](https://www.logo.dev/docs/platform/attribution) is asked of commercial projects on the free plan only; Candela is non-commercial. [Terms](https://www.logo.dev/legal/terms). |
+| [Elbstream](https://elbstream.com/logos), free plan | US and foreign stocks, ETFs, currency pairs, futures on one commodity or currency | No | Loaded by the **browser**, straight from `api.elbstream.com`: the free plan allows no proxy and no copies. A visible link "Logos by Elbstream" of at least 12 pt on every page with such a logo. Read 2026-12-23: [docs](https://elbstream.com/docs); open points [below](#elbstream). |
 
-- Futures, indices and currencies have no logo. Tokenised stocks and many new coins have none in web3icons.
+- Order: web3icons for coins, then logo.dev if the operator set its key, then Elbstream. While logo.dev may still have a logo, Elbstream is not used.
+- Index futures, rate and grain futures and indices have no logo. Tokenised stocks and many new coins have none in web3icons.
 - Logos stay trademarks of their owners; Candela only uses them to tell symbols apart.
 - **Credits:** logo.dev's free plan has 500 API credits a month, a logo costs 2, so about 250 new logos a month for the whole server; unknown tickers are free, and an empty account answers `402`, never a bill. A logo is bought once per company and kept for 90 days. Search results cost nothing unless a ticker typed in full stays for a second.
-- **What the services see:** the server's address, `candela-server/<version>` and the ticker of a coin or company. Nothing about users.
+- **What web3icons and logo.dev see:** the server's address, `candela-server/<version>` and the ticker of a coin or company. Nothing about users.
 - **Updating web3icons:** change the version in `WEB3ICONS_URL` (`server/src/config.rs`) and check a few coins; files are JavaScript modules with one SVG string, which the server cuts out as text. The GitHub repository is not used: it is larger than jsDelivr accepts, so some files answer `403`.
 
-Not chosen: `spothq/cryptocurrency-icons` (CC0, but not updated since 2022: most coins since then are missing), Elbstream (business customers, self-hosting needs a licence), AllInvestView (a visible link on every page, domain lookup only), `nvstly/icons` and `davidepalazzo/ticker-logos` (no clear licence), `Cryptofonts/cryptoicons` (GPL).
+### Elbstream
+
+- **What Elbstream sees:** each user's IP address and browser, and the tickers on their screen while they look at them. No referrer, no account, nothing else from Candela. The web app loads a logo only when its row is in view.
+- **Only certain matches** (`server/src/logos/elbstream.rs`), because a wrong logo is worse than a letter. A bare ticker is not certain: `SAN` gives Sanofi, `MC` LVMH, `CON` Continental. So US stocks are asked for with their exchange (`SAN?exchange=NYSE`), foreign ones with Yahoo's suffix (`SAP.DE`), and whatever has neither keeps the letter. Checked on 2026-12-23 against the pictures Elbstream has for the ISIN: 28 of 29 US tickers (the last one is another picture of the same company) and 22 of 22 foreign ones were the same.
+- **Open risks:**
+  - The [terms](https://elbstream.com/terms) say the service is "intended for business customers only", while the pricing page offers the free plan "for websites, side projects". Candela is a private, non-commercial project. The owner accepted this; nobody has asked Elbstream.
+  - The pricing page asks banks, brokers and fintechs for a licence in customer-facing apps. Candela has paper trading only and no customers. A public or commercial server should ask Elbstream first or switch it off.
+  - The `exchange` parameter works but is not in their documentation. If it went away, a bare US ticker could show a company of the same ticker abroad. The documented ways to name a US company, ISIN and CIK, need a table that Candela does not have.
+- **On by default** (provisional). `CANDELA_ELBSTREAM_LOGOS=false` switches off only Elbstream, `CANDELA_LOGOS=false` all logos: [self-hosting.md](self-hosting.md#logos).
+
+Not chosen: `spothq/cryptocurrency-icons` (CC0, but not updated since 2022: most coins since then are missing), AllInvestView (a visible link on every page, domain lookup only), `nvstly/icons` and `davidepalazzo/ticker-logos` (no clear licence), `Cryptofonts/cryptoicons` (GPL).
 
 web3icons licence notice:
 

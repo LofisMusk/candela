@@ -308,6 +308,9 @@ pub struct LogoSettings {
     pub cache_bytes: u64,
     /// `CANDELA_LOGO_DEV_SECRET_KEY`: company logos need it. Never logged.
     pub logo_dev_secret_key: Option<String>,
+    /// `CANDELA_ELBSTREAM_LOGOS`: browsers may load logos the server does not
+    /// have straight from Elbstream.
+    pub elbstream: bool,
     /// web3icons' files at a pinned version, on jsDelivr.
     pub web3icons_url: Url,
     /// logo.dev's API.
@@ -320,6 +323,7 @@ impl fmt::Debug for LogoSettings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LogoSettings")
             .field("cache_bytes", &self.cache_bytes)
+            .field("elbstream", &self.elbstream)
             .field(
                 "logo_dev_secret_key",
                 &self.logo_dev_secret_key.as_ref().map(|_| "<redacted>"),
@@ -901,10 +905,12 @@ fn parse_logos(
 ) -> Option<LogoSettings> {
     const SWITCH: &str = "CANDELA_LOGOS";
     const KEY: &str = "CANDELA_LOGO_DEV_SECRET_KEY";
+    const ELBSTREAM: &str = "CANDELA_ELBSTREAM_LOGOS";
     // On unless switched off.
     if get(SWITCH).is_some() && !parse_bool(get, SWITCH, errors)? {
         return None;
     }
+    let elbstream = get(ELBSTREAM).is_none() || parse_bool(get, ELBSTREAM, errors)?;
     let ByteSize(cache_bytes) = parse_or(
         get,
         "CANDELA_LOGO_CACHE_SIZE",
@@ -927,6 +933,7 @@ fn parse_logos(
     Some(LogoSettings {
         cache_bytes,
         logo_dev_secret_key,
+        elbstream,
         web3icons_url: Url::parse(WEB3ICONS_URL).ok()?,
         logo_dev_url: Url::parse("https://api.logo.dev").ok()?,
         logo_dev_images_url: Url::parse("https://img.logo.dev").ok()?,
@@ -1199,6 +1206,7 @@ mod tests {
         let logos = load(MINIMAL).unwrap().logos.unwrap();
         assert_eq!(logos.cache_bytes, 50 << 20);
         assert!(logos.logo_dev_secret_key.is_none());
+        assert!(logos.elbstream);
         assert_eq!(logos.web3icons_url.host_str(), Some("cdn.jsdelivr.net"));
 
         let with = |extra: &[(&str, &str)]| {
@@ -1216,10 +1224,17 @@ mod tests {
             Some("sk_0123456789abcdef")
         );
 
+        let elbstream = |value| {
+            let logos = with(&[("CANDELA_ELBSTREAM_LOGOS", value)]).unwrap().logos;
+            logos.unwrap().elbstream
+        };
+        assert!(elbstream("true") && !elbstream("false"));
+
         assert!(with(&[("CANDELA_LOGOS", "off")]).unwrap().logos.is_none());
         assert!(with(&[("CANDELA_LOGOS", "true")]).unwrap().logos.is_some());
         for (name, bad) in [
             ("CANDELA_LOGOS", "maybe"),
+            ("CANDELA_ELBSTREAM_LOGOS", "maybe"),
             ("CANDELA_LOGO_CACHE_SIZE", "0"),
             ("CANDELA_LOGO_DEV_SECRET_KEY", "pk_0123456789abcdef"),
             ("CANDELA_LOGO_DEV_SECRET_KEY", "sk_0123 456789"),

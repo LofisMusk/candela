@@ -4,7 +4,8 @@
 //! request. Many symbols name one [`Asset`] (`BINANCE:BTCUSDT`,
 //! `BINANCE:BTCUSDT.P`, `COINBASE:BTC-USD` are all Bitcoin), and logos are
 //! fetched and cached per asset. Whatever has no company or coin behind it
-//! (futures, indices, currencies) is `None`: the client shows a letter.
+//! (futures, indices, currencies) is `None`. [`super::elbstream`] knows logos
+//! of some of those.
 
 use candela_market::{
     databento::catalog::Ticker,
@@ -26,7 +27,7 @@ const BINANCE_QUOTES: &[&str] = &[
 
 /// Government currencies: a pair of two of these is foreign exchange, and one
 /// as the base (`EURUSDT`) has no coin.
-const FIAT: &[&str] = &[
+pub(super) const FIAT: &[&str] = &[
     "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "NZD", "CAD", "PLN", "CZK", "HUF", "RON", "SEK",
     "NOK", "DKK", "TRY", "RUB", "UAH", "BRL", "MXN", "ARS", "COP", "CLP", "ZAR", "CNY", "HKD",
     "SGD", "KRW", "INR", "IDR", "THB", "MYR", "PHP", "VND", "TWD", "ILS", "AED", "SAR", "KZT",

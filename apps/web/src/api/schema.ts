@@ -961,8 +961,9 @@ export interface paths {
     };
     /**
      * The logo of the coin or company behind a symbol.
-     * @description Always a small raster image (PNG or JPEG), shared by all symbols of the same
-     *     coin or company. `204` when there is none, when it is not loaded yet, or when
+     * @description A small raster image (PNG or JPEG), shared by all symbols of the same coin or
+     *     company; or JSON with the address of a logo this server may not pass on, which
+     *     the client loads itself and credits (see `LogoSource`). `204` when there is none, when it is not loaded yet, or when
      *     logos are switched off on this server: show a letter instead. `Cache-Control`
      *     says how long the answer holds, so asking again is cheap.
      */
@@ -2056,6 +2057,15 @@ export interface components {
     };
     /** @enum {string} */
     EventKind: "release" | "policy" | "speech";
+    /** @description A logo the client loads from another service itself. */
+    ExternalLogo: {
+      source: components["schemas"]["LogoSource"];
+      /**
+       * @description Address for an `<img>`. `404` there means there is no logo.
+       * @example https://api.elbstream.com/logos/symbol/AAPL?exchange=NASDAQ&format=webp&size=128
+       */
+      url: string;
+    };
     /** @description One invalid request field. */
     FieldError: {
       field: string;
@@ -2475,6 +2485,11 @@ export interface components {
       identifier: string;
       password: string;
     };
+    /**
+     * @description Whose logo it is, and whom a client has to credit.
+     * @enum {string}
+     */
+    LogoSource: "elbstream";
     /** @description Finishes a passkey sign-in started on the native page. */
     NativePasskeyLoginRequest: {
       /**
@@ -7293,6 +7308,12 @@ export interface operations {
          *     user has not picked, such as search results.
          */
         free_only?: boolean;
+        /**
+         * @description `instrument.exchange` of the symbol, when known. Only US stocks of a data
+         *     provider (`YAHOO:AAPL`) need it: a bare ticker can be another company
+         *     abroad.
+         */
+        exchange?: string;
       };
       header?: never;
       path?: never;
@@ -7300,7 +7321,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The logo */
+      /** @description The logo, or where to load it */
       200: {
         headers: {
           [name: string]: unknown;
@@ -7308,6 +7329,7 @@ export interface operations {
         content: {
           "image/png": unknown;
           "image/jpeg": unknown;
+          "application/json": components["schemas"]["ExternalLogo"];
         };
       };
       /** @description No logo (now) */

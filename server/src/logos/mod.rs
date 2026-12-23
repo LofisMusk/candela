@@ -1,14 +1,16 @@
 //! Logos of coins and companies, fetched by the server and cached on disk.
 //!
-//! Browsers never contact a logo service: they ask `GET /api/v1/logos` for a
-//! Candela symbol. [`asset`] says which coin or company that is, [`cache`]
-//! keeps the answers (misses too), [`source`] talks to the services. The
+//! Browsers ask `GET /api/v1/logos` for a Candela symbol. [`asset`] says which
+//! coin or company that is, [`cache`] keeps the answers (misses too),
+//! [`source`] talks to the services. Where the server has no logo of its own,
+//! [`elbstream`] may name one that the browser loads itself. The
 //! endpoint needs a signed-in user: it is not an image proxy for the world, and
 //! strangers cannot spend the operator's logo credits. No answer is ever an
 //! error: without a logo it is `204`, and the client keeps its letter.
 
 mod asset;
 mod cache;
+pub mod elbstream;
 mod source;
 
 use std::{
@@ -19,7 +21,7 @@ use std::{
 };
 
 use axum::{
-    Router,
+    Json, Router,
     body::Bytes,
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, header},
@@ -27,10 +29,10 @@ use axum::{
     routing::get,
 };
 use candela_model::Symbol;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::time::Instant;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 
 use self::{
     cache::{Cache, Record},
@@ -60,6 +62,8 @@ const MAX_SYMBOL: usize = 100;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
     Logo(Image),
+    /// Not here, but at a service the browser may load it from.
+    Elsewhere(ExternalLogo),
     /// There is none.
     Missing,
     /// None among the free ones; a request that may spend credits could find one.
@@ -97,6 +101,25 @@ impl Plan {
     }
 }
 
+/// Whose logo it is, and whom a client has to credit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LogoSource {
+    /// Needs a visible link "Logos by Elbstream" wherever such a logo shows.
+    Elbstream,
+}
+
+/// A logo the client loads from another service itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ExternalLogo {
+    /// Address for an `<img>`. `404` there means there is no logo.
+    #[schema(
+        example = "https://api.elbstream.com/logos/symbol/AAPL?exchange=NASDAQ&format=webp&size=128"
+    )]
+    pub url: String,
+    pub source: LogoSource,
+}
+
 struct Inner {
     cache: Cache,
     sources: Sources,
@@ -104,6 +127,8 @@ struct Inner {
     flights: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     /// Assets left alone until then, after a failure of their own.
     backoff: Mutex<HashMap<String, Instant>>,
+    /// Name logos at Elbstream when there is none here.
+    elbstream: bool,
 }
 
 /// The logo service; cheap to clone.
@@ -118,6 +143,7 @@ impl Logos {
             sources: Sources::new(settings.clone())?,
             flights: Mutex::default(),
             backoff: Mutex::default(),
+            elbstream: settings.elbstream,
         })))
     }
 
@@ -157,6 +183,24 @@ impl Logos {
             plan if plan.withheld => Reply::FreeMissing,
             _ => Reply::Missing,
         }
+    }
+}
+
+impl Logos {
+    /// Like [`Self::get`], but a logo that is certainly missing here may be
+    /// named at Elbstream. The own ones come first: while one could still be
+    /// found (loading, or withheld to save credits) the answer stays as it is.
+    pub async fn find(&self, symbol: &Symbol, exchange: Option<&str>, spend: bool) -> Reply {
+        let reply = self.get(symbol, spend).await;
+        if reply != Reply::Missing || !self.0.elbstream {
+            return reply;
+        }
+        elbstream::url(symbol, exchange).map_or(reply, |url| {
+            Reply::Elsewhere(ExternalLogo {
+                url,
+                source: LogoSource::Elbstream,
+            })
+        })
     }
 }
 
@@ -265,19 +309,27 @@ pub struct LogoQuery {
     /// user has not picked, such as search results.
     #[serde(default)]
     pub free_only: Option<bool>,
+    /// `instrument.exchange` of the symbol, when known. Only US stocks of a data
+    /// provider (`YAHOO:AAPL`) need it: a bare ticker can be another company
+    /// abroad.
+    #[serde(default)]
+    pub exchange: Option<String>,
 }
 
 /// The logo of the coin or company behind a symbol.
 ///
-/// Always a small raster image (PNG or JPEG), shared by all symbols of the same
-/// coin or company. `204` when there is none, when it is not loaded yet, or when
+/// A small raster image (PNG or JPEG), shared by all symbols of the same coin or
+/// company; or JSON with the address of a logo this server may not pass on, which
+/// the client loads itself and credits (see `LogoSource`). `204` when there is none, when it is not loaded yet, or when
 /// logos are switched off on this server: show a letter instead. `Cache-Control`
 /// says how long the answer holds, so asking again is cheap.
 #[utoipa::path(get, path = "/api/v1/logos", tag = "market", operation_id = "get_logo",
     security(("bearer" = [])),
     params(LogoQuery),
     responses(
-        (status = 200, description = "The logo", content(("image/png"), ("image/jpeg"))),
+        (status = 200, description = "The logo, or where to load it", content(
+            ("image/png"), ("image/jpeg"), (ExternalLogo = "application/json"),
+        )),
         (status = 204, description = "No logo (now)"),
         (status = 304, description = "Not modified (`If-None-Match`)"),
         (status = 400, description = "`bad_request`", body = Problem, content_type = "application/problem+json"),
@@ -302,7 +354,10 @@ pub async fn get_logo(
             }])
         })?;
     let reply = match &state.logos {
-        Some(logos) => logos.get(&symbol, !q.free_only.unwrap_or(false)).await,
+        Some(logos) => {
+            let spend = !q.free_only.unwrap_or(false);
+            logos.find(&symbol, q.exchange.as_deref(), spend).await
+        }
         None => Reply::Missing,
     };
     respond(reply, &headers)
@@ -311,6 +366,8 @@ pub async fn get_logo(
 fn respond(reply: Reply, request: &HeaderMap) -> ApiResult<Response> {
     let cache_control = match &reply {
         Reply::Logo(_) => "private, max-age=604800",
+        // Shorter: the operator can switch these off.
+        Reply::Elsewhere(_) => "private, max-age=3600",
         Reply::Missing => "private, max-age=21600",
         Reply::FreeMissing => "private, max-age=60",
         Reply::Pending => "no-store",
@@ -320,8 +377,10 @@ fn respond(reply: Reply, request: &HeaderMap) -> ApiResult<Response> {
         header::CACHE_CONTROL,
         HeaderValue::from_static(cache_control),
     );
-    let Reply::Logo(image) = reply else {
-        return Ok((StatusCode::NO_CONTENT, out).into_response());
+    let image = match reply {
+        Reply::Logo(image) => image,
+        Reply::Elsewhere(logo) => return Ok((out, Json(logo)).into_response()),
+        _ => return Ok((StatusCode::NO_CONTENT, out).into_response()),
     };
     let digest = Sha256::digest(&image.bytes);
     let tag: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();

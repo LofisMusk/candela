@@ -52,8 +52,9 @@ pub struct WebApp {
 
 impl WebApp {
     /// Serves the build in `dir`, which must contain `index.html`.
-    /// `public_url` (`CANDELA_PUBLIC_URL`) goes into the CSP's `connect-src`.
-    pub fn open(dir: &Path, public_url: &Url) -> anyhow::Result<Self> {
+    /// `public_url` (`CANDELA_PUBLIC_URL`) goes into the CSP's `connect-src`,
+    /// `images` are other origins its pages may load pictures from.
+    pub fn open(dir: &Path, public_url: &Url, images: &[&str]) -> anyhow::Result<Self> {
         let index = dir.join("index.html");
         if !index.is_file() {
             anyhow::bail!(
@@ -70,7 +71,7 @@ impl WebApp {
             index: ServeFile::new(index)
                 .precompressed_br()
                 .precompressed_gzip(),
-            csp: HeaderValue::from_str(&content_security_policy(public_url))?,
+            csp: HeaderValue::from_str(&content_security_policy(public_url, images))?,
         })
     }
 
@@ -211,20 +212,22 @@ pub fn websocket_origin(public_url: &Url) -> Option<String> {
 ///   has none);
 /// - styles from this origin and inline (`'unsafe-inline'`): Solid sets
 ///   `style` attributes and CodeMirror injects its theme at runtime;
-/// - images also from `blob:` (journal attachments) and `data:`;
+/// - images also from `blob:` (journal attachments), `data:` and the origins in
+///   `images` (logos at Elbstream, unless switched off);
 /// - `connect-src` only this origin (fetch) and its WebSocket origin: the
-///   server is the market-data gateway, the app talks to nothing else. The
+///   server is the market-data gateway, the app calls nothing else. The
 ///   "Server" field on the sign-in screen can therefore only reach this server
 ///   in this build; the GitHub Pages copy of the app is the one for other
 ///   servers;
 /// - no plugins, no framing, `<base>` and forms limited to this origin.
-pub fn content_security_policy(public_url: &Url) -> String {
+pub fn content_security_policy(public_url: &Url, images: &[&str]) -> String {
     let ws = websocket_origin(public_url)
         .map(|o| format!(" {o}"))
         .unwrap_or_default();
+    let images: String = images.iter().map(|o| format!(" {o}")).collect();
     format!(
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
-         style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+         style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:{images}; \
          font-src 'self'; connect-src 'self'{ws}; worker-src 'self'; \
          manifest-src 'self'; object-src 'none'; base-uri 'self'; \
          form-action 'self'; frame-ancestors 'none'"
@@ -276,6 +279,7 @@ mod tests {
             WebApp::open(
                 &self.0,
                 &Url::parse("https://candela.example.com/").unwrap(),
+                &[],
             )
             .unwrap()
         }
@@ -312,8 +316,21 @@ mod tests {
     fn open_needs_index_html() {
         let dir = std::env::temp_dir().join(format!("candela-web-{}", Uuid::new_v4()));
         let url = Url::parse("https://candela.example.com/").unwrap();
-        let err = WebApp::open(&dir, &url).unwrap_err().to_string();
+        let err = WebApp::open(&dir, &url, &[]).unwrap_err().to_string();
         assert!(err.contains("CANDELA_WEB_DIR"), "{err}");
+    }
+
+    #[test]
+    fn pictures_only_from_the_given_origins() {
+        let url = Url::parse("https://candela.example.com/").unwrap();
+        let none = content_security_policy(&url, &[]);
+        assert!(none.contains("img-src 'self' data: blob:;"), "{none}");
+        let one = content_security_policy(&url, &["https://img.example"]);
+        assert!(
+            one.contains("img-src 'self' data: blob: https://img.example;"),
+            "{one}"
+        );
+        assert_eq!(one.matches("img.example").count(), 1, "{one}");
     }
 
     #[tokio::test]

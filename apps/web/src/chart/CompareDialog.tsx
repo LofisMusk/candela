@@ -5,6 +5,7 @@ import { splitSymbol, symbolSource } from "../market/format";
 import { chartLook } from "../state/workspace";
 import Icon from "../ui/Icon";
 import Modal from "../ui/Modal";
+import { LogoArea, LogoCredit } from "../ui/LogoArea";
 import SymbolLogo from "../ui/SymbolLogo";
 import SymbolSearch from "../ui/SymbolSearch";
 import { COMPARE_SCALES, MAX_COMPARED, type CompareScale } from "./compare";
@@ -59,66 +60,69 @@ export default function CompareDialog(props: { sheet?: boolean; onClose: () => v
         }
       >
         <div class="fm">
-          <For
-            each={compared().map((i) => i.symbol)}
-            fallback={<p class="muted">No symbols are compared.</p>}
-          >
-            {(symbol) => {
-              const item = () => compared().find((i) => i.symbol === symbol);
-              const { ticker } = splitSymbol(symbol);
-              return (
-                <div class="cp-row" classList={{ off: !item()?.visible }}>
-                  <input
-                    type="color"
-                    class="cs-swatch"
-                    aria-label={`Colour of ${ticker}`}
-                    value={item()?.color}
-                    onInput={(e) =>
-                      patchCompared(symbol, { color: e.currentTarget.value })
-                    }
-                  />
-                  <SymbolLogo symbol={symbol} class="wl-badge" />
-                  <span class="cp-name" title={symbol}>
-                    {ticker}
-                    <Show when={symbolSource(symbol)}>
-                      {(source) => <small class="muted"> {source()}</small>}
-                    </Show>
-                  </span>
-                  <select
-                    aria-label={`Scale of ${ticker}`}
-                    value={item()?.scale}
-                    onChange={(e) =>
-                      patchCompared(symbol, {
-                        scale: e.currentTarget.value as CompareScale,
-                      })
-                    }
-                  >
-                    <For each={COMPARE_SCALES}>
-                      {(s) => <option value={s.id}>{s.label}</option>}
-                    </For>
-                  </select>
-                  <button
-                    type="button"
-                    class="pd-icon"
-                    aria-label={`${item()?.visible ? "Hide" : "Show"} ${ticker}`}
-                    title={item()?.visible ? "Hide" : "Show"}
-                    onClick={() => patchCompared(symbol, { visible: !item()?.visible })}
-                  >
-                    <Icon name={item()?.visible ? "eye" : "eye-off"} />
-                  </button>
-                  <button
-                    type="button"
-                    class="pd-icon"
-                    aria-label={`Remove ${ticker}`}
-                    title="Remove"
-                    onClick={() => removeCompared(symbol)}
-                  >
-                    <Icon name="trash" />
-                  </button>
-                </div>
-              );
-            }}
-          </For>
+          <LogoArea>
+            <For
+              each={compared().map((i) => i.symbol)}
+              fallback={<p class="muted">No symbols are compared.</p>}
+            >
+              {(symbol) => {
+                const item = () => compared().find((i) => i.symbol === symbol);
+                const { ticker } = splitSymbol(symbol);
+                return (
+                  <div class="cp-row" classList={{ off: !item()?.visible }}>
+                    <input
+                      type="color"
+                      class="cs-swatch"
+                      aria-label={`Colour of ${ticker}`}
+                      value={item()?.color}
+                      onInput={(e) =>
+                        patchCompared(symbol, { color: e.currentTarget.value })
+                      }
+                    />
+                    <SymbolLogo symbol={symbol} class="wl-badge" />
+                    <span class="cp-name" title={symbol}>
+                      {ticker}
+                      <Show when={symbolSource(symbol)}>
+                        {(source) => <small class="muted"> {source()}</small>}
+                      </Show>
+                    </span>
+                    <select
+                      aria-label={`Scale of ${ticker}`}
+                      value={item()?.scale}
+                      onChange={(e) =>
+                        patchCompared(symbol, {
+                          scale: e.currentTarget.value as CompareScale,
+                        })
+                      }
+                    >
+                      <For each={COMPARE_SCALES}>
+                        {(s) => <option value={s.id}>{s.label}</option>}
+                      </For>
+                    </select>
+                    <button
+                      type="button"
+                      class="pd-icon"
+                      aria-label={`${item()?.visible ? "Hide" : "Show"} ${ticker}`}
+                      title={item()?.visible ? "Hide" : "Show"}
+                      onClick={() => patchCompared(symbol, { visible: !item()?.visible })}
+                    >
+                      <Icon name={item()?.visible ? "eye" : "eye-off"} />
+                    </button>
+                    <button
+                      type="button"
+                      class="pd-icon"
+                      aria-label={`Remove ${ticker}`}
+                      title="Remove"
+                      onClick={() => removeCompared(symbol)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  </div>
+                );
+              }}
+            </For>
+            <LogoCredit />
+          </LogoArea>
           <p class="cp-hint">
             Percent shows the change since the first bar on screen, so all lines start at
             the same point.

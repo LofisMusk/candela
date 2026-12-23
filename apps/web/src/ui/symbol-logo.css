@@ -22,3 +22,29 @@
   border: 1px solid var(--c-border);
   border-radius: 50%;
 }
+
+/* The credit is a condition for the logos: at least 12 pt, always in full view. */
+.logo-credit {
+  flex: none;
+  padding: 4px 12px;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-bg-panel);
+  font-size: 16px;
+  line-height: 20px;
+}
+
+.logo-credit a {
+  color: var(--c-text-primary);
+  text-decoration: underline;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .logo-credit {
+    padding-block: 0;
+  }
+
+  .logo-credit a {
+    display: block;
+    line-height: 44px;
+  }
+}

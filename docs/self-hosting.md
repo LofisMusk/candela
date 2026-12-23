@@ -30,7 +30,7 @@ Edit `.env`:
 - `CANDELA_TRUST_PROXY`: `true` when the server is only reachable through your reverse proxy (the compose file binds it to `127.0.0.1`), so rate limiting sees real client IPs from `X-Forwarded-For`. Leave it `false` if clients can reach port 8080 directly.
 - `CANDELA_ATTACHMENT_MAX_SIZE` (default `10MiB`) and `CANDELA_ATTACHMENT_QUOTA` (default `1GiB` per user): limits for journal screenshots. Sizes are bytes or a number with `KiB`/`MiB`/`GiB` (or decimal `KB`/`MB`/`GB`).
 - `CANDELA_DATABENTO_API_KEY`, `CANDELA_DATABENTO_MONTHLY_BUDGET_USD`, `CANDELA_DATABENTO_EQUITY_DATASET`, `CANDELA_ADMINS`: optional paid history for CME futures and US stocks; see [Databento](#databento-optional-paid-history).
-- `CANDELA_LOGOS` (default `true`), `CANDELA_LOGO_DEV_SECRET_KEY`, `CANDELA_LOGO_CACHE_SIZE` (default `50MiB`): logos of coins and companies; see [Logos](#logos).
+- `CANDELA_LOGOS` (default `true`), `CANDELA_ELBSTREAM_LOGOS` (default `true`), `CANDELA_LOGO_DEV_SECRET_KEY`, `CANDELA_LOGO_CACHE_SIZE` (default `50MiB`): logos of coins and companies; see [Logos](#logos).
 - `CANDELA_CALENDAR_SOURCES` (default `true`): fetch public economic calendars; see [Event calendar](#event-calendar).
 - SMTP settings: `SMTP_HOST`, `SMTP_TLS` (`starttls`, `tls` or `none`), `SMTP_PORT` (defaults to 587, or 465 with `tls`), `SMTP_USER` + `SMTP_PASSWORD` (both or neither), `SMTP_FROM`. Without `SMTP_HOST` the server writes every email, including verification and reset links, to its log at info level: handy for a first test, but anyone who can read the log can take over accounts.
 
@@ -218,14 +218,16 @@ Emails link to `<CANDELA_WEB_URL>/verify-email#token=…` and `<CANDELA_WEB_URL>
 
 ## Logos
 
-The watchlist and the symbol search show logos of coins and companies. The server fetches them from outside services and keeps them in `$CANDELA_DATA_DIR/logos`; your users' browsers only talk to your server. Sources and terms: [data-providers.md](data-providers.md#logos).
+The watchlist and the symbol search show logos of coins and companies. Coin logos (and company logos, with a logo.dev key) are fetched by the server and kept in `$CANDELA_DATA_DIR/logos`. Other logos of stocks, currencies and commodities are loaded by your users' browsers **straight from Elbstream**, unless you switch that off. Sources and terms: [data-providers.md](data-providers.md#logos).
 
 - **Coins** work without any setup (web3icons through `cdn.jsdelivr.net`).
-- **Stocks and ETFs** need a free key: create an account at [logo.dev](https://www.logo.dev), copy the **secret** key (`sk_…`, not the publishable `pk_…`) from [its dashboard](https://www.logo.dev/dashboard/api-keys) and set `CANDELA_LOGO_DEV_SECRET_KEY`. The free plan covers about 250 new logos a month. The key stays on the server: it is never logged and never part of an answer. Commercial use of the free plan requires attribution.
+- **Stocks, ETFs, currency pairs and commodities** work without any setup too, through [Elbstream](https://elbstream.com/logos). Its free plan does not allow a copy on your server, so browsers contact `api.elbstream.com` themselves: Elbstream sees your users' IP addresses and the tickers on their screens. The app shows the link "Logos by Elbstream" with them, which is a condition of the plan. Their terms say "intended for business customers only"; read [the open risks](data-providers.md#elbstream) before you run a public or commercial server.
+- `CANDELA_ELBSTREAM_LOGOS=false` switches off only Elbstream: no browser contacts it, and the page's Content-Security-Policy forbids it.
+- **Stocks and ETFs from your own server** need a free key, and then come before Elbstream: create an account at [logo.dev](https://www.logo.dev), copy the **secret** key (`sk_…`, not the publishable `pk_…`) from [its dashboard](https://www.logo.dev/dashboard/api-keys) and set `CANDELA_LOGO_DEV_SECRET_KEY`. The free plan covers about 250 new logos a month. The key stays on the server: it is never logged and never part of an answer. Commercial use of the free plan requires attribution.
 - `CANDELA_LOGO_CACHE_SIZE` (default `50MiB`): when the cache is full, the logos unused for longest go. A logo is a few KB and is fetched again after 90 days, a missing one after 7.
-- `CANDELA_LOGOS=false` switches logos off: the server contacts neither service.
+- `CANDELA_LOGOS=false` switches all logos off, Elbstream included: neither the server nor a browser contacts any of the services.
 
-The services see your server's address and the ticker of a coin or company, nothing about users. A server without internet access or without the key keeps working, with letters instead of logos. With a firewall for outgoing traffic, allow HTTPS to `cdn.jsdelivr.net`, `api.logo.dev` and `img.logo.dev`.
+web3icons' host and logo.dev see your server's address and the ticker of a coin or company, nothing about users. A server without internet access keeps working, with letters instead of its own logos. With a firewall for outgoing traffic, allow HTTPS to `cdn.jsdelivr.net`, `api.logo.dev` and `img.logo.dev`.
 
 ## Event calendar
 
