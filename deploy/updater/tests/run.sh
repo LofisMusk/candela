@@ -364,6 +364,7 @@ t_deploy_command() {
 
 t_first_version_without_a_server() {
   : >"$W/server"; rm "$W/migrations" "$W/images/${IMG}_deployed"; ci "$C1" success
+  touch "$W/fail/network"   # nothing has created the server's networks yet
   loop 2; says "there is no server container"; times 0 'buildx build'
   go deploy main; ok; runs "$C1"; is "$(dumps)" 1
   go rollback; not_ok

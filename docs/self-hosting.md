@@ -336,7 +336,7 @@ Changes to `docker-compose.yml`, `Caddyfile`, `.env.example` or the updater itse
 docker compose --profile updater up -d --build
 ```
 
-Add your other profiles. The updater also stops and tells you when a network in the compose files changed, because applying that restarts the database: run the same command yourself.
+Add your other profiles. After an edit that adds a network, run it soon: until then the updater does not deploy, because the server could end up on a network without the database.
 
 ### Disk space
 

@@ -280,13 +280,20 @@ preflight() {
   IMAGE=${image%:*}
 }
 
-# `compose up server` would stop the whole stack to recreate a network whose
-# definition changed since the stack was started. That is for a person to do.
+# An edit of the compose files that nobody applied yet may put `server` on a
+# network the running `db` is not on; then neither the new nor the old version
+# would work. So a network that still has to be created is for a person. Other
+# changes are harmless: compose leaves a network alone that `db` or `caddy` use.
 networks_unchanged() {
-  local plan
+  local plan new
+  [ -n "$(container_of server)" ] || return 0
   plan=$(compose --progress plain --dry-run up -d --no-deps --pull never server 2>&1)
-  if grep -qiE 'network .*remov' <<<"$plan"; then
-    problem "a network in the compose files changed since the stack was started, and applying it would restart the database; run in $DIR: docker compose up -d"
+  # Created and not removed first: not just recreated.
+  new=$(comm -23 \
+    <(sed -nE 's/.*Network ([^ ]+) +Creat(ing|ed).*/\1/p' <<<"$plan" | sort -u) \
+    <(sed -nE 's/.*Network ([^ ]+) +Remov(ing|ed).*/\1/p' <<<"$plan" | sort -u) | tr '\n' ' ')
+  if [ -n "$new" ]; then
+    problem "the compose files have a new network that is not applied yet: ${new% }; run in $DIR: docker compose up -d"
     return 1
   fi
 }

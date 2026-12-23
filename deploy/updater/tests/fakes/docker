@@ -122,7 +122,11 @@ case $1 in
         printf '{"services":{"server":{"image":"%s","environment":{"POSTGRES_PASSWORD":"SECRET-db"}}}}\n' \
           "ghcr.io/lofismusk/candela-server:$(cat "$W/version")"
         ;;
-      *--dry-run*) if fails network; then echo ' DRY-RUN MODE -  Network candela_default Removed'; fi ;;
+      *--dry-run*)
+        echo ' DRY-RUN MODE -  Network candela_edge Removed '
+        echo ' DRY-RUN MODE -  Network candela_edge Creating '
+        if fails network; then echo ' DRY-RUN MODE -  Network candela_new Creating '; fi
+        ;;
       *' up '*)
         if fails up; then echo 'bad port in "SECRET-db"' >&2; exit 1; fi
         if fails up_once; then rm "$W/fail/up_once"; echo 'no luck' >&2; exit 1; fi

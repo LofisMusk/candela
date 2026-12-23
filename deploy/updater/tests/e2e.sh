@@ -241,19 +241,23 @@ updater deploy "${C4:0:10}"
 runs "$C4"
 same_rest
 
-step "a changed network is left to a person"
+step "changed networks"
+# Another definition of a network the database uses: compose leaves it alone.
 sed -i 's/internal: true/internal: false/' "$D/docker-compose.override.yml"
-# What this version of compose makes of it, for the log.
-docker compose version
-dc exec -T -w "$D" updater sh -c "docker compose version; docker compose --progress plain --dry-run up -d --no-deps --pull never server" 2>&1 || true
-docker network inspect candela-e2e_backend -f "{{.Internal}} {{json .Labels}}"
 behave good
 publish success
-updater check | tee "$T/out" || true
-grep 'a network in the compose files changed' "$T/out" >/dev/null || die "the change went unnoticed"
-runs "$C4"
-same_rest
-sed -i 's/internal: false/internal: true/' "$D/docker-compose.override.yml"
+updater check
+runs "$HEAD"
+[ "$(docker network inspect -f '{{.Internal}}' candela-e2e_backend)" = true ] || die "the network was recreated"
+C5=$HEAD
+# A new network: nobody has applied that edit, so no deploy.
+sed -i 's/internal: false/internal: true/; s/^networks:/&\n  extra:/; s/\[edge, backend\]/[edge, backend, extra]/' "$D/docker-compose.override.yml"
+echo >>"$UP/server/run.sh"
+publish success
+if updater check; then die "deployed with a network that is not applied"; fi
+runs "$C5"
+updater status | grep 'a new network that is not applied yet: candela-e2e_extra;' >/dev/null || die "status does not name the network"
+sed -i '/^  extra:/d; s/, extra\]/]/' "$D/docker-compose.override.yml"
 updater check
 runs "$HEAD"
 same_rest
