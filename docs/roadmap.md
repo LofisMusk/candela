@@ -80,6 +80,7 @@ Community indicators run natively (no translation step for the user); coverage p
 - [x] Published indicators and strategies with a Community list; client contract in [api-scripts.md](api-scripts.md#community-scripts)
 - [x] Import of watchlists, paper trading history and Pine scripts from files; client contract in [api-paper.md](api-paper.md)
 - [x] Compare symbols, bar replay, indicator templates ([api-templates.md](api-templates.md)), chart screenshots
+- [x] Drawings: remembered styles and templates per kind ([api-templates.md](api-templates.md#drawing-templates))
 - [x] Event calendar ([api-calendar.md](api-calendar.md)); the user's own Alpaca and Finnhub keys under Settings → Data providers
 - [x] Undo and redo (drawings and indicators), notifications panel, help: the last disabled buttons
 - [x] Watchlist sections on phones
@@ -171,6 +172,8 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Time sync of several charts | Off by default. The chart the user moves leads. Charts with the same interval show the same stretch of time; with another interval a chart keeps its zoom and brings the same time to its right edge. Turning it on takes the others to the active chart's view. A chart without bars that far back stays where it is and says so. In a replay nothing after the replay time shows, and the chart that leads the replay follows only within the bars it has. Provisional, confirm with owner |
 | Replay with several charts | All charts on screen show the replay time, also one that is added or gets another symbol meanwhile. The practice account belongs to the chart the replay was started on and trades its symbol only; that chart stays on screen until the replay ends. Provisional, confirm with owner |
 | Indicator templates | Stored per account: at most 100 templates with 100 indicators each. Provisional, confirm with owner |
+| Drawing templates | Stored per account and per kind of drawing; related kinds do not share them. At most 200 templates, 16 KiB each. They hold what the style bar shows, for long and short positions also account size and risk, but not text, points, lock or whether a polyline is closed. No colour in a template means the theme's. Applying does nothing while the drawing is locked, on its own or with "Lock all". Provisional, confirm with owner |
+| Remembered drawing style | A new drawing starts with the style last used for its kind, whether set by hand or by a template; "Reset to default" forgets it. Kept per device and user (not synced), undo does not change it. Provisional, confirm with owner |
 | Screenshots | Made in the browser and never uploaded. Provisional, confirm with owner |
 | Undo: scope | One history per browser tab for drawings and chart indicators, in the order things happened; 100 steps, gone after a reload or sign-out. Steps on drawings belong to their symbol: they wait while another symbol is shown; indicator steps are always there. Not covered: compared symbols, chart look, scales, watchlist, alerts, paper orders. Provisional, confirm with owner |
 | Undo: one step | A drag, a new note with its text, a visit to the indicator settings, applying a template, "Remove all", "Lock all" and "Hide all" are one step each. Provisional, confirm with owner |

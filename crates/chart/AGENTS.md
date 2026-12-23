@@ -73,6 +73,7 @@ More drawing tools (`drawings/`): 54 kinds, plus `measure` and `zoom`.
 - **Positions** (`PositionStats`): quantity = risk / |entry − stop|, in the quote currency, without commission, leverage or contract size; entry, target and stop snap to the tick size and stay on their sides. They never place orders.
 - **Regression** uses the closes of the displayed bars, population deviation, and follows the bars in its range (levels are multiples of the deviation).
 - **Inside pitchfork** (provisional, confirm with owner): from the middle of B–C, parallel to the line from the middle of A–B to C.
+- **Defaults:** `Chart::set_drawing_defaults` takes one example drawing per kind (style and position count, text and `closed` do not); `DrawingState::new_drawing` is the only place that makes a drawing for a tool, so previews have the style too.
 - **Zoom** (`zoom.rs`): views before a zoom are kept until something calls `auto_scale_all` (reset, fit, new bars, go to date).
 
 Pine compatibility (M3.5): `display` is an int bit set (`candela_pine::DISPLAY_*`; `Display::from_flags`), so `display.all - display.status_line` hides only the status line value. `Indicator::sync` takes a `ChartContext` (last bar, theme colours, visible range, clock) that `Chart` builds from the theme (`script_chart`) and passes to every recompute and step. Each indicator keeps its `log.*` messages (`logs()`, at most `MAX_LOGS` = 1000 confirmed, plus the latest tick's) and its `LineIndex` (`line_index()`) for positions.

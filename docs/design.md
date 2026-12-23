@@ -56,6 +56,7 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 
 - **Chart area:** one to four charts (layout button). With several, a 1 px accent border marks the active one, and the toolbars, panels and shortcuts work on it. The layout menu lists the splits and, under the heading "Sync", checkboxes for what the charts share: Symbol, Interval, Crosshair, Time. The menu stays open while they are ticked; with one chart they are disabled.
 - **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered.
+- **Style bar:** floats over the chart while a drawing is selected. It starts with the templates of the drawing's kind (Save as…, Reset to default, the saved ones with apply, overwrite, rename, delete), then the settings of the kind, lock and delete. A new drawing starts with the style last used for its kind. On phones the bar sits at the bottom of the chart and the templates open as a sheet.
 - **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
 - **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.
 - **Dialogs:** symbol search (opens when you start typing on the chart or click its title), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
