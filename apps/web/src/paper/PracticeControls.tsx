@@ -35,7 +35,7 @@ export default function PracticeControls(props: { touch?: boolean }) {
             when={practice.used()}
             fallback={
               <label title="Starting balance, until the first order">
-                Start with
+                <span class="pa-start">Start with</span>
                 <input
                   type="text"
                   inputmode="decimal"

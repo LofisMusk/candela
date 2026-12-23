@@ -2,7 +2,7 @@
 // account cannot follow, when the chart shows another symbol than the open position, and
 // how it went once the replay is over. The bar under the chart renders them.
 import { For, Match, Show, Switch, type JSX } from "solid-js";
-import { screenshotTime } from "../chart/screenshot";
+import { formatDateTime } from "../chart/dateInput";
 import { splitSymbol } from "../market/format";
 import { setSymbol } from "../state/workspace";
 import Modal, { Confirm } from "../ui/Modal";
@@ -89,6 +89,12 @@ export default function ReplayDialogs(props: { touch?: boolean }) {
   );
 }
 
+/** UTC, which the table's head says. */
+function when(ms: number): string {
+  const { date, time } = formatDateTime(ms);
+  return `${date} ${time}`;
+}
+
 function Summary(props: { report: PracticeReport; touch?: boolean }) {
   const r = () => props.report;
   const percent = (v: string | null, sign = false) =>
@@ -104,7 +110,7 @@ function Summary(props: { report: PracticeReport; touch?: boolean }) {
     <Modal
       title="Replay results"
       mode={props.touch ? "full" : "dialog"}
-      width={720}
+      width={800}
       onClose={() => practice.closeReport()}
       footer={
         <button
@@ -148,9 +154,9 @@ function Summary(props: { report: PracticeReport; touch?: boolean }) {
               <th>Symbol</th>
               <th>Side</th>
               <th class="n">Qty</th>
-              <th>Entry</th>
+              <th>Entry (UTC)</th>
               <th class="n">Price</th>
-              <th>Exit</th>
+              <th>Exit (UTC)</th>
               <th class="n">Price</th>
               <th class="n">P&L</th>
             </tr>
@@ -165,12 +171,12 @@ function Summary(props: { report: PracticeReport; touch?: boolean }) {
                     {t.side === "buy" ? "Long" : "Short"}
                   </td>
                   <td class="n">{formatQty(t.quantity)}</td>
-                  <td class="muted">{screenshotTime(t.entry_time)}</td>
+                  <td class="muted">{when(t.entry_time)}</td>
                   <td class="n">{formatSymbolPrice(t.symbol, t.entry_price)}</td>
                   <td class="muted">
                     {t.exit_time === null
                       ? "Open"
-                      : `${screenshotTime(t.exit_time)}${t.liquidated ? " · liquidated" : ""}`}
+                      : `${when(t.exit_time)}${t.liquidated ? " · liquidated" : ""}`}
                   </td>
                   <td class="n">
                     {t.exit_price === null

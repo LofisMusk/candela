@@ -573,6 +573,22 @@
   font-size: 16px;
 }
 
+/* The head of the phone's Trade tab has no room for the words; the ticket has them. */
+.ms-top .pa-replay,
+.ms-top .pa-replay label {
+  min-width: 0;
+}
+
+.ms-top .pa-start {
+  display: none;
+}
+
+.ms-top .pa-replay input[type="text"] {
+  flex: 0 1 112px;
+  width: 112px;
+  min-width: 0;
+}
+
 .pa-replay.touch .pt-act {
   height: 44px;
   font-size: 15px;
