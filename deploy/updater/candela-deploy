@@ -893,6 +893,9 @@ locked() {
 
 cmd_loop() {
   log "updater started: $REPO, branch $BRANCH, every ${INTERVAL}s, notifications $([ -n "$NTFY_URL" ] && echo on || echo off)"
+  # After a reboot or `compose up`, the database and the server start at the same
+  # time as this container; do not take them for stopped.
+  sleep 20
   while :; do
     locked poll
     sleep "$INTERVAL"

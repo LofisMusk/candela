@@ -261,7 +261,7 @@ A build needs several GB of disk space (images and build cache) and the memory t
    ```bash
    CANDELA_VERSION=deployed
    CANDELA_DEPLOY_DIR=/home/candela/candela/deploy             # this directory
-   CANDELA_UPDATER_DOCKER_SOCK=/run/user/1002/docker.sock      # rootless: the uid of the user
+   CANDELA_UPDATER_DOCKER_SOCK=/run/user/<uid>/docker.sock     # rootless: the uid of the user
    CANDELA_UPDATER_NTFY_URL=https://ntfy.sh/<long random name> # optional: messages about updates
    ```
    With a system-wide Docker, leave out `CANDELA_UPDATER_DOCKER_SOCK` and set `CANDELA_UPDATER_USER=<your uid>:<gid of the docker group>` instead (`id -u`, `getent group docker`), so that the updater can read `.env` and write the dumps.

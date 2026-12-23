@@ -156,7 +156,7 @@ publish success
 docker buildx build -q --load -f "$UP/server/Dockerfile" -t "$IMAGE:deployed" "$UP"
 dc up -d --build
 DB=$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$(id_of db)")
-wait_for 60 "Newest on main     ${HEAD:0:12} (running)"
+wait_for 90 "Newest on main     ${HEAD:0:12} (running)"
 runs "$HEAD"
 C1=$HEAD
 same_rest
@@ -221,7 +221,7 @@ wait_for 20 "deploy of ${HEAD:0:12}, step: prepare"
 dc kill updater
 wait || true
 dc up -d updater
-wait_for 60 "step: switch"
+wait_for 90 "step: switch"
 dc kill updater
 dc up -d updater
 wait_for 60 "Newest on main     ${HEAD:0:12} (running)"
