@@ -266,9 +266,8 @@ interface PineTextStyle { text: string; color: string | null; size: "auto" | "ti
 Bindings in `src/drawings.rs` (JSON conversions unit-tested natively). Coordinates are CSS pixels, times UTC milliseconds, colours `"#RRGGBBAA"`. One drawing is one self-contained JSON object; store it as-is (localStorage now; a later server endpoint can keep it as an opaque JSON column keyed by user, symbol and `id`). Drawings belong to a **symbol**: call `setDrawings` with that symbol's list after switching symbols (timeframe changes keep them).
 
 ```ts
-type DrawingKind = "trend_line" | "ray" | "extended_line" | "horizontal_line" | "horizontal_ray"
-  | "vertical_line" | "fib_retracement" | "rectangle" | "text";
-type DrawingTool = DrawingKind | "measure";                 // measure is transient, never saved
+type DrawingKind = "trend_line" | "ray" | ...;              // all 54: docs/api-drawings.md "Drawing kinds"
+type DrawingTool = DrawingKind | "measure" | "zoom";        // these two are transient, never saved
 interface DrawingPoint { time: number; price: number }     // time: integer UTC ms (bar open time, or extrapolated)
 interface FibLevel { value: number; color?: string; visible?: boolean }   // value 0 = 2nd point, 1 = 1st point
 interface DrawingStyle {                                    // every field optional when writing
@@ -277,22 +276,31 @@ interface DrawingStyle {                                    // every field optio
   lineStyle?: "solid" | "dashed" | "dotted";
   extendLeft?: boolean;         // past the first point (fib/rectangle: to the left edge)
   extendRight?: boolean;        // past the second point (fib/rectangle: to the right edge)
-  fillColor?: string;           // rectangle; absent = color at 20 %
-  text?: string;                // text note, lines separated by "\n"
-  fontSize?: number;            // text note, default 14 (clamped 6..72)
-  levels?: FibLevel[];          // absent = 0, 0.236, 0.382, 0.5, 0.618, 0.786, 1
-  hideLabels?: boolean;         // fib level labels
+  fillColor?: string;           // kinds with the "fill" option; absent = color at KindInfo.fillOpacity
+  text?: string;                // kinds with the "text" option, lines separated by "\n"
+  fontSize?: number;            // default 14 (clamped 6..72)
+  levels?: FibLevel[];          // absent = KindInfo.levels; at most 40
+  hideLabels?: boolean;         // kinds with the "labels" option
+  closed?: boolean;             // polyline: joined to its first point and filled
 }
 interface DrawingJson {
   version: 1;                   // format version; absent on input = 1, newer = refused (skipped)
   id: string;                   // host-chosen, or generated "<prefix><n>" when empty/absent
   kind: DrawingKind;
-  points: DrawingPoint[];       // 1 point (horizontal_line/ray, vertical_line, text) or 2
+  points: DrawingPoint[];       // 1 to 64, by kind
   style: DrawingStyle;
   locked: boolean;              // selectable, not movable or deletable with the keyboard
   visible: boolean;
-}
-interface DrawingChanges { created: string[]; updated: string[]; removed: string[]; tool: boolean; selection: boolean; hidden: boolean }
+  position?: { accountSize: number; risk: number; riskUnit: "percent" | "amount" };   // long/short; absent = 10 000, 1 %
+}                               // fields this version does not know (also in style) are kept and written back
+interface DrawingChanges { created: string[]; updated: string[]; removed: string[]; tool: boolean; selection: boolean; hidden: boolean;
+                           progress: boolean }   // progress: re-read drawingProgress()
+type DrawingOption = "color" | "line" | "fill" | "extend" | "levels" | "labels" | "text" | "closed" | "position";
+interface KindInfo { kind: DrawingKind; minClicks: number; maxClicks: number;   // max > min: the user decides when it ends
+  options: DrawingOption[];     // the settings that do something: build the style bar from them
+  levels: FibLevel[];           // the defaults
+  defaultColor: "accent" | "up" | "down"; fillOpacity: number }
+interface DrawingProgress { tool: DrawingTool; placed: number; min: number; max: number; canFinish: boolean }
 interface Measurement {
   from: DrawingPoint; to: DrawingPoint; priceChange: number;
   percent: number | null; bars: number; durationMs: number; active: boolean;
@@ -315,6 +323,10 @@ selectedDrawing(): string | undefined; selectDrawing(id: string | null): void;
 deleteSelectedDrawing(): boolean;                 // toolbar trash button; false if none or locked
 drawingAt(x: number, y: number): string | undefined;      // e.g. context menu on right click
 takeDrawingChanges(): DrawingChanges | undefined; // take semantics, user changes only; poll per frame
+drawingKinds(): KindInfo[];                       // never changes: read it once
+drawingProgress(): DrawingProgress | undefined;   // from the first point until the drawing is done; not for freehand
+finishDrawing(): boolean;                         // ends a path or polyline (a "Done" button, Enter)
+canZoomBack(): boolean; zoomBack(): boolean;      // the views before the zoom tool's boxes; poll canZoomBack per frame
 measurement(): Measurement | undefined;
 cancelDrawing(): boolean;                         // what Esc does
 // pointerDown/pointerMove/pointerUp take optional trailing (shiftKey, ctrlKey, altKey, metaKey):
@@ -325,7 +337,9 @@ cancelDrawing(): boolean;                         // what Esc does
 Behaviour the host relies on:
 - Only **user** actions are reported by `takeDrawingChanges` (created by a tool, moved/edited by dragging, deleted with the keyboard); `setDrawings`/`addDrawing`/`updateDrawing`/`removeDrawing` are not echoed back. Within one poll, created-then-updated is `created`, created-then-removed is nothing. `tool: true` means the chart switched the tool itself (back to the cursor after a drawing, `Esc`, or a shortcut such as `Alt+T`): re-read `drawingTool()` to update the toolbar. `hidden: true`: `Mod+Alt+H` toggled hide-all; re-read `drawingsHidden()`. `selection: true`: re-read `selectedDrawing()` (e.g. to show the floating style bar).
 - `setDrawings` never throws for bad entries; keep the raw JSON of `skipped` ones (written by a newer app) so they are not lost on the next save.
-- A new `text` drawing has the text `"Text"`; open an editor when it appears in `created` and write the text with `updateDrawing(id, JSON.stringify({ style: { text } }))`.
+- A new `text`, `callout` or `note` has the text `"Text"`; open an editor when it appears in `created` and write the text with `updateDrawing(id, JSON.stringify({ style: { text } }))`.
+- Creating: one click per point (a drag gives the first two). A `path` or `polyline` ends with a click on its last point, at 64 points or with `finishDrawing()`; a click on the first point closes a `polyline`. `brush` and `highlighter` are one drag, smoothed and reduced to 64 points; the tool stays active after a stroke. `long_position` and `short_position` take one click (risk/reward 2) and are set by their handles.
+- The `zoom` tool zooms to a dragged box in time and price (auto-scale goes off). `zoomBack()` undoes the last one; resetting or fitting the view, new bars and go to date forget them.
 - `cursorAt` returns `"pointer"` over a drawing, `"move"` over a handle or while dragging, `"crosshair"` while a tool is active.
 
 ```ts

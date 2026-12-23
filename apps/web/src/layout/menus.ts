@@ -1,5 +1,6 @@
 // What the desktop right-click menus offer. Pure: the state goes in, the actions are
 // callbacks, so the lists are tested without a chart (menus.test.ts).
+import { HAS_TEXT } from "../drawings/tools";
 import type { DrawingJson } from "../drawings/types";
 import {
   canMoveItem,
@@ -106,7 +107,7 @@ export function drawingMenu(
 ): MenuEntry[] {
   const disabled = d.locked || allLocked;
   return menuEntries([
-    d.kind === "text" && {
+    HAS_TEXT.has(d.kind) && {
       label: "Edit text…",
       icon: "edit",
       disabled,

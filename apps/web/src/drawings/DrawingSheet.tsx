@@ -1,10 +1,12 @@
-// Drawing tools on phones: a bottom sheet with every tool and the toggles.
+// Drawing tools on phones: a bottom sheet with one group of tools at a time and
+// the toggles.
 import { For, Show, createSignal } from "solid-js";
 import Icon from "../ui/Icon";
 import { Confirm } from "../ui/Modal";
 import Modal from "../ui/Modal";
 import {
   activeTool,
+  canZoomBack,
   drawingCount,
   drawingPrefs,
   pickTool,
@@ -13,8 +15,9 @@ import {
   toggleHideAll,
   toggleLockAll,
   toggleStay,
+  zoomBack,
 } from "./store";
-import { TOOL_GROUPS } from "./tools";
+import { TOOL_GROUPS, groupOf } from "./tools";
 import type { MagnetMode } from "./types";
 import "./drawings.css";
 
@@ -24,48 +27,82 @@ const MAGNETS: { mode: MagnetMode; label: string }[] = [
   { mode: "strong", label: "Strong" },
 ];
 
+/** The group shown last; the sheet opens on it again. */
+const [group, setGroup] = createSignal(TOOL_GROUPS[0]!.id);
+
 export default function DrawingSheet(props: { onClose: () => void }) {
   const [confirm, setConfirm] = createSignal(false);
-  const tools = TOOL_GROUPS.flatMap((g) => g.tools);
+  const active = activeTool();
+  if (active) setGroup(groupOf(active)?.id ?? group());
+  const sections = () => TOOL_GROUPS.find((g) => g.id === group())?.sections ?? [];
   return (
     <>
       <Modal title="Drawing tools" mode="sheet" onClose={props.onClose}>
         <div class="dsh">
-          <div class="dsh-grid" role="radiogroup" aria-label="Tool">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={activeTool() === null}
-              classList={{ on: activeTool() === null }}
-              onClick={() => {
-                pickTool(null);
-                props.onClose();
-              }}
-            >
-              <Icon name="cursor" size={22} />
-              <span>Cursor</span>
-            </button>
-            <For each={tools}>
-              {(t) => (
+          <div class="dsh-tabs" role="tablist" aria-label="Tool groups">
+            <For each={TOOL_GROUPS}>
+              {(g) => (
                 <button
                   type="button"
-                  role="radio"
-                  aria-checked={activeTool() === t.tool}
-                  classList={{ on: activeTool() === t.tool }}
-                  onClick={() => {
-                    pickTool(t.tool);
-                    props.onClose();
+                  role="tab"
+                  aria-selected={group() === g.id}
+                  classList={{ on: group() === g.id }}
+                  onClick={(e) => {
+                    setGroup(g.id);
+                    e.currentTarget.scrollIntoView({
+                      inline: "center",
+                      block: "nearest",
+                    });
                   }}
                 >
-                  <Icon name={t.icon} size={22} />
-                  <span>{t.label}</span>
+                  {g.label}
                 </button>
               )}
             </For>
           </div>
+          <For each={sections()}>
+            {(sec) => (
+              <section aria-label={sec.label}>
+                <h3 class="dsh-head">{sec.label}</h3>
+                <div class="dsh-grid" role="radiogroup" aria-label={sec.label}>
+                  <For each={sec.tools}>
+                    {(t) => (
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={activeTool() === t.tool}
+                        classList={{ on: activeTool() === t.tool }}
+                        onClick={() => {
+                          pickTool(activeTool() === t.tool ? null : t.tool);
+                          props.onClose();
+                        }}
+                      >
+                        <Icon name={t.icon} size={22} />
+                        <span>{t.label}</span>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </section>
+            )}
+          </For>
           <p class="fm-hint">
-            Tap twice or drag to draw. Tap a drawing to select it; drag it to move.
+            Tap each point, or drag from the first to the second. Tap a drawing to select
+            it; drag it to move.
           </p>
+          <Show when={canZoomBack()}>
+            <button
+              type="button"
+              class="dsh-action"
+              onClick={() => {
+                zoomBack();
+                props.onClose();
+              }}
+            >
+              <Icon name="d-zoomout" />
+              Zoom out
+            </button>
+          </Show>
           <div class="dsh-row">
             <span>Magnet</span>
             <div class="seg" role="radiogroup" aria-label="Magnet">
@@ -106,7 +143,7 @@ export default function DrawingSheet(props: { onClose: () => void }) {
           </label>
           <button
             type="button"
-            class="dsh-danger"
+            class="dsh-action danger"
             disabled={drawingCount() === 0}
             onClick={() => setConfirm(true)}
           >

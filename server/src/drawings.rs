@@ -63,17 +63,63 @@ const MAX_ERRORS: usize = 20;
 /// Buffered notifications per user before a slow connection lags.
 const NOTIFY_CAPACITY: usize = 64;
 
-/// The kinds of format version 1 and how many points each has.
-const KINDS: [(&str, usize); 9] = [
-    ("trend_line", 2),
-    ("ray", 2),
-    ("extended_line", 2),
-    ("horizontal_line", 1),
-    ("horizontal_ray", 1),
-    ("vertical_line", 1),
-    ("fib_retracement", 2),
-    ("rectangle", 2),
-    ("text", 1),
+/// The kinds of format version 1 with the fewest and most points each has (the same list
+/// as `DrawingKind` in `candela-chart`; a test in `candela-wasm` compares them).
+const KINDS: &[(&str, usize, usize)] = &[
+    ("trend_line", 2, 2),
+    ("ray", 2, 2),
+    ("extended_line", 2, 2),
+    ("horizontal_line", 1, 1),
+    ("horizontal_ray", 1, 1),
+    ("vertical_line", 1, 1),
+    ("fib_retracement", 2, 2),
+    ("rectangle", 2, 2),
+    ("text", 1, 1),
+    ("arrow_line", 2, 2),
+    ("info_line", 2, 2),
+    ("trend_angle", 2, 2),
+    ("cross_line", 1, 1),
+    ("parallel_channel", 3, 3),
+    ("flat_channel", 3, 3),
+    ("regression_trend", 2, 2),
+    ("pitchfork", 3, 3),
+    ("schiff_pitchfork", 3, 3),
+    ("modified_schiff_pitchfork", 3, 3),
+    ("inside_pitchfork", 3, 3),
+    ("long_position", 3, 3),
+    ("short_position", 3, 3),
+    ("fib_extension", 3, 3),
+    ("fib_channel", 3, 3),
+    ("fib_time_zones", 2, 2),
+    ("fib_fan", 2, 2),
+    ("fib_circles", 2, 2),
+    ("gann_box", 2, 2),
+    ("gann_fan", 2, 2),
+    ("ellipse", 2, 2),
+    ("circle", 2, 2),
+    ("triangle", 3, 3),
+    ("rotated_rectangle", 3, 3),
+    ("path", 2, MAX_POINTS),
+    ("polyline", 2, MAX_POINTS),
+    ("arc", 3, 3),
+    ("curve", 3, 3),
+    ("brush", 2, MAX_POINTS),
+    ("highlighter", 2, MAX_POINTS),
+    ("arrow_up", 1, 1),
+    ("arrow_down", 1, 1),
+    ("callout", 2, 2),
+    ("price_label", 1, 1),
+    ("note", 1, 1),
+    ("date_range", 2, 2),
+    ("price_range", 2, 2),
+    ("date_price_range", 2, 2),
+    ("xabcd", 5, 5),
+    ("abcd", 4, 4),
+    ("head_shoulders", 7, 7),
+    ("three_drives", 7, 7),
+    ("triangle_pattern", 4, 4),
+    ("elliott_impulse", 6, 6),
+    ("elliott_correction", 4, 4),
 ];
 
 /// Drawings routes.
@@ -230,10 +276,18 @@ fn check_drawing(d: &Value) -> Result<&str, String> {
         return Ok(id);
     }
     let kind = short_text(obj.get("kind"), MAX_KIND_CHARS).map_err(|e| format!("`kind` {e}"))?;
-    let expected_points = KINDS.iter().find(|(k, _)| *k == kind).map(|(_, n)| *n);
+    let expected_points = KINDS
+        .iter()
+        .find(|(k, ..)| *k == kind)
+        .map(|&(_, min, max)| (min, max));
     match (obj.get("points"), expected_points) {
-        (Some(Value::Array(points)), Some(n)) => {
-            if points.len() != n {
+        (Some(Value::Array(points)), Some((min, max))) => {
+            if !(min..=max).contains(&points.len()) {
+                let n = if min == max {
+                    min.to_string()
+                } else {
+                    format!("{min} to {max}")
+                };
                 return Err(format!("a {kind} has {n} point(s), got {}", points.len()));
             }
             for p in points {
@@ -629,11 +683,16 @@ mod tests {
     #[test]
     fn accepts_every_kind_and_keeps_entries_as_sent() {
         let mut list = Vec::new();
-        for (i, (kind, n)) in KINDS.iter().enumerate() {
-            let points: Vec<Value> = (0..*n)
-                .map(|p| json!({ "time": 1_765_152_000_000_i64 + p as i64, "price": 100.25 }))
-                .collect();
-            list.push(json!({ "id": format!("d{i}"), "kind": kind, "points": points, "future": { "x": 1 } }));
+        for (kind, min, max) in KINDS {
+            for n in [min, max] {
+                let points: Vec<Value> = (0..*n)
+                    .map(|p| json!({ "time": 1_765_152_000_000_i64 + p as i64, "price": 100.25 }))
+                    .collect();
+                let id = format!("d{}", list.len());
+                list.push(
+                    json!({ "id": id, "kind": kind, "points": points, "future": { "x": 1 } }),
+                );
+            }
         }
         let doc = validate(list.clone()).unwrap();
         assert_eq!(doc, Value::Array(list));
@@ -642,7 +701,7 @@ mod tests {
     #[test]
     fn newer_versions_and_unknown_kinds_are_kept() {
         let newer = json!({ "version": 2, "id": "n1", "shape": "anything" });
-        let unknown = json!({ "id": "u1", "kind": "pitchfork", "points": [{ "time": 1, "price": 1 }, { "time": 2, "price": 1 }, { "time": 3, "price": 1 }] });
+        let unknown = json!({ "id": "u1", "kind": "speed_lines", "points": [{ "time": 1, "price": 1 }, { "time": 2, "price": 1 }, { "time": 3, "price": 1 }] });
         assert!(validate(vec![newer, unknown]).is_ok());
     }
 
@@ -659,6 +718,7 @@ mod tests {
                 json!({ "id": "e", "version": 0, "kind": "text" }),
                 json!({ "id": "f", "kind": "text", "points": [{ "time": 1, "price": 1 }], "locked": "no" }),
                 json!({ "id": "g", "kind": "text", "points": [{ "time": 1, "price": 1 }], "style": [] }),
+                json!({ "id": "p", "kind": "path", "points": vec![json!({ "time": 1, "price": 1 }); 65] }),
                 json!({ "id": "", "kind": "text" }),
                 json!({ "id": "h" }),
                 trend("a"),
@@ -682,11 +742,13 @@ mod tests {
                 "drawing 8",
                 "drawing 9",
                 "drawing 10",
-                "drawing 11"
+                "drawing 11",
+                "drawing 12"
             ]
         );
         assert!(errors[2].contains("2 point(s), got 1"), "{}", errors[2]);
-        assert!(errors[10].contains("duplicate id \"a\""), "{}", errors[10]);
+        assert!(errors[8].contains("2 to 64 point(s), got 65"));
+        assert!(errors[11].contains("duplicate id \"a\""), "{}", errors[11]);
     }
 
     #[test]
