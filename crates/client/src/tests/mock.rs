@@ -59,6 +59,8 @@ pub(super) struct Inner {
     pub(super) expires_in: u64,
     /// How long the answer of `/refresh` travels.
     pub(super) refresh_delay: Duration,
+    /// How long answers travel that need an access token.
+    pub(super) answer_delay: Duration,
     /// Answers `/refresh` with this instead.
     pub(super) refresh_answer: Option<Canned>,
     pub(super) replays: u32,
@@ -125,6 +127,7 @@ impl Mock {
             valid_access: Vec::new(),
             expires_in: 900,
             refresh_delay: Duration::ZERO,
+            answer_delay: Duration::ZERO,
             refresh_answer: None,
             replays: 0,
             user_id: "user-1".into(),
@@ -342,11 +345,17 @@ async fn handle(State(shared): State<Shared>, req: Request) -> Response {
     let delay = {
         let mut inner = shared.inner.lock().unwrap();
         inner.seen.push(seen.clone());
-        inner.refresh_delay
+        match path {
+            "/auth/refresh" => inner.refresh_delay,
+            "/auth/me" => inner.answer_delay,
+            _ if path.starts_with("/auth/") => Duration::ZERO,
+            _ => inner.answer_delay,
+        }
     };
     let res = answer(&shared, path, &seen);
-    if path == "/auth/refresh" {
-        // After the rotation: the old token is used up while the answer travels.
+    if !delay.is_zero() {
+        // It is decided: the old refresh token is used up, the access token was
+        // refused or not, while the answer travels.
         tokio::time::sleep(delay).await;
     }
     res

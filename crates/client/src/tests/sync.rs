@@ -305,6 +305,91 @@ async fn copies_belong_to_one_user_and_one_session() {
     assert_eq!(mock.document(BTC), None);
 }
 
+/// Requests that carry ada's drawing with a token other than her first one.
+fn sent_as_another(mock: &Mock) -> usize {
+    let inner = mock.inner();
+    let leaks = inner
+        .seen
+        .iter()
+        .filter(|r| r.token() != Some("access-1") && r.body.to_string().contains("adas-secret"));
+    leaks.count()
+}
+
+/// Ada has an unsaved drawing when bob signs in; how often it went out as his.
+async fn sent_as_the_next_user(sign_out: bool) -> usize {
+    let rounds = (0..20).map(|_| async move {
+        let mock = Mock::start().await;
+        let (client, _) = signed_in(&mock).await;
+        let chart = client.drawings().await.unwrap().open(btc());
+        status(&chart, SyncStatus::Saved).await;
+        chart.edit(vec![line("adas-secret", 1.0)], false);
+        if sign_out {
+            client.sign_out().await.unwrap();
+        }
+        mock.inner().user_id = "user-2".into();
+        client.sign_in("bob".into(), PASSWORD.into()).await.unwrap();
+        soon("the end", async { while chart.next().await.is_some() {} }).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        sent_as_another(&mock)
+    });
+    futures_util::future::join_all(rounds)
+        .await
+        .into_iter()
+        .sum()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unsaved_change_is_not_sent_as_the_next_user() {
+    assert_eq!(
+        tokio::join!(sent_as_the_next_user(false), sent_as_the_next_user(true)),
+        (0, 0)
+    );
+}
+
+#[tokio::test]
+async fn an_unsaved_change_waits_for_its_owner() {
+    for sign_out in [false, true] {
+        let (mock, dir) = (Mock::start().await, Dir::new());
+        let client = client_in(&mock, &dir.0).await;
+        let chart = client.drawings().await.unwrap().open(btc());
+        status(&chart, SyncStatus::Saved).await;
+        // Her `PUT` was refused with a `401`, and that is still on its way when
+        // bob signs in: the second try must not be his.
+        mock.inner().answer_delay = Duration::from_millis(100);
+        mock.expire_access();
+        chart.edit(vec![line("adas-secret", 1.0)], false);
+        until("the request", || !puts(&mock, BTC).is_empty()).await;
+        if sign_out {
+            client.sign_out().await.unwrap();
+        }
+        mock.inner().user_id = "user-2".into();
+        client.sign_in("bob".into(), PASSWORD.into()).await.unwrap();
+        soon("the end", async { while chart.next().await.is_some() {} }).await;
+        let bobs = client.drawings().await.unwrap().open(btc());
+        status(&bobs, SyncStatus::Saved).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(bobs.drawings(), Vec::<Value>::new());
+        assert_eq!(sent_as_another(&mock), 0);
+        assert_eq!(mock.document(BTC), None);
+
+        // Ada again: it is still there and goes out.
+        mock.inner().user_id = "user-1".into();
+        client.sign_in("ada".into(), PASSWORD.into()).await.unwrap();
+        let drawings = client.drawings().await.unwrap();
+        let chart = drawings.open(btc());
+        assert_eq!(chart.drawings(), [line("adas-secret", 1.0)]);
+        assert!(drawings.flush().await);
+        assert_eq!(mock.document(BTC).unwrap().version, 1);
+        let last = mock
+            .inner()
+            .seen
+            .iter()
+            .rfind(|r| r.method == "PUT")
+            .cloned();
+        assert_eq!(last.unwrap().token(), Some("access-3"));
+    }
+}
+
 // ---- Scripts ----
 
 fn text(name: &str, source: &str) -> Option<Value> {

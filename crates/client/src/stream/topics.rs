@@ -202,7 +202,7 @@ impl MarketStream {
     /// of the prices, and its new events.
     pub fn account(&self, account: String) -> AccountSubscription {
         AccountSubscription {
-            topic: self.topic(Topic::Account(account.clone())),
+            topic: self.topic(Topic::Account(account.clone()), self.session.ended()),
             account,
         }
     }
@@ -210,14 +210,14 @@ impl MarketStream {
     /// Follows all alerts of the user.
     pub fn alerts(&self) -> AlertSubscription {
         AlertSubscription {
-            topic: self.topic(Topic::Alerts),
+            topic: self.topic(Topic::Alerts, self.session.ended()),
         }
     }
 
-    pub(crate) fn topic(&self, topic: Topic) -> TopicSubscription {
+    /// Follows a topic as long as the session `ended` lasts.
+    pub(crate) fn topic(&self, topic: Topic, ended: u64) -> TopicSubscription {
         let id = super::next_id();
         let queue = Queue::new(QUEUE);
-        let ended = self.session.counters().borrow().ended;
         let listener = TopicListener::new(id, Arc::clone(&queue), ended);
         let add = Command::AddTopic {
             topic: topic.clone(),

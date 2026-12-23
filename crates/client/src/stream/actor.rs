@@ -337,6 +337,9 @@ impl Actor {
     /// cancelled while it waits.
     async fn signal(&mut self) -> Signal {
         tokio::select! {
+            // The session first: a listener of the next user must not meet the
+            // connection of the one before.
+            biased;
             changed = self.counters.changed() => {
                 if changed.is_err() {
                     return Signal::Stop;
@@ -350,7 +353,11 @@ impl Actor {
             }
             command = self.commands.recv() => match command {
                 Some(Command::Add { symbol, listener }) => {
-                    self.add(symbol, listener);
+                    if listener.ended < self.ended {
+                        listener.queue.close();
+                    } else {
+                        self.add(symbol, listener);
+                    }
                     Signal::Changed
                 }
                 Some(Command::Remove { symbol, id }) => {
@@ -358,7 +365,11 @@ impl Actor {
                     Signal::Changed
                 }
                 Some(Command::AddTopic { topic, listener }) => {
-                    self.add_topic(topic, listener);
+                    if listener.ended < self.ended {
+                        listener.queue.close();
+                    } else {
+                        self.add_topic(topic, listener);
+                    }
                     Signal::Changed
                 }
                 Some(Command::RemoveTopic { topic, id }) => {
@@ -548,9 +559,11 @@ impl Actor {
 
     async fn connection(&mut self, rejected_before: &mut bool) -> End {
         self.show(ConnectionState::Connecting);
-        let user = *self.counters.borrow();
+        // The listeners' session, not a newer one that `signal` has not seen yet.
+        let user = self.ended;
         let mut opening = open(
             Arc::clone(&self.session),
+            user,
             Arc::clone(&self.tls),
             self.timing,
         )
@@ -585,15 +598,15 @@ impl Actor {
     }
 
     /// Whether the session a connection was opened for has ended.
-    fn is_over(&self, user: SessionCounters) -> bool {
-        self.ended != user.ended
+    fn is_over(&self, user: u64) -> bool {
+        self.ended != user
     }
 
     async fn talk(
         &mut self,
         socket: &mut Socket,
         access: AccessToken,
-        user: SessionCounters,
+        user: u64,
         rejected_before: &mut bool,
     ) -> End {
         let timing = self.timing;
@@ -681,7 +694,8 @@ impl Actor {
                 () = sleep_until(reauth_at), if reauth.is_none() => {
                     let session = Arc::clone(&self.session);
                     let margin = fresh_margin(timing);
-                    reauth = Some(async move { session.access_token(margin).await }.boxed());
+                    let ended = user;
+                    reauth = Some(async move { session.access_token(ended, margin).await }.boxed());
                 }
                 () = sleep_until(ready_until), if !self.live => return LOST,
                 () = sleep_until(heard + allowed_silence) => return LOST,
@@ -921,13 +935,14 @@ fn fresh_margin(timing: Timing) -> Duration {
     timing.reauth_margin + timing.reauth_margin / 2
 }
 
-/// Connects and sends the token.
+/// Connects and sends the token of the session `ended`.
 async fn open(
     session: Arc<Session>,
+    ended: u64,
     tls: Arc<rustls::ClientConfig>,
     timing: Timing,
 ) -> Result<(Socket, AccessToken)> {
-    let access = session.access_token(fresh_margin(timing)).await?;
+    let access = session.access_token(ended, fresh_margin(timing)).await?;
     let connecting = socket::connect(session.http().server(), tls);
     let mut socket = timeout(timing.patience, connecting)
         .await

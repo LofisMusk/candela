@@ -204,12 +204,7 @@ impl MarketStream {
     pub fn subscribe(&self, symbol: Symbol, timeframe: Option<Timeframe>) -> MarketSubscription {
         let id = next_id();
         let queue = Queue::new(QUEUE);
-        let listener = Listener::new(
-            id,
-            timeframe,
-            Arc::clone(&queue),
-            self.session.counters().borrow().ended,
-        );
+        let listener = Listener::new(id, timeframe, Arc::clone(&queue), self.session.ended());
         let add = Command::Add {
             symbol: symbol.clone(),
             listener,

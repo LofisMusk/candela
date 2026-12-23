@@ -89,8 +89,7 @@ impl Sync {
         slot: fn(&mut Engines) -> &mut Option<Arc<Engine<K>>>,
     ) -> Result<Arc<Engine<K>>> {
         let mut engines = self.engines.lock().await;
-        let ended = self.session.counters().borrow().ended;
-        let user = self.session.user().ok_or(Error::NotSignedIn)?;
+        let (user, ended) = self.session.owner().ok_or(Error::NotSignedIn)?;
         let owner = Some((user.id.clone(), ended));
         if engines.owner != owner {
             engines.close().await;
@@ -99,14 +98,14 @@ impl Sync {
         if let Some(engine) = slot(&mut engines) {
             return Ok(Arc::clone(engine));
         }
-        let notices = self.stream.topic(K::topic());
+        let notices = self.stream.topic(K::topic(), ended);
         let (session, handle, timing) =
             (Arc::clone(&self.session), self.handle.clone(), self.timing);
         let data_dir = self.data_dir.clone();
         let start = move || {
             let folder = data_dir
                 .and_then(|dir| Folder::open(&dir, session.http().server(), &user.id, K::FOLDER));
-            Engine::start(session, handle, timing, folder, notices)
+            Engine::start(session, ended, handle, timing, folder, notices)
         };
         let engine = self
             .handle

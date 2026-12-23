@@ -321,6 +321,8 @@ enum Step {
 
 pub(super) struct Engine<K: Kind> {
     session: Arc<Session>,
+    /// The session the documents belong to: nothing is sent in a later one.
+    ended: u64,
     handle: Handle,
     timing: Timing,
     folder: Option<Arc<Folder>>,
@@ -337,6 +339,7 @@ impl<K: Kind> Engine<K> {
     /// Starts with the copies in `folder`. Reads files.
     pub(super) fn start(
         session: Arc<Session>,
+        ended: u64,
         handle: Handle,
         timing: Timing,
         folder: Option<Folder>,
@@ -352,6 +355,7 @@ impl<K: Kind> Engine<K> {
         let queue = notices.queue();
         let engine = Arc::new(Self {
             session,
+            ended,
             handle,
             timing,
             folder: folder.map(Arc::new),
@@ -592,7 +596,7 @@ impl<K: Kind> Engine<K> {
         let on_server = match K::list() {
             None => None,
             Some(req) => {
-                let res = self.session.call(req).await?;
+                let res = self.session.call(self.ended, req).await?;
                 let list = K::read_list(&res)?;
                 Some(
                     list.into_iter()
@@ -602,6 +606,9 @@ impl<K: Kind> Engine<K> {
             }
         };
         let mut state = self.state();
+        if state.closed {
+            return Ok(());
+        }
         for key in keys(&state, |_| true) {
             let Some(doc) = state.docs.get_mut(&key) else {
                 continue;
@@ -707,7 +714,7 @@ impl<K: Kind> Engine<K> {
 
     async fn call(&self, req: Request) -> Result<Response> {
         let _slot = self.slots.acquire().await.map_err(|_| Error::ShutDown)?;
-        self.session.call(req).await
+        self.session.call(self.ended, req).await
     }
 
     fn step(self: &Arc<Self>, key: &str) -> Step {
@@ -773,6 +780,9 @@ impl<K: Kind> Engine<K> {
 
     fn fetched(self: &Arc<Self>, key: &str, result: Result<Response>) {
         let mut state = self.state();
+        if state.closed {
+            return;
+        }
         let Some(doc) = state.docs.get_mut(key) else {
             return;
         };
@@ -876,6 +886,10 @@ impl<K: Kind> Engine<K> {
 
     fn sent(self: &Arc<Self>, key: &str, sent: Option<&Value>, result: Result<Response>) {
         let mut state = self.state();
+        // Too late to note it: the next start finds out by comparing.
+        if state.closed {
+            return;
+        }
         let Some(doc) = state.docs.get_mut(key) else {
             return;
         };
@@ -982,6 +996,10 @@ impl<K: Kind> Engine<K> {
         let Some(folder) = &self.folder else {
             return;
         };
+        // The files may be another engine's by now.
+        if state.closed {
+            return;
+        }
         state.unwritten.insert(key.to_owned());
         if !state.writing {
             state.writing = true;

@@ -158,11 +158,12 @@ impl Client {
     /// session: show the app offline and try again.
     pub async fn resume(&self) -> Result<Option<User>> {
         let session = self.session().clone();
+        let ended = session.ended();
         self.run(async move {
             if !session.is_stored().await? {
                 return Ok(None);
             }
-            match session.access_token(std::time::Duration::ZERO).await {
+            match session.access_token(ended, std::time::Duration::ZERO).await {
                 Ok(_) => Ok(session.user()),
                 Err(Error::NotSignedIn) => Ok(None),
                 Err(err) => Err(err),

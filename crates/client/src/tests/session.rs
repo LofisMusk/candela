@@ -430,3 +430,64 @@ fn block_on<F: Future + Unpin>(mut future: F) -> F::Output {
         }
     }
 }
+
+/// Bob takes over from ada, with or without a sign-out.
+async fn bob_takes_over(mock: &Mock, client: &crate::Client, sign_out: bool) {
+    if sign_out {
+        client.sign_out().await.unwrap();
+    }
+    mock.inner().user_id = "user-2".into();
+    client.sign_in("bob".into(), PASSWORD.into()).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_call_is_never_repeated_as_the_next_user() {
+    for (sign_out, expired) in [(false, true), (true, true), (false, false)] {
+        let mock = Mock::start().await;
+        let (client, _) = signed_in(&mock).await;
+        let path = "/paper/accounts/acc/orders/3";
+        mock.answer_raw(path, 204, vec![], vec![]);
+        mock.inner().answer_delay = Duration::from_millis(100);
+        if expired {
+            // The `401` is on its way when bob signs in.
+            mock.expire_access();
+        }
+        let order = candela_paper::OrderId(3);
+        let (call, ()) = tokio::join!(client.cancel_order("acc".into(), order), async {
+            soon("the request", async {
+                while mock.seen(path).is_empty() {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+            .await;
+            bob_takes_over(&mock, &client, sign_out).await;
+        });
+        assert_eq!(call, Err(Error::NotSignedIn));
+        let sent = mock.seen(path);
+        let tokens: Vec<_> = sent.iter().map(super::mock::Seen::token).collect();
+        assert_eq!(tokens, [Some("access-1")]);
+        assert_eq!(client.me().await.unwrap().id, "user-2");
+    }
+}
+
+#[tokio::test]
+async fn a_token_belongs_to_one_session() {
+    let mock = Mock::start().await;
+    let (client, _) = signed_in(&mock).await;
+    let session = client.session();
+    let adas = session.ended();
+    // The same user again: the session goes on.
+    client.sign_in("ada".into(), PASSWORD.into()).await.unwrap();
+    assert!(session.access_token(adas, Duration::ZERO).await.is_ok());
+    bob_takes_over(&mock, &client, false).await;
+    let old = session.access_token(adas, Duration::ZERO).await;
+    assert_eq!(old.err(), Some(Error::NotSignedIn));
+    let bobs = session.access_token(session.ended(), Duration::ZERO).await;
+    assert!(bobs.is_ok());
+    // Nor does the live stream follow anything for a session that is over.
+    let late = client
+        .stream()
+        .topic(crate::stream::Topic::Alerts, adas)
+        .queue();
+    assert_eq!(soon("the end", late.next()).await, None);
+}

@@ -178,10 +178,13 @@ impl Client {
         self.call(req).await?.json()
     }
 
-    /// An authenticated request.
+    /// An authenticated request of the user of now: it is never sent or repeated
+    /// as somebody who signs in meanwhile.
     pub(crate) async fn call(&self, req: Request) -> Result<Response> {
         let session = Arc::clone(&self.session);
-        self.run(async move { session.call(req).await }).await
+        let ended = session.ended();
+        self.run(async move { session.call(ended, req).await })
+            .await
     }
 
     /// Runs `work` on the client's runtime; dropping the returned future stops it.
