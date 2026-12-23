@@ -12,13 +12,16 @@ publish.workspace = true
 [dependencies]
 base64 = "0.23"
 candela-model.workspace = true
+candela-paper.workspace = true
 futures-util.workspace = true
 getrandom = { version = "0.4", features = ["std"] }
 reqwest.workspace = true
+rust_decimal.workspace = true
 # Only to name the crypto provider of the WebSocket's TLS (see `src/stream/socket.rs`).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
-serde_json.workspace = true
+# Prices and drawings come back exactly as they were sent.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2 = "0.11"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }

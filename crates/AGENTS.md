@@ -28,7 +28,7 @@ Priority list: [docs/pine.md](../docs/pine.md#built-in-ta-priority-list-for-cand
 - Not implemented (not on the list): `vwap` standard-deviation bands, `ta.sar` bar-index quirks beyond the reference algorithm.
 
 ## candela-client
-The API client of every native app: REST and WebSocket on tokio, reqwest and tokio-tungstenite. GTK uses it directly, the other apps through `ffi`. It mirrors the server API ([docs/api-auth.md](../docs/api-auth.md), [docs/api-market.md](../docs/api-market.md)): when the server API changes, update the client in the same PR or the next one. The web app has its own in TypeScript (`apps/web/src/api`, `apps/web/src/market/stream.ts`); both should behave the same.
+The API client of every native app: REST and WebSocket on tokio, reqwest and tokio-tungstenite. GTK uses it directly, the other apps through `ffi`. It mirrors the server API (`docs/api-*.md`): when the server API changes, update the client in the same PR or the next one. The web app has its own in TypeScript (`apps/web/src/api`, `apps/web/src/market/stream.ts`); both should behave the same.
 
 **Shape.** One `Client` per server and user; clones share everything. Public types are owned, without lifetimes or generics. Every call is `async` and returns `Result<_, Error>`; events come from objects with `async fn next(&self) -> Option<Event>` (`None` = over), and dropping the object unsubscribes. The futures run on any executor: the work happens on the Tokio runtime `Client::new` is called in, else on one the crate starts. Dropping a future cancels its request.
 
@@ -40,23 +40,40 @@ The API client of every native app: REST and WebSocket on tokio, reqwest and tok
 | Passkeys | `passkeys_available`, `begin_passkey_sign_in` → open `PasskeySignIn::url` → `finish_passkey_sign_in` with the `candela://auth?…` redirect (`UnexpectedCallback`: not ours, keep waiting) |
 | Market | `bars`, `search_symbols`, `resolve_symbol`, `logo` (an image, an Elbstream address with conditions, or none), `providers`, `provider_credentials`, `save_provider_key`, `delete_provider_key` |
 | Live | `stream().subscribe(symbol, timeframe)` → `MarketSubscription`; `stream().state_events()`; `stream().wake()` |
+| Drawings | `drawings()` → `Drawings::open(symbol)` → `SymbolDrawings` (`drawings`, `edit`, `status`, `next`); `flush` |
+| Scripts | `scripts()` → `Scripts` (`list`, `get`, `create`, `update`, `delete`, `status`, `events`, `flush`): all of the user's scripts, on the device |
+| Watchlist, layout | `workspace()` → `Workspace::watchlist` (typed entries) and `::layout` (the JSON document), used like `SymbolDrawings` |
+| Libraries, community | `publish_library`, `libraries`, `library`, `set_library_published`, `library_version`, `resolve_libraries`; `publish_script`, `script_publication`, `unpublish_script`, `community_scripts`, `community_script` |
+| Templates | `indicator_templates`, `drawing_templates` and `create_`/`update_`/`delete_` of both, with the version the app has |
+| Paper trading | `paper_accounts`, `create_`/`update_`/`reset_`/`delete_paper_account`, `deposit`, `withdraw`, `place_order`, `place_oco`, `modify_order`, `cancel_order`, `close_position`, `paper_fills`, `paper_events`; live: `stream().account(id)` → `AccountEvent` |
+| Journal | `journal_entries`, `create_`/`update_`/`delete_journal_entry`, `add_`/`delete_journal_attachment`, `journal_attachment` (the bytes), `attachment_usage` |
+| Alerts | `alerts`, `create_`/`update_`/`pause_`/`resume_`/`delete_alert`, `alert_triggers`, `alert_log`; live: `stream().alerts()` → `AlertEvent` |
+| Notifications | `notification_settings`, `update_notification_settings`, `renew_ntfy_topic`, `push_public_key`, `push_subscriptions`, `register_push`, `unregister_push`, `test_notification` |
+| Calendar, imports | `calendar`; `read_watchlist_file`, `preview_paper_import`, `import_paper_history` |
+
+Orders, positions, events and account settings are the types of `candela-paper` (`candela_client::candela_paper`), money is `Decimal`. Values this version does not know become `Other` where the API may grow (alert conditions, channels, …); they are never sent back.
 
 What an app has to do:
 
 - **Implement `TokenStore`** with the platform's secret storage. The methods may block; they run on a thread for blocking work. `save` must be durable when it returns, and only one process may use a stored session (make the app single-instance): the server ends a session when it sees a used refresh token again.
 - **Tell errors apart** by variant and `ErrorCode`, show `Error::user_message()`. `NotSignedIn` = sign-in screen; `is_transient()` = keep what is on screen and try again. `resume` failing with a transient error is "offline", not "signed out".
-- **Reload on `MarketEvent::Lagged`** (after a reconnect, or when the listener was too slow): the latest bars from `bars`.
+- **Reload on `MarketEvent::Lagged`** (after a reconnect, or when the listener was too slow): the latest bars from `bars`. `AccountEvent::Reload` and `AlertEvent::Reload` mean the same for fills and alerts.
+- **Give `ClientConfig::data_dir`** the app's folder for data, not one for caches: changes made offline wait there. `None` keeps documents in memory only.
+- **Documents (drawings, scripts, watchlist, layout): read, show, `edit`.** `edit` gets the whole new content and saves by itself about a second later. On `DocumentEvent::Changed` read again, but not under the user's hands (a drag, an open dialog): what the user does before that is merged with the news. Show `Retrying`, `Refused` and `Newer` of `status()`. Call `flush()` before `sign_out`. The handles end with the session; get new ones after the next sign-in.
+- **Layout:** change only what the user changed in the document that `layout()` returned; fields and charts the app does not know must stay.
 - **Call `wake()`** when the app returns to the foreground, the computer wakes up or the network changes.
 
 Rules inside the crate:
 
-- `session.rs` is the only place that changes tokens. One change at a time (`State::flight`: refresh, sign-in or sign-out), each in its own task so that a caller that gives up loses no rotated token; the new refresh token is stored before the access token is handed out; `generation` voids the answers of a session that is over. Only a problem document with `401`/`403` ends the session, not a proxy's error page.
+- `session.rs` is the only place that changes tokens. One change at a time (`State::flight`: refresh, sign-in or sign-out), each in its own task so that a caller that gives up loses no rotated token; the new refresh token is stored before the access token is handed out; `generation` voids the answers of a session that is over. A token is asked for in the name of a session (`Session::ended()` when the work began) and refused with `NotSignedIn` once that one is over, so nothing a user started is sent, or repeated after a `401`, as the next user. Never read the current session inside the work itself. Only a problem document with `401`/`403` ends the session, not a proxy's error page.
 - Secrets are `token::Secret` (redacted `Debug`); no URL or token in errors and logs. Redirects are not followed.
-- `stream/actor.rs` is one task that owns the socket and all subscriptions. New topics (accounts, drawings, scripts, alerts) go there, as in the web app's `stream.ts`. Differences to the web app: it closes an unused socket after a minute, treats 75 s of silence as a dead connection (the server pings every 30 s), and replaces a refused token instead of trying it again.
+- `stream/actor.rs` is one task that owns the socket and all subscriptions. Topics besides prices (accounts, alerts, the documents' notices) are in `stream/topics.rs`; the server is asked again for them after every reconnect. Differences to the web app: it closes an unused socket after a minute, treats 75 s of silence as a dead connection (the server pings every 30 s), and replaces a refused token instead of trying it again.
 - Listeners' queues (`events.rs`) are bounded: on overflow the data is dropped and `Lagged` queued, never the connection blocked.
-- Tests run against an in-process server (`src/tests/mock.rs`) that rotates refresh tokens and revokes on replay. `tests/live.rs` is the whole way through a real server, ignored by default; its header says how to run it.
+- `sync/engine.rs` keeps versioned documents in step: `base` (the server's `version`) and `local` per document, a `PUT` with `If-Match` when they differ, fetch and merge on `412`, one task per busy document. A new kind of document is a `Kind`: its endpoints and its merge. The merges are the web app's: by drawing (`sync/drawings.rs`), by field with a "conflict copy" of the source (`sync/scripts.rs`), three-way JSON (`sync/merge3.rs`, where a spelled-out default such as `visible: true` does not count as a change when the other side removed the entry); keep both sides the same.
+- Offline copies (`sync/store.rs`): `<data_dir>/documents/<server and user>/<kind>/<document>.json`, names hashed, written atomically. Unlike the web app, a user who starts offline sees them only once the session has resumed, since nobody knows before who it is; unsaved changes are sent then.
+- Tests run against an in-process server (`src/tests/mock.rs`) that rotates refresh tokens, revokes on replay and keeps versioned documents. `tests/live.rs` is the whole way through a real server, ignored by default; its header says how to run it.
 
-Status: everything in the table. Not yet: drawings, templates, scripts, paper trading, journal, alerts, notifications, calendar and imports (next PR); managing passkeys (list, rename, delete); loading helpers the web app has in TypeScript (`logoLoader.ts`, `liveFeed.ts`, `history.ts`, `quotes.ts`).
+Status: everything in the table. The watchlist and the layout need a server with `/api/v1/watchlists` and `/layouts`. Not yet: a typed layout; managing passkeys (list, rename, delete); loading helpers the web app has in TypeScript (`logoLoader.ts`, `liveFeed.ts`, `history.ts`, `quotes.ts`).
 
 ## candela-ffi
 UniFFI bindings over `client`, `chart`, `pine` (compile/check for the editor) and `paper` (local preview). It generates:

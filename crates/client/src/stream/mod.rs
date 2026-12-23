@@ -6,6 +6,7 @@
 mod actor;
 mod protocol;
 mod socket;
+mod topics;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,6 +18,8 @@ use tokio::runtime::Handle;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
 use self::actor::{Actor, Command, Listener};
+pub use self::topics::{AccountEvent, AccountSubscription, AlertEvent, AlertSubscription};
+pub(crate) use self::topics::{Notice, Topic, TopicSubscription};
 use crate::Result;
 use crate::error::ErrorCode;
 use crate::events::{Overflow, Queue};
@@ -112,7 +115,7 @@ pub enum ConnectionState {
     Offline,
 }
 
-/// Time limits of the stream; tests shorten them.
+/// Time limits of the stream and of `sync`; tests shorten them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Timing {
     /// First wait before a reconnect; doubles up to `backoff_max`.
@@ -132,6 +135,11 @@ pub(crate) struct Timing {
     pub(crate) probe: Duration,
     /// How long a socket without subscriptions stays open.
     pub(crate) linger: Duration,
+    /// How long after the last change a document is sent.
+    pub(crate) debounce: Duration,
+    /// First wait after a failed request of a document; doubles up to `retry_max`.
+    pub(crate) retry_min: Duration,
+    pub(crate) retry_max: Duration,
 }
 
 impl Default for Timing {
@@ -146,8 +154,17 @@ impl Default for Timing {
             silence: Duration::from_secs(75),
             probe: Duration::from_secs(5),
             linger: Duration::from_secs(60),
+            debounce: Duration::from_secs(1),
+            retry_min: Duration::from_secs(2),
+            retry_max: Duration::from_secs(60),
         }
     }
+}
+
+/// An id for a listener.
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The live stream of a client: one connection for everything on screen. It
@@ -185,15 +202,9 @@ impl MarketStream {
     ///
     /// Subscribing while signed out is fine: it starts after the sign-in.
     pub fn subscribe(&self, symbol: Symbol, timeframe: Option<Timeframe>) -> MarketSubscription {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let id = next_id();
         let queue = Queue::new(QUEUE);
-        let listener = Listener::new(
-            id,
-            timeframe,
-            Arc::clone(&queue),
-            self.session.counters().borrow().ended,
-        );
+        let listener = Listener::new(id, timeframe, Arc::clone(&queue), self.session.ended());
         let add = Command::Add {
             symbol: symbol.clone(),
             listener,
