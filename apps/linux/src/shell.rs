@@ -320,6 +320,10 @@ impl Shell {
             let Some(client) = shell.account.client_in_use() else {
                 return glib::Propagation::Proceed;
             };
+            if shell.account.is_waiting() {
+                // The next start looks for the session there.
+                shell.remember(|s| s.server = client.server().as_str().to_owned());
+            }
             window.set_visible(false);
             let window = window.clone();
             glib::spawn_future_local(async move {

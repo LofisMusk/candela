@@ -53,6 +53,8 @@ The private bus is needed because there is one Candela per session bus. Don't le
 ## Account and data
 
 - `account.rs` is the sign-in page and keeps the one `Client`; `Shell::enter` and `Shell::leave` switch between it and the chart. "Offline" is not "signed out": it waits and tries again.
+- Closing the window waits up to 3 seconds for the client and the keyring, also during a sign-in or while connecting: the server may have replaced the stored token already.
+- The client's documents (changes that wait for a connection) are in `~/.local/share/candela`, the settings in `~/.config/candela`.
 - `keyring.rs` stores the refresh token through `oo7`. Only one process may use it, so a second start hands its arguments to the first one (`main.rs`) and ends. That is also how a passkey sign-in comes back: the browser opens `candela://auth?…`, and `data/*.desktop` registers the scheme. Packages must install that file; `cargo run` alone cannot receive the redirect.
 - `live.rs` has the chart's feed and the quotes. It subscribes first and loads then, so updates wait in the subscription's queue; after `Lagged` it loads again and keeps the place. A `Task` stops its work when it is dropped.
 - `cargo test -- --ignored` writes to the keyring of the session bus: run it only on a private bus with a Secret Service and a home of its own (see above), never on yours.

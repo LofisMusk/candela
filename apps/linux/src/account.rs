@@ -292,6 +292,11 @@ impl Account {
         self.client.borrow().clone()
     }
 
+    /// Whether an attempt to sign in or to resume is under way.
+    pub fn is_waiting(&self) -> bool {
+        self.pages.visible_child_name().as_deref() == Some("wait")
+    }
+
     /// The client for the address in the form, for one attempt to sign in.
     fn client(&self) -> Result<Client> {
         let server = ServerUrl::parse(self.server.text().into())?;
@@ -304,6 +309,8 @@ impl Account {
             server,
             user_agent: format!("Candela/{} (Linux)", env!("CARGO_PKG_VERSION")),
             token_store: Arc::new(Keyring),
+            // Not the cache: changes made without a connection wait there.
+            data_dir: Some(glib::user_data_dir().join("candela")),
         })?;
         if let Some(old) = kept.replace(client.clone()) {
             glib::spawn_future_local(async move { old.shut_down().await });
