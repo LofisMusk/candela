@@ -68,10 +68,6 @@
   cursor: default;
 }
 
-.cal-next svg {
-  transform: rotate(180deg);
-}
-
 .cal-week {
   display: flex;
   align-items: center;

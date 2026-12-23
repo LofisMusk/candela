@@ -299,10 +299,6 @@
   overflow-wrap: anywhere;
 }
 
-.ms-link > .icon {
-  transform: rotate(-90deg);
-}
-
 /* Alerts tab: the panel brings its own header (tabs, +) and scrolls inside. */
 .ms-alerts {
   display: flex;

@@ -143,7 +143,7 @@ export default function Settings() {
                           <span>{s.label}</span>
                           <span class="muted">{s.hint}</span>
                         </span>
-                        <Icon name="chev" />
+                        <Icon name="next" />
                       </A>
                     )}
                   </For>

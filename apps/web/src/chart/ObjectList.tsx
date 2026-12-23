@@ -120,7 +120,7 @@ export default function ObjectList(props: {
             <Row
               name={
                 <>
-                  <Icon name={info?.icon ?? "pencil"} size={16} />
+                  <Icon name={info?.icon ?? "draw"} size={16} />
                   <span>{label}</span>
                 </>
               }

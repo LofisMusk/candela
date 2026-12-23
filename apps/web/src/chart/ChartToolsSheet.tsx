@@ -49,7 +49,7 @@ export default function ChartToolsSheet(props: {
     ...(canCopyImage()
       ? [{ label: "Copy image", icon: "copy", run: copyScreenshot } as const]
       : []),
-    { label: "Save image", icon: "install", run: downloadScreenshot },
+    { label: "Save image", icon: "download", run: downloadScreenshot },
   ];
   return (
     <div class="ms-scrim" onClick={() => props.onClose()}>
