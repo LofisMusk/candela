@@ -1,6 +1,7 @@
 //! The mock server. Tokens are `access-<n>` and `refresh-<n>`; `n` counts every
 //! issued pair.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -26,6 +27,7 @@ pub(super) struct Seen {
     pub(super) uri: String,
     pub(super) headers: HeaderMap,
     pub(super) body: Value,
+    pub(super) raw: Vec<u8>,
 }
 
 impl Seen {
@@ -36,6 +38,13 @@ impl Seen {
             .ok()?
             .strip_prefix("Bearer ")
     }
+}
+
+/// A versioned document; `None` is a deleted one.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Document {
+    pub(super) version: i64,
+    pub(super) content: Option<Value>,
 }
 
 type Canned = (StatusCode, Vec<(&'static str, String)>, Vec<u8>);
@@ -50,6 +59,8 @@ pub(super) struct Inner {
     pub(super) expires_in: u64,
     /// How long the answer of `/refresh` travels.
     pub(super) refresh_delay: Duration,
+    /// How long answers travel that need an access token.
+    pub(super) answer_delay: Duration,
     /// Answers `/refresh` with this instead.
     pub(super) refresh_answer: Option<Canned>,
     pub(super) replays: u32,
@@ -57,9 +68,21 @@ pub(super) struct Inner {
     /// Answers for everything that is not auth, by path.
     canned: Vec<(String, Canned)>,
     pub(super) seen: Vec<Seen>,
+    /// By path, e.g. `drawings/BINANCE:BTCUSDT`.
+    pub(super) documents: BTreeMap<String, Document>,
+    /// Answers every request about documents with this problem.
+    pub(super) broken: Option<(u16, &'static str)>,
 }
 
 impl Inner {
+    /// Another device writes a document.
+    pub(super) fn write(&mut self, path: &str, content: Option<Value>) -> i64 {
+        let version = self.documents.get(path).map_or(0, |d| d.version) + 1;
+        let document = Document { version, content };
+        self.documents.insert(path.to_owned(), document);
+        version
+    }
+
     fn issue(&mut self) -> Value {
         self.issued += 1;
         let (access, refresh) = (
@@ -104,11 +127,14 @@ impl Mock {
             valid_access: Vec::new(),
             expires_in: 900,
             refresh_delay: Duration::ZERO,
+            answer_delay: Duration::ZERO,
             refresh_answer: None,
             replays: 0,
             user_id: "user-1".into(),
             canned: Vec::new(),
             seen: Vec::new(),
+            documents: BTreeMap::new(),
+            broken: None,
         }));
         let (tx, sockets) = mpsc::unbounded_channel();
         let app = Router::new().fallback(handle).with_state(Shared {
@@ -162,6 +188,11 @@ impl Mock {
         inner
             .canned
             .push((path.to_owned(), (status, headers, body)));
+    }
+
+    /// The document as the server has it now.
+    pub(super) fn document(&self, path: &str) -> Option<Document> {
+        self.inner().documents.get(path).cloned()
     }
 
     /// Requests whose path ends with `path`.
@@ -307,17 +338,24 @@ async fn handle(State(shared): State<Shared>, req: Request) -> Response {
         uri: parts.uri.to_string(),
         headers: parts.headers.clone(),
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        raw: body.to_vec(),
     };
     let path = parts.uri.path().to_owned();
     let path = path.strip_prefix("/api/v1").unwrap_or(&path);
     let delay = {
         let mut inner = shared.inner.lock().unwrap();
         inner.seen.push(seen.clone());
-        inner.refresh_delay
+        match path {
+            "/auth/refresh" => inner.refresh_delay,
+            "/auth/me" => inner.answer_delay,
+            _ if path.starts_with("/auth/") => Duration::ZERO,
+            _ => inner.answer_delay,
+        }
     };
     let res = answer(&shared, path, &seen);
-    if path == "/auth/refresh" {
-        // After the rotation: the old token is used up while the answer travels.
+    if !delay.is_zero() {
+        // It is decided: the old refresh token is used up, the access token was
+        // refused or not, while the answer travels.
         tokio::time::sleep(delay).await;
     }
     res
@@ -364,12 +402,94 @@ fn answer(shared: &Shared, path: &str, seen: &Seen) -> Response {
             if path == "/auth/me" {
                 return Json(inner.user()).into_response();
             }
-            match inner.canned.iter().find(|(p, _)| p == path) {
-                Some((_, answer)) => canned(answer.clone()),
-                None => problem(404, "not_found"),
+            if let Some((_, answer)) = inner.canned.iter().find(|(p, _)| p == path) {
+                return canned(answer.clone());
             }
+            documents(&mut inner, &path.replace("%3A", ":"), seen)
         }
     }
+}
+
+/// Drawings, scripts, watchlists and layouts, with the rules for versions that all documents share.
+fn documents(inner: &mut Inner, path: &str, seen: &Seen) -> Response {
+    let path = path.trim_start_matches('/');
+    let (folder, id) = path.split_once('/').unwrap_or((path, ""));
+    if !matches!(folder, "drawings" | "scripts" | "watchlists" | "layouts") || id.contains('/') {
+        return problem(404, "not_found");
+    }
+    if let Some((status, code)) = inner.broken {
+        return problem(status, code);
+    }
+    if id.is_empty() {
+        let list: Vec<_> = inner
+            .documents
+            .iter()
+            .filter_map(|(path, d)| Some((path.strip_prefix(folder)?.strip_prefix('/')?, d)))
+            .map(|(id, d)| {
+                json!({"id": id, "symbol": id, "version": d.version, "deleted": d.content.is_none()})
+            })
+            .collect();
+        let name = if folder == "drawings" {
+            "symbols"
+        } else {
+            folder
+        };
+        return Json(json!({ name: list })).into_response();
+    }
+    let current = inner.documents.get(path).cloned();
+    let version = current.as_ref().map_or(0, |d| d.version);
+    let tag = |name: &str| {
+        let value = seen.headers.get(name)?.to_str().unwrap();
+        Some(value.trim_matches('"').parse::<i64>().unwrap())
+    };
+    let written = match seen.method.as_str() {
+        "GET" if tag("if-none-match") == Some(version) => {
+            return StatusCode::NOT_MODIFIED.into_response();
+        }
+        "GET" => None,
+        "PUT" | "DELETE" if tag("if-match") != Some(version) => {
+            return problem(412, "version_conflict");
+        }
+        "PUT" if folder == "drawings" => Some(Some(seen.body["drawings"].clone())),
+        "PUT" if folder == "watchlists" => Some(Some(seen.body["items"].clone())),
+        "PUT" if folder == "layouts" => Some(Some(seen.body["layout"].clone())),
+        "PUT" => Some(Some(seen.body.clone())),
+        "DELETE" => Some(None),
+        other => panic!("{other} {path}"),
+    };
+    if let Some(content) = written {
+        inner.write(path, content);
+    }
+    let document = match inner.documents.get(path).cloned() {
+        Some(document) => document,
+        None if folder == "drawings" => Document {
+            version: 0,
+            content: None,
+        },
+        None => return problem(404, "not_found"),
+    };
+    let mut body = json!({"version": document.version, "deleted": document.content.is_none()});
+    let content = document.content.unwrap_or(Value::Null);
+    if folder == "drawings" {
+        body["symbol"] = id.into();
+        body["drawings"] = if content.is_null() {
+            json!([])
+        } else {
+            content
+        };
+    } else if folder == "watchlists" {
+        body["items"] = content;
+    } else if folder == "layouts" {
+        body["layout"] = content;
+    } else {
+        body["id"] = id.into();
+        body["kind"] = "indicator".into();
+        body["name"] = content.get("name").cloned().unwrap_or("".into());
+        body["source"] = content.get("source").cloned().unwrap_or("".into());
+        body["created_at"] = 1.into();
+        body["updated_at"] = 2.into();
+    }
+    Json(body).into_response()
 }
 
 /// Makes the mock issue the pair that `sign_in` would get, as a JSON body.

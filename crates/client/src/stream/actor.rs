@@ -14,6 +14,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::protocol::{ClientMessage, ServerMessage};
 use super::socket::{self, Socket};
+use super::topics::{Notice, Topic};
 use super::{ConnectionState, MarketEvent, StreamStatus, Timing};
 use crate::error::ErrorCode;
 use crate::events::Queue;
@@ -27,8 +28,22 @@ const CLOSE_UNAUTHORIZED: u16 = 4401;
 
 /// From the handles to the task.
 pub(super) enum Command {
-    Add { symbol: Symbol, listener: Listener },
-    Remove { symbol: Symbol, id: u64 },
+    Add {
+        symbol: Symbol,
+        listener: Listener,
+    },
+    Remove {
+        symbol: Symbol,
+        id: u64,
+    },
+    AddTopic {
+        topic: Topic,
+        listener: TopicListener,
+    },
+    RemoveTopic {
+        topic: Topic,
+        id: u64,
+    },
     Wake,
     ShutDown(oneshot::Sender<()>),
 }
@@ -59,6 +74,42 @@ impl Listener {
             missed: false,
         }
     }
+}
+
+/// One `TopicSubscription`.
+pub(super) struct TopicListener {
+    id: u64,
+    queue: Arc<Queue<Notice>>,
+    /// As for [`Listener`].
+    ended: u64,
+}
+
+impl TopicListener {
+    pub(super) fn new(id: u64, queue: Arc<Queue<Notice>>, ended: u64) -> Self {
+        Self { id, queue, ended }
+    }
+}
+
+/// Everything about one topic.
+#[derive(Default)]
+struct Subject {
+    listeners: Vec<TopicListener>,
+    /// The server accepted it on this connection.
+    accepted: bool,
+}
+
+impl Subject {
+    fn tell(&self, notice: &Notice) {
+        for listener in &self.listeners {
+            listener.queue.push(notice.clone());
+        }
+    }
+}
+
+/// What a request on the socket asked for.
+enum Asked {
+    Feed(Symbol, Option<Timeframe>),
+    Topic(Topic),
 }
 
 /// One subscription on the server: a symbol's trades (`None`) or one timeframe.
@@ -128,8 +179,9 @@ pub(super) struct Actor {
     state: watch::Sender<ConnectionState>,
     timing: Timing,
     markets: HashMap<Symbol, Market>,
+    topics: HashMap<Topic, Subject>,
     /// `subscribe` messages without an answer.
-    requests: HashMap<u64, (Symbol, Option<Timeframe>)>,
+    requests: HashMap<u64, Asked>,
     next_id: u64,
     /// Signed in on the socket: only then are messages queued for it.
     live: bool,
@@ -158,6 +210,7 @@ impl Actor {
             state,
             timing,
             markets: HashMap::new(),
+            topics: HashMap::new(),
             requests: HashMap::new(),
             next_id: 1,
             live: false,
@@ -174,10 +227,11 @@ impl Actor {
         while let Some(command) = self.commands.recv().await {
             match command {
                 Command::Add { listener, .. } => listener.queue.close(),
+                Command::AddTopic { listener, .. } => listener.queue.close(),
                 Command::ShutDown(done) => {
                     let _ = done.send(());
                 }
-                Command::Remove { .. } | Command::Wake => {}
+                Command::Remove { .. } | Command::RemoveTopic { .. } | Command::Wake => {}
             }
         }
         self.close_listeners(u64::MAX);
@@ -190,7 +244,7 @@ impl Actor {
         // The token was refused, and no connection has worked since.
         let mut rejected_before = false;
         loop {
-            if self.markets.is_empty() {
+            if self.is_unused() {
                 self.show(ConnectionState::Idle);
                 if let Signal::Stop = self.signal().await {
                     return;
@@ -213,6 +267,9 @@ impl Actor {
                 for feed in market.feeds.values_mut() {
                     *feed = Feed::default();
                 }
+            }
+            for subject in self.topics.values_mut() {
+                subject.accepted = false;
             }
             let go_on = match end {
                 End::Stop => false,
@@ -253,6 +310,11 @@ impl Actor {
         });
     }
 
+    /// Nobody needs a connection.
+    fn is_unused(&self) -> bool {
+        self.markets.is_empty() && self.topics.is_empty()
+    }
+
     /// Waits before the next attempt: for `delay`, or without one until something
     /// changes. False: stop.
     async fn pause(&mut self, delay: Option<Duration>) -> bool {
@@ -265,7 +327,7 @@ impl Actor {
             match signal {
                 Signal::Stop => return false,
                 Signal::Wake | Signal::Session => return true,
-                Signal::Changed if until.is_none() || self.markets.is_empty() => return true,
+                Signal::Changed if until.is_none() || self.is_unused() => return true,
                 Signal::Changed => {}
             }
         }
@@ -275,6 +337,9 @@ impl Actor {
     /// cancelled while it waits.
     async fn signal(&mut self) -> Signal {
         tokio::select! {
+            // The session first: a listener of the next user must not meet the
+            // connection of the one before.
+            biased;
             changed = self.counters.changed() => {
                 if changed.is_err() {
                     return Signal::Stop;
@@ -288,11 +353,27 @@ impl Actor {
             }
             command = self.commands.recv() => match command {
                 Some(Command::Add { symbol, listener }) => {
-                    self.add(symbol, listener);
+                    if listener.ended < self.ended {
+                        listener.queue.close();
+                    } else {
+                        self.add(symbol, listener);
+                    }
                     Signal::Changed
                 }
                 Some(Command::Remove { symbol, id }) => {
                     self.remove(&symbol, id);
+                    Signal::Changed
+                }
+                Some(Command::AddTopic { topic, listener }) => {
+                    if listener.ended < self.ended {
+                        listener.queue.close();
+                    } else {
+                        self.add_topic(topic, listener);
+                    }
+                    Signal::Changed
+                }
+                Some(Command::RemoveTopic { topic, id }) => {
+                    self.remove_topic(&topic, id);
                     Signal::Changed
                 }
                 Some(Command::Wake) => Signal::Wake,
@@ -380,12 +461,68 @@ impl Actor {
             return;
         }
         let id = self.id();
-        self.requests.insert(id, (symbol.clone(), timeframe));
+        self.requests
+            .insert(id, Asked::Feed(symbol.clone(), timeframe));
         self.outbox.push_back(ClientMessage::Subscribe {
             id,
             symbol,
             timeframe,
         });
+    }
+
+    fn add_topic(&mut self, topic: Topic, listener: TopicListener) {
+        if listener.ended < self.counters.borrow().ended {
+            listener.queue.close();
+            return;
+        }
+        let first = !self.topics.contains_key(&topic);
+        let subject = self.topics.entry(topic.clone()).or_default();
+        // The server answers a repeated subscription to an account with its state,
+        // which a new listener needs.
+        let ask = first || matches!(topic, Topic::Account(_));
+        if !ask && subject.accepted {
+            listener.queue.push(Notice::Subscribed);
+        }
+        subject.listeners.push(listener);
+        if ask {
+            self.ask_topic(topic);
+        }
+    }
+
+    fn remove_topic(&mut self, topic: &Topic, id: u64) {
+        let Some(subject) = self.topics.get_mut(topic) else {
+            return;
+        };
+        subject.listeners.retain(|l| l.id != id);
+        if !subject.listeners.is_empty() {
+            return;
+        }
+        self.topics.remove(topic);
+        if self.live {
+            let id = self.id();
+            self.outbox.push_back(match topic.clone() {
+                Topic::Account(account) => ClientMessage::AccountUnsubscribe { id, account },
+                Topic::Alerts => ClientMessage::AlertsUnsubscribe { id },
+                Topic::Drawings => ClientMessage::DrawingsUnsubscribe { id },
+                Topic::Scripts => ClientMessage::ScriptsUnsubscribe { id },
+                Topic::Workspace => ClientMessage::WorkspaceUnsubscribe { id },
+            });
+        }
+    }
+
+    fn ask_topic(&mut self, topic: Topic) {
+        if !self.live {
+            return;
+        }
+        let id = self.id();
+        self.outbox.push_back(match topic.clone() {
+            Topic::Account(account) => ClientMessage::AccountSubscribe { id, account },
+            Topic::Alerts => ClientMessage::AlertsSubscribe { id },
+            Topic::Drawings => ClientMessage::DrawingsSubscribe { id },
+            Topic::Scripts => ClientMessage::ScriptsSubscribe { id },
+            Topic::Workspace => ClientMessage::WorkspaceSubscribe { id },
+        });
+        self.requests.insert(id, Asked::Topic(topic));
     }
 
     fn id(&mut self) -> u64 {
@@ -408,15 +545,27 @@ impl Actor {
             market.feeds.retain(|timeframe, _| used.contains(timeframe));
             !market.listeners.is_empty()
         });
+        self.topics.retain(|_, subject| {
+            subject.listeners.retain(|listener| {
+                let keep = listener.ended >= ended;
+                if !keep {
+                    listener.queue.close();
+                }
+                keep
+            });
+            !subject.listeners.is_empty()
+        });
     }
 
     // ---- Connection ----
 
     async fn connection(&mut self, rejected_before: &mut bool) -> End {
         self.show(ConnectionState::Connecting);
-        let user = *self.counters.borrow();
+        // The listeners' session, not a newer one that `signal` has not seen yet.
+        let user = self.ended;
         let mut opening = open(
             Arc::clone(&self.session),
+            user,
             Arc::clone(&self.tls),
             self.timing,
         )
@@ -437,7 +586,7 @@ impl Actor {
                 },
                 signal = self.signal() => match signal {
                     Signal::Stop => return End::Stop,
-                    _ if self.markets.is_empty() || self.is_over(user) => return End::Unneeded,
+                    _ if self.is_unused() || self.is_over(user) => return End::Unneeded,
                     _ => {}
                 },
             }
@@ -451,15 +600,15 @@ impl Actor {
     }
 
     /// Whether the session a connection was opened for has ended.
-    fn is_over(&self, user: SessionCounters) -> bool {
-        self.ended != user.ended
+    fn is_over(&self, user: u64) -> bool {
+        self.ended != user
     }
 
     async fn talk(
         &mut self,
         socket: &mut Socket,
         access: AccessToken,
-        user: SessionCounters,
+        user: u64,
         rejected_before: &mut bool,
     ) -> End {
         let timing = self.timing;
@@ -478,7 +627,7 @@ impl Actor {
                     return LOST;
                 }
             }
-            if !self.markets.is_empty() {
+            if !self.is_unused() {
                 unused_since = None;
             } else if unused_since.is_none() {
                 unused_since = Some(Instant::now());
@@ -547,7 +696,8 @@ impl Actor {
                 () = sleep_until(reauth_at), if reauth.is_none() => {
                     let session = Arc::clone(&self.session);
                     let margin = fresh_margin(timing);
-                    reauth = Some(async move { session.access_token(margin).await }.boxed());
+                    let ended = user;
+                    reauth = Some(async move { session.access_token(ended, margin).await }.boxed());
                 }
                 () = sleep_until(ready_until), if !self.live => return LOST,
                 () = sleep_until(heard + allowed_silence) => return LOST,
@@ -589,6 +739,10 @@ impl Actor {
             .collect();
         for (symbol, timeframe) in feeds {
             self.ask(symbol, timeframe);
+        }
+        let topics: Vec<_> = self.topics.keys().cloned().collect();
+        for topic in topics {
+            self.ask_topic(topic);
         }
         for listener in self.markets.values_mut().flat_map(|m| &mut m.listeners) {
             if std::mem::take(&mut listener.missed) {
@@ -647,6 +801,81 @@ impl Actor {
                     }
                 }
             }
+            ServerMessage::AccountSubscribed { id }
+            | ServerMessage::AlertsSubscribed { id }
+            | ServerMessage::DrawingsSubscribed { id }
+            | ServerMessage::ScriptsSubscribed { id }
+            | ServerMessage::WorkspaceSubscribed { id } => {
+                if let Some(Asked::Topic(topic)) = id.and_then(|id| self.requests.remove(&id))
+                    && let Some(subject) = self.topics.get_mut(&topic)
+                {
+                    subject.accepted = true;
+                    subject.tell(&Notice::Subscribed);
+                }
+            }
+            ServerMessage::Account { account } => {
+                let topic = Topic::Account(account.id.clone());
+                self.tell_topic(&topic, &Notice::Account(account));
+            }
+            ServerMessage::AccountEvents { account, events } => {
+                self.tell_topic(&Topic::Account(account), &Notice::AccountEvents(events));
+            }
+            ServerMessage::AccountDeleted { account } => {
+                if let Some(subject) = self.topics.remove(&Topic::Account(account)) {
+                    subject.tell(&Notice::AccountDeleted);
+                    for listener in subject.listeners {
+                        listener.queue.close();
+                    }
+                }
+            }
+            ServerMessage::AlertTriggered { trigger } => {
+                self.tell_topic(&Topic::Alerts, &Notice::AlertTriggered(trigger));
+            }
+            ServerMessage::AlertState { alert } => {
+                self.tell_topic(&Topic::Alerts, &Notice::AlertState(alert));
+            }
+            ServerMessage::AlertDeleted { alert_id } => {
+                self.tell_topic(&Topic::Alerts, &Notice::AlertDeleted(alert_id));
+            }
+            ServerMessage::DrawingsChanged { symbol, version } => {
+                let notice = Notice::Document {
+                    key: symbol,
+                    version,
+                    deleted: false,
+                };
+                self.tell_topic(&Topic::Drawings, &notice);
+            }
+            ServerMessage::ScriptsChanged {
+                id,
+                version,
+                deleted,
+            } => {
+                let notice = Notice::Document {
+                    key: id,
+                    version,
+                    deleted,
+                };
+                self.tell_topic(&Topic::Scripts, &notice);
+            }
+            ServerMessage::WorkspaceChanged {
+                kind,
+                id,
+                version,
+                deleted,
+            } => {
+                let notice = Notice::Document {
+                    key: format!("{kind}/{id}"),
+                    version,
+                    deleted,
+                };
+                self.tell_topic(&Topic::Workspace, &notice);
+            }
+            ServerMessage::WorkspaceLagged {} => {
+                self.tell_topic(&Topic::Workspace, &Notice::Lagged);
+            }
+            ServerMessage::AlertsLagged {} => self.tell_topic(&Topic::Alerts, &Notice::Lagged),
+            ServerMessage::DrawingsLagged {} => self.tell_topic(&Topic::Drawings, &Notice::Lagged),
+            ServerMessage::ScriptsLagged {} => self.tell_topic(&Topic::Scripts, &Notice::Lagged),
             ServerMessage::Error {
                 id,
                 code,
@@ -663,22 +892,43 @@ impl Actor {
             for market in self.markets.values() {
                 market.tell(None, &MarketEvent::Lagged);
             }
+            // The server does not say what was dropped; it may be account events.
+            for (topic, subject) in &self.topics {
+                if matches!(topic, Topic::Account(_)) {
+                    subject.tell(&Notice::Lagged);
+                }
+            }
+            return;
+        }
+        if let Some(id) = id {
+            match self.requests.remove(&id) {
+                Some(Asked::Feed(symbol, timeframe)) => {
+                    let Some(market) = self.markets.get_mut(&symbol) else {
+                        return;
+                    };
+                    if let Some(feed) = market.feeds.get_mut(&timeframe) {
+                        feed.refused = true;
+                        feed.accepted = None;
+                    }
+                    market.tell(Some(timeframe), &MarketEvent::Error { code, message });
+                }
+                Some(Asked::Topic(topic)) => {
+                    self.tell_topic(&topic, &Notice::Refused { code, message });
+                }
+                // It answers an `unsubscribe`: nobody listens.
+                None => {}
+            }
             return;
         }
         let event = MarketEvent::Error { code, message };
-        if let Some(id) = id {
-            // Without a request it answers an `unsubscribe`: nobody listens.
-            if let Some((symbol, timeframe)) = self.requests.remove(&id)
-                && let Some(market) = self.markets.get_mut(&symbol)
-            {
-                if let Some(feed) = market.feeds.get_mut(&timeframe) {
-                    feed.refused = true;
-                    feed.accepted = None;
-                }
-                market.tell(Some(timeframe), &event);
-            }
-        } else if let Some(symbol) = symbol.and_then(|s| s.parse().ok()) {
+        if let Some(symbol) = symbol.and_then(|s| s.parse().ok()) {
             self.tell(&symbol, None, &event);
+        }
+    }
+
+    fn tell_topic(&self, topic: &Topic, notice: &Notice) {
+        if let Some(subject) = self.topics.get(topic) {
+            subject.tell(notice);
         }
     }
 
@@ -704,13 +954,14 @@ fn fresh_margin(timing: Timing) -> Duration {
     timing.reauth_margin + timing.reauth_margin / 2
 }
 
-/// Connects and sends the token.
+/// Connects and sends the token of the session `ended`.
 async fn open(
     session: Arc<Session>,
+    ended: u64,
     tls: Arc<rustls::ClientConfig>,
     timing: Timing,
 ) -> Result<(Socket, AccessToken)> {
-    let access = session.access_token(fresh_margin(timing)).await?;
+    let access = session.access_token(ended, fresh_margin(timing)).await?;
     let connecting = socket::connect(session.http().server(), tls);
     let mut socket = timeout(timing.patience, connecting)
         .await

@@ -3,14 +3,17 @@
 
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderValue};
+use reqwest::header::{
+    ACCEPT, AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue,
+    IF_MATCH, IF_NONE_MATCH,
+};
 use reqwest::{Method, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::ApiError;
 use crate::token::Secret;
-use crate::{Error, Result, ServerUrl};
+use crate::{Error, Result, ServerUrl, random};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Long, because the server may have to buy or page history before it answers.
@@ -23,8 +26,10 @@ pub(crate) struct Request {
     /// Path below the server's address, not encoded.
     path: Vec<String>,
     query: Vec<(&'static str, String)>,
-    /// JSON, serialised once.
-    body: Option<Vec<u8>>,
+    /// Media type and bytes, serialised once.
+    body: Option<(String, Vec<u8>)>,
+    /// `If-Match` or `If-None-Match`.
+    condition: Option<(HeaderName, String)>,
     accept: &'static str,
     timeout: Duration,
 }
@@ -39,6 +44,7 @@ impl Request {
             path: full,
             query: Vec::new(),
             body: None,
+            condition: None,
             accept: "application/json",
             timeout: REQUEST_TIMEOUT,
         }
@@ -69,8 +75,41 @@ impl Request {
     }
 
     pub(crate) fn json(mut self, body: &impl Serialize) -> Result<Self> {
-        self.body = Some(serde_json::to_vec(body).map_err(|err| Error::invalid(err.to_string()))?);
+        let body = serde_json::to_vec(body).map_err(|err| Error::invalid(err.to_string()))?;
+        self.body = Some(("application/json".to_owned(), body));
         Ok(self)
+    }
+
+    /// One file as `multipart/form-data`, in the part `file`. The server ignores
+    /// the part's media type and looks at the bytes.
+    pub(crate) fn file(mut self, name: &str, bytes: &[u8]) -> Result<Self> {
+        let boundary = random::id()?;
+        // As browsers write names (WHATWG form data): nothing ends the header.
+        let name = name
+            .replace('"', "%22")
+            .replace('\r', "%0D")
+            .replace('\n', "%0A");
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
+             Content-Type: application/octet-stream\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend_from_slice(bytes);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        self.body = Some((format!("multipart/form-data; boundary={boundary}"), body));
+        Ok(self)
+    }
+
+    /// Writes only when the document still has `version` (0: when there is none).
+    pub(crate) fn if_match(mut self, version: i64) -> Self {
+        self.condition = Some((IF_MATCH, format!("\"{version}\"")));
+        self
+    }
+
+    /// Answers `304` when the document still has `version`.
+    pub(crate) fn if_none_match(mut self, version: i64) -> Self {
+        self.condition = Some((IF_NONE_MATCH, format!("\"{version}\"")));
+        self
     }
 
     pub(crate) fn accept(mut self, accept: &'static str) -> Self {
@@ -133,8 +172,13 @@ impl Response {
         ApiError::from_parts(self.status.as_u16(), retry, &self.body)
     }
 
+    /// The document has not changed (`if_none_match`).
+    pub(crate) fn is_unchanged(&self) -> bool {
+        self.status == StatusCode::NOT_MODIFIED
+    }
+
     pub(crate) fn into_result(self) -> Result<Self> {
-        if self.status.is_success() {
+        if self.status.is_success() || self.is_unchanged() {
             Ok(self)
         } else {
             Err(Error::Api(self.api_error().0))
@@ -178,10 +222,11 @@ impl Http {
             .request(req.method.clone(), url)
             .timeout(req.timeout)
             .header(ACCEPT, req.accept);
-        if let Some(body) = &req.body {
-            builder = builder
-                .header(CONTENT_TYPE, "application/json")
-                .body(body.clone());
+        if let Some((media_type, body)) = &req.body {
+            builder = builder.header(CONTENT_TYPE, media_type).body(body.clone());
+        }
+        if let Some((name, value)) = &req.condition {
+            builder = builder.header(name, value);
         }
         if let Some(token) = token {
             let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose()))
