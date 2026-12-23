@@ -119,6 +119,7 @@ t_green_ci_deploys() {
   notifications 1
   times 1 'curl .*check-runs'
   times 1 'buildx build'
+  times 1 "buildx build .*--build-arg CANDELA_COMMIT=$c2 "
   # The dump comes after the build and before the switch.
   is "$(grep -nE 'buildx build|pg_dump|up -d --no-deps --no-build' "$W/calls" | sed -E 's/.*(buildx build|pg_dump|up -d).*/\1/' | paste -sd,)" 'buildx build,pg_dump,up -d'
 }

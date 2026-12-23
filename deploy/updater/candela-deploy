@@ -470,8 +470,10 @@ build() {
   log "building $(short "$commit"); the running version stays up (output: $LOGS/build.log)"
   # --no-cache-filter: always compile the server from the files checked out
   # above, never from an old cached copy with old file times (see there).
+  # CANDELA_COMMIT is for the version the web app shows; a Dockerfile without
+  # that ARG only makes BuildKit warn.
   if ! timeout -k 30 "$BUILD_TIMEOUT" docker buildx build --progress plain --load --provenance=false \
-    --no-cache-filter build --label "$COMMIT_LABEL=$commit" --label "org.opencontainers.image.revision=$commit" \
+    --no-cache-filter build --build-arg "CANDELA_COMMIT=$commit" --label "$COMMIT_LABEL=$commit" --label "org.opencontainers.image.revision=$commit" \
     -f "$SRC/server/Dockerfile" -t "$tag" "$SRC" >"$LOGS/build.log" 2>&1 </dev/null; then
     WHY='the image build failed'
     tail -n 20 "$LOGS/build.log" | sed 's/^/  | /'
