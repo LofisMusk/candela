@@ -33,6 +33,7 @@ import {
 } from "./sync";
 import {
   PINE_STORAGE_KEY,
+  VOLUME_UID,
   loadPineData,
   migrate,
   newId,
@@ -84,13 +85,14 @@ createRoot(() => {
   });
 });
 
-// Another tab changed the scripts or the chart: follow it.
+// Another tab moved the old scripts out of here. Its charts come through the layout sync
+// (state/workspaceSync.ts), which knows what this tab changed itself.
 globalThis.addEventListener?.("storage", (e: StorageEvent) => {
   if (e.key !== PINE_STORAGE_KEY || e.newValue === null) return;
   try {
     const next = migrate(JSON.parse(e.newValue));
     writable = next.writable;
-    setData(reconcile(next.data));
+    setData("scripts", reconcile(next.data.scripts));
   } catch {
     // ignore a half-written value
   }
@@ -243,11 +245,7 @@ export const chartIndicators = (chart = activeChart()): ChartIndicator[] =>
 export const chartIndicatorsSnapshot = (chart = activeChart()): ChartIndicator[] =>
   structuredClone(unwrap(data.charts[chart.id] ?? []));
 
-/**
- * Stands for the volume columns wherever an indicator uid is expected (status line
- * buttons, menu, object list): they are drawn by the chart itself, not by a script.
- */
-export const VOLUME_UID = "$volume";
+export { VOLUME_UID };
 
 // ---- undo and redo (history/store.ts) ----
 
@@ -289,6 +287,15 @@ registerDomain(DOMAIN, {
 export function copyChartIndicators(from: ChartState, to: ChartState): void {
   const list = chartIndicatorsSnapshot(from).map((i) => ({ ...i, uid: newId() }));
   setData("charts", to.id, reconcile(list, { key: "uid" }));
+}
+
+/** A copy of a chart's indicators that follows every change, inputs included. */
+export const trackedChartIndicators = (chartId: string): ChartIndicator[] =>
+  JSON.parse(JSON.stringify(data.charts[chartId] ?? [])) as ChartIndicator[];
+
+/** Puts the indicators of all charts as another tab or device has them. Not an undo step. */
+export function restoreIndicators(charts: Record<string, ChartIndicator[]>): void {
+  setData("charts", reconcile(charts, { key: "uid" }));
 }
 
 /** Runs a change of the chart's indicators as one undo step. */

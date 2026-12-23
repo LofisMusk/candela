@@ -78,6 +78,25 @@ describe("MarketStream", () => {
     expect(ws.ops().at(-1)).toBe("unsubscribe BINANCE:BTCUSDT");
   });
 
+  it("subscribes once to watchlist and layout notices", async () => {
+    const { stream, ws } = await connected();
+    const [a, b] = [vi.fn(), vi.fn()];
+    const offA = stream.subscribeWorkspace(a);
+    const offB = stream.subscribeWorkspace(b);
+    const notice = {
+      type: "workspace_changed",
+      kind: "layout",
+      id: "default",
+      version: 3,
+      deleted: false,
+    };
+    ws.receive(notice);
+    expect([a.mock.lastCall, b.mock.lastCall]).toEqual([[notice], [notice]]);
+    offA();
+    offB();
+    expect(ws.ops().slice(2)).toEqual(["workspace_subscribe", "workspace_unsubscribe"]);
+  });
+
   it("only drops a timeframe while other subscriptions of the symbol remain", async () => {
     const { stream, ws, off } = await connected();
     const off5 = stream.subscribe("BINANCE:BTCUSDT", "5", vi.fn());

@@ -5,6 +5,7 @@ import { showAlertsPanel } from "../alerts/store";
 import { parseTimeframe } from "../market/format";
 import { setSymbol, setTimeframe } from "../state/workspace";
 import DesktopShell from "./DesktopShell";
+import LayoutChoice from "./LayoutChoice";
 import MobileShell from "./MobileShell";
 import { useIsMobile } from "./useIsMobile";
 
@@ -46,6 +47,7 @@ export default function LayoutSwitch(props: ParentProps) {
         </Show>
       </div>
       <AlertsHost sheet={isMobile()} />
+      <LayoutChoice />
       {/* Child routes (Settings) draw over the shell. */}
       {props.children}
     </>
