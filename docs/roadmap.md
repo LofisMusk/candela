@@ -70,6 +70,22 @@ Community indicators run natively (no translation step for the user); coverage p
   - [x] Libraries: `library()`, `import`, `export`; scripts stored on the server and synced across devices
   - [x] Realtime semantics on the web chart and in server alerts: `barstate.*` on every kind of update, `varip` (also collections, UDT fields, drawing objects), strategy `calc_on_every_tick`, closes and gaps on the live feed ([pine.md](pine.md#realtime)); `calc_on_order_fills` stays unsupported
 
+### M3.6: Everyday comfort in the web app (owner's list, Dec 2026)
+- [x] Wheel zoom that keeps the right edge, price axis drag, go to date, timeframe changes that keep the time, volume that can be hidden or removed
+- [x] Context menus, watchlist items that can be removed, clearer sidebar icons
+- [x] Chart types (15, with Heikin Ashi, Renko, line break, Kagi and point & figure), colours of candles and background, gradient `fill()`
+- [x] Drawings: 54 kinds in 7 toolbar groups (lines, fib and gann, shapes, text, patterns, positions, measure), zoom to a box and back
+- [x] Symbol logos; client contract in [api-market.md](api-market.md#logos)
+- [x] Pine: every `strategy.*` and `ticker.*` function, `ta.pivot_point_levels`, series lengths, dynamic and nested `request.*`
+- [x] Published indicators and strategies with a Community list; client contract in [api-scripts.md](api-scripts.md#community-scripts)
+- [x] Import of watchlists, paper trading history and Pine scripts from files; client contract in [api-paper.md](api-paper.md)
+- [x] Compare symbols, bar replay, indicator templates ([api-templates.md](api-templates.md)), chart screenshots
+- [x] Event calendar ([api-calendar.md](api-calendar.md)); the user's own Alpaca and Finnhub keys under Settings → Data providers
+- [ ] Undo and redo (drawings and indicators), notifications panel, help: the last disabled buttons
+- [ ] Watchlist sections on phones
+
+Checked in Chromium against a mock server, not on physical phones, in Safari or in Firefox.
+
 ### M4: Native apps (can start after M1's API stabilises; can run in parallel)
 - [ ] `ffi` + `client` crates exposed to Swift/Kotlin/C#
 - [ ] `apps/apple` (iOS + macOS)
@@ -78,7 +94,9 @@ Community indicators run natively (no translation step for the user); coverage p
 - [ ] `apps/linux` (+ Flatpak/AppImage)
 
 ### M5: Polish
-- [ ] Multi-chart layouts, replay mode, more drawing tools, more of Pine (`request.security`, `matrix`, `map`, libraries)
+- [ ] Multi-chart layouts
+- [ ] Pine: order-fill alerts of strategies, `calc_on_order_fills`, currency conversion, bar magnifier, extended sessions
+- [ ] Simulated trading in a bar replay
 - [ ] OTA update channels, signing (if the owner gets an Apple Developer account)
 - [ ] Docker Hub publishing in addition to GHCR
 
@@ -120,13 +138,13 @@ Community indicators run natively (no translation step for the user); coverage p
 | Server admins | `CANDELA_ADMINS`: comma-separated usernames that may read server-wide data (today only the Databento spend). No admin role in the database and no admin UI beyond that line (Dec 2026) |
 | Passwordless accounts | Passkeys may be the only credential: sign-up with email + username + a passkey and no password is allowed; recovery via email (the reset-password link sets a password). The last sign-in method of an account cannot be deleted (owner, Dec 2026) |
 | Server: passkeys | Ceremony state in server memory (5.5 min, single-use; lost on restart); passkeys ask for a discoverable credential (`residentKey: preferred`) and require user verification; sign-in by username/email answers unknown accounts with stable decoy credential IDs; passkeys are disabled (`503 passkeys_unavailable`) when `CANDELA_PUBLIC_URL`'s host cannot be an RP ID (IP address). Provisional, confirm with owner |
-| Web: Settings | A page per section at `/settings/:section` (Account, Security, Notifications), drawn over the shell so the chart stays mounted; desktop: section list on the left; phones: More → grouped list → one screen per section. Passwords are set or changed through the reset email (no change-password endpoint). Provisional, confirm with owner |
+| Web: Settings | A page per section at `/settings/:section` (Account, Security, Notifications, Data providers, Import), drawn over the shell so the chart stays mounted; desktop: section list on the left; phones: More → grouped list → one screen per section. Passwords are set or changed through the reset email (no change-password endpoint). Provisional, confirm with owner |
 | Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
-| v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Finnhub, Twelve Data later (was open decision #5) |
+| v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Twelve Data later (was open decision #5). Finnhub is used for company earnings only |
 | Journal attachments | Stored on a local disk volume only (a directory mounted into the server container, backed up with the database); no S3-compatible storage for now (owner, Dec 2026) (was open decision #4) |
 | GitHub Actions versions | Keep the versions currently pinned in the workflows; Dependabot bump PRs were declined by the owner |
 | Pine: numeric semantics | `int / int` always yields `float` (v6 manual); division or `%` by zero yields `na`; comparisons with `na` are `false`; `bool` is never `na`. Provisional (overnight), confirm with owner |
-| Pine: qualifiers | Variables reassigned with `:=` anywhere are `series`; `ta.*` lengths must be `simple int` (no series lengths yet). Provisional (overnight), confirm with owner |
+| Pine: qualifiers | Variables reassigned with `:=` anywhere are `series`; windowed `ta.*` functions take series lengths ([pine.md](pine.md)). Provisional (overnight), confirm with owner |
 | Pine: local history | Series inside a function or local block only advance on bars where that code ran (Pine's documented behaviour for functions, applied to blocks too). Provisional (overnight), confirm with owner |
 | Pine: loops | `for i = a to b by s`: `s` is a magnitude, direction comes from `a`/`b`, `b` is re-evaluated each iteration; `for…in` iterates tuples until arrays land. Provisional (overnight), confirm with owner |
 | Pine: limits | Defaults: 100 000 iterations per loop, 5 000 000 evaluation steps per bar, 500 ms per bar when the host sets a clock, `max_bars_back` 5000. Provisional (overnight), confirm with owner |
@@ -141,6 +159,14 @@ Community indicators run natively (no translation step for the user); coverage p
 | TradingView import | Files only: watchlist `.txt`, paper trading history CSV and many `.pine` files at once. No account linking, no drawings (owner, Dec 2026) |
 | Published indicators | Always open source: everyone on the server can add one, read its code and copy it (owner, Dec 2026) |
 | Symbol logos | Fetched and cached by the server, so browsers never contact a third party; a letter stands in for a missing logo; no TradingView logos (owner, Dec 2026) |
+| Event calendar | Economic releases and central bank dates from the official calendars (Federal Reserve, BEA, BLS, Eurostat, ECB), company earnings from Finnhub with each user's own free key, never shared between users. No forecasts or results for economic releases: no free source allows them (owner, Dec 2026). The BLS, FOMC and ECB dates are lists in the repository and need a yearly update. Sources and terms: [data-providers.md](data-providers.md#event-calendar) |
+| Community limits | At most 100 published scripts per user; only the newest version's source is stored; deleting a script does not unpublish it. Provisional, confirm with owner |
+| Position drawings | Long and short positions only draw: quantity = risk / distance to the stop, without commission or leverage, for an account of 10 000 and 1 % risk until changed. They never place orders. Provisional, confirm with owner |
+| Inside pitchfork | Our own definition: from the middle of B–C, parallel to the line from the middle of A–B to C. Provisional, confirm with owner |
+| Compare | At most 8 symbols, matched by time; while a market is closed its last close carries on. Provisional, confirm with owner |
+| Bar replay | A bar exists once it has closed by the replay clock, for the chart, indicators, requested and compared symbols alike. Orders and alerts stay on the live market, so the ticket is blocked, and live prices of the symbols on the chart are hidden. A replay ends with a page reload. Provisional, confirm with owner |
+| Indicator templates | Stored per account: at most 100 templates with 100 indicators each. Provisional, confirm with owner |
+| Screenshots | Made in the browser and never uploaded. Provisional, confirm with owner |
 | Chart touch gestures | One finger pans, two fingers pinch-zoom; long press (500 ms within 8 px) shows the crosshair, which follows the finger and stays until a tap. Provisional (overnight), confirm with owner |
 | Chart GPU stack | wgpu 30 (the version glyphon 0.12 targets) with non-sRGB surface formats so blending matches browsers; the `demo` is an example target (`cargo run -p candela-chart --example demo`) so winit stays a dev-dependency. Provisional (overnight), confirm with owner |
 | Chart label colours | Crosshair labels: `text.primary` background with `bg.chart` text; last price label: candle colour with the light theme's `bg.chart` (white) text. Provisional (overnight), confirm with owner |
