@@ -68,7 +68,7 @@ The chart crate owns: viewport (time/price scales, zoom, pan, auto-scale, log/pe
 
 ## Data model (server, high level)
 
-`users`, `sessions` (refresh tokens), `passkeys`, `email_tokens`, `provider_credentials` (encrypted with a server key), `watchlists` + `watchlist_items`, `layouts` (JSON chart state per layout), `drawings`, `scripts` (user Pine library, versions), `paper_accounts` (currency, starting balance, commission model, leverage, margin rules), `orders`, `fills`, `positions` (derived/materialised), `journal_entries` + `journal_attachments`, `alerts` + `alert_triggers`, `notification_settings` (channel switches, ntfy topic), `push_subscriptions` (Web Push and UnifiedPush endpoints + keys), `push_vapid_keys`, `bars_cache`.
+`users`, `sessions` (refresh tokens), `passkeys`, `email_tokens`, `provider_credentials` (encrypted with a server key), `workspace_documents` (watchlists and chart layouts: named JSON documents with a version, see [api-workspace.md](api-workspace.md)), `drawings`, `scripts` (user Pine library, versions), `paper_accounts` (currency, starting balance, commission model, leverage, margin rules), `orders`, `fills`, `positions` (derived/materialised), `journal_entries` + `journal_attachments`, `alerts` + `alert_triggers`, `notification_settings` (channel switches, ntfy topic), `push_subscriptions` (Web Push and UnifiedPush endpoints + keys), `push_vapid_keys`, `bars_cache`.
 
 Schemas are owned by the server workstream; see `server/migrations`.
 
@@ -77,6 +77,7 @@ Schemas are owned by the server workstream; see `server/migrations`.
 - REST under `/api/v1`, JSON, documented with OpenAPI (generated with `utoipa`, served at `/api/v1/openapi.json`).
 - `GET /healthz` (no sign-in): `{ status: "ok", version, commit? }`. `commit` is the git commit the server was built from (full hash), left out when the build did not say. Images get it, for the server and the web app, from the build argument `CANDELA_COMMIT`.
 - WebSocket at `/api/v1/ws`: one multiplexed socket per client. Market data uses `subscribe`/`unsubscribe` messages per symbol with optional bar timeframes (see [api-market.md](api-market.md)); paper accounts and alerts will add their own messages on the same socket.
+- What a user works with is synced the same way everywhere: watchlists, layouts, drawings and scripts have a version, writes need `If-Match`, the WebSocket says what changed, and clients keep a cache for offline use and merge. Contracts: [api-workspace.md](api-workspace.md), [api-drawings.md](api-drawings.md), [api-scripts.md](api-scripts.md).
 - The web app and `candela-client` are generated or hand-written against that spec. **API changes go through the server workstream** and must update the spec.
 
 ## Security notes
