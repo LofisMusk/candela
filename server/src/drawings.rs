@@ -12,10 +12,7 @@
 //! `drawings_subscribe` get a `drawings_changed` message ([`Notifier`]).
 //! Client contract: `docs/api-drawings.md`.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::{Mutex, MutexGuard, PoisonError},
-};
+use std::collections::HashSet;
 
 use axum::{
     Json, Router,
@@ -28,7 +25,6 @@ use axum::{
 use candela_model::Symbol;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::broadcast;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -36,6 +32,7 @@ use crate::{
     AppState,
     auth::AuthUser,
     error::{ApiError, ApiResult, FieldError, Problem},
+    notify,
     paper::handlers::ms,
 };
 
@@ -60,8 +57,6 @@ pub const MAX_POINTS: usize = 64;
 pub const FORMAT_VERSION: u64 = 1;
 /// Most validation errors reported for one request.
 const MAX_ERRORS: usize = 20;
-/// Buffered notifications per user before a slow connection lags.
-const NOTIFY_CAPACITY: usize = 64;
 
 /// The kinds of format version 1 with the fewest and most points each has (the same list
 /// as `DrawingKind` in `candela-chart`; a test in `candela-wasm` compares them).
@@ -190,35 +185,7 @@ pub struct DrawingsChanged {
 }
 
 /// Per-user fan-out of [`DrawingsChanged`] to WebSocket connections.
-#[derive(Default)]
-pub struct Notifier {
-    channels: Mutex<HashMap<Uuid, broadcast::Sender<DrawingsChanged>>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    // Every critical section leaves the map consistent.
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Notifier {
-    /// A receiver of every change to `user`'s drawings.
-    pub fn subscribe(&self, user: Uuid) -> broadcast::Receiver<DrawingsChanged> {
-        lock(&self.channels)
-            .entry(user)
-            .or_insert_with(|| broadcast::channel(NOTIFY_CAPACITY).0)
-            .subscribe()
-    }
-
-    /// Sends `change` to `user`'s receivers; forgets the channel once nobody listens.
-    pub fn notify(&self, user: Uuid, change: DrawingsChanged) {
-        let mut channels = lock(&self.channels);
-        if let Some(tx) = channels.get(&user)
-            && tx.send(change).is_err()
-        {
-            channels.remove(&user);
-        }
-    }
-}
+pub type Notifier = notify::Notifier<DrawingsChanged>;
 
 // ---- Validation ----
 
@@ -240,7 +207,7 @@ fn parse_symbol(raw: &str) -> ApiResult<String> {
     Ok(symbol)
 }
 
-fn short_text(v: Option<&Value>, max: usize) -> Result<&str, String> {
+pub(crate) fn short_text(v: Option<&Value>, max: usize) -> Result<&str, String> {
     match v {
         Some(Value::String(s))
             if !s.is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control) =>

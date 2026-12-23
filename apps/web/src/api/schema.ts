@@ -884,6 +884,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/layouts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the user's chart layouts. */
+    get: operations["list_layouts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/layouts/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a chart layout. */
+    get: operations["get_layout"];
+    /** Create, replace or rename a chart layout. */
+    put: operations["put_layout"];
+    post?: never;
+    /** Delete a chart layout. */
+    delete: operations["delete_layout"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/libraries": {
     parameters: {
       query?: never;
@@ -1485,6 +1521,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/watchlists": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the user's watchlists. */
+    get: operations["list_watchlists"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/watchlists/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a watchlist. */
+    get: operations["get_watchlist"];
+    /** Create, replace or rename a watchlist. */
+    put: operations["put_watchlist"];
+    post?: never;
+    /** Delete a watchlist. */
+    delete: operations["delete_watchlist"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/ws": {
     parameters: {
       query?: never;
@@ -1774,6 +1846,47 @@ export interface components {
       removed: number;
       status: components["schemas"]["DeliveryStatus"];
     };
+    /** @description A chart layout. */
+    ChartLayout: {
+      /** @description `layout` is `{}` then. */
+      deleted: boolean;
+      /**
+       * @description Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`. `default` is the one
+       *     every app shows.
+       * @example default
+       */
+      id: string;
+      /** @description The grid and its charts (`docs/api-workspace.md`). */
+      layout: Record<string, never>;
+      /** @example Layout */
+      name: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /**
+       * Format: int64
+       * @description Grows by one on every write. Also the `ETag`. Not the format version,
+       *     which is `layout.version`.
+       */
+      version: number;
+    };
+    /** @description The new content of a layout (`PUT`). */
+    ChartLayoutInput: {
+      /**
+       * @description At most 4 MiB as compact JSON. Absent keeps the stored one (rename); a
+       *     new layout needs it.
+       */
+      layout?: Record<string, never> | null;
+      /** @description 1–100 characters. Absent keeps the stored one ("Default" for a new one). */
+      name?: string | null;
+    };
+    /** @description Every chart layout of the user, deleted ones included. */
+    ChartLayoutList: {
+      /** @description Oldest first. */
+      layouts: components["schemas"]["DocumentSummary"][];
+    };
     /** @description A page of published scripts. */
     CommunityPage: {
       /** @description Last published first; with `query`, title matches before the others. */
@@ -1942,6 +2055,20 @@ export interface components {
      * @enum {string}
      */
     DeliveryStatus: "sent" | "partial" | "failed" | "skipped";
+    /** @description A watchlist or layout without its content. */
+    DocumentSummary: {
+      deleted: boolean;
+      /** @example default */
+      id: string;
+      name: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /** Format: int64 */
+      version: number;
+    };
     /** @description A drawing template. */
     DrawingTemplate: {
       /**
@@ -3781,6 +3908,43 @@ export interface components {
        */
       public_key: string;
     };
+    /** @description A watchlist. */
+    Watchlist: {
+      /** @description `items` is empty then. */
+      deleted: boolean;
+      /**
+       * @description Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`. `default` is the one
+       *     every app shows.
+       * @example default
+       */
+      id: string;
+      /**
+       * @description Symbols and section headers, in order (`docs/api-workspace.md`).
+       * @example [
+       *       {
+       *         "title": "Crypto",
+       *         "type": "section"
+       *       },
+       *       {
+       *         "symbol": "BINANCE:BTCUSDT",
+       *         "type": "symbol"
+       *       }
+       *     ]
+       */
+      items: Record<string, never>[];
+      /** @example Watchlist */
+      name: string;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /**
+       * Format: int64
+       * @description Grows by one on every write. Also the `ETag`.
+       */
+      version: number;
+    };
     /** @description One entry of a watchlist. */
     WatchlistEntry:
       | {
@@ -3831,6 +3995,21 @@ export interface components {
       entries: components["schemas"]["WatchlistEntry"][];
       /** @description Entries without a counterpart here. */
       skipped: components["schemas"]["ImportSkippedLine"][];
+    };
+    /** @description The new content of a watchlist (`PUT`). */
+    WatchlistInput: {
+      /**
+       * @description Up to 5000 entries, at most 512 KiB as compact JSON. Absent keeps the
+       *     stored ones (rename); a new watchlist needs them.
+       */
+      items?: Record<string, never>[] | null;
+      /** @description 1–100 characters. Absent keeps the stored one ("Default" for a new one). */
+      name?: string | null;
+    };
+    /** @description Every watchlist of the user, deleted ones included. */
+    WatchlistList: {
+      /** @description Oldest first. */
+      watchlists: components["schemas"]["DocumentSummary"][];
     };
   };
   responses: never;
@@ -7065,6 +7244,275 @@ export interface operations {
       };
     };
   };
+  list_layouts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every layout without its content, deleted ones included */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChartLayoutList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_layout: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description A version as sent in `ETag`: 304 if it is still current */
+        "If-None-Match"?: string | null;
+      };
+      path: {
+        /**
+         * @description Layout id
+         * @example default
+         */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The layout; `ETag` = its version */
+      200: {
+        headers: {
+          /** @description The quoted version, e.g. `"3"` */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChartLayout"];
+        };
+      };
+      /** @description Not modified (`If-None-Match`) */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: never stored */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  put_layout: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this write is based on, as sent in `ETag` (`"0"` creates it; a tombstone's version restores it) */
+        "If-Match": string;
+      };
+      path: {
+        /**
+         * @description Layout id, chosen by the client
+         * @example default
+         */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChartLayoutInput"];
+      };
+    };
+    responses: {
+      /** @description Stored; `version` (and `ETag`) is the new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChartLayout"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: renaming a deleted one */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version. Fetch, merge and retry */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: over 4 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (bad id, name, `If-Match` or layout) or `limit_reached` (50 layouts) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_layout: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this delete is based on, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Layout id; `default` cannot be deleted */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted: the tombstone with its new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChartLayout"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: deleted already */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id or `If-Match`, or `default` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   list_libraries: {
     parameters: {
       query?: never;
@@ -9483,6 +9931,275 @@ export interface operations {
       };
       /** @description `provider_error` */
       502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_watchlists: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every watchlist without its entries, deleted ones included */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WatchlistList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_watchlist: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description A version as sent in `ETag`: 304 if it is still current */
+        "If-None-Match"?: string | null;
+      };
+      path: {
+        /**
+         * @description Watchlist id
+         * @example default
+         */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The watchlist; `ETag` = its version */
+      200: {
+        headers: {
+          /** @description The quoted version, e.g. `"3"` */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Watchlist"];
+        };
+      };
+      /** @description Not modified (`If-None-Match`) */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: never stored */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  put_watchlist: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this write is based on, as sent in `ETag` (`"0"` creates it; a tombstone's version restores it) */
+        "If-Match": string;
+      };
+      path: {
+        /**
+         * @description Watchlist id, chosen by the client
+         * @example default
+         */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WatchlistInput"];
+      };
+    };
+    responses: {
+      /** @description Stored; `version` (and `ETag`) is the new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Watchlist"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: renaming a deleted one */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version. Fetch, merge and retry */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: over 512 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (bad id, name, `If-Match` or entry) or `limit_reached` (5000 entries, 50 watchlists) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_watchlist: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this delete is based on, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Watchlist id; `default` cannot be deleted */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted: the tombstone with its new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Watchlist"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: deleted already */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id or `If-Match`, or `default` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
         headers: {
           [name: string]: unknown;
         };

@@ -17,7 +17,9 @@ import {
   copyChartIndicators,
   removeAllIndicators,
   removeChartIndicator,
+  restoreIndicators,
   setChartIndicatorInputs,
+  trackedChartIndicators,
 } from "./store";
 
 const chart = (id: string) => createChartState(id, DEFAULT_CHART, undefined);
@@ -81,5 +83,17 @@ describe("indicators of two charts", () => {
     active.chart = b;
     removeChartIndicator(uid, a);
     expect(ids(a)).toEqual([]);
+  });
+
+  it("takes the indicators another device has, without an undo step", () => {
+    const [a, b] = [chart("i"), chart("j")];
+    active.chart = a;
+    addChartIndicator({ kind: "builtin", id: "sma" });
+    const before = undoLabel();
+    const rsi = { uid: "1", ref: { kind: "builtin", id: "rsi" }, inputs: {} } as const;
+    restoreIndicators({ j: [{ ...rsi, visible: true }] });
+    expect([ids(a), ids(b), undoLabel()]).toEqual([[], ["rsi"], before]);
+    expect(trackedChartIndicators("j")).toEqual([{ ...rsi, visible: true }]);
+    expect(trackedChartIndicators("i")).toEqual([]);
   });
 });

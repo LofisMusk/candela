@@ -21,6 +21,7 @@ pub mod imports;
 pub mod journal;
 pub mod logos;
 pub mod market;
+pub mod notify;
 pub mod openapi;
 pub mod paper;
 pub mod push;
@@ -28,6 +29,7 @@ pub mod rate_limit;
 pub mod scripts;
 pub mod templates;
 pub mod web;
+pub mod workspace;
 pub mod ws;
 
 use std::{ops::Deref, sync::Arc};
@@ -70,6 +72,8 @@ pub struct AppStateInner {
     pub drawings: drawings::Notifier,
     /// Script change notices (`scripts_subscribe`).
     pub scripts: scripts::Notifier,
+    /// Watchlist and layout change notices (`workspace_subscribe`).
+    pub workspace: workspace::Notifier,
     /// WebAuthn relying party (`CANDELA_WEBAUTHN_*`); `None` disables passkeys.
     pub webauthn: Option<Arc<webauthn_rs::Webauthn>>,
     /// Passkey ceremonies in flight.
@@ -189,6 +193,7 @@ impl AppState {
             attachments,
             drawings: drawings::Notifier::default(),
             scripts: scripts::Notifier::default(),
+            workspace: workspace::Notifier::default(),
             webauthn,
             challenges: auth::challenges::Challenges::default(),
             native_codes: auth::native::codes::NativeCodes::default(),
@@ -238,6 +243,7 @@ pub fn router(state: AppState) -> Router {
         .merge(scripts::router())
         .merge(templates::router())
         .merge(drawing_templates::router())
+        .merge(workspace::router())
         .merge(push::router())
         .merge(alerts::router())
         .route("/ws", get(ws::handler))

@@ -19,7 +19,7 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 - Notifications: Windows App SDK app notifications while running; ntfy desktop/web otherwise.
 - Passkeys: system browser / WebView2 to the server's passkey page with a `candela://` protocol activation callback (Windows Hello handles the passkey).
 - Tokens in the Windows Credential Locker (`PasswordVault`).
-- Updates: open decision #6 (MSIX + App Installer vs. a Velopack-style installer), both pulling from GitHub Releases.
+- Installer and updates: Velopack, updating from GitHub Releases; unsigned for now (owner, Dec 2026).
 
 ## Build and CI
 

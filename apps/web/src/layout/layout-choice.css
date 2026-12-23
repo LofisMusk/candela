@@ -1,0 +1,24 @@
+.lc-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.lc-sides section {
+  min-width: 0;
+}
+.lc-sides h3 {
+  margin: 0 0 var(--space-1);
+  color: var(--c-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.lc-sides ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lc-sides li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
