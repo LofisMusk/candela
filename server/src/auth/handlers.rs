@@ -25,7 +25,8 @@ use super::{
     Accepted, AuthUser, EmailRequest, LoginRequest, RefreshRequest, RegisterRequest,
     ResetPasswordRequest, TokenRequest, TokenResponse, UserResponse, epoch_millis, password,
     tokens::{
-        ACCESS_TOKEN_TTL, OpaqueToken, REFRESH_TOKEN_TTL, RESET_PASSWORD_TTL, VERIFY_EMAIL_TTL,
+        ACCESS_TOKEN_TTL, OpaqueToken, REFRESH_GRACE, REFRESH_TOKEN_TTL, RESET_PASSWORD_TTL,
+        VERIFY_EMAIL_TTL,
     },
     validate,
 };
@@ -263,9 +264,10 @@ pub async fn login(
 
 /// Exchange a refresh token for a new access token and a new refresh token.
 ///
-/// Refresh tokens are single-use. Presenting an already-rotated token is
-/// treated as theft: the whole session is revoked. Clients must therefore
-/// serialise refreshes (e.g. one in flight per session across browser tabs).
+/// Refresh tokens are single-use. A client that lost the answer can repeat the
+/// request with the same token for 30 seconds and gets the same new refresh
+/// token. After that, presenting the token before the current one is treated as
+/// theft: the whole session is revoked.
 #[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth", operation_id = "refresh_tokens",
     request_body = RefreshRequest,
     responses(
@@ -286,9 +288,12 @@ pub async fn refresh(
 
     let mut tx = state.db.begin().await?;
     let session = sqlx::query!(
-        "SELECT user_id, token_hash, previous_token_hash, expires_at, revoked_at
-         FROM sessions WHERE id = $1 FOR UPDATE",
-        presented.id
+        // Only a rotation (and the start of the session) sets `last_used_at`.
+        r#"SELECT user_id, token_hash, previous_token_hash, expires_at, revoked_at,
+                  last_used_at > now() - make_interval(secs => $2) AS "just_rotated!"
+         FROM sessions WHERE id = $1 FOR UPDATE"#,
+        presented.id,
+        REFRESH_GRACE.as_seconds_f64()
     )
     .fetch_optional(&mut *tx)
     .await?
@@ -298,12 +303,21 @@ pub async fn refresh(
     if session.revoked_at.is_some() || session.expires_at <= now {
         return Err(ApiError::InvalidToken);
     }
-    if !presented.matches(&session.token_hash) {
-        if session
+    let successor = state
+        .refresh_key
+        .successor(&presented)
+        .map_err(ApiError::internal)?;
+    let current = presented.matches(&session.token_hash);
+    if !current {
+        let previous = session
             .previous_token_hash
             .as_deref()
-            .is_some_and(|prev| presented.matches(prev))
-        {
+            .is_some_and(|prev| presented.matches(prev));
+        if !previous {
+            return Err(ApiError::InvalidToken);
+        }
+        // The successor is checked too: it differs after a change of the secret.
+        if !session.just_rotated || !successor.matches(&session.token_hash) {
             sqlx::query!(
                 "UPDATE sessions SET revoked_at = now() WHERE id = $1",
                 presented.id
@@ -313,8 +327,8 @@ pub async fn refresh(
             tx.commit().await?;
             tracing::warn!(session_id = %presented.id, user_id = %session.user_id,
                 "refresh token reuse detected, session revoked");
+            return Err(ApiError::InvalidToken);
         }
-        return Err(ApiError::InvalidToken);
     }
 
     let user = sqlx::query_as!(
@@ -329,20 +343,24 @@ pub async fn refresh(
         return Err(ApiError::EmailNotVerified);
     }
 
-    let rotated = OpaqueToken::generate(presented.id).map_err(ApiError::internal)?;
+    if !current {
+        // A repeat changes nothing, so repeating cannot extend the 30 seconds.
+        tracing::info!(session_id = %presented.id, "refresh repeated, same token returned");
+        return Ok(Json(token_response(&state, user, &successor, now)?));
+    }
     sqlx::query!(
         "UPDATE sessions
          SET previous_token_hash = token_hash, token_hash = $2, last_used_at = now(), expires_at = $3
          WHERE id = $1",
         presented.id,
-        rotated.hash(),
+        successor.hash(),
         now + REFRESH_TOKEN_TTL
     )
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
 
-    Ok(Json(token_response(&state, user, &rotated, now)?))
+    Ok(Json(token_response(&state, user, &successor, now)?))
 }
 
 /// Revoke the session that owns this refresh token. Always answers `204`.

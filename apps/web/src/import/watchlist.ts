@@ -2,9 +2,9 @@
 // of symbols and `###` headers (state/watchlist.ts). Pure, tested in
 // watchlist.test.ts.
 import { isSection, sectionTitle, type WatchItem } from "../state/watchlist";
-import type { WatchlistImport } from "./api";
 
-type Entry = WatchlistImport["entries"][number];
+/** What counts of an entry of the file (`WatchlistImport`). */
+type Entry = { type: "section"; title: string } | { type: "symbol"; symbol: string };
 
 /** The file as watchlist items. */
 export const toItems = (entries: readonly Entry[]): WatchItem[] =>
