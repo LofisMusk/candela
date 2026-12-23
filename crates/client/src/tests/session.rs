@@ -5,8 +5,9 @@ use axum::http::StatusCode;
 use futures_util::future::join_all;
 use serde_json::json;
 
-use super::mock::{Mock, PASSWORD, issue};
-use super::{TestStore, client, signed_in, soon};
+use super::mock::{Mock, PASSWORD, Travel, issue};
+use super::{TestStore, client, client_with, quick, signed_in, soon};
+use crate::stream::Timing;
 use crate::{Client, ClientConfig, Error, ErrorCode, PasskeyScreen, SessionEvent, TokenStore};
 
 #[tokio::test]
@@ -490,4 +491,154 @@ async fn a_token_belongs_to_one_session() {
         .topic(crate::stream::Topic::Alerts, adas)
         .queue();
     assert_eq!(soon("the end", late.next()).await, None);
+}
+
+// ---- A refresh without an answer, and the end of the app ----
+
+/// A stored session whose refresh is repeated after 60 ms.
+fn resumable(mock: &Mock) -> (Client, Arc<TestStore>) {
+    mock.accept_refresh("refresh-0");
+    mock.inner().repeats = true;
+    let store = TestStore::with("refresh-0");
+    let timing = Timing {
+        refresh_repeat: Duration::from_millis(60),
+        ..quick()
+    };
+    (client_with(mock, &store, timing), store)
+}
+
+#[tokio::test]
+async fn a_lost_refresh_answer_is_asked_for_again() {
+    for travel in [Travel::Lost, Travel::Breaks] {
+        let mock = Mock::start().await;
+        let (client, store) = resumable(&mock);
+        mock.inner().refresh_travels = [travel].into();
+        let user = soon("the repeat", client.resume()).await.unwrap();
+        assert_eq!(user.unwrap().id, "user-1");
+        assert_eq!(store.token().as_deref(), Some("refresh-1"));
+
+        let sent = mock.seen("/auth/refresh");
+        assert_eq!(sent.len(), 2, "{travel:?}");
+        assert_eq!(sent[0].body, json!({"refresh_token": "refresh-0"}));
+        assert_eq!(sent[1].body, sent[0].body);
+        assert_ne!(sent[0].peer, sent[1].peer, "a connection of its own");
+
+        // The session goes on: the next refresh uses the new token.
+        mock.expire_access();
+        client.me().await.unwrap();
+        assert_eq!(store.token().as_deref(), Some("refresh-3"));
+        assert_eq!(mock.inner().replays, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_slow_refresh_answer_still_counts() {
+    // The repeat is lost or its connection breaks, and the first answer
+    // comes later than the repeat was sent.
+    for repeat in [Travel::Lost, Travel::Breaks] {
+        let mock = Mock::start().await;
+        let (client, store) = resumable(&mock);
+        let slow = Travel::Takes(Duration::from_millis(200));
+        mock.inner().refresh_travels = [slow, repeat].into();
+        assert!(soon("the answer", client.resume()).await.unwrap().is_some());
+        assert_eq!(mock.seen("/auth/refresh").len(), 2);
+        assert_eq!(store.token().as_deref(), Some("refresh-1"));
+        client.me().await.unwrap();
+        assert_eq!(mock.inner().replays, 0);
+    }
+}
+
+#[tokio::test]
+async fn a_refresh_is_repeated_only_once() {
+    let mock = Mock::start().await;
+    let (client, store) = resumable(&mock);
+    mock.inner().refresh_travels = [Travel::Breaks, Travel::Breaks].into();
+    let err = client.resume().await.unwrap_err();
+    assert!(err.is_transient(), "{err:?}");
+    assert_eq!(mock.seen("/auth/refresh").len(), 2);
+    // Not signed out: asked soon enough, the server still repeats it.
+    assert_eq!(store.token().as_deref(), Some("refresh-0"));
+    assert!(client.resume().await.unwrap().is_some());
+
+    // An answer is an answer, also a bad one.
+    mock.inner().refresh_answer = Some((StatusCode::BAD_GATEWAY, vec![], vec![]));
+    mock.expire_access();
+    client.me().await.unwrap_err();
+    assert_eq!(mock.seen("/auth/refresh").len(), 4);
+}
+
+async fn refresh_begins(mock: &Mock) {
+    soon("the refresh", async {
+        while mock.seen("/auth/refresh").is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn shutting_down_waits_for_a_refresh() {
+    let mock = Mock::start().await;
+    let (client, store) = signed_in(&mock).await;
+    mock.inner().refresh_delay = Duration::from_millis(150);
+    mock.expire_access();
+    let call = tokio::spawn({
+        let client = client.clone();
+        async move { client.me().await }
+    });
+    refresh_begins(&mock).await;
+    soon("the shutdown", client.shut_down()).await;
+    // At once: the process may end here.
+    assert_eq!(store.token().as_deref(), Some("refresh-2"));
+    // What waited for the token is not sent any more.
+    assert_eq!(call.await.unwrap(), Err(Error::ShutDown));
+    assert_eq!(mock.seen("/auth/me").len(), 1);
+
+    let next = super::client(&mock, &store);
+    assert_eq!(next.resume().await.unwrap().unwrap().id, "user-1");
+    assert_eq!(mock.inner().replays, 0);
+}
+
+#[tokio::test]
+async fn giving_up_the_shutdown_does_not_stop_the_refresh() {
+    let mock = Mock::start().await;
+    let (client, store) = signed_in(&mock).await;
+    mock.inner().refresh_delay = Duration::from_millis(150);
+    mock.expire_access();
+    let _call = tokio::spawn({
+        let client = client.clone();
+        async move { client.me().await }
+    });
+    refresh_begins(&mock).await;
+    let gave_up = tokio::time::timeout(Duration::from_millis(30), client.shut_down()).await;
+    assert!(gave_up.is_err());
+    soon("the new token", async {
+        while store.token().as_deref() != Some("refresh-2") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn shutting_down_does_not_wait_long() {
+    let mock = Mock::start().await;
+    let (client, store) = resumable(&mock);
+    mock.inner().refresh_travels = [Travel::Lost, Travel::Lost].into();
+    let _resuming = tokio::spawn({
+        let client = client.clone();
+        async move { client.resume().await }
+    });
+    refresh_begins(&mock).await;
+    let started = std::time::Instant::now();
+    client.shut_down().await;
+    let took = started.elapsed();
+    assert!(took >= Duration::from_millis(1900), "{took:?}");
+    assert!(took < Duration::from_millis(2800), "{took:?}");
+    // Restarted soon enough, the next client gets the lost answer.
+    assert_eq!(store.token().as_deref(), Some("refresh-0"));
+    let next = super::client(&mock, &store);
+    assert!(next.resume().await.unwrap().is_some());
+    assert_eq!(store.token().as_deref(), Some("refresh-1"));
+    assert_eq!(mock.inner().replays, 0);
 }

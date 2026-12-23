@@ -1,13 +1,14 @@
 //! The mock server. Tokens are `access-<n>` and `refresh-<n>`; `n` counts every
 //! issued pair.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use axum::extract::{FromRequestParts, Request, State, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, FromRequestParts, Request, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
@@ -28,6 +29,8 @@ pub(super) struct Seen {
     pub(super) headers: HeaderMap,
     pub(super) body: Value,
     pub(super) raw: Vec<u8>,
+    /// The client's end of the connection.
+    pub(super) peer: SocketAddr,
 }
 
 impl Seen {
@@ -47,6 +50,16 @@ pub(super) struct Document {
     pub(super) content: Option<Value>,
 }
 
+/// How the answer to a refresh travels.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Travel {
+    Takes(Duration),
+    /// It never comes, and nothing says so.
+    Lost,
+    /// The connection breaks on the way.
+    Breaks,
+}
+
 type Canned = (StatusCode, Vec<(&'static str, String)>, Vec<u8>);
 
 pub(super) struct Inner {
@@ -59,6 +72,11 @@ pub(super) struct Inner {
     pub(super) expires_in: u64,
     /// How long the answer of `/refresh` travels.
     pub(super) refresh_delay: Duration,
+    /// The same for the next answers, one by one.
+    pub(super) refresh_travels: VecDeque<Travel>,
+    /// The last refresh was less than 30 seconds ago: the token before gets the
+    /// same new one again. Else that is a replay.
+    pub(super) repeats: bool,
     /// How long answers travel that need an access token.
     pub(super) answer_delay: Duration,
     /// Answers `/refresh` with this instead.
@@ -84,16 +102,20 @@ impl Inner {
     }
 
     fn issue(&mut self) -> Value {
+        let refresh = format!("refresh-{}", self.issued + 1);
+        self.used.extend(self.refresh.replace(refresh));
+        self.valid_access.clear();
+        self.issue_access()
+    }
+
+    /// A new access token with the refresh token of now.
+    fn issue_access(&mut self) -> Value {
         self.issued += 1;
-        let (access, refresh) = (
-            format!("access-{}", self.issued),
-            format!("refresh-{}", self.issued),
-        );
-        self.used.extend(self.refresh.replace(refresh.clone()));
-        self.valid_access = vec![access.clone()];
+        let access = format!("access-{}", self.issued);
+        self.valid_access.push(access.clone());
         json!({
             "access_token": access, "token_type": "Bearer", "expires_in": self.expires_in,
-            "refresh_token": refresh, "refresh_expires_in": 2_592_000,
+            "refresh_token": self.refresh, "refresh_expires_in": 2_592_000,
             "user": self.user(),
         })
     }
@@ -127,6 +149,8 @@ impl Mock {
             valid_access: Vec::new(),
             expires_in: 900,
             refresh_delay: Duration::ZERO,
+            refresh_travels: VecDeque::new(),
+            repeats: false,
             answer_delay: Duration::ZERO,
             refresh_answer: None,
             replays: 0,
@@ -143,7 +167,12 @@ impl Mock {
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
+        tokio::spawn(async move {
+            {
+                let app = app.into_make_service_with_connect_info::<SocketAddr>();
+                axum::serve(listener, app).await
+            }
+        });
         Self {
             url: url.parse().unwrap(),
             inner,
@@ -324,7 +353,11 @@ fn canned((status, headers, body): Canned) -> Response {
     res
 }
 
-async fn handle(State(shared): State<Shared>, req: Request) -> Response {
+async fn handle(
+    State(shared): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req: Request,
+) -> Response {
     let (mut parts, body) = req.into_parts();
     if parts.uri.path() == "/api/v1/ws" {
         let upgrade = WebSocketUpgrade::from_request_parts(&mut parts, &())
@@ -339,26 +372,37 @@ async fn handle(State(shared): State<Shared>, req: Request) -> Response {
         headers: parts.headers.clone(),
         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
         raw: body.to_vec(),
+        peer,
     };
     let path = parts.uri.path().to_owned();
     let path = path.strip_prefix("/api/v1").unwrap_or(&path);
-    let delay = {
+    let travel = {
         let mut inner = shared.inner.lock().unwrap();
         inner.seen.push(seen.clone());
         match path {
-            "/auth/refresh" => inner.refresh_delay,
-            "/auth/me" => inner.answer_delay,
-            _ if path.starts_with("/auth/") => Duration::ZERO,
-            _ => inner.answer_delay,
+            "/auth/refresh" => {
+                let delay = Travel::Takes(inner.refresh_delay);
+                inner.refresh_travels.pop_front().unwrap_or(delay)
+            }
+            _ if path.starts_with("/auth/") && path != "/auth/me" => Travel::Takes(Duration::ZERO),
+            _ => Travel::Takes(inner.answer_delay),
         }
     };
     let res = answer(&shared, path, &seen);
-    if !delay.is_zero() {
-        // It is decided: the old refresh token is used up, the access token was
-        // refused or not, while the answer travels.
-        tokio::time::sleep(delay).await;
+    // It is decided: the old refresh token is used up, the access token was
+    // refused or not, while the answer travels.
+    match travel {
+        Travel::Takes(delay) if delay.is_zero() => res,
+        Travel::Takes(delay) => {
+            tokio::time::sleep(delay).await;
+            res
+        }
+        Travel::Lost => std::future::pending().await,
+        Travel::Breaks => {
+            let broken = std::future::ready(Err::<Bytes, _>(std::io::Error::other("broken")));
+            axum::body::Body::from_stream(futures_util::stream::once(broken)).into_response()
+        }
     }
-    res
 }
 
 fn answer(shared: &Shared, path: &str, seen: &Seen) -> Response {
@@ -373,6 +417,9 @@ fn answer(shared: &Shared, path: &str, seen: &Seen) -> Response {
             let token = seen.body["refresh_token"].as_str().unwrap().to_owned();
             if inner.refresh.as_ref() == Some(&token) {
                 return Json(inner.issue()).into_response();
+            }
+            if inner.repeats && inner.used.last() == Some(&token) && inner.refresh.is_some() {
+                return Json(inner.issue_access()).into_response();
             }
             if inner.used.contains(&token) {
                 inner.replays += 1;
