@@ -67,6 +67,21 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  # The automatic updates of the self-hosted stack (deploy/updater). Not a required
+  # check. Always runs: its tests also compare the script with this file, docker.yml
+  # and docker-compose.yml.
+  updater:
+    name: Updater (shellcheck, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck deploy/updater/candela-deploy deploy/updater/tests/*.sh deploy/updater/tests/fakes/*
+      - name: Tests with a pretend Docker
+        run: deploy/updater/tests/run.sh
+      - name: End to end with the runner's Docker
+        run: deploy/updater/tests/e2e.sh
+
   # >>> app CI jobs: each app workstream adds its build/test job below
   # (apple: macos-latest, android: ubuntu + JDK, windows: windows-latest,
   #  linux: ubuntu + GTK4, web: ubuntu + Node). Keep them path-filtered.

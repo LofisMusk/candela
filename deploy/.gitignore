@@ -1,0 +1,3 @@
+# Database dumps of the updater (CANDELA_UPDATER_BACKUP_DIR) and local settings.
+/backups/
+/docker-compose.override.yml

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The real git, on a local repository instead of GitHub, with a switch to fail
+# whatever would use the network.
+W=$(cd "$(dirname "$0")/.." && pwd)
+printf 'git %s\n' "$*" >>"$W/calls"
+if [ -e "$W/fail/git" ]; then
+  case " $* " in *' ls-remote '* | *' fetch '* | *' clone '*) echo "fatal: unable to access" >&2; exit 128 ;; esac
+fi
+PATH=${PATH#"$W/bin:"} exec git "$@"

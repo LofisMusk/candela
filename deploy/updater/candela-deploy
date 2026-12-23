@@ -1,0 +1,1101 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # single quotes: jq programs, and scripts for the db container
+#
+# candela-deploy: automatic updates for a self-hosted Candela stack.
+#
+# Runs in the `updater` container (docker compose --profile updater up -d) and
+# replaces only the stack's `server` container. Every few minutes it looks at
+# the head of `main`; a new commit with green CI is built here from a clean
+# checkout, the database is dumped, and the local tag `<image>:deployed` moves
+# to the new build. If the new version does not come up healthy, the old one
+# comes back, unless the new one already migrated the database.
+#
+# Guide: "Automatic updates" in docs/self-hosting.md. Tests: tests/run.sh.
+#
+# Files in $STATE_DIR (a named volume):
+#   state.json  what runs, what ran before, what failed
+#   job.json    the deploy in progress; if it exists while nobody holds the
+#               lock, that deploy was interrupted and the next run finishes it
+#   paused      exists while automatic updates are paused; holds the reason
+#   lock        one lock for the loop and the commands
+#   src/        the git checkout images are built from
+#   logs/       raw output of the last build, dump and compose call and of the
+#               last failed server. Compose can quote lines of .env in its
+#               errors and the server can log sign-up links, so apart from the
+#               build none of it is printed or sent.
+set -uo pipefail
+umask 077
+
+# --- Settings (CANDELA_UPDATER_* in .env, passed in by docker-compose.yml) ---
+
+INTERVAL=${CANDELA_UPDATER_INTERVAL:-300}
+REPO=${CANDELA_UPDATER_REPO:-LofisMusk/candela}
+BRANCH=${CANDELA_UPDATER_BRANCH:-main}
+CHECKS=${CANDELA_UPDATER_CHECKS:-Rust (fmt, clippy, test)|Web (typecheck, test, build)}
+HEALTH_URL=${CANDELA_UPDATER_HEALTH_URL:-http://127.0.0.1:8080/healthz}
+HEALTH_TIMEOUT=${CANDELA_UPDATER_HEALTH_TIMEOUT:-120}
+BUILD_TIMEOUT=${CANDELA_UPDATER_BUILD_TIMEOUT:-3600}
+KEEP_DUMPS=${CANDELA_UPDATER_KEEP_DUMPS:-10}
+KEEP_IMAGES=${CANDELA_UPDATER_KEEP_IMAGES:-3}
+BUILD_CACHE_MAX=${CANDELA_UPDATER_BUILD_CACHE_MAX:-}
+NTFY_URL=${CANDELA_UPDATER_NTFY_URL:-}
+NTFY_TOKEN=${CANDELA_UPDATER_NTFY_TOKEN:-}
+
+# Not in docker-compose.yml: only the tests change these.
+GIT_URL=${CANDELA_UPDATER_GIT_URL:-https://github.com/$REPO.git}
+API_URL=${CANDELA_UPDATER_API_URL:-https://api.github.com/repos/$REPO}
+STATE_DIR=${CANDELA_UPDATER_STATE_DIR:-/var/lib/candela-updater}
+BACKUP_DIR=${CANDELA_UPDATER_BACKUP_MOUNT:-/backups}
+SETTLE=${CANDELA_UPDATER_SETTLE:-10}   # seconds a healthy server must stay up
+
+# What goes into the image: the `paths` of .github/workflows/docker.yml without
+# the workflow itself (a test keeps the two lists the same).
+IMAGE_PATHS=(server crates apps/web docs/design-tokens.json .dockerignore Cargo.toml Cargo.lock rust-toolchain.toml)
+# What the stack uses from deploy/: never applied from here, only reported.
+STACK_PATHS=(deploy/docker-compose.yml deploy/Caddyfile deploy/.env.example deploy/updater ':(exclude)deploy/updater/tests')
+
+LIVE_TAG=deployed          # CANDELA_VERSION=deployed in .env
+COMMIT_LABEL=candela.updater.commit
+CI_PENDING_GAP=120         # seconds between two questions about a pending commit
+CI_FAILED_GAP=1800         # ... about a failed one (someone may re-run the job)
+PROBLEM_NOTIFY_AFTER=12    # polls in a row with the same problem (1 h by default)
+
+STATE=$STATE_DIR/state.json
+JOB=$STATE_DIR/job.json
+PAUSED=$STATE_DIR/paused
+SRC=$STATE_DIR/src
+LOGS=$STATE_DIR/logs
+MANUAL=0                   # 1 in commands: say things the loop says only once
+READ_ONLY=0                # 1 in `status`, which does not take the lock
+PROBLEM=''                 # the last problem of this run
+CMD="docker compose exec updater candela-deploy"
+
+export GIT_TERMINAL_PROMPT=0
+# The checkout may belong to another uid after CANDELA_UPDATER_USER changed.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
+
+# --- Output, state, notifications -------------------------------------------
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+die() { log "error: $*" >&2; exit 1; }
+now() { date -u +%s; }
+short() { local c=${1:-}; printf '%s' "${c:0:12}"; }
+name_of() { if [ -n "${1:-}" ]; then short "$1"; else printf 'an unknown commit'; fi; }
+is_sha() { [[ ${1:-} =~ ^[0-9a-f]{40}$ ]]; }
+
+# json_edit <file> <jq arguments...>: atomic, so a crash leaves old or new.
+json_edit() {
+  local file=$1 tmp; shift
+  tmp=$(mktemp "$file.XXXXXX") || return 1
+  if { if [ -s "$file" ]; then cat "$file"; else echo '{}'; fi; } | jq "$@" >"$tmp" && [ -s "$tmp" ]; then
+    sync "$tmp" 2>/dev/null
+    mv -f "$tmp" "$file"
+  else
+    rm -f "${tmp:?}"
+    return 1
+  fi
+}
+st() { if [ -s "$STATE" ]; then jq -r "($1) // empty" "$STATE"; fi; }
+st_set() { json_edit "$STATE" "$@" || die "cannot write $STATE (disk full?)"; }
+job() { if [ -s "$JOB" ]; then jq -r "($1) // empty" "$JOB"; fi; }
+job_set() { json_edit "$JOB" "$@" || die "cannot write $JOB (disk full?)"; }
+job_end() { rm -f "${JOB:?}"; }
+
+# In the loop, a line repeated at every poll is printed once.
+say_once() {
+  if [ "$MANUAL" = 0 ] && [ "$(st .said)" = "$1" ]; then return 0; fi
+  st_set --arg t "$1" '.said = $t'
+  log "$1"
+}
+
+# notify <title> <ntfy priority> <text>. The URL and the token are secrets:
+# they reach curl through a file descriptor and never show up in the log.
+notify() {
+  [ -n "$NTFY_URL" ] || return 0
+  local q='s/\\/\\\\/g;s/"/\\"/g'
+  if ! printf '%s\n' "$3" | curl --config <(
+    printf 'url = "%s"\n' "$(sed "$q" <<<"$NTFY_URL")"
+    if [ -n "$NTFY_TOKEN" ]; then
+      printf 'header = "Authorization: Bearer %s"\n' "$(sed "$q" <<<"$NTFY_TOKEN")"
+    fi
+  ) --silent --fail --max-time 20 --retry 2 -H "Title: $1" -H "Priority: $2" \
+    --data-binary @- >/dev/null 2>&1; then
+    log "the notification \"$1\" could not be sent"
+  fi
+}
+report() { log "$1: $3"; notify "$1" "$2" "$3"; }
+
+# Something is wrong with the setup or the network, not with a commit: try
+# again at every poll, and send one notification if it does not go away.
+problem() {
+  local n=1
+  PROBLEM=$1
+  [ "$READ_ONLY" = 0 ] || return 1
+  if [ "$(st .problem.text)" = "$1" ]; then n=$(($(st .problem.count) + 1)); fi
+  st_set --arg t "$1" --argjson n "$n" '.problem = {text: $t, count: $n}'
+  say_once "problem: $1"
+  if [ "$n" = "$PROBLEM_NOTIFY_AFTER" ]; then
+    notify "Candela updates are not working" high "$1"
+  fi
+  return 1
+}
+
+pause_with() {
+  if ! printf '%s\n' "$1" >"$PAUSED.tmp" || ! mv -f "$PAUSED.tmp" "$PAUSED"; then die "cannot write $PAUSED"; fi
+}
+
+# --- Docker -----------------------------------------------------------------
+
+docker_t() { local t=$1; shift; timeout -k 10 "$t" docker "$@"; }
+
+# Compose for the stack this container is part of. The environment is emptied
+# because variables of this container would win over .env.
+compose() {
+  (cd "$DIR" && timeout -k 10 300 env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+    DOCKER_HOST="${DOCKER_HOST:-}" DOCKER_CONFIG="${DOCKER_CONFIG:-/tmp/.docker}" \
+    docker compose --project-name "$PROJECT" --project-directory "$DIR" "${COMPOSE_ARGS[@]}" "$@" </dev/null)
+}
+
+# The newest container of a service of this stack, running or not.
+container_of() {
+  docker_t 30 ps -aq --no-trunc \
+    --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter "label=com.docker.compose.service=$1" \
+    --filter "label=com.docker.compose.oneoff=False" 2>/dev/null | head -n 1
+}
+image_id() { docker_t 30 image inspect -f '{{.Id}}' "$1" 2>/dev/null; }
+image_label() { docker_t 30 image inspect -f "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null; }
+
+# Sets C (id), C_IMAGE, C_STATUS, C_RESTARTING, C_RESTARTS, C_STARTED of `server`.
+read_server() {
+  C=$(container_of server) C_IMAGE='' C_STATUS=missing C_RESTARTING=false C_RESTARTS=0 C_STARTED=''
+  [ -n "$C" ] || return 1
+  read -r C_IMAGE C_STATUS C_RESTARTING C_RESTARTS C_STARTED < <(docker_t 30 inspect \
+    -f '{{.Image}} {{.State.Status}} {{.State.Restarting}} {{.RestartCount}} {{.State.StartedAt}}' "$C" 2>/dev/null)
+  [ -n "$C_IMAGE" ]
+}
+server_up() { [ "$C_STATUS" = running ] && [ "$C_RESTARTING" = false ]; }
+
+# /healthz, asked from inside the server's own network namespace by a
+# short-lived container of this image. The updater shares no network with the
+# server when an override moves the server to other networks.
+probe() {
+  docker_t 40 run --rm --pull never --network "container:$1" --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --entrypoint curl "$SELF_IMAGE" \
+    -fsS -o /dev/null --max-time 5 "$HEALTH_URL" >/dev/null 2>&1
+}
+serves() { read_server && [ "$C_IMAGE" = "$1" ] && server_up && probe "$C"; }
+
+# verify <image id>: `server` runs this image, answers /healthz and stays up.
+# Leaves the reason in WHY.
+verify() {
+  local want=$1 deadline=$((SECONDS + HEALTH_TIMEOUT)) started
+  WHY='no server container'
+  while :; do
+    if read_server; then
+      if [ "$C_IMAGE" != "$want" ]; then
+        WHY='the server container runs another image'
+      elif ! server_up; then
+        WHY="the server container is not running ($C_STATUS, $C_RESTARTS restarts)"
+      elif ! probe "$C"; then
+        WHY="/healthz does not answer ($C_RESTARTS restarts)"
+      else
+        started=$C_STARTED
+        sleep "$SETTLE"
+        if serves "$want" && [ "$C_STARTED" = "$started" ]; then return 0; fi
+        WHY='the server answered once and then restarted or stopped answering'
+      fi
+      if [ "$C_RESTARTS" -ge 3 ]; then return 1; fi
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then return 1; fi
+    sleep 3
+  done
+}
+
+# Finds out which stack this container belongs to and checks what a deploy needs.
+preflight() {
+  local labels files envfiles image f natural=1
+  local -a list
+  if ! docker_t 30 version >/dev/null 2>&1; then
+    problem "cannot reach Docker through the mounted socket; check CANDELA_UPDATER_DOCKER_SOCK and CANDELA_UPDATER_USER in .env"
+    return 1
+  fi
+  if ! labels=$(docker_t 30 inspect -f '{{json .Config.Labels}}' "${HOSTNAME:-}" 2>/dev/null); then
+    problem "cannot find my own container; start me with: docker compose --profile updater up -d"
+    return 1
+  fi
+  SELF_IMAGE=$(docker_t 30 inspect -f '{{.Image}}' "$HOSTNAME" 2>/dev/null)
+  PROJECT=$(jq -r '."com.docker.compose.project" // empty' <<<"$labels")
+  DIR=$(jq -r '."com.docker.compose.project.working_dir" // empty' <<<"$labels")
+  files=$(jq -r '."com.docker.compose.project.config_files" // empty' <<<"$labels")
+  envfiles=$(jq -r '."com.docker.compose.project.environment_file" // empty' <<<"$labels")
+  if [ -z "$PROJECT" ] || [ -z "$DIR" ] || [ -z "$files" ]; then
+    problem "this container was not started by docker compose"
+    return 1
+  fi
+
+  # Default file names: let compose find them again, so an override file added
+  # later counts. Otherwise use the -f files the stack was started with.
+  COMPOSE_ARGS=()
+  IFS=, read -ra list <<<"$files"
+  for f in "${list[@]}"; do
+    case $f in
+      "$DIR"/compose.yaml | "$DIR"/compose.yml | "$DIR"/docker-compose.yml | "$DIR"/docker-compose.yaml) ;;
+      "$DIR"/compose.override.y*ml | "$DIR"/docker-compose.override.y*ml) ;;
+      *) natural=0 ;;
+    esac
+    if [ ! -r "$f" ]; then
+      problem "cannot read $f in this container; set CANDELA_DEPLOY_DIR=$DIR in .env (it must be mounted at the same path as on the host), or CANDELA_UPDATER_USER to the owner of the file, then: docker compose --profile updater up -d updater"
+      return 1
+    fi
+  done
+  if [ "$natural" = 0 ]; then
+    for f in "${list[@]}"; do COMPOSE_ARGS+=(-f "$f"); done
+  fi
+  if [ -n "$envfiles" ]; then
+    IFS=, read -ra list <<<"$envfiles"
+    for f in "${list[@]}"; do COMPOSE_ARGS+=(--env-file "$f"); done
+  else
+    list=("$DIR/.env")
+  fi
+  for f in "${list[@]}"; do
+    if [ ! -r "$f" ]; then
+      problem "cannot read $f; set CANDELA_UPDATER_USER in .env to the owner of that file (see docs/self-hosting.md)"
+      return 1
+    fi
+  done
+  if [ ! -w "$BACKUP_DIR" ]; then
+    problem "cannot write to the backup directory (CANDELA_UPDATER_BACKUP_DIR); it must belong to CANDELA_UPDATER_USER"
+    return 1
+  fi
+
+  if ! image=$(compose config --format json 2>"$LOGS/config.log" | jq -r '.services.server.image // empty') || [ -z "$image" ]; then
+    problem "docker compose does not accept the configuration; run in $DIR: docker compose config -q"
+    return 1
+  fi
+  if [ "${image##*:}" != "$LIVE_TAG" ]; then
+    problem "the server uses the tag \"${image##*:}\"; follow the setup in docs/self-hosting.md and set CANDELA_VERSION=$LIVE_TAG in .env"
+    return 1
+  fi
+  IMAGE=${image%:*}
+}
+
+# An edit of the compose files that nobody applied yet may put `server` on a
+# network the running `db` is not on; then neither the new nor the old version
+# would work. So a network that still has to be created is for a person. Other
+# changes are harmless: compose leaves a network alone that `db` or `caddy` use.
+networks_unchanged() {
+  local plan new
+  [ -n "$(container_of server)" ] || return 0
+  plan=$(compose --progress plain --dry-run up -d --no-deps --pull never server 2>&1)
+  # Created and not removed first: not just recreated.
+  new=$(comm -23 \
+    <(sed -nE 's/.*Network ([^ ]+) +Creat(ing|ed).*/\1/p' <<<"$plan" | sort -u) \
+    <(sed -nE 's/.*Network ([^ ]+) +Remov(ing|ed).*/\1/p' <<<"$plan" | sort -u) | tr '\n' ' ')
+  if [ -n "$new" ]; then
+    problem "the compose files have a new network that is not applied yet: ${new% }; run in $DIR: docker compose up -d"
+    return 1
+  fi
+}
+
+# --- Database ---------------------------------------------------------------
+
+db_container() {
+  local c
+  c=$(container_of db)
+  [ -n "$c" ] && [ "$(docker_t 30 inspect -f '{{.State.Status}}' "$c" 2>/dev/null)" = running ] && printf '%s' "$c"
+}
+# Expanded in the db container, whose environment names the user and database.
+db_query() {
+  docker_t 60 exec "$1" sh -c \
+    'exec psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" -XAtq -v ON_ERROR_STOP=1 -c "$1"' \
+    sh "$2" 2>/dev/null
+}
+
+# The rows of sqlx's migration table in one line, "none" without the table.
+migrations_applied() {
+  local db=$1 exists rows
+  exists=$(db_query "$db" "SELECT to_regclass('public._sqlx_migrations') IS NOT NULL") || return 1
+  case $exists in
+    f) printf 'none' ;;
+    t)
+      rows=$(db_query "$db" "SELECT version || ':' || success || ':' || encode(checksum, 'hex') FROM public._sqlx_migrations ORDER BY version") || return 1
+      if [ -n "$rows" ]; then tr '\n' ' ' <<<"$rows" | sed 's/ *$//'; else printf 'none'; fi
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# migrations_missing_in <commit> <rows>: versions the database has and the
+# commit does not. The server refuses to start on such a database.
+migrations_missing_in() {
+  local have row v missing=''
+  have=$(git -C "$SRC" ls-tree --name-only "$1" server/migrations/ | sed -n 's|^server/migrations/0*\([0-9][0-9]*\)_.*|\1|p')
+  [ "$2" = none ] || for row in $2; do
+    v=${row%%:*}
+    grep -qx -- "$v" <<<"$have" || missing+=" $v"
+  done
+  printf '%s' "${missing# }"
+}
+
+# dump <db container> <commit> <migration rows>: DUMP is the file name.
+dump() {
+  local db=$1 tmp
+  DUMP=candela-updater-$(date -u +%Y%m%dT%H%M%SZ)-before-$(short "$2").dump
+  tmp=$BACKUP_DIR/.$DUMP.tmp
+  # Recorded first, so an interrupted dump is known to be ours.
+  st_set --arg d "$DUMP" '.dumps = ((.dumps // []) - [$d] + [$d])'
+  # Expanded in the db container.
+  if ! docker_t 3600 exec "$db" sh -c \
+    'exec pg_dump -Fc -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}"' \
+    >"$tmp" 2>"$LOGS/dump.log"; then
+    WHY='pg_dump failed'
+  elif [ ! -s "$tmp" ]; then
+    WHY='pg_dump wrote an empty file'
+  elif ! docker_t 600 exec -i "$db" pg_restore --list <"$tmp" >"$LOGS/dump.list" 2>>"$LOGS/dump.log"; then
+    WHY='pg_restore --list cannot read the dump'
+  elif [ "$3" != none ] && ! grep -q '_sqlx_migrations' "$LOGS/dump.list"; then
+    WHY='the dump does not contain the Candela tables'
+  # --list reads only the table of contents; this reads all of the data.
+  elif ! docker_t 3600 exec -i "$db" pg_restore -f /dev/null <"$tmp" >/dev/null 2>>"$LOGS/dump.log"; then
+    WHY='the dump is damaged or incomplete'
+  elif ! mv -f "$tmp" "$BACKUP_DIR/$DUMP"; then
+    WHY='the dump could not be renamed'
+  else
+    log "database dump: $DUMP ($(stat -c %s "$BACKUP_DIR/$DUMP") bytes)"
+    prune_dumps
+    return 0
+  fi
+  rm -f "${tmp:?}"
+  return 1
+}
+
+is_dump_name() { [[ $1 =~ ^candela-updater-[0-9]{8}T[0-9]{6}Z-before-[0-9a-z]{1,12}\.dump$ ]]; }
+# Keeps the newest KEEP_DUMPS of the dumps in our own list; touches nothing else.
+prune_dumps() {
+  local d i=0
+  local -a kept=()
+  while read -r d; do
+    is_dump_name "$d" || continue
+    rm -f "${BACKUP_DIR:?}/.${d:?}.tmp"
+    [ -e "$BACKUP_DIR/$d" ] || continue
+    i=$((i + 1))
+    if [ "$i" -le "$KEEP_DUMPS" ]; then kept=("$d" "${kept[@]}"); else rm -f "${BACKUP_DIR:?}/${d:?}"; fi
+  done < <(st '.dumps // [] | reverse | .[]')
+  st_set '.dumps = $ARGS.positional' --args "${kept[@]}"
+}
+
+# --- Git and CI -------------------------------------------------------------
+
+# umask: file modes of the checkout end up in the image.
+git_t() { (umask 022 && exec timeout -k 10 300 git "$@" 2>>"$LOGS/git.log"); }
+
+head_of_branch() {
+  local sha
+  : >"$LOGS/git.log"
+  sha=$(git_t ls-remote --exit-code "$GIT_URL" "refs/heads/$BRANCH" | cut -f 1)
+  is_sha "$sha" && printf '%s' "$sha"
+}
+
+fetch_source() {
+  rm -f "${SRC:?}/.git/index.lock" "${SRC:?}/.git/shallow.lock"
+  if [ -d "$SRC/.git" ]; then
+    git_t -C "$SRC" fetch --quiet --no-tags "$GIT_URL" "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" && return 0
+  fi
+  # First run, or a checkout damaged by a crash.
+  rm -rf "${STATE_DIR:?}/src" "${STATE_DIR:?}/src.new"
+  git_t clone --quiet --no-tags --single-branch --branch "$BRANCH" --no-checkout "$GIT_URL" "$SRC.new" && mv "$SRC.new" "$SRC"
+}
+has_commit() { is_sha "$1" && git -C "$SRC" cat-file -e "$1^{commit}" 2>/dev/null; }
+on_branch() { git -C "$SRC" merge-base --is-ancestor "$1" "refs/remotes/origin/$BRANCH" 2>/dev/null; }
+same_image_sources() { has_commit "$1" && has_commit "$2" && git -C "$SRC" diff --quiet "$1" "$2" -- "${IMAGE_PATHS[@]}"; }
+
+# A clean tree of <commit>.
+checkout_source() {
+  git_t -C "$SRC" checkout --quiet --detach --force "$1" && git_t -C "$SRC" clean -ffdxq
+}
+
+# ask_ci <commit>: CI is success, pending, failed or unknown; CI_TEXT explains.
+# The public API without a token allows 60 requests per hour and address.
+ask_ci() {
+  local code retry out body=$STATE_DIR/ci.json headers=$STATE_DIR/ci.headers
+  CI=unknown
+  retry=$(st .api_retry_at)
+  if [ -n "$retry" ] && [ "$(now)" -lt "$retry" ]; then
+    CI_TEXT="GitHub's request limit is used up until $(date -u -d "@$retry" +%H:%M) UTC"
+    return
+  fi
+  code=$(curl --silent --max-time 30 -D "$headers" -o "$body" -w '%{http_code}' \
+    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+    "$API_URL/commits/$1/check-runs?per_page=100" 2>/dev/null)
+  if [ "$code" = 403 ] || [ "$code" = 429 ]; then
+    retry=$(tr -d '\r' <"$headers" | sed -n 's/^x-ratelimit-reset: *\([0-9][0-9]*\)$/\1/Ip' | tail -n 1)
+    st_set --argjson t "${retry:-$(($(now) + 900))}" '.api_retry_at = $t'
+    CI_TEXT="GitHub refused the request (HTTP $code); waiting before asking again"
+    return
+  fi
+  if [ "$code" != 200 ]; then
+    CI_TEXT="GitHub did not answer (HTTP ${code:-000})"
+    return
+  fi
+  # The newest run of each check counts: a job may have been run again.
+  out=$(jq -r --arg names "$CHECKS" '
+    [.check_runs[] | select(.app.slug == "github-actions")] as $runs
+    | [$names | split("|")[] as $n
+       | ([$runs[] | select(.name == $n)] | max_by(.id)) as $r
+       | {name: $n, is: (if $r == null then "missing"
+                         elif $r.status != "completed" then "pending"
+                         else $r.conclusion // "unknown" end)}]
+    | (if length > 0 and all(.is == "success") then "success"
+       elif all(.is == "success" or .is == "pending" or .is == "missing") then "pending"
+       else "failed" end) + "\t" + (map("\(.name): \(.is)") | join("; "))' "$body" 2>/dev/null)
+  if [ -z "$out" ]; then
+    CI_TEXT="GitHub's answer is not what I expect"
+    return
+  fi
+  CI=${out%%$'\t'*} CI_TEXT=${out#*$'\t'}
+}
+
+# --- Images -----------------------------------------------------------------
+
+remember_image() { st_set --arg t "$1" '.images = ((.images // []) - [$t] + [$t])'; }
+
+# build <commit>: TO_IMAGE is the id of <image>:git-<commit>.
+build() {
+  local commit=$1 tag=$IMAGE:git-$1
+  TO_IMAGE=$(image_id "$tag")
+  if [ -n "$TO_IMAGE" ]; then
+    log "$(short "$commit") is already built"
+    remember_image "$tag"
+    return 0
+  fi
+  if ! checkout_source "$commit"; then WHY='git checkout failed'; return 1; fi
+  log "building $(short "$commit"); the running version stays up (output: $LOGS/build.log)"
+  # Never with --no-cache or --no-cache-filter: they also empty the cache mounts,
+  # and everything would be compiled again. server/Dockerfile itself makes sure
+  # that no stale code comes out of them.
+  # CANDELA_COMMIT is for the version the web app shows; a Dockerfile without
+  # that ARG only makes BuildKit warn.
+  if ! timeout -k 30 "$BUILD_TIMEOUT" docker buildx build --progress plain --load --provenance=false \
+    --build-arg "CANDELA_COMMIT=$commit" --label "$COMMIT_LABEL=$commit" --label "org.opencontainers.image.revision=$commit" \
+    -f "$SRC/server/Dockerfile" -t "$tag" "$SRC" >"$LOGS/build.log" 2>&1 </dev/null; then
+    WHY='the image build failed'
+    tail -n 20 "$LOGS/build.log" | sed 's/^/  | /'
+    return 1
+  fi
+  TO_IMAGE=$(image_id "$tag")
+  if [ -z "$TO_IMAGE" ]; then WHY='the built image is missing'; return 1; fi
+  remember_image "$tag"
+}
+
+# Removes tags from our own list, except the newest few, the running and the
+# previous version. An image a container uses is never forced away.
+cleanup() {
+  local t id i=0 live prev
+  local -a kept=()
+  live=$(st .current.image) prev=$(st .previous.image)
+  while read -r t; do
+    id=$(image_id "$t")
+    [ -n "$id" ] || continue
+    i=$((i + 1))
+    if [ "$i" -le "$KEEP_IMAGES" ] || [ "$id" = "$live" ] || [ "$id" = "$prev" ]; then
+      kept=("$t" "${kept[@]}")
+    elif docker_t 120 image rm "$t" >/dev/null 2>&1; then
+      log "removed the old image ${t##*:}"
+    else
+      kept=("$t" "${kept[@]}")
+    fi
+  done < <(st '.images // [] | reverse | .[]')
+  st_set '.images = $ARGS.positional' --args "${kept[@]}"
+  if [ -n "$BUILD_CACHE_MAX" ]; then
+    docker_t 600 buildx prune --force --max-used-space "$BUILD_CACHE_MAX" >/dev/null 2>&1 ||
+      log "the build cache could not be limited to $BUILD_CACHE_MAX"
+  fi
+}
+
+# --- Deploy -----------------------------------------------------------------
+
+# state.current follows the container: someone may have switched by hand.
+detect_current() {
+  local commit='' label
+  read_server || return 0
+  [ "$C_IMAGE" != "$(st .current.image)" ] || return 0
+  for label in "$COMMIT_LABEL" org.opencontainers.image.revision; do
+    commit=$(image_label "$C_IMAGE" "$label")
+    if is_sha "$commit"; then break; else commit=''; fi
+  done
+  st_set --arg c "$commit" --arg i "$C_IMAGE" --argjson t "$(now)" \
+    '.current = {commit: $c, image: $i, since: $t} | del(.skipped)'
+  log "the server runs $(name_of "$commit")"
+}
+
+# A tag of our own on the running image, so nothing removes it while another
+# version is tried.
+keep_tag() {
+  local t id=${1#sha256:}
+  while read -r t; do
+    if [ "$(image_id "$t")" = "$1" ]; then return 0; fi
+  done < <(st '.images // [] | .[]')
+  t=$IMAGE:adopted-$(short "$id")
+  docker_t 30 tag "$1" "$t" 2>/dev/null && remember_image "$t"
+}
+
+mark_failed() { # <commit> <stage> <reason>
+  st_set --arg c "$1" --arg s "$2" --arg r "$3" --argjson t "$(now)" '.failed = {commit: $c, stage: $s, reason: $r, at: $t}'
+}
+
+fail_before_switch() { # <commit> <stage> <reason>
+  job_end
+  mark_failed "$1" "$2" "$3"
+  report "Candela update failed" high "$(short "$1"): $3. The running version was not touched. This commit is not tried again; a newer one is, or run: $CMD deploy $(short "$1")"
+  return 1
+}
+
+# What a deploy needs from the database: DB (container) and ROWS (migrations).
+read_database() {
+  if ! DB=$(db_container); then problem "the db container is not running"; return 1; fi
+  if ! ROWS=$(migrations_applied "$DB"); then problem "cannot read the database"; return 1; fi
+}
+
+# Sets FROM and FROM_OK: the version that runs now and whether it works.
+read_from() {
+  FROM='' FROM_OK=false
+  read_server || return 0
+  FROM=$C_IMAGE
+  keep_tag "$FROM"
+  if server_up && probe "$C"; then FROM_OK=true; fi
+}
+
+# deploy_commit <commit> <auto: 1|0>. Needs preflight, fetch_source, detect_current.
+deploy_commit() {
+  local commit=$1 auto=$2 missing
+  networks_unchanged || return 1
+  read_database || return 1
+  missing=$(migrations_missing_in "$commit" "$ROWS")
+  if [ -n "$missing" ]; then
+    WHY="the database has migrations this commit does not know ($missing), so its server would not start"
+    if [ "$auto" = 0 ]; then log "not deploying $(short "$commit"): $WHY"; return 1; fi
+    fail_before_switch "$commit" migrations "$WHY"
+    return 1
+  fi
+
+  job_end
+  job_set --arg c "$commit" --argjson a "$auto" '{phase: "prepare", kind: "deploy", to_commit: $c, auto: $a}'
+  if ! build "$commit"; then fail_before_switch "$commit" build "$WHY"; return 1; fi
+  st_set 'del(.interrupted)'
+  if [ "$auto" = 1 ] && [ -e "$PAUSED" ]; then
+    job_end
+    log "paused during the build: $(short "$commit") is built but not deployed"
+    return 1
+  fi
+  # The files or containers may have changed during the build.
+  if ! preflight || ! networks_unchanged || ! read_database; then job_end; return 1; fi
+  if ! dump "$DB" "$commit" "$ROWS"; then fail_before_switch "$commit" dump "no valid database dump: $WHY"; return 1; fi
+
+  detect_current
+  read_from
+  job_set --arg i "$TO_IMAGE" --arg f "$FROM" --argjson ok "$FROM_OK" --arg m "$ROWS" --arg d "$DUMP" \
+    --arg fc "$(st .current.commit)" --argjson t "$(now)" \
+    '. + {phase: "switch", to_image: $i, from_image: $f, from_commit: $fc, from_ok: $ok, migrations: $m, dump: $d, at: $t}'
+  run_switch
+}
+
+# put_live <image id>: moves the local tag and recreates only `server`.
+put_live() {
+  docker_t 30 tag "$1" "$IMAGE:$LIVE_TAG" || { WHY='docker tag failed'; return 1; }
+  if serves "$1"; then return 0; fi
+  if ! compose up -d --no-deps --no-build --pull never --force-recreate server >"$LOGS/compose.log" 2>&1; then
+    WHY="docker compose up failed (output: $LOGS/compose.log in the updater)"
+    return 1
+  fi
+}
+
+# The steps from here on read everything from job.json, so an interrupted
+# deploy continues at the step it had reached.
+run_switch() {
+  local commit image
+  commit=$(job .to_commit) image=$(job .to_image)
+  log "switching the server to $(name_of "$commit")"
+  if put_live "$image" && verify "$image"; then finish_success; return; fi
+  log "$(name_of "$commit") did not come up: $WHY"
+  job_set --arg w "$WHY" '.phase = "failed" | .why = $w'
+  handle_failure
+}
+
+subject() { local s; if has_commit "$1"; then s=$(git -C "$SRC" log -1 --format=%s "$1"); printf ' (%s)' "${s:0:100}"; fi; }
+
+finish_success() {
+  local kind commit from
+  kind=$(job .kind) commit=$(job .to_commit) from=$(job .from_commit)
+  # The version before becomes the one to roll back to, if it worked.
+  st_set --slurpfile j "$JOB" --argjson t "$(now)" '
+    $j[0] as $j
+    | .current = {commit: $j.to_commit, image: $j.to_image, since: $t}
+    | if $j.kind == "rollback" then
+        .previous = null
+        | .failed = {commit: $j.from_commit, stage: "rollback", reason: "rolled back by hand", at: $t}
+      else
+        (if $j.from_ok and $j.from_image != $j.to_image then
+           .previous = {commit: $j.from_commit, image: $j.from_image, migrations: $j.migrations} else . end)
+        | (if .failed.commit == $j.to_commit then del(.failed) else . end)
+      end
+    | del(.skipped)'
+  job_end
+  if [ "$kind" = rollback ]; then
+    report "Candela rolled back" default "Now running $(name_of "$commit") instead of $(name_of "$from"). Automatic updates are paused; continue with: $CMD resume"
+  else
+    report "Candela updated" low "Now running $(name_of "$commit")$(subject "$commit"), before: $(name_of "$from")."
+  fi
+  cleanup
+}
+
+handle_failure() {
+  local before after='' db i from
+  from=$(job .from_image) before=$(job .migrations)
+  # compose may have failed before it touched the old container.
+  if [ -n "$from" ] && [ "$from" != "$(job .to_image)" ] && serves "$from"; then
+    docker_t 30 tag "$from" "$IMAGE:$LIVE_TAG"
+    finish_reverted
+    return
+  fi
+  # Stop the new server first: a migration still running must not finish
+  # between the question and the decision. Its log goes with its container.
+  if read_server; then
+    docker_t 60 stop "$C" >/dev/null 2>&1
+    docker_t 60 logs --tail 500 "$C" >"$LOGS/failed-server.log" 2>&1
+  fi
+  for i in 1 2 3 4 5; do
+    if db=$(db_container) && after=$(migrations_applied "$db"); then break; fi
+    after=''
+    [ "$i" = 5 ] || sleep 3
+  done
+  if [ -z "$after" ]; then
+    finish_stuck unknown
+  elif [ "$after" != "$before" ]; then
+    finish_stuck migrated
+  elif [ -n "$from" ] && [ "$(job .from_ok)" = true ]; then
+    job_set '.phase = "revert"'
+    run_revert
+  else
+    finish_stuck nothing
+  fi
+}
+
+run_revert() {
+  local image text
+  image=$(job .from_image)
+  log "going back to $(name_of "$(job .from_commit)"): the database was not migrated"
+  if put_live "$image" && verify "$image"; then finish_reverted; return; fi
+  text="$(name_of "$(job .to_commit)") failed ($(job .why)), and the version before it, $(name_of "$(job .from_commit)"), does not come up either: $WHY. The database was not migrated. Automatic updates are paused. Look at: docker compose ps; docker compose logs --tail 100 server"
+  mark_failed "$(job .to_commit)" verify "$(job .why)"
+  pause_with "$text"
+  job_end
+  report "Candela is down" urgent "$text"
+  return 1
+}
+
+finish_reverted() {
+  local to from why kind
+  to=$(job .to_commit) from=$(job .from_commit) why=$(job .why) kind=$(job .kind)
+  if [ "$kind" = deploy ]; then mark_failed "$to" verify "$why"; fi
+  job_end
+  if [ "$kind" = rollback ]; then
+    report "Candela rollback failed" high "$(name_of "$to") did not work: $why. Running $(name_of "$from") again. Automatic updates stay paused."
+  else
+    report "Candela update undone" high "$(short "$to") did not work: $why. Running $(name_of "$from") again; the database was not migrated. This commit is not tried again; a newer one is, or run: $CMD deploy $(short "$to"). If the failed server started, its log is here: docker compose exec updater cat $LOGS/failed-server.log"
+  fi
+  return 1
+}
+
+# The old server cannot or should not come back. Leave the new one in place
+# (it may still recover), pause, and say what a person can do.
+finish_stuck() { # nothing | migrated | unknown
+  local to from dump text why
+  to=$(name_of "$(job .to_commit)") from=$(name_of "$(job .from_commit)") dump=$(job .dump) why=$(job .why)
+  if [ "$1" = nothing ]; then
+    text="$to does not work: $why. There is no working earlier version to go back to. Automatic updates are paused. Look at: docker compose logs --tail 100 server. Then fix the cause and run: $CMD deploy $(short "$(job .to_commit)")"
+  else
+    if [ "$1" = migrated ]; then
+      text="$to does not work: $why. It had already changed the database"
+    else
+      text="$to does not work: $why. The database does not answer, so it may have been changed"
+    fi
+    text="$text, and $from cannot start on a newer database. Nothing was rolled back or restored; automatic updates are paused.
+1. In $DIR, find the cause: docker compose logs --tail 100 server
+2. Best: fix it on $BRANCH, then: $CMD deploy <commit>
+   and: $CMD resume
+3. Or go back to $from. This LOSES everything saved since the dump $dump:
+   docker compose stop server
+   docker compose exec -T db pg_dump -Fc -U candela candela > before-restore.dump
+   docker compose exec -T db dropdb -U candela --force candela
+   docker compose exec -T db createdb -U candela -O candela candela
+   docker compose exec -T updater cat $BACKUP_DIR/$dump | docker compose exec -T db pg_restore -U candela -d candela --exit-on-error
+   $CMD rollback"
+  fi
+  st_set --slurpfile j "$JOB" --argjson t "$(now)" '
+    $j[0] as $j
+    | .current = {commit: $j.to_commit, image: $j.to_image, since: $t}
+    | (if $j.kind == "deploy" and $j.from_ok and $j.from_image != $j.to_image then
+         .previous = {commit: $j.from_commit, image: $j.from_image, migrations: $j.migrations} else . end)
+    | del(.skipped)'
+  mark_failed "$(job .to_commit)" verify "$why"
+  pause_with "$text"
+  if read_server; then docker_t 60 start "$C" >/dev/null 2>&1; fi
+  job_end
+  report "Candela update needs you" urgent "$text"
+  return 1
+}
+
+# A job file while we hold the lock: the run that wrote it is gone.
+recover_job() {
+  local phase commit n=1
+  [ -e "$JOB" ] || return 0
+  phase=$(job .phase 2>/dev/null) commit=$(job .to_commit 2>/dev/null)
+  case $phase in
+    switch | failed | revert)
+      log "continuing the interrupted $(job .kind) of $(name_of "$commit") (step: $phase)"
+      case $phase in
+        switch) run_switch ;;
+        failed) handle_failure ;;
+        revert) run_revert ;;
+      esac
+      return 0
+      ;;
+  esac
+  # Nothing had been changed yet. Start over, but not for ever: a build that
+  # takes the machine down would do so at every poll.
+  prune_dumps
+  job_end
+  is_sha "$commit" || return 0
+  if [ "$(st .interrupted.commit)" = "$commit" ]; then n=$(($(st .interrupted.count) + 1)); fi
+  st_set --arg c "$commit" --argjson n "$n" '.interrupted = {commit: $c, count: $n}'
+  log "the deploy of $(short "$commit") was interrupted before it changed anything (time $n)"
+  if [ "$n" -ge 3 ]; then
+    st_set 'del(.interrupted)'
+    fail_before_switch "$commit" interrupted "interrupted $n times while building or dumping (out of memory?)"
+  fi
+  return 0
+}
+
+# Files of deploy/ that changed between two commits and differ from the ones on disk.
+stack_files_to_update() {
+  local f
+  git -C "$SRC" diff --name-only "$1" "$2" -- "${STACK_PATHS[@]}" 2>/dev/null | while read -r f; do
+    if git -C "$SRC" cat-file -e "$2:$f" 2>/dev/null; then
+      git -C "$SRC" show "$2:$f" | cmp -s - "$DIR/${f#deploy/}" || printf '%s\n' "$f"
+    elif [ -e "$DIR/${f#deploy/}" ]; then
+      printf '%s\n' "$f"
+    fi
+  done
+}
+note_stack_files() {
+  local base files
+  base=$(st .stack.commit)
+  if ! has_commit "$base"; then st_set --arg c "$1" '.stack = {commit: $c}'; return 0; fi
+  [ "$base" != "$1" ] || return 0
+  files=$(stack_files_to_update "$base" "$1")
+  st_set --arg c "$1" --arg b "$base" --arg f "$files" \
+    '.stack = {commit: $c, since: (if $f == "" then .stack.since else (.stack.since // $b) end)}'
+  if [ -n "$files" ]; then
+    report "Candela: update the stack files by hand" default "Changed on $BRANCH and not applied automatically: $(tr '\n' ' ' <<<"$files"). Compare with $DIR; see \"Updating the stack files\" in docs/self-hosting.md."
+  fi
+}
+
+# --- One poll ---------------------------------------------------------------
+
+poll() {
+  try_poll
+  local rc=$?
+  if [ -z "$PROBLEM" ] && [ -n "$(st .problem.text)" ]; then st_set 'del(.problem)'; fi
+  return "$rc"
+}
+
+try_poll() {
+  local head cur failed ci_age
+  if [ -e "$PAUSED" ] && [ ! -e "$JOB" ]; then say_once "paused; continue with: $CMD resume"; return 0; fi
+  preflight || return 1
+  recover_job
+  if [ -e "$PAUSED" ]; then say_once "paused; continue with: $CMD resume"; return 0; fi
+
+  if ! head=$(head_of_branch); then problem "cannot read $BRANCH from GitHub"; return 1; fi
+  st_set --arg h "$head" --argjson t "$(now)" '.head = $h | .polled_at = $t'
+
+  detect_current
+  if [ -z "$C" ]; then
+    say_once "there is no server container; start the first version with: $CMD deploy $BRANCH"
+    return 0
+  fi
+  case $C_STATUS in
+    exited | created | paused) say_once "the server is stopped, so it is not updated"; return 0 ;;
+  esac
+  cur=$(st .current.commit) failed=$(st .failed.commit)
+  if [ "$head" = "$failed" ]; then
+    say_once "$(short "$head") failed before ($(st .failed.reason)); waiting for a newer commit"
+    return 0
+  fi
+  if [ "$head" = "$cur" ]; then say_once "up to date: $(short "$head")"; return 0; fi
+  if [ "$head" = "$(st .skipped)" ]; then say_once "up to date: $(short "$head") changes nothing in the image"; return 0; fi
+
+  if ! fetch_source || ! has_commit "$head"; then problem "cannot fetch $BRANCH from GitHub"; return 1; fi
+  if [ -z "$(st .stack.commit)" ] && has_commit "$cur"; then st_set --arg c "$cur" '.stack = {commit: $c}'; fi
+  # A documentation commit on top of a version that did not run.
+  case $(st .failed.stage) in
+    verify | rollback)
+      if same_image_sources "$failed" "$head"; then
+        say_once "$(short "$head") has the same server and web app as $(short "$failed"), which failed; waiting for a newer commit"
+        return 0
+      fi
+      ;;
+  esac
+  if same_image_sources "$cur" "$head"; then
+    st_set --arg h "$head" '.skipped = $h'
+    say_once "$(short "$head") changes nothing in the image"
+    note_stack_files "$head"
+    return 0
+  fi
+
+  if [ "$MANUAL" = 0 ] && [ "$(st .ci.commit)" = "$head" ]; then
+    ci_age=$(($(now) - $(st .ci.at)))
+    case $(st .ci.is) in
+      pending) [ "$ci_age" -ge "$CI_PENDING_GAP" ] || return 0 ;;
+      failed) [ "$ci_age" -ge "$CI_FAILED_GAP" ] || return 0 ;;
+    esac
+  fi
+  ask_ci "$head"
+  if [ "$CI" != unknown ]; then
+    st_set --arg h "$head" --arg s "$CI" --argjson t "$(now)" '.ci = ((.ci // {}) + {commit: $h, is: $s, at: $t})'
+  fi
+  case $CI in
+    success) ;;
+    pending) say_once "waiting for CI of $(short "$head"): $CI_TEXT"; return 0 ;;
+    failed)
+      say_once "not deploying $(short "$head"), CI failed: $CI_TEXT"
+      if [ "$(st .ci.notified)" != "$head" ]; then
+        st_set --arg h "$head" '.ci.notified = $h'
+        notify "Candela update skipped" default "CI failed for $(short "$head")$(subject "$head"): $CI_TEXT."
+      fi
+      return 0
+      ;;
+    *) say_once "cannot tell the CI state of $(short "$head"): $CI_TEXT"; return 1 ;;
+  esac
+
+  log "new commit with green CI: $(short "$head")$(subject "$head")"
+  deploy_commit "$head" 1 || return 1
+  note_stack_files "$head"
+}
+
+# --- Commands ---------------------------------------------------------------
+
+# Runs a function while holding the lock, in a subshell.
+locked() {
+  (
+    if ! flock -w 15 9; then
+      if [ "$MANUAL" = 1 ]; then die "a deploy is in progress; see: $CMD status"; fi
+      exit 0
+    fi
+    "$@"
+  ) 9>"$STATE_DIR/lock"
+}
+
+cmd_loop() {
+  log "updater started: $REPO, branch $BRANCH, every ${INTERVAL}s, notifications $([ -n "$NTFY_URL" ] && echo on || echo off)"
+  # After a reboot or `compose up`, the database and the server start at the same
+  # time as this container; do not take them for stopped.
+  sleep 20
+  while :; do
+    locked poll
+    sleep "$INTERVAL"
+  done
+}
+
+do_deploy() { # <commit> <force: 0|1>
+  local want=$1 commit head
+  preflight || exit 1
+  recover_job
+  head=$(head_of_branch) || die "cannot read $BRANCH from GitHub"
+  fetch_source || die "cannot fetch $BRANCH from GitHub"
+  if [ "$want" = "$BRANCH" ]; then
+    commit=$head
+  elif [[ $want =~ ^[0-9a-f]{7,40}$ ]]; then
+    commit=$(git -C "$SRC" rev-parse --verify --quiet "$want^{commit}") || die "$want is not a commit on $BRANCH"
+  else
+    die "give a commit id (7 to 40 hex digits) or $BRANCH"
+  fi
+  if ! has_commit "$commit" || ! on_branch "$commit"; then die "$want is not on $BRANCH"; fi
+  detect_current
+  if [ "$commit" = "$(st .current.commit)" ] && [ -n "$C" ] && server_up && probe "$C"; then
+    log "$(short "$commit") is already running"
+    exit 0
+  fi
+  ask_ci "$commit"
+  if [ "$CI" = success ]; then
+    log "CI is green for $(short "$commit")"
+  elif [ "$2" = 1 ]; then
+    log "warning: CI is not green for $(short "$commit") ($CI: $CI_TEXT); deploying anyway because of --force"
+  else
+    die "CI is not green for $(short "$commit") ($CI: $CI_TEXT); to deploy it anyway: $CMD deploy --force $(short "$commit")"
+  fi
+  deploy_commit "$commit" 0 || exit 1
+  if [ -e "$PAUSED" ]; then
+    log "automatic updates are still paused; continue with: $CMD resume"
+  elif [ "$commit" != "$head" ]; then
+    pause_with "$(short "$commit") was deployed by hand and is not the newest commit on $BRANCH"
+    log "automatic updates are paused, or the next poll would replace $(short "$commit"); continue with: $CMD resume"
+  fi
+}
+
+# Can the previous version run on today's database? WHY explains a no.
+rollback_possible() {
+  local image
+  image=$(st .previous.image)
+  if [ -z "$image" ]; then WHY='no earlier version is recorded'; return 1; fi
+  if [ -z "$(image_id "$image")" ]; then WHY='the image of the earlier version is gone'; return 1; fi
+  if ! DB=$(db_container) || ! ROWS=$(migrations_applied "$DB"); then WHY='the database does not answer'; return 1; fi
+  if [ "$ROWS" != "$(st .previous.migrations)" ]; then
+    WHY="the database was migrated since $(name_of "$(st .previous.commit)") ran, and that server does not start on a newer database"
+    return 1
+  fi
+}
+
+do_rollback() { # <without dump: 0|1>
+  local to
+  preflight || exit 1
+  recover_job
+  detect_current
+  if ! rollback_possible; then
+    log "cannot roll back: $WHY"
+    if [ -n "$(st .previous.image)" ]; then
+      log "to go back anyway, restore a dump first (it loses everything saved since then): \"Going back after a migration\" in docs/self-hosting.md"
+    fi
+    exit 1
+  fi
+  networks_unchanged || exit 1
+  to=$(st .previous.commit) DUMP=''
+  if [ "$1" = 0 ] && ! dump "$DB" "${to:-unknown}" "$ROWS"; then
+    die "no valid database dump: $WHY. Nothing was changed. A rollback does not touch the database; to go on without a dump: $CMD rollback --no-dump"
+  fi
+  read_from
+  # Paused before the switch, or the next poll would undo it.
+  pause_with "rolled back by hand to $(name_of "$to")"
+  job_end
+  job_set --slurpfile s "$STATE" --arg f "$FROM" --argjson ok "$FROM_OK" --arg m "$ROWS" --arg d "$DUMP" --argjson t "$(now)" \
+    '$s[0] as $s | {phase: "switch", kind: "rollback", to_commit: $s.previous.commit, to_image: $s.previous.image,
+      from_commit: $s.current.commit, from_image: $f, from_ok: $ok, migrations: $m, dump: $d, at: $t}'
+  run_switch || exit 1
+}
+
+cmd_pause() {
+  pause_with "paused by hand"
+  log "automatic updates are paused"
+  case $(job .phase) in
+    prepare) log "a build is running; an automatic one stops before the switch" ;;
+    ?*) log "a deploy is past the point where it can stop; it finishes first" ;;
+  esac
+}
+
+do_resume() {
+  if [ ! -e "$PAUSED" ]; then log "automatic updates are not paused"; return 0; fi
+  rm -f "${PAUSED:?}"
+  st_set 'del(.said)'
+  log "automatic updates continue with the next poll"
+  if [ -n "$(st .failed.commit)" ]; then
+    log "$(short "$(st .failed.commit)") is not tried again by itself ($(st .failed.reason))"
+  fi
+}
+
+when() { if [ -n "${1:-}" ]; then date -u -d "@$1" '+%Y-%m-%d %H:%M UTC'; else printf 'never'; fi; }
+row() { printf '%-18s %s\n' "$1" "$2"; }
+cmd_status() {
+  local v head files
+  READ_ONLY=1
+  if [ -e "$PAUSED" ]; then row "Automatic updates" "paused: $(cat "$PAUSED")"; else row "Automatic updates" "on, every ${INTERVAL}s"; fi
+  row "Last poll" "$(when "$(st .polled_at)")"
+  if [ -e "$JOB" ]; then row "In progress" "$(job .kind) of $(name_of "$(job .to_commit)"), step: $(job .phase)"; fi
+  if preflight; then
+    [ -z "$(st .problem.text)" ] || row "Problem" "$(st .problem.text)"
+    if read_server; then
+      v=''
+      if [ "$C_IMAGE" = "$(st .current.image)" ]; then v=$(st .current.commit); fi
+      v="$(name_of "$v"), container $C_STATUS"
+      if server_up; then if probe "$C"; then v+=", healthy"; else v+=", /healthz does not answer"; fi; fi
+      row "Running" "$v"
+    else
+      row "Running" "no server container"
+    fi
+    if rollback_possible; then
+      row "Rollback" "possible, to $(name_of "$(st .previous.commit)")"
+    else
+      row "Rollback" "not possible: $WHY"
+    fi
+  else
+    row "Problem" "$PROBLEM"
+  fi
+  head=$(st .head)
+  if [ -n "$head" ]; then
+    v=$(short "$head")
+    if [ "$head" = "$(st .failed.commit)" ]; then v+=" (failed, not tried again)"
+    elif [ "$head" = "$(st .current.commit)" ]; then v+=" (running)"
+    elif [ "$head" = "$(st .skipped)" ]; then v+=" (no change in the image)"
+    elif [ "$head" = "$(st .ci.commit)" ]; then v+=" (CI: $(st .ci.is))"; fi
+    row "Newest on $BRANCH" "$v"
+  fi
+  if [ -n "$(st .failed.commit)" ]; then
+    row "Last failure" "$(short "$(st .failed.commit)"), $(when "$(st .failed.at)"): $(st .failed.reason)"
+  fi
+  if [ -n "$(st .stack.since)" ] && [ -n "${DIR:-}" ]; then
+    files=$(stack_files_to_update "$(st .stack.since)" "$(st .stack.commit)")
+    [ -z "$files" ] || row "Update by hand" "$(tr '\n' ' ' <<<"$files")"
+  fi
+  v=$(st '.dumps // [] | last')
+  row "Newest dump" "${v:-none}"
+}
+
+usage() {
+  cat <<USAGE
+Usage: $CMD <command>
+  status             what runs, what is waiting, whether a rollback is possible
+  check              look for a new commit now
+  deploy <commit>    build and deploy a commit of $BRANCH (or "$BRANCH" for the newest);
+                     --force: even if its CI is not green
+  rollback           go back to the version before, and pause;
+                     --no-dump: without a database dump first
+  pause              no automatic updates until resume
+  resume             continue automatic updates
+USAGE
+}
+
+main() {
+  local v cmd=${1:-} flag=0
+  [ $# -eq 0 ] || shift
+  for v in INTERVAL HEALTH_TIMEOUT BUILD_TIMEOUT KEEP_DUMPS KEEP_IMAGES; do
+    [[ ${!v} =~ ^[1-9][0-9]{0,8}$ ]] || die "CANDELA_UPDATER_$v must be a whole number above 0"
+  done
+  [ "$INTERVAL" -ge 60 ] || die "CANDELA_UPDATER_INTERVAL must be at least 60 seconds"
+  mkdir -p "$LOGS" 2>/dev/null || die "cannot write to $STATE_DIR"
+  if [ -s "$STATE" ] && ! jq -e 'type == "object"' "$STATE" >/dev/null 2>&1; then
+    mv -f "$STATE" "$STATE.broken"
+    log "state.json was damaged and is now state.json.broken; starting with an empty one"
+  fi
+  [ "$cmd" = loop ] || MANUAL=1
+  case $cmd in
+    loop) cmd_loop ;;
+    status) cmd_status ;;
+    check) locked poll ;;
+    deploy)
+      if [ "${1:-}" = --force ]; then flag=1; shift; fi
+      if [ "${2:-}" = --force ]; then flag=1; fi
+      [ -n "${1:-}" ] || die "which commit? $CMD deploy <commit>"
+      locked do_deploy "$1" "$flag"
+      ;;
+    rollback)
+      case ${1:-} in '') ;; --no-dump) flag=1 ;; *) die "rollback goes to the version before; for another one: $CMD deploy <commit>" ;; esac
+      locked do_rollback "$flag"
+      ;;
+    pause) cmd_pause ;;
+    resume) locked do_resume ;;
+    help | -h | --help) usage ;;
+    *) usage >&2; exit 2 ;;
+  esac
+}
+
+main "$@"
