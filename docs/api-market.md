@@ -17,14 +17,16 @@ Market error codes, in addition to the auth ones: `not_found` (404), `unknown_sy
 
 | Request | Success |
 |---|---|
-| `GET /providers` | `200 [{ id, name, available, accepts_keys, requires_keys, credentials }]` in display order; `credentials` is `null` or the masked view below |
+| `GET /providers` | `200 [{ id, name, purpose, available, accepts_keys, requires_keys, key_kind, key_url, credentials }]` in display order; `credentials` is `null` or the masked view below |
 | `GET /providers/{provider}/credentials` | `200 { provider, key_hint, environment, updated_at }`, `404 not_found` if none stored |
-| `PUT /providers/{provider}/credentials` `{ key_id, secret, environment? }` | `200` masked view |
+| `PUT /providers/{provider}/credentials` `{ key_id?, secret, environment? }` | `200` masked view |
 | `DELETE /providers/{provider}/credentials` | `204` (also when nothing was stored) |
 
+- `purpose` is `market_data`, or `earnings` for Finnhub: it has no symbols or bars, only the company earnings of the [event calendar](api-calendar.md). `key_kind` says what to ask for: `pair` (`key_id` and `secret`) or `single` (`secret` alone; leave `key_id` out). `key_url` is the page where a free key is made, or `null`.
 - `{provider}` is case-insensitive. Yahoo takes no keys (`422`); unknown providers give `404`.
 - `environment` (`live` default, or `paper`) matters for Alpaca only: it picks the API host used for asset metadata. Ask the user which kind of key they created.
-- Secrets are encrypted on the server and **never returned**: `key_hint` shows the start and end of the key id (`PKAB…7Q2X`). Keys are not checked when saved; a wrong key surfaces as `provider_unauthorized` on the first data request.
+- Secrets are encrypted on the server and **never returned**: `key_hint` shows the start and end of the key id (`PKAB…7Q2X`), or the last four characters of a single key (`…7Q2X`).
+- **Finnhub keys are tried before they are stored**: a refused key gives `422 validation_failed` on `secret`, and `502 provider_error` means that Finnhub did not answer; nothing is stored in both cases. Too many tries give `429 rate_limited`. Other keys are not checked when saved; a wrong one surfaces as `provider_unauthorized` on the first data request.
 - Saving or deleting keys ends live streams that used the old ones (subscribers get `status: closed` and should subscribe again).
 
 ## History: `GET /bars`

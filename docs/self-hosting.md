@@ -31,6 +31,7 @@ Edit `.env`:
 - `CANDELA_ATTACHMENT_MAX_SIZE` (default `10MiB`) and `CANDELA_ATTACHMENT_QUOTA` (default `1GiB` per user): limits for journal screenshots. Sizes are bytes or a number with `KiB`/`MiB`/`GiB` (or decimal `KB`/`MB`/`GB`).
 - `CANDELA_DATABENTO_API_KEY`, `CANDELA_DATABENTO_MONTHLY_BUDGET_USD`, `CANDELA_DATABENTO_EQUITY_DATASET`, `CANDELA_ADMINS`: optional paid history for CME futures and US stocks; see [Databento](#databento-optional-paid-history).
 - `CANDELA_LOGOS` (default `true`), `CANDELA_LOGO_DEV_SECRET_KEY`, `CANDELA_LOGO_CACHE_SIZE` (default `50MiB`): logos of coins and companies; see [Logos](#logos).
+- `CANDELA_CALENDAR_SOURCES` (default `true`): fetch public economic calendars; see [Event calendar](#event-calendar).
 - SMTP settings: `SMTP_HOST`, `SMTP_TLS` (`starttls`, `tls` or `none`), `SMTP_PORT` (defaults to 587, or 465 with `tls`), `SMTP_USER` + `SMTP_PASSWORD` (both or neither), `SMTP_FROM`. Without `SMTP_HOST` the server writes every email, including verification and reset links, to its log at info level: handy for a first test, but anyone who can read the log can take over accounts.
 
 The server checks all variables at startup and lists every missing or invalid one before exiting.
@@ -218,6 +219,16 @@ The watchlist and the symbol search show logos of coins and companies. The serve
 
 The services see your server's address and the ticker of a coin or company, nothing about users. A server without internet access or without the key keeps working, with letters instead of logos. With a firewall for outgoing traffic, allow HTTPS to `cdn.jsdelivr.net`, `api.logo.dev` and `img.logo.dev`.
 
+## Event calendar
+
+The calendar shows economic releases and central bank meetings to everyone, without any setup. The server reads the public calendars of the Federal Reserve, BEA and Eurostat about once a day and keeps the last copy in `$CANDELA_DATA_DIR/calendar`. Sources and terms: [data-providers.md](data-providers.md#event-calendar).
+
+- `CANDELA_CALENDAR_SOURCES=false`: the server contacts none of the three. The dates that are part of the server (BLS, FOMC and ECB) stay.
+- **Update the server at least once a year.** BLS, FOMC and ECB dates come with it and end; the server logs a warning 60 days before, and the calendar shows a note.
+- **Company earnings** need each user's own free [Finnhub](https://finnhub.io/register) key (Settings → Data providers). There is no server-wide key.
+
+With a firewall for outgoing traffic, allow HTTPS to `www.federalreserve.gov`, `apps.bea.gov`, `ec.europa.eu` and, for earnings, `finnhub.io`.
+
 ## Backups
 
 Back up three things together:
@@ -226,7 +237,7 @@ Back up three things together:
 - the journal attachments: `$CANDELA_DATA_DIR/attachments` (the `data` volume with Docker Compose, `/var/lib/candela/data` with systemd), e.g. `docker run --rm -v candela_data:/data -v "$PWD":/backup alpine tar czf /backup/candela-data.tgz -C /data .`;
 - the `CANDELA_SECRET_KEY`.
 
-Cached logos (`$CANDELA_DATA_DIR/logos`) need no backup: the server fetches them again. They are in the archive above; add `--exclude ./logos` to leave them out.
+Cached logos (`$CANDELA_DATA_DIR/logos`) need no backup: the server fetches them again. They are in the archive above; add `--exclude ./logos` to leave them out. The same goes for the public calendars in `$CANDELA_DATA_DIR/calendar`.
 
 Take the database dump and the attachments copy at about the same time. If they drift apart after a restore, nothing breaks: files without a database row are removed by the server's hourly sweep (once they are an hour old), and an attachment whose file is missing answers `404`.
 

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { ProviderEntry } from "../api/types";
 import {
   checkPasskeyName,
   databentoSpend,
   formatAgo,
   formatDate,
+  providerHint,
   sectionId,
+  splitProviders,
   upsertById,
   withoutId,
 } from "./model";
@@ -14,6 +17,7 @@ describe("sectionId", () => {
     expect(sectionId("security")).toBe("security");
     expect(sectionId("notifications")).toBe("notifications");
     expect(sectionId("import")).toBe("import");
+    expect(sectionId("providers")).toBe("providers");
     expect(sectionId("nope")).toBeUndefined();
     expect(sectionId(undefined)).toBeUndefined();
   });
@@ -73,5 +77,51 @@ describe("databentoSpend", () => {
     expect(
       databentoSpend({ enabled: false, budget_usd: 10, spent_usd: 0, requests: 0 }),
     ).toBe("Not configured");
+  });
+});
+
+describe("providers", () => {
+  const provider = (id: string, extra: Partial<ProviderEntry> = {}): ProviderEntry => ({
+    id,
+    name: id,
+    available: true,
+    accepts_keys: true,
+    requires_keys: false,
+    purpose: "market_data",
+    key_kind: "pair",
+    key_url: null,
+    credentials: null,
+    ...extra,
+  });
+  const key = {
+    provider: "COINBASE",
+    key_hint: "…1234",
+    environment: "live" as const,
+    updated_at: 0,
+  };
+
+  it("offers keys only where they do something, or are stored", () => {
+    const list = [
+      provider("BINANCE"),
+      provider("ALPACA", { requires_keys: true }),
+      provider("YAHOO", { accepts_keys: false }),
+      provider("DATABENTO", { accepts_keys: false, available: false }),
+      provider("COINBASE", { available: false }),
+      provider("FINNHUB", { requires_keys: true, purpose: "earnings" }),
+    ];
+    const ids = (l: ProviderEntry[]) => l.map((p) => p.id);
+    const { keyed, keyless } = splitProviders(list);
+    expect(ids(keyed)).toEqual(["ALPACA", "FINNHUB"]);
+    expect(ids(keyless)).toEqual(["BINANCE", "YAHOO"]);
+    const stored = splitProviders([
+      provider("COINBASE", { available: false, credentials: key }),
+    ]);
+    expect(ids(stored.keyed)).toEqual(["COINBASE"]);
+  });
+
+  it("says what a provider is for", () => {
+    const finnhub = provider("FINNHUB", { requires_keys: true, purpose: "earnings" });
+    expect(providerHint(finnhub)).toContain("calendar");
+    expect(providerHint(provider("BINANCE"))).toBe("Works without a key");
   });
 });

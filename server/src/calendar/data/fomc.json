@@ -1,0 +1,20 @@
+{
+  "page": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+  "read_on": "2026-12-22",
+  "releases": [
+    {
+      "name": "FOMC meeting",
+      "dates": {
+        "2027-01-27": "Two-day meeting, January 26-27",
+        "2027-03-17": "Two-day meeting, March 16-17, with economic projections",
+        "2027-04-28": "Two-day meeting, April 27-28",
+        "2027-06-09": "Two-day meeting, June 8-9, with economic projections",
+        "2027-07-28": "Two-day meeting, July 27-28",
+        "2027-09-15": "Two-day meeting, September 14-15, with economic projections",
+        "2027-10-27": "Two-day meeting, October 26-27",
+        "2027-11-17": "Two-day meeting, November 16-17, with economic projections",
+        "2028-01-26": "Two-day meeting, January 25-26"
+      }
+    }
+  ]
+}

@@ -559,6 +559,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/calendar": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Economic events and company earnings in a range of days.
+     * @description Economic events are the same for everyone. Earnings are fetched with the
+     *     caller's own Finnhub key and never shared; without a key `earnings.state` is
+     *     `no_key`. A source that fails does not fail the request: see `sources` and
+     *     `earnings.state`.
+     */
+    get: operations["get_calendar"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/community/scripts": {
     parameters: {
       query?: never;
@@ -1296,7 +1319,9 @@ export interface paths {
     /**
      * Store (or replace) the caller's keys for one provider.
      * @description Streams that used the previous keys are closed (subscribers get a
-     *     `closed` status and resubscribe).
+     *     `closed` status and resubscribe). A Finnhub key is tried before it is stored:
+     *     one that Finnhub refuses is `422`, and nothing is stored while Finnhub cannot
+     *     be asked.
      */
     put: operations["save_provider_credentials"];
     post?: never;
@@ -1645,6 +1670,45 @@ export interface components {
       /** @example 60 */
       timeframe: string;
     };
+    /** @description A scheduled economic event. */
+    CalendarEvent: {
+      /**
+       * @description `YYYY-MM-DD` at the source (New York for US sources). For events with a
+       *     `time`, group by that in the user's timezone instead.
+       * @example 2027-01-28
+       */
+      date: string;
+      /**
+       * @description Period or meeting it is about, or a speech's subject.
+       * @example December 2026
+       */
+      detail?: string | null;
+      /**
+       * @description Stable for the same release on the same day.
+       * @example bea:gdp:2027-01-28
+       */
+      id: string;
+      importance: components["schemas"]["Importance"];
+      kind: components["schemas"]["EventKind"];
+      region: components["schemas"]["Region"];
+      source: components["schemas"]["SourceId"];
+      /**
+       * Format: int64
+       * @description UTC milliseconds; `null` when the source gives only a date.
+       */
+      time?: number | null;
+      /** @example GDP */
+      title: string;
+    };
+    CalendarResponse: {
+      earnings?: components["schemas"]["EarningsCalendar"] | null;
+      /** @description By date, then time, all-day events first. */
+      events: components["schemas"]["CalendarEvent"][];
+      from: string;
+      /** @description State of every source of `events`; empty when only earnings were asked for. */
+      sources: components["schemas"]["SourceStatus"][];
+      to: string;
+    };
     /**
      * @description A notification channel.
      * @enum {string}
@@ -1791,7 +1855,8 @@ export interface components {
     CredentialsInfo: {
       environment: components["schemas"]["KeyEnvironment"];
       /**
-       * @description Start and end of the key id, e.g. `PKAB…7Q2X`.
+       * @description Start and end of the key id, e.g. `PKAB…7Q2X`; for a single API key
+       *     only its end.
        * @example PKAB…7Q2X
        */
       key_hint: string;
@@ -1845,6 +1910,56 @@ export interface components {
       /** @description Up to 1000 drawing objects with unique ids, at most 512 KiB as compact JSON. */
       drawings: Record<string, never>[];
     };
+    /** @description A company's earnings report. */
+    Earning: {
+      /**
+       * @description `YYYY-MM-DD` in New York.
+       * @example 2027-01-28
+       */
+      date: string;
+      /** Format: double */
+      eps_actual?: number | null;
+      /**
+       * Format: double
+       * @description US dollars per share.
+       */
+      eps_estimate?: number | null;
+      /** Format: int32 */
+      quarter?: number | null;
+      /** Format: double */
+      revenue_actual?: number | null;
+      /**
+       * Format: double
+       * @description US dollars.
+       */
+      revenue_estimate?: number | null;
+      session?: components["schemas"]["Session"] | null;
+      /**
+       * @description US ticker without an exchange.
+       * @example AAPL
+       */
+      symbol: string;
+      /**
+       * Format: int32
+       * @description Fiscal year and quarter reported.
+       */
+      year?: number | null;
+    };
+    /** @description Company earnings, fetched with the caller's own Finnhub key. */
+    EarningsCalendar: {
+      items: components["schemas"]["Earning"][];
+      /** @description The source to name next to the data. */
+      source_name: string;
+      source_url: string;
+      state: components["schemas"]["EarningsState"];
+      /**
+       * Format: int64
+       * @description When the oldest part was fetched, UTC milliseconds.
+       */
+      updated_at?: number | null;
+    };
+    /** @enum {string} */
+    EarningsState: "ok" | "no_key" | "key_rejected" | "rate_limited" | "unavailable";
     EmailRequest: {
       /** @example trader@example.com */
       email: string;
@@ -1857,6 +1972,8 @@ export interface components {
       /** @description Opt-in; off by default. Email is never used as a fallback. */
       enabled: boolean;
     };
+    /** @enum {string} */
+    EventKind: "release" | "policy" | "speech";
     /** @description One invalid request field. */
     FieldError: {
       field: string;
@@ -1883,6 +2000,12 @@ export interface components {
       /** @description The entry or the symbol on that line, shortened. Untrusted text. */
       text: string;
     };
+    /**
+     * @description How much the release usually moves markets: a fixed list, see
+     *     docs/api-calendar.md.
+     * @enum {string}
+     */
+    Importance: "low" | "medium" | "high";
     /** @description An indicator template. */
     IndicatorTemplate: {
       /**
@@ -2157,6 +2280,11 @@ export interface components {
      * @enum {string}
      */
     KeyEnvironment: "live" | "paper";
+    /**
+     * @description What a user has to copy from the provider's site.
+     * @enum {string}
+     */
+    KeyKind: "pair" | "single";
     /** @description A library the user may import. */
     Library: {
       /** @description Exports of the newest version. */
@@ -3027,7 +3155,7 @@ export interface components {
     ProviderEntry: {
       /** @description The user can store API keys for it. */
       accepts_keys: boolean;
-      /** @description Market data from this provider can be requested. */
+      /** @description Data from this provider can be requested. */
       available: boolean;
       credentials?: components["schemas"]["CredentialsInfo"] | null;
       /**
@@ -3035,8 +3163,14 @@ export interface components {
        * @example ALPACA
        */
       id: string;
+      /** @description Whether it wants a key id and a secret, or one API key (`secret`). */
+      key_kind: components["schemas"]["KeyKind"];
+      /** @description Where to make a key, if we know. */
+      key_url?: string | null;
       /** @example Alpaca */
       name: string;
+      /** @description What its data is used for. */
+      purpose: components["schemas"]["Purpose"];
       /** @description Data needs the user's own keys (without them, `ALPACA:` symbols fall back to Yahoo). */
       requires_keys: boolean;
     };
@@ -3050,6 +3184,11 @@ export interface components {
        */
       title: string;
     };
+    /**
+     * @description What a provider's data is used for.
+     * @enum {string}
+     */
+    Purpose: "market_data" | "earnings";
     /** @description Web Push or UnifiedPush channel settings. */
     PushChannelSettings: {
       /** @description Whether the server can send (its VAPID keys are usable). */
@@ -3090,6 +3229,8 @@ export interface components {
     RefreshRequest: {
       refresh_token: string;
     };
+    /** @enum {string} */
+    Region: "us" | "eu";
     RegisterRequest: {
       /** @example trader@example.com */
       email: string;
@@ -3151,9 +3292,12 @@ export interface components {
     /** @description New keys for a provider; replaces any stored ones. */
     SaveCredentialsRequest: {
       environment?: components["schemas"]["KeyEnvironment"] | null;
-      /** @description API key id (Alpaca: `APCA-API-KEY-ID`). */
-      key_id: string;
-      /** @description API secret (Alpaca: `APCA-API-SECRET-KEY`). */
+      /**
+       * @description API key id (Alpaca: `APCA-API-KEY-ID`). Leave it out for providers with
+       *     `key_kind: "single"`.
+       */
+      key_id?: string;
+      /** @description API secret (Alpaca: `APCA-API-SECRET-KEY`), or the only key (Finnhub). */
       secret: string;
     };
     /** @description A Pine script. */
@@ -3233,6 +3377,11 @@ export interface components {
       /** Format: int64 */
       version: number;
     };
+    /**
+     * @description When in the trading day a company reports.
+     * @enum {string}
+     */
+    Session: "before_open" | "during_market" | "after_close";
     /** @description Turn channels on or off; absent fields stay as they are. */
     SettingsUpdate: {
       /** @description Needs a verified email address. */
@@ -3246,6 +3395,38 @@ export interface components {
      * @enum {string}
      */
     SkipReason: "disabled" | "not_configured" | "no_target" | "rate_limited";
+    /**
+     * @description Whose calendar an event comes from.
+     * @enum {string}
+     */
+    SourceId: "bls" | "bea" | "fed" | "eurostat" | "ecb";
+    /** @enum {string} */
+    SourceState: "ok" | "stale" | "unavailable" | "loading" | "off";
+    /** @description A source of economic events. Show `name` with its events. */
+    SourceStatus: {
+      /**
+       * @description Last date of a list that is part of the server and renewed with updates;
+       *     later dates are missing. `null` for sources the server fetches.
+       */
+      covers_until?: string | null;
+      /** @description `covers_until` is near: the server needs an update. */
+      ends_soon: boolean;
+      /**
+       * Format: int64
+       * @description Since when refreshing it fails, UTC milliseconds.
+       */
+      failing_since?: number | null;
+      id: components["schemas"]["SourceId"];
+      name: string;
+      state: components["schemas"]["SourceState"];
+      /**
+       * Format: int64
+       * @description When its dates were read, UTC milliseconds.
+       */
+      updated_at?: number | null;
+      /** @description The source's own calendar, for people. */
+      url: string;
+    };
     /**
      * @description A push subscription to register. Extra fields of `PushSubscription.toJSON()`
      *     (`expirationTime`) are ignored.
@@ -5197,6 +5378,69 @@ export interface operations {
       };
       /** @description `provider_rate_limited` (with `Retry-After`) */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  get_calendar: {
+    parameters: {
+      query: {
+        /**
+         * @description First day, `YYYY-MM-DD`.
+         * @example 2027-01-25
+         */
+        from: string;
+        /**
+         * @description Last day, included; at most 62 days in all.
+         * @example 2027-01-31
+         */
+        to: string;
+        /**
+         * @description Comma-separated: `macro` (releases and central banks), `speeches`,
+         *     `earnings`. Default `macro,earnings`.
+         */
+        kinds?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Events in the range, and which sources they come from */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CalendarResponse"];
+        };
+      };
+      /** @description `bad_request` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -8225,8 +8469,26 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `validation_failed` */
+      /** @description `validation_failed`, also when the provider refuses the key */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `rate_limited`: too many keys tried */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `provider_error`: the key could not be checked */
+      502: {
         headers: {
           [name: string]: unknown;
         };

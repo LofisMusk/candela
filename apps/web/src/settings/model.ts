@@ -1,11 +1,13 @@
 // Pure helpers for the Settings screen (tested in model.test.ts).
+import type { ProviderEntry } from "../api/types";
 
-export type SectionId = "account" | "security" | "notifications" | "import";
+export type SectionId = "account" | "security" | "notifications" | "providers" | "import";
 
 export const SECTIONS: { id: SectionId; label: string; hint: string }[] = [
   { id: "account", label: "Account", hint: "Username, email, sign out" },
   { id: "security", label: "Security", hint: "Password and passkeys" },
   { id: "notifications", label: "Notifications", hint: "ntfy, push, email" },
+  { id: "providers", label: "Data providers", hint: "Your Alpaca and Finnhub keys" },
   { id: "import", label: "Import", hint: "Watchlists, paper trades, scripts" },
 ];
 
@@ -69,4 +71,27 @@ export function databentoSpend(u: {
   const usd = (v: number) => `$${v.toFixed(2)}`;
   const n = u.requests === 1 ? "1 request" : `${u.requests} requests`;
   return `${usd(u.spent_usd)} of ${usd(u.budget_usd)} · ${n}`;
+}
+
+/**
+ * Providers the user gives keys to, and those that work without. Keys that do
+ * nothing yet (Binance, Coinbase) are offered only to remove or replace.
+ */
+export function splitProviders(list: readonly ProviderEntry[]): {
+  keyed: ProviderEntry[];
+  keyless: ProviderEntry[];
+} {
+  const keyed = (p: ProviderEntry) =>
+    p.accepts_keys && (p.requires_keys || !!p.credentials);
+  return {
+    keyed: list.filter(keyed),
+    keyless: list.filter((p) => !keyed(p) && p.available),
+  };
+}
+
+/** What a provider is for, in a few words. */
+export function providerHint(p: ProviderEntry): string {
+  if (p.purpose === "earnings") return "Company earnings in the calendar";
+  if (p.id === "ALPACA") return "US stocks and ETFs, live; without a key Yahoo is used";
+  return p.requires_keys ? "Market data" : "Works without a key";
 }

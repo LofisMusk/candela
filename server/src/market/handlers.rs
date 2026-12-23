@@ -235,6 +235,7 @@ pub async fn search(
     let only = match q.provider.as_deref() {
         Some(p) => Some(
             providers::info(p)
+                .filter(|p| p.purpose == providers::Purpose::MarketData)
                 .ok_or_else(|| ApiError::Validation(vec![field("provider", "unknown provider")]))?
                 .id,
         ),
@@ -244,6 +245,7 @@ pub async fn search(
     let mut targets: Vec<std::sync::Arc<dyn Provider>> = Vec::new();
     for info in PROVIDERS
         .iter()
+        .filter(|p| p.purpose == providers::Purpose::MarketData)
         .filter(|p| p.available && p.id != providers::DATABENTO && only.is_none_or(|o| o == p.id))
     {
         let instance = if info.requires_keys {

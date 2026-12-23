@@ -1,0 +1,27 @@
+{
+  "page": "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html",
+  "read_on": "2026-12-22",
+  "releases": [
+    {
+      "name": "Monetary policy meeting",
+      "dates": {
+        "2027-02-04": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2027-03-18": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2027-04-29": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2027-06-10": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2027-07-22": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2027-09-09": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2027-10-28": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2027-12-16": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-02-03": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-03-23": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-05-04": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-06-08": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-07-20": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-09-07": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-10-12": "Day 2 of the Governing Council meeting, followed by a press conference",
+        "2028-12-07": "Day 2 of the Governing Council meeting, followed by a press conference"
+      }
+    }
+  ]
+}

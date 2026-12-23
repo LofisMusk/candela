@@ -10,7 +10,7 @@ use utoipa::{
 };
 
 use crate::{
-    alerts, auth, drawings, error, imports, journal, logos, market, paper, push, scripts,
+    alerts, auth, calendar, drawings, error, imports, journal, logos, market, paper, push, scripts,
     templates, ws,
 };
 
@@ -53,6 +53,7 @@ use crate::{
         market::resolve,
         market::databento_usage,
         logos::get_logo,
+        calendar::get_calendar,
         ws::handler,
         paper::handlers::list_accounts,
         paper::handlers::create_account,
@@ -136,6 +137,7 @@ use crate::{
     tags(
         (name = "auth", description = "Accounts, sign-in and tokens"),
         (name = "market", description = "Market data: provider keys, history, symbols, logos and the real-time WebSocket"),
+        (name = "calendar", description = "Economic events and company earnings (docs/api-calendar.md)"),
         (name = "paper", description = "Paper trading accounts, orders, positions, fills and their event log; real-time updates over the WebSocket (docs/api-paper.md)"),
         (name = "imports", description = "Data from files exported from another platform: watchlists and paper trading history (docs/api-paper.md)"),
         (name = "journal", description = "Trading journal entries and their image attachments (docs/api-paper.md)"),
