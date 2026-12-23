@@ -24,7 +24,7 @@ use crate::Result;
 use crate::error::ErrorCode;
 use crate::events::{Overflow, Queue};
 use crate::market::Realtime;
-use crate::session::Session;
+use crate::session::{REFRESH_REPEAT, Session};
 
 /// Events one listener may be behind before older data is dropped.
 const QUEUE: usize = 4096;
@@ -115,7 +115,7 @@ pub enum ConnectionState {
     Offline,
 }
 
-/// Time limits of the stream and of `sync`; tests shorten them.
+/// Time limits of the stream, of `sync` and of a refresh; tests shorten them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Timing {
     /// First wait before a reconnect; doubles up to `backoff_max`.
@@ -140,6 +140,8 @@ pub(crate) struct Timing {
     /// First wait after a failed request of a document; doubles up to `retry_max`.
     pub(crate) retry_min: Duration,
     pub(crate) retry_max: Duration,
+    /// How long a refresh may stay without an answer before it is repeated.
+    pub(crate) refresh_repeat: Duration,
 }
 
 impl Default for Timing {
@@ -157,6 +159,7 @@ impl Default for Timing {
             debounce: Duration::from_secs(1),
             retry_min: Duration::from_secs(2),
             retry_max: Duration::from_secs(60),
+            refresh_repeat: REFRESH_REPEAT,
         }
     }
 }

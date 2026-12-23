@@ -9,6 +9,8 @@
 //! - each is its own task, so a caller that gives up cannot lose the new token
 //!   between the server's answer and the store;
 //! - the new refresh token is stored before anybody gets the new access token;
+//! - a refresh without an answer is repeated once, soon: for 30 seconds the
+//!   server gives the same new token again (`Session::exchange`);
 //! - a sign-out or another sign-in meanwhile wins (`generation`): the tokens of
 //!   the refresh are then revoked, not stored;
 //! - a token goes only to work that began in the same session
@@ -20,24 +22,37 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use futures_util::FutureExt;
-use futures_util::future::Shared;
+use futures_util::future::{Shared, select};
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use crate::auth::User;
 use crate::events::{Listeners, Overflow, Queue};
-use crate::http::{Http, Request, Response};
+use crate::http::{CONNECT_TIMEOUT, Http, Request, Response, deliver};
 use crate::token::{Secret, TokenStore, TokenStoreError};
 use crate::{Error, Result};
 
 /// A token is not used this close to its end, for slow requests and clocks.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(30);
-/// Everything waits for a refresh. Not too short either: when the answer gets
-/// lost, the stored token is used up and the user has to sign in again.
+/// Everything waits for a refresh. Not too short either: when no answer comes,
+/// the stored token may be used up and the user has to sign in again.
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(45);
+/// How long the server repeats the answer to a refresh, from when it handled the
+/// first request. The same token later than that ends the session.
+const SERVER_REPEATS: Duration = Duration::from_secs(30);
+/// When to repeat a refresh that has no answer. Longer than connecting takes, so
+/// a server out of reach is not asked twice; and early enough: connected or given
+/// up `CONNECT_TIMEOUT` later, the repeat leaves long before `SERVER_REPEATS`.
+pub(crate) const REFRESH_REPEAT: Duration = Duration::from_secs(12);
+const _: () = assert!(
+    REFRESH_REPEAT.as_secs() > CONNECT_TIMEOUT.as_secs()
+        && REFRESH_REPEAT.as_secs() + CONNECT_TIMEOUT.as_secs() + 5 < SERVER_REPEATS.as_secs()
+);
+/// How long `Client::shut_down` waits for a change under way. Its docs say so.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Signing out must not hang on a dead connection.
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -167,6 +182,7 @@ pub(crate) struct Session {
     http: Arc<Http>,
     store: Arc<dyn TokenStore>,
     handle: Handle,
+    refresh_repeat: Duration,
     state: Mutex<State>,
     /// Held while the store changes, so a sign-out cannot be overtaken by the
     /// `save` of a refresh.
@@ -176,11 +192,17 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn new(http: Arc<Http>, store: Arc<dyn TokenStore>, handle: Handle) -> Arc<Self> {
+    pub(crate) fn new(
+        http: Arc<Http>,
+        store: Arc<dyn TokenStore>,
+        handle: Handle,
+        refresh_repeat: Duration,
+    ) -> Arc<Self> {
         Arc::new(Self {
             http,
             store,
             handle,
+            refresh_repeat,
             state: Mutex::default(),
             storing: tokio::sync::Mutex::default(),
             listeners: Listeners::default(),
@@ -240,6 +262,17 @@ impl Session {
         self.listeners.close();
     }
 
+    /// Waits until the change under way is over and the store up to date, but not
+    /// for long. After [`Session::shut_down`], when no new one starts.
+    pub(crate) async fn settled(&self) {
+        let flight = self.state().flight.as_ref().map(|(_, f)| f.clone());
+        if let Some(flight) = flight
+            && timeout(SETTLE_TIMEOUT, flight).await.is_err()
+        {
+            tracing::debug!("shut down before the session's change was over");
+        }
+    }
+
     /// Sends with the access token of the session `ended`. After a `401` it gets a
     /// new token and tries once more. `Err` for every answer but 2xx, and
     /// `NotSignedIn` when that session is over, also if it ended meanwhile.
@@ -295,6 +328,10 @@ impl Session {
         // Not checked against `margin` again: a server with very short tokens
         // would keep this going for ever.
         let state = self.state();
+        if state.shut_down {
+            // The refresh was only finished for the next start.
+            return Err(Error::ShutDown);
+        }
         // What was waited for may have been the sign-in of somebody else.
         self.check(ended)?;
         let access = state.access.as_ref().ok_or(Error::NotSignedIn)?;
@@ -346,19 +383,45 @@ impl Session {
         let req = Request::new(Method::POST, &["auth", "refresh"]).json(&RefreshBody {
             refresh_token: &token,
         })?;
-        let req = req.timeout(REFRESH_TIMEOUT);
-        let res = self.http.send(&req, None).await?;
+        if self.state().shut_down {
+            // Not sent yet, so the stored token stays good for the next start.
+            return Err(Error::ShutDown);
+        }
+        let res = self.exchange(req).await?;
         if res.status.is_success() {
             return self.adopt(generation, res.json()?).await;
         }
-        let (err, from_server) = res.api_error();
-        // Only the server's own word ends the session, not the 403 of a proxy or
-        // of a hotel's network.
-        if from_server && matches!(err.status, 401 | 403) {
+        if is_refusal(&res) {
             self.end(generation, Some(&token)).await;
             return Err(Error::NotSignedIn);
         }
-        Err(Error::Api(err))
+        Err(Error::Api(res.api_error().0))
+    }
+
+    /// Sends a refresh, and once more when the connection breaks or no answer
+    /// comes for `refresh_repeat`. The first request is not given up then: on a
+    /// slow connection its answer may still be on the way, and both bring the
+    /// same refresh token.
+    async fn exchange(&self, req: Request) -> Result<Response> {
+        let started = Instant::now();
+        let mut first = deliver(self.http.apart(&req.clone().timeout(REFRESH_TIMEOUT))?).boxed();
+        let first = match timeout(self.refresh_repeat, &mut first).await {
+            // Without a connection the server has seen nothing.
+            Ok(Err(err)) if !err.is_connect() => None,
+            Ok(answer) => return Ok(answer?),
+            Err(_) => Some(first),
+        };
+        tracing::debug!("no answer to the refresh, repeating it");
+        let left = REFRESH_TIMEOUT.saturating_sub(started.elapsed());
+        let repeat = deliver(self.http.apart(&req.timeout(left))?).boxed();
+        let Some(first) = first else {
+            return Ok(repeat.await?);
+        };
+        let (answer, other) = select(first, repeat).await.factor_first();
+        match answer {
+            Ok(res) if res.status.is_success() || is_refusal(&res) => Ok(res),
+            _ => Ok(other.await?),
+        }
     }
 
     /// Starts a session with the tokens of a sign-in.
@@ -566,6 +629,13 @@ impl Session {
             tracing::debug!(error = %err, "the session was not revoked on the server");
         }
     }
+}
+
+/// Whether the server ends the session with this answer to a refresh. Only its
+/// own word does, not the 403 of a proxy or of a hotel's network.
+fn is_refusal(res: &Response) -> bool {
+    let (err, from_server) = res.api_error();
+    from_server && matches!(err.status, 401 | 403)
 }
 
 fn store_error(err: TokenStoreError) -> Error {

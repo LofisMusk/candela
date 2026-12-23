@@ -35,7 +35,7 @@ The API client of every native app: REST and WebSocket on tokio, reqwest and tok
 | Area | API |
 |---|---|
 | Server | `ServerUrl::parse` (what people type; https, or http for localhost only), `Client::server_info` (is this a Candela server?) |
-| Session | `sign_in`, `resume` (at every start), `sign_out`, `current_user`, `me`, `session_events` (`SignedIn`, `SignedOut { expired }`, `NotSaved`), `shut_down` (before quitting) |
+| Session | `sign_in`, `resume` (at every start), `sign_out`, `current_user`, `me`, `session_events` (`SignedIn`, `SignedOut { expired }`, `NotSaved`), `shut_down` (before quitting; waits at most 2 s for a token refresh under way, so the store has the new token) |
 | Accounts | `register`, `resend_verification`, `forgot_password`; the links in the emails open the web app |
 | Passkeys | `passkeys_available`, `begin_passkey_sign_in` → open `PasskeySignIn::url` → `finish_passkey_sign_in` with the `candela://auth?…` redirect (`UnexpectedCallback`: not ours, keep waiting) |
 | Market | `bars`, `search_symbols`, `resolve_symbol`, `logo` (an image, an Elbstream address with conditions, or none), `providers`, `provider_credentials`, `save_provider_key`, `delete_provider_key` |
@@ -55,7 +55,7 @@ Orders, positions, events and account settings are the types of `candela-paper` 
 
 What an app has to do:
 
-- **Implement `TokenStore`** with the platform's secret storage. The methods may block; they run on a thread for blocking work. `save` must be durable when it returns, and only one process may use a stored session (make the app single-instance): the server ends a session when it sees a used refresh token again.
+- **Implement `TokenStore`** with the platform's secret storage. The methods may block; they run on a thread for blocking work. `save` must be durable when it returns, and only one process may use a stored session (make the app single-instance): the server ends a session when it sees a used refresh token again (after the 30 s in which the client repeats a lost answer).
 - **Tell errors apart** by variant and `ErrorCode`, show `Error::user_message()`. `NotSignedIn` = sign-in screen; `is_transient()` = keep what is on screen and try again. `resume` failing with a transient error is "offline", not "signed out".
 - **Reload on `MarketEvent::Lagged`** (after a reconnect, or when the listener was too slow): the latest bars from `bars`. `AccountEvent::Reload` and `AlertEvent::Reload` mean the same for fills and alerts.
 - **Give `ClientConfig::data_dir`** the app's folder for data, not one for caches: changes made offline wait there. `None` keeps documents in memory only.
@@ -65,7 +65,7 @@ What an app has to do:
 
 Rules inside the crate:
 
-- `session.rs` is the only place that changes tokens. One change at a time (`State::flight`: refresh, sign-in or sign-out), each in its own task so that a caller that gives up loses no rotated token; the new refresh token is stored before the access token is handed out; `generation` voids the answers of a session that is over. A token is asked for in the name of a session (`Session::ended()` when the work began) and refused with `NotSignedIn` once that one is over, so nothing a user started is sent, or repeated after a `401`, as the next user. Never read the current session inside the work itself. Only a problem document with `401`/`403` ends the session, not a proxy's error page.
+- `session.rs` is the only place that changes tokens. One change at a time (`State::flight`: refresh, sign-in or sign-out), each in its own task so that a caller that gives up loses no rotated token; the new refresh token is stored before the access token is handed out. A refresh without an answer is repeated once, at once when the connection breaks and after 12 s of silence, on a connection of its own; the first request goes on, up to 45 s in all, because a slow answer is still good. Never repeat later: the server allows it for 30 s after it handled the first one, then the same token ends the session. `generation` voids the answers of a session that is over. A token is asked for in the name of a session (`Session::ended()` when the work began) and refused with `NotSignedIn` once that one is over, so nothing a user started is sent, or repeated after a `401`, as the next user. Never read the current session inside the work itself. Only a problem document with `401`/`403` ends the session, not a proxy's error page.
 - Secrets are `token::Secret` (redacted `Debug`); no URL or token in errors and logs. Redirects are not followed.
 - `stream/actor.rs` is one task that owns the socket and all subscriptions. Topics besides prices (accounts, alerts, the documents' notices) are in `stream/topics.rs`; the server is asked again for them after every reconnect. Differences to the web app: it closes an unused socket after a minute, treats 75 s of silence as a dead connection (the server pings every 30 s), and replaces a refused token instead of trying it again.
 - Listeners' queues (`events.rs`) are bounded: on overflow the data is dropped and `Lagged` queued, never the connection blocked.

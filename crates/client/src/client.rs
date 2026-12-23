@@ -91,7 +91,12 @@ impl Client {
             Err(_) => own_runtime()?,
         };
         let http = Arc::new(Http::new(config.server, &config.user_agent)?);
-        let session = Session::new(http, config.token_store, handle.clone());
+        let session = Session::new(
+            http,
+            config.token_store,
+            handle.clone(),
+            timing.refresh_repeat,
+        );
         let stream = MarketStream::start(Arc::clone(&session), &handle, timing)?;
         let sync = Arc::new(Sync::new(
             Arc::clone(&session),
@@ -150,15 +155,28 @@ impl Client {
     }
 
     /// Closes the stream and refuses further calls. The stored session stays, so
-    /// the next start can resume it. Call it before the app quits; a refresh that
-    /// is under way still stores its token if the process lives long enough.
+    /// the next start can resume it. Call it before the app quits.
     ///
-    /// Unsaved drawings and scripts are on the disk when it returns and are sent
-    /// after the next start.
+    /// When it returns, unsaved drawings and scripts are on the disk (they are
+    /// sent after the next start), and a token refresh, sign-in or sign-out that
+    /// was under way has updated the token store. It waits at most 2 seconds for
+    /// the latter; without an answer by then the store keeps the token it has.
+    /// Whoever stops waiting earlier stops nothing: the work goes on as long as
+    /// the process lives.
     pub async fn shut_down(&self) {
         self.session.shut_down();
-        self.stream.shut_down().await;
-        self.sync.shut_down().await;
+        let session = Arc::clone(&self.session);
+        // `run`, because the time limit needs the runtime. At the same time as the
+        // rest: a slow server must not keep the documents from the disk.
+        let settled = self.run(async move {
+            session.settled().await;
+            Ok(())
+        });
+        let _ = futures_util::future::join(settled, async {
+            self.stream.shut_down().await;
+            self.sync.shut_down().await;
+        })
+        .await;
     }
 
     pub(crate) fn session(&self) -> &Arc<Session> {
