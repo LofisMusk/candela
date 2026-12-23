@@ -616,6 +616,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/drawing-templates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the user's drawing templates. */
+    get: operations["list_drawing_templates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/drawing-templates/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Create, overwrite or rename a drawing template. */
+    put: operations["put_drawing_template"];
+    post?: never;
+    /** Delete a drawing template. */
+    delete: operations["delete_drawing_template"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/drawings": {
     parameters: {
       query?: never;
@@ -1905,6 +1940,53 @@ export interface components {
      * @enum {string}
      */
     DeliveryStatus: "sent" | "partial" | "failed" | "skipped";
+    /** @description A drawing template. */
+    DrawingTemplate: {
+      /**
+       * @description Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`.
+       * @example 6f1c2a7e-3b9d-4d55-9a49-0d1e6c1b2f10
+       */
+      id: string;
+      /**
+       * @description The kind of drawing it is for.
+       * @example trend_line
+       */
+      kind: string;
+      /** @example Support */
+      name: string;
+      /** @description `{ style, position? }` as the client wrote it (`docs/api-templates.md`). */
+      settings: Record<string, never>;
+      /**
+       * Format: int64
+       * @description UTC ms.
+       */
+      updated_at: number;
+      /**
+       * Format: int64
+       * @description Grows by one on every write. Also the `ETag`.
+       */
+      version: number;
+    };
+    /** @description The new content of a template (`PUT`). */
+    DrawingTemplateInput: {
+      /**
+       * @description The kind of drawing, 1–64 of `a-z 0-9 _`. A new template needs it. It never
+       *     changes, so later writes may leave it out; another kind is refused.
+       */
+      kind?: string | null;
+      /** @description 1–100 characters. */
+      name: string;
+      /**
+       * @description `{ style, position? }`, at most 16 KiB as compact JSON. Absent keeps the
+       *     stored ones (rename); a new template needs them.
+       */
+      settings?: Record<string, never> | null;
+    };
+    /** @description The user's drawing templates. */
+    DrawingTemplateList: {
+      /** @description Sorted by name (ignoring case), then id. */
+      templates: components["schemas"]["DrawingTemplate"][];
+    };
     /** @description The new drawings of a symbol (`PUT`). */
     DrawingsInput: {
       /** @description Up to 1000 drawing objects with unique ids, at most 512 KiB as compact JSON. */
@@ -5550,6 +5632,215 @@ export interface operations {
       };
       /** @description `not_found`: no such script, or not published any more */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_drawing_templates: {
+    parameters: {
+      query?: {
+        /** @description Only templates for this kind of drawing. */
+        kind?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The templates with their settings */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DrawingTemplateList"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad kind */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  put_drawing_template: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this write is based on, as sent in `ETag` (`"0"` creates the template) */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Template id, chosen by the client */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DrawingTemplateInput"];
+      };
+    };
+    responses: {
+      /** @description Stored; `version` (and `ETag`) is the new version */
+      200: {
+        headers: {
+          /** @description The new quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DrawingTemplate"];
+        };
+      };
+      /** @description `bad_request`: malformed JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found`: deleted since that version */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `too_large`: over 16 KiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed` (bad id, name, kind, `If-Match` or settings) or `limit_reached` (200 templates) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  delete_drawing_template: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description The version this delete is based on, as sent in `ETag` */
+        "If-Match": string;
+      };
+      path: {
+        /** @description Template id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `version_conflict`: changed since that version; `ETag` = the current version */
+      412: {
+        headers: {
+          /** @description The current quoted version */
+          ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `validation_failed`: bad id or `If-Match` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description `precondition_required`: no `If-Match` */
+      428: {
         headers: {
           [name: string]: unknown;
         };

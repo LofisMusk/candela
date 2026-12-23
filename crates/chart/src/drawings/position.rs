@@ -182,7 +182,7 @@ impl Chart {
             point(time, entry + dir * 2.0 * risk),
             point(time, entry - dir * risk),
         ];
-        Some(Drawing::new(id, kind, points))
+        Some(self.drawings.new_drawing(id, kind, points))
     }
 }
 

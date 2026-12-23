@@ -10,8 +10,8 @@ use utoipa::{
 };
 
 use crate::{
-    alerts, auth, calendar, drawings, error, imports, journal, logos, market, paper, push, scripts,
-    templates, ws,
+    alerts, auth, calendar, drawing_templates, drawings, error, imports, journal, logos, market,
+    paper, push, scripts, templates, ws,
 };
 
 #[derive(OpenApi)]
@@ -108,6 +108,9 @@ use crate::{
         templates::get_template,
         templates::put_template,
         templates::delete_template,
+        drawing_templates::list_templates,
+        drawing_templates::put_template,
+        drawing_templates::delete_template,
         push::handlers::get_settings,
         push::handlers::update_settings,
         push::handlers::rotate_ntfy_topic,
@@ -145,7 +148,7 @@ use crate::{
         (name = "scripts", description = "Pine scripts of the user, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-scripts.md)"),
         (name = "community", description = "Indicators and strategies published to every user of this server, always with their source (docs/api-scripts.md)"),
         (name = "libraries", description = "Pine libraries: immutable published versions, visibility to other users, import resolution (docs/api-scripts.md)"),
-        (name = "templates", description = "Indicator templates: named sets of chart indicators, with optimistic concurrency (`If-Match`) (docs/api-templates.md)"),
+        (name = "templates", description = "Indicator templates (named sets of chart indicators) and drawing templates (named styles for one kind of drawing), with optimistic concurrency (`If-Match`) (docs/api-templates.md)"),
         (name = "notifications", description = "Notification channels (ntfy, Web Push, UnifiedPush, email), push subscriptions and test notifications (docs/api-notifications.md)"),
         (name = "alerts", description = "Price and Pine alerts evaluated on the server, their trigger log; real-time notices over the WebSocket (docs/api-alerts.md)"),
         (name = "meta", description = "Server status"),

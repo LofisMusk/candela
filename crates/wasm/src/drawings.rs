@@ -6,7 +6,8 @@
 //! it as-is (localStorage now, a server endpoint later).
 
 use candela_chart::{
-    Chart, Drawing, DrawingChanges, DrawingKind, DrawingProgress, Measurement, ToolKind,
+    Chart, Drawing, DrawingChanges, DrawingKind, DrawingPoint, DrawingProgress, Measurement,
+    ToolKind,
 };
 use serde_json::{Map, Value, json};
 
@@ -98,8 +99,44 @@ pub fn patch_drawing(current: &Drawing, patch_json: &str) -> Result<Drawing, Str
     Ok(d)
 }
 
+/// The example drawings for [`Chart::set_drawing_defaults`] from
+/// `{ [kind]: { style?, position? } }`. Absent style fields are the kind's defaults. Kinds
+/// this version does not know and entries it cannot read are left out, so stored settings
+/// never stop the user from drawing. Errors only for malformed JSON or a wrong shape.
+pub fn parse_defaults(json: &str) -> Result<Vec<Drawing>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let Value::Object(kinds) = v else {
+        return Err("expected an object".into());
+    };
+    let read = |(name, v): (String, Value)| {
+        let kind = *DrawingKind::ALL.iter().find(|k| k.as_str() == name)?;
+        let points = vec![
+            DrawingPoint {
+                time: 0,
+                price: 0.0
+            };
+            kind.point_range().0
+        ];
+        let mut example = Drawing::new("", kind, points).to_json_value();
+        for key in ["style", "position"] {
+            if let Some(part) = v.get(key) {
+                merge_patch(&mut example, &json!({ key: part }));
+            }
+        }
+        Drawing::from_json_value(example).ok()
+    };
+    Ok(kinds.into_iter().filter_map(read).collect())
+}
+
+/// The kind's default style as JSON, without its placeholder text.
+fn default_style_json(kind: DrawingKind) -> Value {
+    let mut style = kind.default_style();
+    style.text.clear();
+    serde_json::to_value(style).unwrap_or_default()
+}
+
 /// Every kind with what the toolbar and the style bar need to know about it:
-/// `{ kind, minClicks, maxClicks, options, levels, defaultColor, fillOpacity }[]`.
+/// `{ kind, minClicks, maxClicks, options, style, levels, defaultColor, fillOpacity }[]`.
 pub fn kinds_json() -> Value {
     let kinds = DrawingKind::ALL.iter().map(|k| {
         let (min, max) = k.click_range();
@@ -109,6 +146,7 @@ pub fn kinds_json() -> Value {
             "minClicks": min,
             "maxClicks": max,
             "options": options,
+            "style": default_style_json(*k),
             "levels": k.default_levels(),
             "defaultColor": k.default_color(),
             "fillOpacity": (f64::from(k.fill_alpha()) * 100.0).round() / 100.0,
@@ -240,6 +278,16 @@ mod bindings {
             self.chart.set_drawing_id_prefix(prefix);
         }
 
+        /// What new drawings start with, by kind: `{ [kind]: { style?, position? } }`.
+        /// Replaces the last call's; other kinds have their defaults. Unknown kinds and
+        /// unreadable entries are ignored; throws only for malformed JSON.
+        #[wasm_bindgen(js_name = setDrawingDefaults)]
+        pub fn set_drawing_defaults(&mut self, json: &str) -> Result<(), JsError> {
+            self.chart
+                .set_drawing_defaults(parse_defaults(json).map_err(js_err)?);
+            Ok(())
+        }
+
         /// All drawings: `DrawingJson[]`.
         pub fn drawings(&self) -> JsValue {
             to_js(&drawings_json(&self.chart))
@@ -369,7 +417,6 @@ mod bindings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use candela_chart::DrawingPoint;
 
     fn line() -> Drawing {
         Drawing::new(
@@ -455,6 +502,35 @@ mod tests {
     }
 
     #[test]
+    fn defaults_are_read_kind_by_kind() {
+        let list = parse_defaults(
+            r##"{
+                "ray": { "style": { "color": "#F23645FF", "glow": 3 } },
+                "highlighter": { "style": { "width": 24, "color": null } },
+                "long_position": { "style": {}, "position": { "accountSize": 500, "risk": 2, "riskUnit": "amount" } },
+                "spiral": { "style": { "width": 2 } },
+                "rectangle": { "style": { "width": "wide" } },
+                "circle": 7
+            }"##,
+        )
+        .unwrap();
+        let get = |k| list.iter().find(|d| d.kind == k);
+        let ray = &get(DrawingKind::Ray).unwrap().style;
+        // What is not set is the kind's: a ray extends to the right.
+        assert!(ray.color.is_some() && ray.extend_right && ray.width == 1.0);
+        let marker = &get(DrawingKind::Highlighter).unwrap().style;
+        assert_eq!((marker.width, marker.color), (24.0, None));
+        let position = get(DrawingKind::LongPosition).unwrap().position.unwrap();
+        assert_eq!((position.account_size, position.risk), (500.0, 2.0));
+        assert!(get(DrawingKind::Rectangle).is_none());
+        // "circle" has nothing to read and stays as it is.
+        assert_eq!(list.len(), 4);
+        assert!(parse_defaults("[]").is_err());
+        assert!(parse_defaults("nope").is_err());
+        assert!(parse_defaults("{}").unwrap().is_empty());
+    }
+
+    #[test]
     fn changes_and_measurement_json() {
         let c = DrawingChanges {
             created: vec!["a".into()],
@@ -517,6 +593,9 @@ mod tests {
         );
         assert_eq!(path["options"], json!(["color", "line"]));
         assert_eq!(get("long_position")["maxClicks"], 1);
+        assert_eq!(get("ray")["style"]["extendRight"], true);
+        assert_eq!(get("highlighter")["style"]["width"], 16.0);
+        assert!(get("note")["style"].get("text").is_none());
         assert_eq!(get("arrow_down")["defaultColor"], "down");
         assert_eq!(get("rectangle")["fillOpacity"], 0.2);
         let fib = get("fib_retracement");
