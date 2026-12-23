@@ -298,6 +298,7 @@ interface DrawingChanges { created: string[]; updated: string[]; removed: string
 type DrawingOption = "color" | "line" | "fill" | "extend" | "levels" | "labels" | "text" | "closed" | "position";
 interface KindInfo { kind: DrawingKind; minClicks: number; maxClicks: number;   // max > min: the user decides when it ends
   options: DrawingOption[];     // the settings that do something: build the style bar from them
+  style: DrawingStyle;          // of a new drawing without setDrawingDefaults; no color = the theme's, no text
   levels: FibLevel[];           // the defaults
   defaultColor: "accent" | "up" | "down"; fillOpacity: number }
 interface DrawingProgress { tool: DrawingTool; placed: number; min: number; max: number; canFinish: boolean }
@@ -314,6 +315,7 @@ setStayInDrawingMode(stay: boolean): void;
 setDrawingsHidden(hidden: boolean): void; drawingsHidden(): boolean;
 setDrawingsLocked(locked: boolean): void; drawingsLocked(): boolean;
 setDrawingIdPrefix(prefix: string): void;         // e.g. crypto.randomUUID().slice(0, 8) + "-"
+setDrawingDefaults(json: string): void;           // { [kind]: { style?, position? } }: what new drawings start with
 drawings(): DrawingJson[];
 setDrawings(json: string): { loaded: number; skipped: { index: number; id?: string; error: string }[] };
 addDrawing(json: string): string;                 // upsert by id; returns the id
@@ -338,6 +340,7 @@ Behaviour the host relies on:
 - Only **user** actions are reported by `takeDrawingChanges` (created by a tool, moved/edited by dragging, deleted with the keyboard); `setDrawings`/`addDrawing`/`updateDrawing`/`removeDrawing` are not echoed back. Within one poll, created-then-updated is `created`, created-then-removed is nothing. `tool: true` means the chart switched the tool itself (back to the cursor after a drawing, `Esc`, or a shortcut such as `Alt+T`): re-read `drawingTool()` to update the toolbar. `hidden: true`: `Mod+Alt+H` toggled hide-all; re-read `drawingsHidden()`. `selection: true`: re-read `selectedDrawing()` (e.g. to show the floating style bar).
 - `setDrawings` never throws for bad entries; keep the raw JSON of `skipped` ones (written by a newer app) so they are not lost on the next save.
 - A new `text`, `callout` or `note` has the text `"Text"`; open an editor when it appears in `created` and write the text with `updateDrawing(id, JSON.stringify({ style: { text } }))`.
+- `setDrawingDefaults` replaces the last set. Kinds that are absent, unknown or unreadable use their own default, and so does every absent style field; text and `closed` are ignored. The preview while drawing has the style already. Drawings that exist never change.
 - Creating: one click per point (a drag gives the first two). A `path` or `polyline` ends with a click on its last point, at 64 points or with `finishDrawing()`; a click on the first point closes a `polyline`. `brush` and `highlighter` are one drag, smoothed and reduced to 64 points; the tool stays active after a stroke. `long_position` and `short_position` take one click (risk/reward 2) and are set by their handles.
 - The `zoom` tool zooms to a dragged box in time and price (auto-scale goes off). `zoomBack()` undoes the last one; resetting or fitting the view, new bars and go to date forget them.
 - `cursorAt` returns `"pointer"` over a drawing, `"move"` over a handle or while dragging, `"crosshair"` while a tool is active.

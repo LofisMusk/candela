@@ -85,6 +85,12 @@ import { useClock } from "../ui/useClock";
 import VersionLabel from "../version/VersionLabel";
 import ChartGrid from "./ChartGrid";
 import { compareMenu } from "./menus";
+import {
+  clampWidth,
+  loadRightPanel,
+  saveRightPanel,
+  type RightPanel,
+} from "./rightPanel";
 import { WatchlistTable } from "./Watchlist";
 import type { PaperSide } from "../api/types";
 import OrderTicket from "../paper/OrderTicket";
@@ -105,6 +111,7 @@ const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 const StrategyTester = lazy(() => import("../strategy/StrategyTester"));
 
 interface ToolButtonProps {
+  ref?: HTMLButtonElement | ((button: HTMLButtonElement) => void);
   icon: IconName;
   label: string;
   text?: string;
@@ -116,12 +123,15 @@ interface ToolButtonProps {
   dot?: boolean;
   /** Set for a button that opens a menu: whether it is open. */
   menuOpen?: boolean;
+  /** Set for a button that opens and closes a panel: whether it is open. */
+  expanded?: boolean;
   onClick?: (button: HTMLButtonElement) => void;
 }
 
 function ToolButton(props: ToolButtonProps) {
   return (
     <button
+      ref={props.ref as (button: HTMLButtonElement) => void}
       type="button"
       class="ds-btn"
       classList={{ active: props.active, "tip left": props.rail }}
@@ -130,7 +140,7 @@ function ToolButton(props: ToolButtonProps) {
       title={props.rail ? undefined : props.label}
       data-tip={props.rail ? props.label : undefined}
       aria-haspopup={props.menuOpen === undefined ? undefined : "menu"}
-      aria-expanded={props.menuOpen}
+      aria-expanded={props.menuOpen ?? props.expanded}
       onClick={(e) => props.onClick?.(e.currentTarget)}
     >
       <span class="nt-badge">
@@ -146,8 +156,16 @@ function ToolButton(props: ToolButtonProps) {
   );
 }
 
-const RailButton = (props: ToolButtonProps) => (
-  <ToolButton {...mergeProps(props, { rail: true })} />
+/** Opens a panel; the button of the open panel closes it. */
+const RailButton = (props: ToolButtonProps & { active: boolean }) => (
+  <ToolButton
+    {...mergeProps(props, {
+      rail: true,
+      get expanded() {
+        return props.active;
+      },
+    })}
+  />
 );
 
 const Sep = () => <span class="ds-sep" aria-hidden="true" />;
@@ -229,10 +247,23 @@ export default function DesktopShell() {
   const [compareDialog, setCompareDialog] = createSignal(false);
   const [shotMenu, setShotMenu] = createSignal<HTMLButtonElement>();
   const [layoutMenu, setLayoutMenu] = createSignal<HTMLButtonElement>();
-  /** Right panel: the watchlist, the order ticket or the alerts. */
-  const [rightPanel, setRightPanel] = createSignal<
-    "watchlist" | "order" | "alerts" | "objects" | "calendar" | "notifications" | "help"
-  >("watchlist");
+  let rail!: HTMLElement;
+  let ticketButton!: HTMLButtonElement;
+  const right = loadRightPanel();
+  /** The open right panel, or the one that was open last. */
+  const [rightPanel, setRightPanel] = createSignal<RightPanel>(right.panel);
+  const [rightOpen, setRightOpen] = createSignal(right.open);
+  const [rightWidth, setRightWidth] = createSignal(right.width);
+  const showsRight = (panel: RightPanel) => rightOpen() && rightPanel() === panel;
+  const openRight = (panel: RightPanel) => {
+    setRightPanel(panel);
+    setRightOpen(true);
+  };
+  const toggleRight = (panel: RightPanel) =>
+    showsRight(panel) ? setRightOpen(false) : openRight(panel);
+  createEffect(() =>
+    saveRightPanel({ panel: rightPanel(), open: rightOpen(), width: rightWidth() }),
+  );
   const [chartTarget, setChartTarget] = createSignal<ChartTarget>();
   const [confirmIndicators, setConfirmIndicators] = createSignal(false);
   const openChartMenu = (target: ChartTarget) => {
@@ -248,16 +279,18 @@ export default function DesktopShell() {
     const req = claimAlertsPanelRequest();
     if (!req) return;
     untrack(() => {
-      setRightPanel("alerts");
+      openRight("alerts");
       setAlertHighlight(req.alertId);
     });
   });
   const [ticketSide, setTicketSide] = createSignal<{ side: PaperSide; n: number }>();
   const openTicket = (side: PaperSide) => {
     void loadAccounts();
-    setRightPanel("order");
+    openRight("order");
     setTicketSide({ side, n: (ticketSide()?.n ?? 0) + 1 });
   };
+  // The ticket was open before the reload.
+  onMount(() => showsRight("order") && void loadAccounts());
   // The editor stays mounted once shown, so switching tabs keeps its undo history.
   const [editorShown, setEditorShown] = createSignal(false);
   createEffect(() => {
@@ -297,6 +330,18 @@ export default function DesktopShell() {
     };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
+  };
+  const startRightResize = (e: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const strip = e.currentTarget;
+    const drag = new AbortController();
+    const { signal } = drag;
+    const move = (ev: PointerEvent) =>
+      setRightWidth(clampWidth(rail.getBoundingClientRect().left - 1 - ev.clientX));
+    strip.addEventListener("pointermove", move, { signal });
+    strip.addEventListener("lostpointercapture", () => drag.abort(), { signal });
+    strip.setPointerCapture(e.pointerId);
   };
   const clock = useClock();
 
@@ -411,7 +456,10 @@ export default function DesktopShell() {
   };
 
   const onPick = (sym: string) => {
-    if (search()?.add) addToWatchlist(sym);
+    if (search()?.add) {
+      addToWatchlist(sym);
+      openRight("watchlist");
+    }
     setSymbol(sym);
     setSearch(null);
   };
@@ -419,8 +467,11 @@ export default function DesktopShell() {
   return (
     <div
       class="ds"
-      classList={{ "bottom-closed": !bottomOpen() }}
-      style={bottomOpen() ? { "--bottom-h": `${bottomHeight()}px` } : undefined}
+      classList={{ "bottom-closed": !bottomOpen(), "right-closed": !rightOpen() }}
+      style={{
+        "--bottom-h": bottomOpen() ? `${bottomHeight()}px` : undefined,
+        "--right-w": `${rightWidth()}px`,
+      }}
     >
       <header class="ds-top" aria-label="Top toolbar">
         <div class="ds-user">
@@ -533,14 +584,14 @@ export default function DesktopShell() {
           onClick={() => setIndicators(true)}
         />
         <ToolButton
-          icon="grid"
+          icon="templates"
           label="Indicator templates"
           active={templates()}
           onClick={() => setTemplates(true)}
         />
         <Sep />
         <ToolButton
-          icon="bell"
+          icon="bell-plus"
           label={withKeys("Create alert", "alert")}
           text="Alert"
           onClick={() => openCreateAlert()}
@@ -653,7 +704,7 @@ export default function DesktopShell() {
             title={withKeys("Go to date", "goToDate")}
             onClick={() => setDateDialog(true)}
           >
-            <Icon name="cal" size={16} />
+            <Icon name="cal-search" size={16} />
           </button>
           <span class="ds-spacer" />
           <span class="muted ds-clock">{clock()} (UTC)</span>
@@ -694,7 +745,7 @@ export default function DesktopShell() {
         </div>
       </main>
 
-      <Show when={rightPanel() === "alerts"}>
+      <Show when={showsRight("alerts")}>
         <aside class="ds-panel" aria-label="Alerts">
           <AlertsPanel
             highlight={alertHighlight()}
@@ -706,14 +757,14 @@ export default function DesktopShell() {
           />
         </aside>
       </Show>
-      <Show when={rightPanel() === "calendar"}>
+      <Show when={showsRight("calendar")}>
         <aside class="ds-panel" aria-label="Calendar">
           <Suspense>
             <CalendarPanel onOpen={setSymbol} />
           </Suspense>
         </aside>
       </Show>
-      <Show when={rightPanel() === "notifications"}>
+      <Show when={showsRight("notifications")}>
         <aside class="ds-panel" aria-label="Notifications">
           <div class="ds-panel-head">
             <span>Notifications</span>
@@ -721,7 +772,7 @@ export default function DesktopShell() {
           <NotificationsPanel />
         </aside>
       </Show>
-      <Show when={rightPanel() === "help"}>
+      <Show when={showsRight("help")}>
         <aside class="ds-panel" aria-label="Help">
           <div class="ds-panel-head">
             <span>Help</span>
@@ -731,7 +782,7 @@ export default function DesktopShell() {
           </div>
         </aside>
       </Show>
-      <Show when={rightPanel() === "objects"}>
+      <Show when={showsRight("objects")}>
         <aside class="ds-panel" aria-label="Objects on the chart">
           <div class="ds-panel-head">
             <span>Objects on the chart</span>
@@ -745,9 +796,9 @@ export default function DesktopShell() {
         </aside>
       </Show>
       <Show
-        when={rightPanel() === "order"}
+        when={showsRight("order")}
         fallback={
-          <Show when={rightPanel() === "watchlist"}>
+          <Show when={showsRight("watchlist")}>
             <aside class="ds-panel" aria-label="Watchlist">
               <div class="ds-panel-head">
                 <span>Watchlist</span>
@@ -777,7 +828,10 @@ export default function DesktopShell() {
             <ToolButton
               icon="close"
               label="Close the order ticket"
-              onClick={() => setRightPanel("watchlist")}
+              onClick={() => {
+                setRightOpen(false);
+                ticketButton.focus();
+              }}
             />
           </div>
           <div class="ds-panel-body">
@@ -794,36 +848,40 @@ export default function DesktopShell() {
         </aside>
       </Show>
 
-      <nav class="ds-rail" aria-label="Right panel">
+      <Show when={rightOpen()}>
+        <div
+          class="ds-resize-right"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize right panel"
+          onPointerDown={startRightResize}
+        />
+      </Show>
+      <nav class="ds-rail" aria-label="Right panel" ref={rail}>
         <RailButton
           icon="list"
           label="Watchlist"
-          active={rightPanel() === "watchlist"}
-          onClick={() => setRightPanel("watchlist")}
+          active={showsRight("watchlist")}
+          onClick={() => toggleRight("watchlist")}
         />
         <RailButton
+          ref={ticketButton}
           icon="ticket"
           label={withKeys("Order ticket", "buy", "sell")}
-          active={rightPanel() === "order"}
-          onClick={() =>
-            rightPanel() === "order" ? setRightPanel("watchlist") : openTicket("buy")
-          }
+          active={showsRight("order")}
+          onClick={() => (showsRight("order") ? setRightOpen(false) : openTicket("buy"))}
         />
         <RailButton
           icon="bell"
           label="Alerts"
-          active={rightPanel() === "alerts"}
-          onClick={() =>
-            setRightPanel(rightPanel() === "alerts" ? "watchlist" : "alerts")
-          }
+          active={showsRight("alerts")}
+          onClick={() => toggleRight("alerts")}
         />
         <RailButton
           icon="layers"
           label="Objects on the chart"
-          active={rightPanel() === "objects"}
-          onClick={() =>
-            setRightPanel(rightPanel() === "objects" ? "watchlist" : "objects")
-          }
+          active={showsRight("objects")}
+          onClick={() => toggleRight("objects")}
         />
         <RailButton
           icon="book"
@@ -840,28 +898,22 @@ export default function DesktopShell() {
         <RailButton
           icon="cal"
           label="Calendar"
-          active={rightPanel() === "calendar"}
-          onClick={() =>
-            setRightPanel(rightPanel() === "calendar" ? "watchlist" : "calendar")
-          }
+          active={showsRight("calendar")}
+          onClick={() => toggleRight("calendar")}
         />
         <span class="ds-spacer" />
         <RailButton
-          icon="message"
+          icon="inbox"
           label={unread() ? `Notifications (${unread()} new)` : "Notifications"}
           dot={unread() > 0}
-          active={rightPanel() === "notifications"}
-          onClick={() =>
-            setRightPanel(
-              rightPanel() === "notifications" ? "watchlist" : "notifications",
-            )
-          }
+          active={showsRight("notifications")}
+          onClick={() => toggleRight("notifications")}
         />
         <RailButton
           icon="help"
           label="Help"
-          active={rightPanel() === "help"}
-          onClick={() => setRightPanel(rightPanel() === "help" ? "watchlist" : "help")}
+          active={showsRight("help")}
+          onClick={() => toggleRight("help")}
         />
       </nav>
 
@@ -1020,7 +1072,7 @@ export default function DesktopShell() {
               onTrade={openTicket}
               onGoToDate={() => setDateDialog(true)}
               onIndicators={() => setIndicators(true)}
-              onObjects={() => setRightPanel("objects")}
+              onObjects={() => openRight("objects")}
               onRemoveIndicators={() => setConfirmIndicators(true)}
               onClose={() => setChartTarget(undefined)}
             />

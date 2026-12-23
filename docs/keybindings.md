@@ -32,7 +32,7 @@ Where they are defined: the chart's own keys in `crates/chart/src/keymap.rs`, th
 | Bar replay: next bar | `Shift+→` |
 | Bar replay: play / pause | `Shift+↓` |
 | Add alert | `Alt+A` |
-| Close dialog / cancel tool | `Esc` |
+| Close dialog / cancel tool / cancel dragging a watchlist row | `Esc` |
 
 ## Drawing
 

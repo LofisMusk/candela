@@ -12,6 +12,7 @@ pub mod calendar;
 pub mod config;
 pub mod cors;
 pub mod db;
+pub mod drawing_templates;
 pub mod drawings;
 pub mod email;
 pub mod error;
@@ -233,6 +234,7 @@ pub fn router(state: AppState) -> Router {
         .merge(drawings::router())
         .merge(scripts::router())
         .merge(templates::router())
+        .merge(drawing_templates::router())
         .merge(push::router())
         .merge(alerts::router())
         .route("/ws", get(ws::handler))

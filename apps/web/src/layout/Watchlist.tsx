@@ -8,6 +8,7 @@ import {
   onCleanup,
   onMount,
   untrack,
+  type JSX,
 } from "solid-js";
 import { openCreateAlert } from "../alerts/store";
 import type { PaperSide } from "../api/types";
@@ -45,17 +46,41 @@ import SymbolLogo from "../ui/SymbolLogo";
 import { copyText } from "../ui/clipboard";
 import type { MenuItem } from "../ui/menu";
 import { watchMenu, watchSheet } from "./menus";
+import { createRowDrag } from "./rowDrag";
 import "./watchlist.css";
 
 const tone = (v: number | undefined) =>
   v === undefined ? "" : v > 0 ? "up" : v < 0 ? "down" : "";
 
-/** Desktop watchlist table: Symbol | Last | Chg | Chg%. Right click edits the list. */
+/** The list with the line that shows where the dragged rows will go. */
+function DragArea(props: {
+  drag: ReturnType<typeof createRowDrag>;
+  children: JSX.Element;
+}) {
+  return (
+    <div class="wl-drag" classList={{ active: props.drag.active() }}>
+      {props.children}
+      <Show when={props.drag.line() !== undefined}>
+        <div class="wl-drop" style={{ top: `${props.drag.line()}px` }} />
+      </Show>
+    </div>
+  );
+}
+
+/**
+ * Desktop watchlist table: Symbol | Last | Chg | Chg%. Right click edits the list, rows
+ * and sections can be dragged. A held finger opens the menu too, once it lets go.
+ */
 export function WatchlistTable(props: { onTrade: (side: PaperSide) => void }) {
   const [menu, setMenu] = createSignal<{ x: number; y: number; index: number }>();
   /** Index of the section whose name is being edited. */
   const [renaming, setRenaming] = createSignal<number>();
   const shared = createMemo(() => sharedTickers(watchlist()));
+  const drag = createRowDrag({
+    list: watchlist,
+    setList: setWatchlist,
+    onHold: (index, x, y) => setMenu({ x, y, index }),
+  });
 
   const openMenu = (e: MouseEvent, index: number) => {
     if (renaming() === index) return; // the text field has the browser's own menu
@@ -90,48 +115,52 @@ export function WatchlistTable(props: { onTrade: (side: PaperSide) => void }) {
 
   return (
     <>
-      <table class="wl-table">
-        <thead>
-          <tr>
-            <th>Symbol</th>
-            <th>Last</th>
-            <th>Chg</th>
-            <th>Chg%</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={watchlist()}>
-            {(item, i) =>
-              isSection(item) ? (
-                <tr
-                  class="wl-section"
-                  tabIndex={0}
-                  onContextMenu={(e) => openMenu(e, i())}
-                >
-                  <td colSpan={4}>
-                    <Show when={renaming() === i()} fallback={sectionTitle(item)}>
-                      <SectionName
-                        name={sectionTitle(item)}
-                        onDone={(name) => {
-                          setRenaming(undefined);
-                          if (name !== undefined)
-                            setWatchlist(renameSection(watchlist(), i(), name));
-                        }}
-                      />
-                    </Show>
-                  </td>
-                </tr>
-              ) : (
-                <TableRow
-                  symbol={item}
-                  showSource={shared().has(splitSymbol(item).ticker)}
-                  onContextMenu={(e) => openMenu(e, i())}
-                />
-              )
-            }
-          </For>
-        </tbody>
-      </table>
+      <DragArea drag={drag}>
+        <table class="wl-table">
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Last</th>
+              <th>Chg</th>
+              <th>Chg%</th>
+            </tr>
+          </thead>
+          <tbody ref={drag.attach}>
+            <For each={watchlist()}>
+              {(item, i) =>
+                isSection(item) ? (
+                  <tr
+                    class="wl-section"
+                    classList={{ dragged: drag.isDragged(i()) }}
+                    tabIndex={0}
+                    onContextMenu={(e) => openMenu(e, i())}
+                  >
+                    <td colSpan={4}>
+                      <Show when={renaming() === i()} fallback={sectionTitle(item)}>
+                        <SectionName
+                          name={sectionTitle(item)}
+                          onDone={(name) => {
+                            setRenaming(undefined);
+                            if (name !== undefined)
+                              setWatchlist(renameSection(watchlist(), i(), name));
+                          }}
+                        />
+                      </Show>
+                    </td>
+                  </tr>
+                ) : (
+                  <TableRow
+                    symbol={item}
+                    dragged={drag.isDragged(i())}
+                    showSource={shared().has(splitSymbol(item).ticker)}
+                    onContextMenu={(e) => openMenu(e, i())}
+                  />
+                )
+              }
+            </For>
+          </tbody>
+        </table>
+      </DragArea>
       <Show when={menu()} keyed>
         {(m) => (
           <ContextMenu
@@ -182,6 +211,7 @@ function TableRow(props: {
   symbol: string;
   /** Another row has the same ticker: name the data source. */
   showSource: boolean;
+  dragged: boolean;
   onContextMenu: (e: MouseEvent) => void;
 }) {
   onCleanup(watchQuote(props.symbol));
@@ -191,7 +221,7 @@ function TableRow(props: {
   return (
     <tr
       class="wl-row"
-      classList={{ selected: symbol() === props.symbol }}
+      classList={{ selected: symbol() === props.symbol, dragged: props.dragged }}
       tabIndex={0}
       onClick={() => setSymbol(props.symbol)}
       onKeyDown={(e) => {
@@ -239,7 +269,8 @@ function TableRow(props: {
 
 /**
  * Phone watchlist: 60 px rows, a coloured change pill, tap opens the chart. In edit mode
- * a tap opens a sheet that moves, renames and removes entries and adds sections.
+ * a tap opens a sheet that moves, renames and removes entries and adds sections. A held
+ * row or section can be dragged, in both modes.
  */
 export function WatchlistList(props: {
   editing: boolean;
@@ -249,66 +280,78 @@ export function WatchlistList(props: {
   const [selected, setSelected] = createSignal<number>();
   /** Index of the section whose name is being edited. */
   const [renaming, setRenaming] = createSignal<number>();
+  const drag = createRowDrag({ list: watchlist, setList: setWatchlist });
   const add = (i: number) => {
     setWatchlist(addSection(watchlist(), i, "New section"));
     setRenaming(i);
   };
   return (
     <>
-      <div class="wl-list">
-        <For each={watchlist()}>
-          {(item, i) =>
-            isSection(item) ? (
-              <Show
-                when={props.editing}
-                fallback={<div class="wl-list-section">{sectionTitle(item)}</div>}
-              >
+      <DragArea drag={drag}>
+        <div class="wl-list" ref={drag.attach}>
+          <For each={watchlist()}>
+            {(item, i) =>
+              isSection(item) ? (
                 <Show
-                  when={renaming() === i()}
+                  when={props.editing}
                   fallback={
-                    <button
-                      type="button"
-                      class="wl-list-section edit"
-                      aria-label={`Edit section ${sectionTitle(item)}`}
-                      onClick={() => setSelected(i())}
+                    <div
+                      class="wl-list-section"
+                      classList={{ dragged: drag.isDragged(i()) }}
                     >
-                      <span>{sectionTitle(item)}</span>
-                      <Icon name="dots" />
-                    </button>
+                      {sectionTitle(item)}
+                    </div>
                   }
                 >
-                  <div class="wl-list-section edit">
-                    <SectionName
-                      name={sectionTitle(item)}
-                      onDone={(name) => {
-                        setRenaming(undefined);
-                        if (name !== undefined)
-                          setWatchlist(renameSection(watchlist(), i(), name));
-                      }}
-                    />
-                  </div>
+                  <Show
+                    when={renaming() === i()}
+                    fallback={
+                      <button
+                        type="button"
+                        class="wl-list-section edit"
+                        classList={{ dragged: drag.isDragged(i()) }}
+                        aria-label={`Edit section ${sectionTitle(item)}`}
+                        onClick={() => setSelected(i())}
+                      >
+                        <span>{sectionTitle(item)}</span>
+                        <Icon name="dots" />
+                      </button>
+                    }
+                  >
+                    <div class="wl-list-section edit">
+                      <SectionName
+                        name={sectionTitle(item)}
+                        onDone={(name) => {
+                          setRenaming(undefined);
+                          if (name !== undefined)
+                            setWatchlist(renameSection(watchlist(), i(), name));
+                        }}
+                      />
+                    </div>
+                  </Show>
                 </Show>
-              </Show>
-            ) : (
-              <ListRow
-                symbol={item}
-                editing={props.editing}
-                onOpen={() => (props.editing ? setSelected(i()) : props.onOpen(item))}
-              />
-            )
-          }
-        </For>
-        <Show when={props.editing}>
-          <button
-            type="button"
-            class="wl-list-add"
-            onClick={() => add(watchlist().length)}
-          >
-            <Icon name="plus" />
-            Add section
-          </button>
-        </Show>
-      </div>
+              ) : (
+                <ListRow
+                  symbol={item}
+                  editing={props.editing}
+                  dragged={drag.isDragged(i())}
+                  onOpen={() => (props.editing ? setSelected(i()) : props.onOpen(item))}
+                />
+              )
+            }
+          </For>
+          <Show when={props.editing}>
+            <button
+              type="button"
+              class="wl-list-add"
+              onClick={() => add(watchlist().length)}
+            >
+              <Icon name="plus" />
+              Add section
+            </button>
+          </Show>
+        </div>
+      </DragArea>
       <Show when={props.editing && watchlist()[selected() ?? -1]}>
         {(item) => (
           <EditSheet
@@ -405,13 +448,18 @@ function EditSheet(props: {
   );
 }
 
-function ListRow(props: { symbol: string; editing: boolean; onOpen: () => void }) {
+function ListRow(props: {
+  symbol: string;
+  editing: boolean;
+  dragged: boolean;
+  onOpen: () => void;
+}) {
   onCleanup(watchQuote(props.symbol));
   const q = () => visibleQuote(props.symbol);
   const ch = () => change(q());
   const { ticker } = splitSymbol(props.symbol);
   return (
-    <div class="wl-list-row">
+    <div class="wl-list-row" classList={{ dragged: props.dragged }}>
       <button
         type="button"
         class="wl-list-main"

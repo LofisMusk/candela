@@ -195,15 +195,15 @@ export default function ScriptsScreen(props: {
               <div class="sc-body">
                 <div class="sc-actions">
                   <button type="button" onClick={() => setMode({ kind: "paste" })}>
-                    <Icon name="text" />
+                    <Icon name="paste" />
                     Paste
                   </button>
                   <button type="button" onClick={() => void importFile()}>
-                    <Icon name="install" />
+                    <Icon name="file" />
                     File
                   </button>
                   <button type="button" onClick={() => setMode({ kind: "link" })}>
-                    <Icon name="share" />
+                    <Icon name="link" />
                     Link
                   </button>
                 </div>
@@ -220,7 +220,7 @@ export default function ScriptsScreen(props: {
                             {scriptOnChart(s.id) ? "On chart · " : ""}
                             {new Date(s.updated).toLocaleDateString()}
                           </span>
-                          <Icon name="chev" class="sc-chev" />
+                          <Icon name="next" class="sc-chev" />
                         </button>
                       </li>
                     )}

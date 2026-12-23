@@ -172,3 +172,8 @@ export type IndicatorTemplate = Schemas["IndicatorTemplate"];
 export type IndicatorTemplateSummary = Schemas["IndicatorTemplateSummary"];
 export type IndicatorTemplateList = Schemas["IndicatorTemplateList"];
 export type IndicatorTemplateInput = Schemas["IndicatorTemplateInput"];
+
+// Drawing templates (docs/api-templates.md).
+export type DrawingTemplate = Schemas["DrawingTemplate"];
+export type DrawingTemplateList = Schemas["DrawingTemplateList"];
+export type DrawingTemplateInput = Schemas["DrawingTemplateInput"];

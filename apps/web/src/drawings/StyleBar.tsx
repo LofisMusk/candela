@@ -14,6 +14,7 @@ import {
   type JSX,
 } from "solid-js";
 import Icon from "../ui/Icon";
+import DrawingTemplates from "./DrawingTemplates";
 import {
   ColorGrid,
   FillPopover,
@@ -31,6 +32,7 @@ import {
   kindInfo,
   patchSelected,
   selectedDrawing,
+  selectedIsLocked,
 } from "./store";
 import {
   FONT_SIZES,
@@ -44,7 +46,15 @@ import type { DrawingOption, LineStyle } from "./types";
 import "./drawings.css";
 
 type Pop =
-  "color" | "fill" | "width" | "style" | "font" | "levels" | "position" | undefined;
+  | "templates"
+  | "color"
+  | "fill"
+  | "width"
+  | "style"
+  | "font"
+  | "levels"
+  | "position"
+  | undefined;
 
 const DASH: Record<LineStyle, string | undefined> = {
   solid: undefined,
@@ -171,6 +181,38 @@ function SelectedStyle(props: { touch?: boolean }) {
             role="toolbar"
             aria-label={`${toolInfo(d().kind)?.label ?? "Drawing"} style`}
           >
+            <div class="dsb-item">
+              <button
+                type="button"
+                class="dsb-btn"
+                aria-label="Templates"
+                aria-expanded={pop() === "templates"}
+                title="Templates"
+                disabled={selectedIsLocked()}
+                onClick={() => toggle("templates")}
+              >
+                <Icon name="templates" />
+              </button>
+              <Show when={pop() === "templates" && !selectedIsLocked()}>
+                <Show
+                  when={props.touch}
+                  fallback={
+                    <div class="dsb-pop" role="group" aria-label="Templates">
+                      <DrawingTemplates
+                        kind={d().kind}
+                        onClose={() => setPop(undefined)}
+                      />
+                    </div>
+                  }
+                >
+                  <DrawingTemplates
+                    sheet
+                    kind={d().kind}
+                    onClose={() => setPop(undefined)}
+                  />
+                </Show>
+              </Show>
+            </div>
             <Show when={has("color")}>
               {popButton(
                 "color",
@@ -349,7 +391,7 @@ function SelectedStyle(props: { touch?: boolean }) {
                 disabled={d().locked}
                 onClick={() => patchSelected({ style: { closed: !d().style.closed } })}
               >
-                <Icon name="d-triangle" />
+                <Icon name="d-closed" />
               </button>
             </Show>
             <Show when={has("labels")}>

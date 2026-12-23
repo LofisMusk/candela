@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChartIndicator } from "./storage";
-import { applyTemplate, freeName, parseTemplate, templateDocument } from "./templates";
+import { applyTemplate, parseTemplate, templateDocument } from "./templates";
 
 const ema: ChartIndicator = {
   uid: "a",
@@ -59,10 +59,5 @@ describe("indicator templates", () => {
     expect(applyTemplate({ indicators: [], volume: "removed" }, vol, "add").volume).toBe(
       "shown",
     );
-  });
-
-  it("finds a free name", () => {
-    expect(freeName("Trend", [])).toBe("Trend");
-    expect(freeName("Trend", ["trend", "Trend (2)"])).toBe("Trend (3)");
   });
 });

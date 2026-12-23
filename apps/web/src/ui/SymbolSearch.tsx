@@ -209,7 +209,7 @@ export default function SymbolSearch(props: SymbolSearchProps) {
                             addToWatchlist(r.symbol);
                           }}
                         >
-                          <Icon name={inList() ? "list" : "plus"} />
+                          <Icon name={inList() ? "check" : "plus"} />
                         </button>
                       </li>
                     </>

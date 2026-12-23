@@ -126,6 +126,8 @@ export interface KindInfo {
   minClicks: number;
   maxClicks: number;
   options: DrawingOption[];
+  /** What a new drawing has until the app sets defaults; no `color` = the theme's. */
+  style: DrawingStyle;
   /** Used while a drawing has no `style.levels`. */
   levels: FibLevel[];
   /** Theme colour without `style.color`. */
@@ -180,6 +182,8 @@ export interface DrawingApi {
   setDrawingsLocked(locked: boolean): void;
   drawingsLocked(): boolean;
   setDrawingIdPrefix(prefix: string): void;
+  /** What new drawings start with: `{ [kind]: { style?, position? } }`. */
+  setDrawingDefaults(json: string): void;
   drawings(): DrawingJson[];
   setDrawings(json: string): SetDrawingsResult;
   addDrawing(json: string): string;

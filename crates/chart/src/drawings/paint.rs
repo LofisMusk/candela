@@ -96,7 +96,7 @@ impl Chart {
         if pts.len() < min {
             pts.resize(min, last);
         }
-        Some(Drawing::new("", *kind, pts))
+        Some(self.drawings.new_drawing("", *kind, pts))
     }
 
     fn handles(&self, tris: &mut Vec<Vertex>, clip: &Rect, g: &Geom, color: Color, s: f64) {

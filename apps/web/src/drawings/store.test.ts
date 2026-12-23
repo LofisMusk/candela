@@ -61,6 +61,20 @@ class FakeEngine {
     );
     this.note().updated.push(id);
   }
+  /** The user finishes a drawing of `kind` with `style` and selects it. */
+  add(kind: string, style: object, locked = false): string {
+    const id = `${this.prefix}${++this.made}`;
+    const points = [{ time: 1, price: 1 }];
+    this.list.push({ id, kind, points, style, locked, visible: true } as never);
+    this.note().created.push(id);
+    this.selected = id;
+    return id;
+  }
+  /** A shortcut such as `Alt+T`. */
+  shortcut(tool: DrawingTool) {
+    this.tool = tool;
+    this.note().tool = true;
+  }
   prices = () => this.list.map((d) => d.points[0]!.price);
   private note = () => (this.log ??= none());
 
@@ -87,10 +101,27 @@ class FakeEngine {
   selectedDrawing = () => this.selected;
   selectDrawing = (id: string | null) => void (this.selected = id ?? undefined);
   updateDrawing(id: string, patch: string) {
-    this.list = this.list.map((d) => (d.id === id ? { ...d, ...JSON.parse(patch) } : d));
+    this.list = this.list.map((d) => {
+      if (d.id !== id) return d;
+      const { style, ...rest } = JSON.parse(patch) as Partial<DrawingJson>;
+      const merged = Object.entries({ ...d.style, ...style }).filter(
+        ([, v]) => v !== null,
+      );
+      return { ...d, ...rest, style: Object.fromEntries(merged) };
+    });
     return true;
   }
-  drawingKinds = () => [];
+  drawingKinds = () => [
+    {
+      kind: "trend_line",
+      options: ["color", "line"],
+      style: { width: 1, lineStyle: "solid" },
+    },
+    { kind: "text", options: ["color", "text"], style: { fontSize: 14 } },
+  ];
+  defaults: Record<string, unknown> = {};
+  setDrawingDefaults = (json: string) =>
+    void (this.defaults = JSON.parse(json) as Record<string, unknown>);
   /** A drawing that has its first point but not the last one. */
   half: { kind: string } | undefined;
   drawingProgress = () => this.half;
@@ -266,4 +297,91 @@ describe("drawings on two charts", () => {
     undo();
     expect([a.engine.prices(), b.engine.prices()]).toEqual([[], []]);
   });
+});
+
+describe("the style of new drawings", () => {
+  const RED = "#F23645FF";
+  const start = (kind: string, style: object, locked = false) => {
+    const [a, b] = [open(), open()];
+    active.chart = a.chart;
+    a.engine.add(kind, style, locked);
+    a.poll();
+    return { a, b, drawing: () => a.engine.list[0]! };
+  };
+
+  it("is the one last used for the kind, on every chart", () => {
+    const { a, b } = start("trend_line", { width: 1, lineStyle: "solid" });
+    store.patchSelected({ style: { color: RED } });
+    const want = { style: { color: RED, width: 1, lineStyle: "solid" } };
+    expect([a.engine.defaults.trend_line, b.engine.defaults.trend_line]).toEqual([
+      want,
+      want,
+    ]);
+    // Also on a chart opened later.
+    expect(open().engine.defaults.trend_line).toEqual(want);
+    // Undo takes back the change of this drawing, not what was learned from it.
+    undo();
+    expect(store.selectedDrawing()?.style.color).toBeUndefined();
+    expect(a.engine.defaults.trend_line).toEqual(want);
+    store.patchSelected({ style: { color: null } });
+    expect(a.engine.defaults.trend_line).toEqual({
+      style: { width: 1, lineStyle: "solid" },
+    });
+  });
+
+  it("does not learn text or lock", () => {
+    const { a } = start("text", { text: "Text", fontSize: 14 });
+    const before = a.engine.defaults.text;
+    store.patchDrawing(a.engine.list[0]!.id, { style: { text: "secret" } });
+    store.patchSelected({ locked: true });
+    expect(a.engine.defaults.text).toEqual(before);
+    store.patchSelected({ style: { fontSize: 20 } });
+    expect(a.engine.defaults.text).toEqual({ style: { fontSize: 20 } });
+  });
+
+  it("applies a template as one step and remembers it", () => {
+    const { a, b, drawing } = start("trend_line", { color: RED, width: 3 });
+    const template = { style: { width: 4, lineStyle: "dashed", glow: 2 }, extra: 1 };
+    expect(store.applyDrawingSettings("trend_line", template)).toBe(true);
+    expect(drawing()).toMatchObject({ points: [{ price: 1 }], locked: false });
+    // No colour in the template: the theme's.
+    expect(drawing().style).toEqual({ width: 4, lineStyle: "dashed" });
+    expect(b.engine.list[0]!.style).toEqual({ width: 4, lineStyle: "dashed" });
+    expect(a.engine.defaults.trend_line).toEqual({
+      style: { width: 4, lineStyle: "dashed" },
+    });
+    undo();
+    expect(drawing().style).toEqual({ color: RED, width: 3 });
+  });
+
+  it("goes back to the kind's default", () => {
+    const { a, drawing } = start("trend_line", { color: RED, width: 3 });
+    store.patchSelected({ style: { width: 5 } });
+    expect(store.applyDrawingSettings("trend_line", undefined)).toBe(true);
+    expect(drawing().style).toEqual({ width: 1, lineStyle: "solid" });
+    expect(a.engine.defaults.trend_line).toBeUndefined();
+  });
+
+  it("leaves locked drawings and other kinds alone", () => {
+    const { a, drawing } = start("trend_line", { width: 3 }, true);
+    const template = { style: { width: 9 } };
+    expect(store.applyDrawingSettings("trend_line", template)).toBe(false);
+    store.patchSelected({ locked: false });
+    expect(store.applyDrawingSettings("text", template)).toBe(false);
+    store.toggleLockAll();
+    expect(store.applyDrawingSettings("trend_line", template)).toBe(false);
+    store.toggleLockAll();
+    expect(drawing().style).toEqual({ width: 3 });
+    expect(a.engine.defaults.trend_line).toBeUndefined();
+  });
+});
+
+it("remembers the tool of a group that a shortcut picked", () => {
+  const a = open();
+  a.engine.shortcut("ray");
+  a.poll();
+  expect(store.drawingPrefs().last.lines).toBe("ray");
+  // Putting the tool away does not change that.
+  store.pickTool(null);
+  expect(store.drawingPrefs().last.lines).toBe("ray");
 });

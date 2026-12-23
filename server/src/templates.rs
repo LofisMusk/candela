@@ -103,7 +103,7 @@ pub struct IndicatorTemplateInput {
 
 // ---- Validation ----
 
-fn invalid(field: &'static str, message: impl Into<String>) -> ApiError {
+pub(crate) fn invalid(field: &'static str, message: impl Into<String>) -> ApiError {
     ApiError::Validation(vec![FieldError {
         field,
         message: message.into(),
@@ -111,7 +111,7 @@ fn invalid(field: &'static str, message: impl Into<String>) -> ApiError {
 }
 
 /// PostgreSQL's `jsonb` cannot hold NUL characters.
-fn has_nul(v: &Value) -> bool {
+pub(crate) fn has_nul(v: &Value) -> bool {
     match v {
         Value::String(s) => s.contains('\0'),
         Value::Array(a) => a.iter().any(has_nul),

@@ -37,6 +37,13 @@ import {
   type DrawingPrefs,
   type StoredDrawing,
 } from "./storage";
+import { drawingDefaults, rememberedKey, withRemembered } from "./remembered";
+import {
+  changesSettings,
+  readSettings,
+  settingsPatch,
+  type DrawingSettings,
+} from "./style";
 import { DrawingsSync, drawingsHttp, type SyncProblem } from "./sync";
 import { WRITES_TEXT, groupOf } from "./tools";
 import type {
@@ -189,6 +196,47 @@ function applyPrefs(b: Board) {
   b.chart.setDrawingsHidden(p.hidden);
   b.invalidate();
 }
+
+/** The style last used for each kind (`remembered.ts`), as text. */
+let rememberedStyles: string | null = null;
+const stylesKey = () => rememberedKey(currentUser()?.id, apiBase());
+
+function giveDefaults(b: Board) {
+  b.chart.setDrawingDefaults(drawingDefaults(rememberedStyles, state.kinds()));
+}
+
+/** Reads the remembered styles of the user again: new drawings on every chart get them. */
+function loadStyles() {
+  try {
+    rememberedStyles = storage?.getItem(stylesKey()) ?? null;
+  } catch {
+    rememberedStyles = null;
+  }
+  boards().forEach(giveDefaults);
+}
+
+/** New drawings of `kind` start with `settings` (`undefined`: with the kind's default). */
+function rememberStyle(kind: DrawingKind, settings: DrawingSettings | undefined) {
+  let stored = rememberedStyles;
+  try {
+    // Another tab may have remembered other kinds meanwhile.
+    stored = storage?.getItem(stylesKey()) ?? stored;
+  } catch {
+    // ignore
+  }
+  rememberedStyles = withRemembered(stored, kind, settings);
+  try {
+    if (rememberedStyles !== null) storage?.setItem(stylesKey(), rememberedStyles);
+  } catch {
+    // Full or blocked: remembered until the tab is closed.
+  }
+  boards().forEach(giveDefaults);
+}
+
+createRoot(() => createEffect(on(() => currentUser()?.id, loadStyles)));
+globalThis.addEventListener?.("storage", (e: StorageEvent) => {
+  if (e.key === null || e.key === stylesKey()) loadStyles();
+});
 
 function refreshSelection(b: Board) {
   const id = b.chart.selectedDrawing();
@@ -457,6 +505,7 @@ export function bindDrawings(
   chart.setDrawingIdPrefix(`${idPrefix}-${++bindings}-`);
   state.setKinds(new Map(chart.drawingKinds().map((k) => [k.kind, k])));
   applyPrefs(b);
+  giveDefaults(b);
   const t = state.tool();
   if (t) chart.setDrawingTool(t);
   setBoards((all) => [...all, b]);
@@ -502,7 +551,12 @@ function poll(b: Board): void {
     if (written) newText = written;
     if (ch.created.length || ch.updated.length || ch.removed.length)
       save(b, written && newTextKey(written));
-    if (ch.tool) setTool(b.chart.drawingTool() ?? null, b);
+    if (ch.tool) {
+      const tool = b.chart.drawingTool() ?? null;
+      // Picked with a shortcut.
+      if (tool) rememberTool(tool);
+      setTool(tool, b);
+    }
     if (ch.progress) b.setProgress(b.chart.drawingProgress());
     if (ch.hidden) {
       const hidden = b.chart.drawingsHidden();
@@ -527,12 +581,16 @@ function setTool(tool: DrawingTool | null, from?: Board): void {
   }
 }
 
+/** The toolbar group of `tool` shows it from now on, also after a reload. */
+function rememberTool(tool: DrawingTool) {
+  const g = groupOf(tool);
+  if (g && state.prefs().last[g.id] !== tool)
+    updatePrefs((p) => ({ ...p, last: { ...p.last, [g.id]: tool } }));
+}
+
 /** Picks a tool (`null` = cursor) and remembers it for its toolbar group. */
 export function pickTool(tool: DrawingTool | null): void {
-  if (tool) {
-    const g = groupOf(tool);
-    if (g) updatePrefs((p) => ({ ...p, last: { ...p.last, [g.id]: tool } }));
-  }
+  if (tool) rememberTool(tool);
   setTool(tool);
 }
 
@@ -600,7 +658,10 @@ export function removeAllDrawings(): void {
   replaceDrawings(symbol, []);
 }
 
-/** Applies a JSON merge patch to the selected drawing and saves. */
+/**
+ * Applies a JSON merge patch to the selected drawing and saves. A new style is also what
+ * the next drawing of the kind starts with.
+ */
 export function patchSelected(patch: Record<string, unknown>): void {
   const b = state.board();
   const d = b?.selected();
@@ -608,8 +669,42 @@ export function patchSelected(patch: Record<string, unknown>): void {
   if (b.chart.updateDrawing(d.id, JSON.stringify(patch))) {
     save(b);
     refreshSelection(b);
+    const info = kindInfo(d.kind);
+    if (info && changesSettings(info, patch))
+      rememberStyle(d.kind, readSettings(info, b.selected()));
     b.invalidate();
   }
+}
+
+/** The style settings of the selected drawing, for a template. */
+export function selectedSettings(): DrawingSettings | undefined {
+  const d = selectedDrawing();
+  const info = d && kindInfo(d.kind);
+  return info && readSettings(info, d);
+}
+
+/** Whether the selected drawing is locked, on its own or with all others. */
+export const selectedIsLocked = (): boolean =>
+  !!selectedDrawing()?.locked || state.prefs().locked;
+
+/**
+ * Gives the selected drawing the settings of a template of its kind as one undo step, or
+ * the kind's defaults (`undefined`). New drawings of the kind start with them too. False
+ * when the selected drawing is locked or of another kind.
+ */
+export function applyDrawingSettings(kind: DrawingKind, raw: unknown): boolean {
+  const b = state.board();
+  const d = b?.selected();
+  const info = kindInfo(kind);
+  if (!b || !info || d?.kind !== kind || selectedIsLocked()) return false;
+  const settings = readSettings(info, raw);
+  if (!b.chart.updateDrawing(d.id, JSON.stringify(settingsPatch(info, settings))))
+    return false;
+  save(b);
+  refreshSelection(b);
+  rememberStyle(kind, raw === undefined ? undefined : settings);
+  b.invalidate();
+  return true;
 }
 
 export function patchDrawing(id: string, patch: Record<string, unknown>): void {

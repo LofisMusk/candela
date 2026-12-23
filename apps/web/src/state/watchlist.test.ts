@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
   addSection,
+  blockSize,
   canMoveItem,
   canMoveSection,
+  dropGaps,
+  findAgain,
   moveEntry,
   moveItem,
   moveSection,
+  moveToGap,
   moveToSection,
   removeAt,
   renameSection,
   sectionOf,
   sections,
   sharedTickers,
+  staysPut,
 } from "./watchlist";
 
 //            0    1       2    3    4       5    6       7
@@ -147,4 +152,69 @@ it("finds tickers listed from two sources", () => {
   const list = ["###AAPL", "ALPACA:AAPL", "YAHOO:AAPL", "ALPACA:MSFT", "BINANCE:BTCUSDT"];
   expect([...sharedTickers(list)]).toEqual(["AAPL"]);
   expect(sharedTickers(["###A", "###A", "ALPACA:A"]).size).toBe(0);
+});
+
+describe("dropping an entry into a gap", () => {
+  it("puts a symbol above the entry it is dropped on, or at the end", () => {
+    expect(moveToGap(["a", "b", "c"], 0, 2)).toEqual(["b", "a", "c"]);
+    expect(moveToGap(["a", "b", "c"], 0, 3)).toEqual(["b", "c", "a"]);
+    expect(moveToGap(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
+    expect(dropGaps(LIST, 2)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("tells the end of a section from the start of the next", () => {
+    const end = ["X", "###A", "a", "b", "d", "###B", "c", "###C"];
+    const start = ["X", "###A", "a", "b", "###B", "d", "c", "###C"];
+    expect(moveToGap(LIST, 7, 4)).toEqual(end);
+    expect(moveToGap(LIST, 7, 5)).toEqual(start);
+    // Above the first header a symbol belongs to no section.
+    expect(sectionOf(moveToGap(LIST, 7, 1), 1)).toBe(-1);
+  });
+
+  it("moves a section with its symbols, only between sections", () => {
+    expect([blockSize(LIST, 1), blockSize(LIST, 6), blockSize(LIST, 2)]).toEqual([
+      3, 2, 1,
+    ]);
+    expect(dropGaps(LIST, 4)).toEqual([1, 4, 6, 8]);
+    const last = ["X", "###B", "c", "###C", "d", "###A", "a", "b"];
+    expect(moveToGap(LIST, 1, 8)).toEqual(last);
+    const first = ["X", "###C", "d", "###A", "a", "b", "###B", "c"];
+    expect(moveToGap(LIST, 6, 1)).toEqual(first);
+  });
+
+  it("changes nothing at the entry's own place", () => {
+    for (const [i, gaps] of [
+      [2, [2, 3]],
+      [1, [1, 4]],
+      [7, [7, 8]],
+    ] as const)
+      for (const gap of gaps) {
+        expect(staysPut(LIST, i, gap)).toBe(true);
+        expect(moveToGap(LIST, i, gap)).toEqual(LIST);
+      }
+    expect(staysPut(LIST, 2, 4)).toBe(false);
+  });
+
+  it("neither loses nor repeats an entry", () => {
+    const sorted = [...LIST].sort();
+    LIST.forEach((_, i) => {
+      for (const gap of dropGaps(LIST, i))
+        expect(moveToGap(LIST, i, gap).sort()).toEqual(sorted);
+    });
+  });
+});
+
+describe("an entry in a changed list", () => {
+  it("is found again after additions, removals and moves", () => {
+    expect(findAgain(LIST, 3, ["new", ...LIST])).toBe(4);
+    expect(findAgain(LIST, 3, moveToGap(LIST, 3, 8))).toBe(7);
+    expect(findAgain(LIST, 3, removeAt(LIST, 3))).toBe(-1);
+  });
+
+  it("is told from others with the same name by their order", () => {
+    const list = ["###A", "a", "###A", "b"];
+    expect(findAgain(list, 2, ["x", ...list])).toBe(3);
+    expect(findAgain(list, 0, ["x", ...list])).toBe(1);
+    expect(findAgain(list, 2, ["###A", "a", "b"])).toBe(-1);
+  });
 });

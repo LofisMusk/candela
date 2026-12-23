@@ -8,7 +8,10 @@
 - No big rounded cards, no hero sections, no illustrations, no marketing copy inside the app.
 - Corner radius: 4px for controls, 6px for popovers and dialogs. Spacing on a 4px grid. Dense toolbars (36–38px high).
 - Font: the system UI font (SF Pro, Segoe UI Variable, Cantarell/Inter on Linux, `system-ui` on the web). Numbers use **tabular figures**.
-- Icons: one consistent line icon set (1.5px stroke, 18px or 24px grid). Use an open-licensed set (e.g. Lucide or Tabler, MIT) or draw our own. **Never copy TradingView icons.**
+- Icons: **[Lucide](https://lucide.dev)** (ISC, some icons MIT), one set everywhere. **Never copy TradingView icons.**
+  - Pick the icon that shows what the button **does** or the thing it opens, not one that looks good, and look at it next to its neighbours at its real size: two buttons side by side must never look alike.
+  - What Lucide does not have (Fibonacci tools, patterns, positions, most chart types) we draw by its rules: 24px grid, 2px stroke, round caps and joins, about 1px of padding, 2px between separate shapes, no fills except solid candles and the flyout marker. Points of a drawing are circles of radius 2; chart types stand on the axis of Lucide's `chart-line`.
+  - Sizes: 18px in toolbars and menus, 24px in icon bars and phone tabs, 14–16px in dense rows. The stroke is **1.5px on screen** from 18px up, so large icons are not bolder than small ones, and Lucide's own 2 units of the grid below that.
 - Motion: fast and functional only (≤150 ms), honouring "reduce motion".
 
 ## Colour tokens
@@ -56,6 +59,9 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 
 - **Chart area:** one to four charts (layout button). With several, a 1 px accent border marks the active one, and the toolbars, panels and shortcuts work on it. The layout menu lists the splits and, under the heading "Sync", checkboxes for what the charts share: Symbol, Interval, Crosshair, Time. The menu stays open while they are ticked; with one chart they are disabled.
 - **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered.
+- **Right icon rail:** a button opens its panel in the right panel, the button of the open panel closes it. Then only the rail stays and the chart takes the space. A "×" inside a panel closes it too; it does not go back to the panel before. Whatever needs a panel (an alert toast, the buy and sell keys, "Objects on the chart") opens it. The panel's left edge resizes it (320–600 px, less in small windows). Panel, state and width are remembered per device.
+- **Watchlist:** rows are dragged to another place, a section header with all its rows. An accent line shows where they go, the dragged rows are dimmed, the list scrolls near its edges and `Esc` cancels. A section fits only between sections. "Move up/down" in the row's menu does the same without dragging.
+- **Style bar:** floats over the chart while a drawing is selected. It starts with the templates of the drawing's kind (Save as…, Reset to default, the saved ones with apply, overwrite, rename, delete), then the settings of the kind, lock and delete. A new drawing starts with the style last used for its kind. On phones the bar sits at the bottom of the chart and the templates open as a sheet.
 - **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
 - **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.
 - **Dialogs:** symbol search (opens when you start typing on the chart or click its title), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
@@ -66,7 +72,7 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 
 Native navigation with a bottom tab bar (iOS: Liquid Glass tab bar; Android: Material 3 navigation bar). Phone tabs:
 
-1. **Watchlist**: lists, quotes, sparkline, swipe actions. Tap opens the chart.
+1. **Watchlist**: lists, quotes, sparkline, swipe actions. Tap opens the chart, hold and drag moves a row or a section.
 2. **Chart**: full-bleed chart. A compact top bar (symbol, interval, chart type, indicators). Drawing tools in a bottom sheet or floating toolbar. Landscape gives a full-screen chart.
 3. **Trade**: paper accounts, positions, orders, order ticket (as a sheet).
 4. **Alerts**: list, create/edit (sheet), history.

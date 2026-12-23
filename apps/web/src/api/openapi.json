@@ -1807,6 +1807,230 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/drawing-templates": {
+      "get": {
+        "tags": ["templates"],
+        "summary": "List the user's drawing templates.",
+        "operationId": "list_drawing_templates",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only templates for this kind of drawing.",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The templates with their settings",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DrawingTemplateList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad kind",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/drawing-templates/{id}": {
+      "put": {
+        "tags": ["templates"],
+        "summary": "Create, overwrite or rename a drawing template.",
+        "operationId": "put_drawing_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id, chosen by the client",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this write is based on, as sent in `ETag` (`\"0\"` creates the template)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/DrawingTemplateInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; `version` (and `ETag`) is the new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DrawingTemplate" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: deleted since that version",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over 16 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (bad id, name, kind, `If-Match` or settings) or `limit_reached` (200 templates)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["templates"],
+        "summary": "Delete a drawing template.",
+        "operationId": "delete_drawing_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this delete is based on, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id or `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/drawings": {
       "get": {
         "tags": ["drawings"],
@@ -6171,6 +6395,66 @@
         "description": "What happened on one channel.",
         "enum": ["sent", "partial", "failed", "skipped"]
       },
+      "DrawingTemplate": {
+        "type": "object",
+        "description": "A drawing template.",
+        "required": ["id", "kind", "name", "version", "updated_at", "settings"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`.",
+            "example": "6f1c2a7e-3b9d-4d55-9a49-0d1e6c1b2f10"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The kind of drawing it is for.",
+            "example": "trend_line"
+          },
+          "name": { "type": "string", "example": "Support" },
+          "settings": {
+            "type": "object",
+            "description": "`{ style, position? }` as the client wrote it (`docs/api-templates.md`)."
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grows by one on every write. Also the `ETag`."
+          }
+        }
+      },
+      "DrawingTemplateInput": {
+        "type": "object",
+        "description": "The new content of a template (`PUT`).",
+        "required": ["name"],
+        "properties": {
+          "kind": {
+            "type": ["string", "null"],
+            "description": "The kind of drawing, 1–64 of `a-z 0-9 _`. A new template needs it. It never\nchanges, so later writes may leave it out; another kind is refused."
+          },
+          "name": { "type": "string", "description": "1–100 characters." },
+          "settings": {
+            "type": ["object", "null"],
+            "description": "`{ style, position? }`, at most 16 KiB as compact JSON. Absent keeps the\nstored ones (rename); a new template needs them."
+          }
+        }
+      },
+      "DrawingTemplateList": {
+        "type": "object",
+        "description": "The user's drawing templates.",
+        "required": ["templates"],
+        "properties": {
+          "templates": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DrawingTemplate" },
+            "description": "Sorted by name (ignoring case), then id."
+          }
+        }
+      },
       "DrawingsInput": {
         "type": "object",
         "description": "The new drawings of a symbol (`PUT`).",
@@ -8935,7 +9219,7 @@
     },
     {
       "name": "templates",
-      "description": "Indicator templates: named sets of chart indicators, with optimistic concurrency (`If-Match`) (docs/api-templates.md)"
+      "description": "Indicator templates (named sets of chart indicators) and drawing templates (named styles for one kind of drawing), with optimistic concurrency (`If-Match`) (docs/api-templates.md)"
     },
     {
       "name": "notifications",
