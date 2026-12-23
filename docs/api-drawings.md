@@ -108,6 +108,8 @@ The client keeps, per signed-in user and symbol: `base` (the drawings of `baseVe
 | yes | no | was in `B`: deleted on another device; keep `L` only if we changed it since `B`, else drop it. Not in `B`: created here, keep |
 | no | yes | was in `B`: we deleted it; drop it unless `R` differs from `B` (edited elsewhere after our base), then keep `R`. Not in `B`: created elsewhere, keep |
 
+Exception for undo and redo: for a drawing whose last local change was an undo or redo, the other device's change wins when both changed it (`L` keeps only the members `R` did not touch), and one deleted elsewhere stays deleted. Going back must never take away something newer.
+
 Order: `R`'s order, then drawings only in `L` in `L`'s order. "Equals" is deep JSON equality.
 
 ### First sync: migrating `localStorage`
