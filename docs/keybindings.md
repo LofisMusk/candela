@@ -10,7 +10,7 @@ Where they are defined: the chart's own keys in `crates/chart/src/keymap.rs`, th
 
 | Action | Shortcut |
 |---|---|
-| Symbol search | start typing any letter on the chart |
+| Symbol search | start typing any letter on the chart, or click the title in its status line |
 | Change interval | type a number (e.g. `5`, `1h`, `1D`) then `Enter` |
 | Another chart of the layout | click it, or `Tab` / `Shift+Tab` from chart to chart |
 | Indicators dialog | `/` |

@@ -54,11 +54,11 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Chart area:** one to four charts (layout button). With several, a 1 px accent border marks the active one, and the toolbars, panels and shortcuts work on it.
+- **Chart area:** one to four charts (layout button). With several, a 1 px accent border marks the active one, and the toolbars, panels and shortcuts work on it. The layout menu lists the splits and, under the heading "Sync", checkboxes for what the charts share: Symbol, Interval, Crosshair, Time. The menu stays open while they are ticked; with one chart they are disabled.
 - **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered.
 - **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
 - **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.
-- **Dialogs:** symbol search (opens when you start typing on the chart), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
+- **Dialogs:** symbol search (opens when you start typing on the chart or click its title), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
 - **Settings and account** are separate windows or pages, never inside the chart view.
 - macOS: real menu bar, native windows/tabs, sidebar material where appropriate. Windows: Mica backdrop on the window and title bar only, Fluent controls. Linux: libadwaita header bar and adaptive layouts.
 
@@ -82,7 +82,7 @@ Tablets (iPad, Android tablets) use a sidebar plus chart, closer to the desktop 
 - The user can change the type of the main series, the candle parts (body, wick, border; each can be off), background, grid, crosshair and scale text. Colours that were not picked follow the theme. An unfinished Renko, line break, Kagi or point & figure bar is drawn at 45% opacity.
 - Kagi lines are thick in `up` above the last shoulder and thin in `down` below the last waist. Line types use `accent`; baseline uses `up`/`down`.
 - Price scale on the right, time scale at the bottom, last price label in candle colour, countdown to bar close under it.
-- Crosshair: dashed, with value labels on both scales. Status line (top left): symbol, interval, exchange, OHLC values, change; one line per indicator with values and eye/settings/remove icons on hover.
+- Crosshair: dashed, with value labels on both scales. Status line (top left): symbol, interval, exchange, OHLC values, change; one line per indicator with values and eye/settings/remove icons on hover. The title (symbol, interval, exchange) opens the symbol search for its chart on a click or tap; under the mouse it gets a pointer cursor and a faint background, and the crosshair hides so it does not strike the text through.
 - Compared symbols: 2 px lines in their own colour (a fixed set, the user can change it), a status line and an axis label in that colour.
 - Bar replay: a row under the chart with an accent top edge and the word "Replay" for as long as it is on, and "Replay" in the chart's status line. Order entry works on a practice account: the ticket and the Paper Trading panel carry the tag "Replay account" in the accent colour, the user's own paper accounts are out of reach, and until the start is picked a note stands in their place, never just greyed-out controls. The row shows the account's equity and open P&L (on phones a second line of the row). Leaving the replay after a trade opens "Replay results". Live prices of the symbols on the chart show as "—".
 - Watermark: optional symbol watermark (off by default).

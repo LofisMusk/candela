@@ -110,6 +110,33 @@ impl Chart {
         )
     }
 
+    /// Area of the title on the first status line (logical px). `None` without a title.
+    pub fn title_rect(&self) -> Option<Rect> {
+        let pane = self.layout.panes.first()?.rect;
+        if self.title.is_empty() {
+            return None;
+        }
+        let y = pane.y + STATUS_INSET + STATUS_FONT_SIZE / 2.0;
+        Some(Rect::new(
+            STATUS_INSET - 4.0,
+            y - STATUS_ROW_HEIGHT / 2.0,
+            (text_width(&self.title, STATUS_FONT_SIZE) + 8.0).min(pane.w),
+            STATUS_ROW_HEIGHT,
+        ))
+    }
+
+    /// Whether a press at (x, y) is for the title: not while a tool draws or the start of a
+    /// replay is picked, and not on a drawing or a trading line that crosses it. Hosts open
+    /// the symbol search when such a press ends as a click; ask before
+    /// [`Chart::pointer_down`], which may end a drawing.
+    pub fn title_at(&self, x: f64, y: f64) -> bool {
+        self.title_rect().is_some_and(|r| r.contains(x, y))
+            && !self.picking_replay
+            && !self.drawing_engaged(false)
+            && self.hit_trading(x, y, false).is_none()
+            && self.hit_drawing(x, y, false).is_none()
+    }
+
     /// The volume overlay's status line, unless it was removed from the chart.
     pub fn volume_legend(&self) -> Option<VolumeLegend> {
         if !self.volume_listed {
@@ -306,6 +333,32 @@ mod tests {
 
     const OVERLAY: &str = "//@version=6\nindicator(\"Avg\", \"AVG\", overlay = true)\nlen = input.int(5, \"L\")\nplot(ta.sma(close, len), \"A\", color = #FF0000)\nplot(close, \"Hidden\", display = display.none)\n";
     const PANE: &str = "//@version=6\nindicator(\"Osc\", precision = 1)\nplot(ta.rsi(close, 14), \"R\", color = #00FF0080)\n";
+
+    #[test]
+    fn a_press_on_the_title() {
+        use crate::drawings::ToolKind;
+        use crate::input::Cursor;
+        let mut c = chart(300);
+        c.set_title("");
+        assert_eq!(c.title_rect(), None);
+        assert!(!c.title_at(20.0, 14.0));
+        c.set_title("ES1! 5m CME");
+        let r = c.title_rect().unwrap();
+        assert!(c.title_at(20.0, 14.0));
+        assert_eq!(c.cursor_at(20.0, 14.0), Cursor::Pointer);
+        // Neither the prices after it nor the volume below.
+        assert!(!c.title_at(r.right() + 5.0, 14.0));
+        let volume = c.volume_legend().unwrap().rect;
+        assert!(volume.y >= r.bottom() && !c.title_at(20.0, volume.y + 5.0));
+        // A tool draws there, a replay starts there.
+        c.set_drawing_tool(Some(ToolKind::Measure));
+        assert!(!c.title_at(20.0, 14.0));
+        c.set_drawing_tool(None);
+        c.set_picking_replay(true);
+        assert!(!c.title_at(20.0, 14.0));
+        c.set_picking_replay(false);
+        assert!(c.title_at(20.0, 14.0));
+    }
 
     /// Indicator values use the same thousands grouping as prices (`46 418.66`), both for
     /// overlays (price format) and for scripts with an explicit precision.

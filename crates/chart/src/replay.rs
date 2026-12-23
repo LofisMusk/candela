@@ -278,6 +278,7 @@ impl Chart {
         self.last_closed = last_closed;
         self.split_source();
         self.reset_displayed();
+        self.followed = None;
         self.time.scroll_to_latest();
         self.auto_scale_all();
         self.relayout();

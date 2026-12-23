@@ -13,7 +13,7 @@ const LAYOUT: SavedLayout = {
   kind: "columns",
   active: "chart-3",
   shown: ["default", "chart-3"],
-  sync: { symbol: true, interval: false, crosshair: false },
+  sync: { symbol: true, interval: false, crosshair: false, time: true },
   charts: [chart("chart-2"), chart("chart-3", "X:B")],
 };
 const parse = (v: unknown) => parseLayout(JSON.stringify(v));
@@ -31,6 +31,13 @@ describe("the saved layout", () => {
     for (const raw of [null, undefined, "", "{", "[]", "3", '{"version":0}'])
       expect(parseLayout(raw)).toEqual(one);
     expect(parse({ version: 1 })).toEqual(one);
+  });
+
+  it("has no time sync in a layout from before there was one", () => {
+    const sync = { symbol: true, interval: true, crosshair: true };
+    const { layout, writable } = parse({ ...LAYOUT, version: 1, sync });
+    expect(layout.sync).toEqual({ ...sync, time: false });
+    expect(writable).toBe(true);
   });
 
   it("does not write over what a newer version saved", () => {

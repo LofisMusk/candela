@@ -40,6 +40,7 @@ pub mod theme;
 pub mod ticks;
 pub mod time_scale;
 pub mod trading;
+mod view_link;
 
 pub use appearance::Appearance;
 pub use candela_model::Bar;
@@ -69,3 +70,4 @@ pub use time_scale::TimeScale;
 pub use trading::{
     BracketKind, MarkerKind, TradeMarker, TradeSide, TradingLine, TradingLineEvent, TradingLineKind,
 };
+pub use view_link::ViewSpan;

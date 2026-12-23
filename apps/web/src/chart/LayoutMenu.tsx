@@ -8,9 +8,10 @@ import type { MenuEntry } from "../ui/menu";
 import { replay, replayChart } from "./replay";
 
 const SYNC: { id: keyof LayoutSync; label: string }[] = [
-  { id: "symbol", label: "Same symbol on all charts" },
-  { id: "interval", label: "Same interval on all charts" },
-  { id: "crosshair", label: "Crosshair on all charts" },
+  { id: "symbol", label: "Symbol" },
+  { id: "interval", label: "Interval" },
+  { id: "crosshair", label: "Crosshair" },
+  { id: "time", label: "Time" },
 ];
 
 /** Another split. The chart that leads a replay stays: the practice account needs it. */
@@ -30,12 +31,17 @@ export default function LayoutMenu(props: { anchor: HTMLElement; onClose: () => 
       run: () => setLayout(k.id),
     })),
     "separator",
-    ...SYNC.map(({ id, label }) => ({
-      label,
-      checked: chartList.sync()[id],
-      disabled: chartList.shown().length < 2,
-      run: () => chartList.setSync(id, !chartList.sync()[id]),
-    })),
+    {
+      heading: "Sync",
+      checks: SYNC.map(({ id, label }) => ({
+        label,
+        get checked() {
+          return chartList.sync()[id];
+        },
+        disabled: chartList.shown().length < 2,
+        toggle: (on: boolean) => chartList.setSync(id, on),
+      })),
+    },
   ];
   return (
     <ContextMenu

@@ -225,6 +225,19 @@
   bottom: 102px;
 }
 
+/* The title under the mouse: a click opens the symbol search. */
+.chart-title-hover {
+  position: absolute;
+  border-radius: var(--radius-control);
+  background: var(--c-text-primary);
+  opacity: 0.12;
+  pointer-events: none;
+}
+
+.chart-canvas:active ~ .chart-title-hover {
+  display: none;
+}
+
 /* Buttons of the status line under the mouse. */
 .lg-buttons {
   position: absolute;

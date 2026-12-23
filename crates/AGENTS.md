@@ -480,6 +480,12 @@ Bindings in `src/view.rs` (JSON and preview unit-tested natively).
 interface ViewEnd { time: number; live: boolean }   // last instant of the bar at the right edge; live = follows new bars
 type StatusRow = { rect: { x; y; w; h: number }; visible: boolean }
   & ({ kind: "volume" } | { kind: "indicator"; id: number } | { kind: "compare"; id: number });
+interface ViewSpan {   // the part of time on a chart, for charts that follow it
+  from: number; to: number;   // ms; to = time of the latest bar while live
+  bars: number;               // bars that fit on the chart
+  space: number;              // empty bars after the latest one (negative: it is off screen)
+  live: boolean;              // the latest bar is on screen
+}
 
 // CandelaChart
 setNewerAvailable(newer: boolean): void;         // after setBars with bars that end before the present ("history window")
@@ -496,6 +502,11 @@ priceAt(y: number): number;                      // price pane
 redraw(): boolean;                               // draws a frame even if nothing changed, e.g. to copy the canvas right after
 crosshairTime(): number | undefined;             // time of the bar under this chart's own crosshair
 linkCrosshair(time?: number): void;              // marks the bar open at that time (another chart's crosshair); undefined removes it
+viewSpan(): ViewSpan | undefined;                // undefined without bars
+takeViewMove(): boolean;                         // the user moved the view in time (take semantics); poll per frame
+followView(from: number, to: number, bars: number, space: number, live: boolean, sameInterval: boolean): void;   // goes to another chart's ViewSpan
+titleRect(): { x; y; w; h: number } | undefined; // symbol, interval and exchange in the status line, CSS px
+titleAt(x: number, y: number): boolean;          // a press there is for the title; ask before pointerDown
 
 // module
 previewTimeframe(flat, base, target, timezone, session): Float64Array | undefined;   // candela_model::preview_timeframe
@@ -504,6 +515,8 @@ previewTimeframe(flat, base, target, timezone, session): Float64Array | undefine
 In a history window `updateLastBar` is ignored (it would leave a gap), there is no last price marker, and the status line shows the last bar on screen. `setBars` ends the window.
 
 A linked crosshair is a vertical line with its time label, and the status lines show that bar. It gives way to the chart's own crosshair and never comes back through `crosshairTime()`, so charts can be linked both ways. Nothing is drawn when the time is before the first bar or after the last one.
+
+`takeViewMove` reports drags, wheel, pinch, keys, the zoom box, fit, ranges, go to date and back to latest, never new bars, a resize or `followView`, so charts can follow each other without a loop. `followView` with `sameInterval` shows the same stretch of time; otherwise, and on chart types without a time axis of their own (Renko and the like), the chart keeps its bar spacing and puts the same time at its right edge. The place is kept while bars are added on either side, until the user moves the chart, `setBars` or a replay starts or stops. `titleAt` is false while a tool is active, a drawing is unfinished or a replay start is being picked, and where a drawing or trading line crosses the title.
 
 ### TypeScript contract: chart type and appearance
 

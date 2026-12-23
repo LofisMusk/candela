@@ -109,7 +109,12 @@ describe("what charts share", () => {
 
   it("is nothing but the crosshair until the user says so", () => {
     const l = two();
-    expect(l.sync()).toEqual({ symbol: false, interval: false, crosshair: true });
+    expect(l.sync()).toEqual({
+      symbol: false,
+      interval: false,
+      crosshair: true,
+      time: false,
+    });
     l.setSymbol("X:B");
     l.setTimeframe("D");
     expect([symbols(l), frames(l)]).toEqual([
