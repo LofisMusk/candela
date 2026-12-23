@@ -59,7 +59,8 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 
 - **Chart area:** one to four charts (layout button). With several, a 1 px accent border marks the active one, and the toolbars, panels and shortcuts work on it. The layout menu lists the splits and, under the heading "Sync", checkboxes for what the charts share: Symbol, Interval, Crosshair, Time. The menu stays open while they are ticked; with one chart they are disabled.
 - **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered.
-- **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
+- **Right icon rail:** a button opens its panel in the right panel, the button of the open panel closes it. Then only the rail stays and the chart takes the space. A "×" inside a panel closes it too; it does not go back to the panel before. Whatever needs a panel (an alert toast, the buy and sell keys, "Objects on the chart") opens it. The panel's left edge resizes it (320–600 px, less in small windows). Panel, state and width are remembered per device.
+- **Watchlist:** rows are dragged to another place, a section header with all its rows. An accent line shows where they go, the dragged rows are dimmed, the list scrolls near its edges and `Esc` cancels. A section fits only between sections. "Move up/down" in the row's menu does the same without dragging.
 - **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.
 - **Dialogs:** symbol search (opens when you start typing on the chart or click its title), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
 - **Settings and account** are separate windows or pages, never inside the chart view.
@@ -69,7 +70,7 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 
 Native navigation with a bottom tab bar (iOS: Liquid Glass tab bar; Android: Material 3 navigation bar). Phone tabs:
 
-1. **Watchlist**: lists, quotes, sparkline, swipe actions. Tap opens the chart.
+1. **Watchlist**: lists, quotes, sparkline, swipe actions. Tap opens the chart, hold and drag moves a row or a section.
 2. **Chart**: full-bleed chart. A compact top bar (symbol, interval, chart type, indicators). Drawing tools in a bottom sheet or floating toolbar. Landscape gives a full-screen chart.
 3. **Trade**: paper accounts, positions, orders, order ticket (as a sheet).
 4. **Alerts**: list, create/edit (sheet), history.

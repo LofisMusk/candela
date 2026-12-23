@@ -5,7 +5,11 @@
   height: 100dvh;
   gap: 1px;
   background: var(--c-border);
-  grid-template-columns: 52px minmax(0, 1fr) 330px 46px;
+  /* A wide right panel gives way in a small window: the bar under the chart needs 590 px. */
+  grid-template-columns:
+    52px minmax(0, 1fr)
+    min(var(--right-w, 330px), max(330px, 100vw - 691px))
+    46px;
   grid-template-rows: 38px minmax(0, 1fr) var(--bottom-h, 260px);
   grid-template-areas:
     "top top top top"
@@ -16,6 +20,15 @@
 
 .ds.bottom-closed {
   grid-template-rows: 38px minmax(0, 1fr) 36px;
+}
+
+/* Only the icon rail stays. */
+.ds.right-closed {
+  grid-template-columns: 52px minmax(0, 1fr) 46px;
+  grid-template-areas:
+    "top top top"
+    "left center rail"
+    "bottom bottom rail";
 }
 
 .ds-top,
@@ -79,6 +92,13 @@
       "top top top top"
       "left center panel rail"
       "left bottom panel rail";
+  }
+
+  .ds.right-closed {
+    grid-template-areas:
+      "top top top"
+      "left center rail"
+      "left bottom rail";
   }
 }
 
@@ -458,6 +478,17 @@
 
 .ds-resize.off {
   display: none;
+}
+
+/* The same on the right panel's left edge. */
+.ds-resize-right {
+  z-index: 5;
+  grid-area: panel;
+  justify-self: start;
+  width: 6px;
+  margin-left: -4px;
+  cursor: col-resize;
+  touch-action: none;
 }
 
 .flip {

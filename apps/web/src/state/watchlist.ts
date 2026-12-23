@@ -90,6 +90,45 @@ export function moveToSection(list: List, i: number, header: number): WatchItem[
   return out;
 }
 
+/** How many entries move with the one at `i`: a section takes its symbols along. */
+export const blockSize = (list: List, i: number): number =>
+  isSection(list[i]!) ? sectionEnd(list, i) - i : 1;
+
+/**
+ * Where the entry at `i` can be dropped. A gap is the index of the entry below it, and
+ * `list.length` is the one at the end. A symbol fits everywhere; a section only between
+ * sections, or it would take over the symbols that follow.
+ */
+export function dropGaps(list: List, i: number): number[] {
+  const all = Array.from({ length: list.length + 1 }, (_, gap) => gap);
+  if (!isSection(list[i]!)) return all;
+  return all.filter((gap) => gap === list.length || isSection(list[gap]!));
+}
+
+/** Whether dropping the entry at `i` into `gap` leaves it where it is. */
+export const staysPut = (list: List, i: number, gap: number): boolean =>
+  gap >= i && gap <= i + blockSize(list, i);
+
+/** Moves the entry at `i`, a section with its symbols, into `gap` (see `dropGaps`). */
+export function moveToGap(list: List, i: number, gap: number): WatchItem[] {
+  if (staysPut(list, i, gap)) return [...list];
+  const end = i + blockSize(list, i);
+  const block = list.slice(i, end);
+  return gap < i
+    ? [...list.slice(0, gap), ...block, ...list.slice(gap, i), ...list.slice(end)]
+    : [...list.slice(0, i), ...list.slice(end, gap), ...block, ...list.slice(gap)];
+}
+
+/**
+ * Where the entry at `i` of `before` is in `after`; -1 when it is gone. Of several equal
+ * entries (sections may share a name) it is the one with as many of them above it.
+ */
+export function findAgain(before: List, i: number, after: List): number {
+  const item = before[i];
+  let above = before.slice(0, i).filter((other) => other === item).length;
+  return after.findIndex((other) => other === item && above-- === 0);
+}
+
 /** Puts a header above the entry at `i`; what follows, up to the next header, joins it. */
 export const addSection = (list: List, i: number, title: string): WatchItem[] => [
   ...list.slice(0, i),
