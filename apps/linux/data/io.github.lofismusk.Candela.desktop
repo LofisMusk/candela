@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Candela
+GenericName=Charting and paper trading
+Exec=candela-linux %u
+Icon=io.github.lofismusk.Candela
+Terminal=false
+Categories=Office;Finance;
+StartupNotify=true
+MimeType=x-scheme-handler/candela;

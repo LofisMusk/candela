@@ -8,28 +8,54 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use adw::prelude::*;
 use candela_chart::drawings::{Drawing, MagnetMode};
 use candela_chart::{Chart, Key, Modifiers, PriceScaleMode, SymInfo, ToolKind};
+use candela_client::{
+    Client, ConnectionState, Realtime, SessionEvent, SessionEvents, SymbolInfo, User,
+};
 use candela_model::{Instrument, InstrumentKind, Symbol, Timeframe};
 use gtk::glib::variant::{ToVariant, Variant};
 use gtk::{gdk, gio, glib};
 
+use crate::account::Account;
 use crate::chart_view::{ChartView, SharedChart};
 use crate::drawing_bar::DrawingBar;
 use crate::header::Header;
+use crate::live::{ChartFeed, Market, Quotes, Status};
 use crate::panel::Panel;
 use crate::settings::{self, Settings};
+use crate::task::Task;
 use crate::watchlist::{Quote, Watchlist};
-use crate::{dialogs, format, input, sample, search, shortcuts, style, tools, widgets};
+use crate::{dialogs, format, input, keyring, sample, search, shortcuts, style, tools, widgets};
 
-/// Bars per symbol and timeframe.
+/// Generated bars per symbol and timeframe.
 const BARS: usize = 5_000;
+/// The longest wait for the client when the window closes.
+const QUIT: Duration = Duration::from_secs(3);
 /// Below this width the timeframes are in a menu and the panel is above the chart.
 const NARROW: f64 = 860.0;
 /// More frames than a change of the layout takes.
 const LAYOUT_FRAMES: u32 = 30;
+
+/// Where bars, prices and symbols come from.
+enum Data {
+    /// Nobody is signed in.
+    None,
+    /// Generated ones (`--demo`).
+    Sample(Vec<Instrument>),
+    Server(Box<Server>),
+}
+
+struct Server {
+    market: Market,
+    chart: ChartFeed,
+    quotes: Quotes,
+    /// Follow the session and the connection.
+    _tasks: [Task; 2],
+}
 
 pub struct Shell {
     pub window: adw::ApplicationWindow,
@@ -44,7 +70,15 @@ pub struct Shell {
     typed: RefCell<String>,
     settings: RefCell<Settings>,
     file: PathBuf,
-    instruments: Vec<Instrument>,
+    /// The sign-in page or the chart.
+    pages: gtk::Stack,
+    toasts: adw::ToastOverlay,
+    pub account: Rc<Account>,
+    /// Left below the chart: whether the prices are live.
+    state: gtk::Label,
+    status: RefCell<Status>,
+    offline: Cell<bool>,
+    data: RefCell<Data>,
     symbols: RefCell<Vec<Symbol>>,
     symbol: RefCell<Symbol>,
     timeframe: Cell<Timeframe>,
@@ -90,14 +124,13 @@ fn magnet(id: &str) -> MagnetMode {
     }
 }
 
-/// `%`, `log` and `auto` under the chart.
-fn chart_bar() -> gtk::Box {
+/// `state` at the left, `%`, `log` and `auto` at the right.
+fn chart_bar(state: &gtk::Label) -> gtk::Box {
     let bar = gtk::Box::builder()
         .css_classes(["chart-bar"])
         .halign(gtk::Align::Fill)
         .build();
-    let space = gtk::Box::builder().hexpand(true).build();
-    bar.append(&space);
+    bar.append(state);
     for (action, label, tip) in [
         ("win.scale-percent", "%", "Percent scale (Alt+P)"),
         ("win.scale-log", "log", "Logarithmic scale (Alt+L)"),
@@ -121,12 +154,23 @@ fn chart_bar() -> gtk::Box {
 }
 
 impl Shell {
-    /// The window with generated bars. The caller presents it.
-    pub fn new(app: &adw::Application) -> Rc<Self> {
+    /// The window; the caller presents it. `demo`: with generated bars and without a server.
+    pub fn new(app: &adw::Application, demo: bool) -> Rc<Self> {
         let file = settings::file();
         let settings = Settings::load(&file);
-        let instruments = sample::instruments();
-        let symbols: Vec<Symbol> = instruments.iter().map(|i| i.symbol.clone()).collect();
+        let data = if demo {
+            Data::Sample(sample::instruments())
+        } else {
+            Data::None
+        };
+        let symbols: Vec<Symbol> = match &data {
+            Data::Sample(all) => all.iter().map(|i| i.symbol.clone()).collect(),
+            _ => settings.watchlist.iter().flat_map(|s| s.parse()).collect(),
+        };
+        let symbol = match &data {
+            Data::Sample(all) => all[0].symbol.clone(),
+            _ => settings.symbol_or_default(),
+        };
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
@@ -152,7 +196,13 @@ impl Shell {
         let drawing_bar = DrawingBar::new();
         let column = gtk::Box::new(gtk::Orientation::Vertical, 0);
         column.append(&stack);
-        column.append(&chart_bar());
+        let state = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .css_classes(["secondary"])
+            .build();
+        column.append(&chart_bar(&state));
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         content.append(&drawing_bar.root);
         content.append(&column);
@@ -168,8 +218,7 @@ impl Shell {
                 },
                 move |symbol| {
                     if let Some(shell) = remove.upgrade() {
-                        shell.symbols.borrow_mut().retain(|s| *s != symbol);
-                        shell.show_watchlist();
+                        shell.edit_watchlist(|all| all.retain(|s| *s != symbol));
                     }
                 },
             );
@@ -183,8 +232,21 @@ impl Shell {
                     }
                 },
             );
+            let ready = this.clone();
+            let account = Account::new(move |client, user, events| {
+                if let Some(shell) = ready.upgrade() {
+                    shell.enter(client, &user, events);
+                }
+            });
             Self {
                 window,
+                pages: gtk::Stack::new(),
+                toasts: adw::ToastOverlay::new(),
+                account,
+                state,
+                status: RefCell::new(Status::Loading),
+                offline: Cell::default(),
+                data: RefCell::new(data),
                 chart,
                 view,
                 header,
@@ -195,9 +257,8 @@ impl Shell {
                 typed: RefCell::default(),
                 settings: RefCell::new(settings),
                 file,
-                symbol: RefCell::new(symbols[0].clone()),
+                symbol: RefCell::new(symbol),
                 symbols: RefCell::new(symbols),
-                instruments,
                 timeframe: Cell::new(timeframe),
                 drawings: RefCell::default(),
                 narrow: Cell::new(false),
@@ -209,7 +270,10 @@ impl Shell {
         body.append(&shell.panel.rail);
         let frame = adw::ToolbarView::builder().content(&body).build();
         frame.add_top_bar(&shell.header.bar);
-        shell.window.set_content(Some(&frame));
+        shell.toasts.set_child(Some(&frame));
+        shell.pages.add_named(&shell.account.root, Some("account"));
+        shell.pages.add_named(&shell.toasts, Some("chart"));
+        shell.window.set_content(Some(&shell.pages));
 
         shell.add_actions(app);
         shell.add_keys();
@@ -221,24 +285,224 @@ impl Shell {
                 shell.follow_chart();
             }
         });
-        // The window keeps the shell alive, and lets go of it when it closes.
-        let kept = RefCell::new(Some(shell.clone()));
-        shell.window.connect_close_request(move |window| {
-            if let Some(shell) = kept.take() {
-                shell.remember(|s| {
-                    s.maximized = window.is_maximized();
-                    if !s.maximized && !window.is_fullscreen() {
-                        (s.width, s.height) = window.default_size();
-                    }
-                });
+        shell.close_cleanly();
+        shell.wake_on_return();
+
+        shell.header.show_symbol(shell.symbol.borrow().ticker());
+        shell
+            .header
+            .show_timeframe(shell.timeframe.get(), shell.narrow.get());
+        if demo {
+            shell.header.show_user("Generated data, no server");
+            shell.show_chart();
+        } else {
+            let server = shell.settings.borrow().server.clone();
+            shell.account.start(&server);
+        }
+        shell
+    }
+
+    /// The window keeps the shell alive. When it closes, the client gets a moment to finish.
+    fn close_cleanly(self: &Rc<Self>) {
+        let kept = RefCell::new(Some(self.clone()));
+        self.window.connect_close_request(move |window| {
+            let Some(shell) = kept.take() else {
+                // Closing already.
+                return glib::Propagation::Stop;
+            };
+            shell.remember(|s| {
+                s.maximized = window.is_maximized();
+                if !s.maximized && !window.is_fullscreen() {
+                    (s.width, s.height) = window.default_size();
+                }
+            });
+            // Also while it still connects: the server may have replaced the token already.
+            let Some(client) = shell.account.client_in_use() else {
+                return glib::Propagation::Proceed;
+            };
+            if shell.account.is_waiting() {
+                // The next start looks for the session there.
+                shell.remember(|s| s.server = client.server().as_str().to_owned());
             }
-            glib::Propagation::Proceed
+            window.set_visible(false);
+            let window = window.clone();
+            glib::spawn_future_local(async move {
+                let finish = async {
+                    client.shut_down().await;
+                    // A token that is just being stored must not be lost.
+                    let _ = gio::spawn_blocking(keyring::settle).await;
+                };
+                let _ = glib::future_with_timeout(QUIT, finish).await;
+                window.destroy();
+            });
+            glib::Propagation::Stop
+        });
+    }
+
+    /// The connection may have died while the computer slept or the network changed.
+    fn wake_on_return(self: &Rc<Self>) {
+        let this = Rc::downgrade(self);
+        let wake = move || {
+            if let Some(client) = this.upgrade().and_then(|s| s.client()) {
+                client.stream().wake();
+            }
+        };
+        let on_focus = wake.clone();
+        self.window.connect_is_active_notify(move |window| {
+            if window.is_active() {
+                on_focus();
+            }
+        });
+        gio::NetworkMonitor::default().connect_network_changed(move |_, available| {
+            if available {
+                wake();
+            }
+        });
+    }
+
+    fn client(&self) -> Option<Client> {
+        match &*self.data.borrow() {
+            Data::Server(server) => Some(server.market.client.clone()),
+            _ => None,
+        }
+    }
+
+    /// Someone signed in.
+    fn enter(self: &Rc<Self>, client: Client, user: &User, events: SessionEvents) {
+        self.remember(|s| s.server = client.server().as_str().to_owned());
+        self.header
+            .show_user(&format!("{} on {}", user.username, client.server().label()));
+        let market = Market::new(client.clone());
+
+        let this = Rc::downgrade(self);
+        let session = Task::spawn(async move {
+            while let (Some(event), Some(shell)) = (events.next().await, this.upgrade()) {
+                match event {
+                    SessionEvent::SignedOut { expired } => {
+                        // Not from inside of the task this ends.
+                        glib::idle_add_local_once(move || shell.leave(expired));
+                        return;
+                    }
+                    SessionEvent::NotSaved { message } => {
+                        eprintln!("session not saved: {message}");
+                        let toast = adw::Toast::builder()
+                            .title(format!(
+                                "You will have to sign in again next time. {message}"
+                            ))
+                            .use_markup(false)
+                            .timeout(10);
+                        shell.toasts.add_toast(toast.build());
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let states = client.stream().state_events();
+        let this = Rc::downgrade(self);
+        let connection = Task::spawn(async move {
+            while let (Some(state), Some(shell)) = (states.next().await, this.upgrade()) {
+                match state {
+                    ConnectionState::Offline => shell.offline.set(true),
+                    ConnectionState::Live => shell.offline.set(false),
+                    _ => {}
+                }
+                shell.show_status();
+            }
         });
 
-        shell.show_watchlist();
-        shell.load();
-        shell.view.grab_focus();
-        shell
+        let (describing, reporting, quoting) = (
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+            Rc::downgrade(self),
+        );
+        let chart = ChartFeed::new(
+            market.clone(),
+            self.chart.clone(),
+            self.view.clone(),
+            move |info| {
+                if let Some(shell) = describing.upgrade() {
+                    shell.describe(info);
+                }
+            },
+            move |status| {
+                if let Some(shell) = reporting.upgrade() {
+                    shell.status.replace(status);
+                    shell.show_status();
+                }
+            },
+        );
+        let quotes = Quotes::new(market.clone(), move |symbol, quote| {
+            if let Some(shell) = quoting.upgrade() {
+                shell.watchlist.set_quote(symbol, quote);
+            }
+        });
+        self.offline.set(false);
+        self.data.replace(Data::Server(Box::new(Server {
+            market,
+            chart,
+            quotes,
+            _tasks: [session, connection],
+        })));
+        self.show_chart();
+    }
+
+    /// The session is over: nothing of the user stays on the screen.
+    fn leave(&self, expired: bool) {
+        self.data.replace(Data::None);
+        if let Some(dialog) = self.window.visible_dialog() {
+            dialog.force_close();
+        }
+        self.drawings.take();
+        let mut chart = self.chart.borrow_mut();
+        chart.set_drawings(Vec::new());
+        chart.set_bars(Vec::new());
+        drop(chart);
+        self.watchlist.set_symbols(&[]);
+        self.enable("sign-out", false);
+        self.show_title();
+        self.pages.set_visible_child_name("account");
+        self.account.show_form(if expired {
+            "Your session has ended. Sign in again."
+        } else {
+            ""
+        });
+    }
+
+    fn show_chart(&self) {
+        self.pages.set_visible_child_name("chart");
+        self.enable("sign-out", self.client().is_some());
+        self.show_watchlist();
+        self.load();
+        self.view.grab_focus();
+    }
+
+    /// Tells scripts and the price scale about the symbol, before its bars.
+    fn describe(&self, info: &SymbolInfo) {
+        if info.symbol != *self.symbol.borrow() {
+            return;
+        }
+        self.set_instrument(&info.instrument);
+        self.show_title();
+    }
+
+    fn set_instrument(&self, instrument: &Instrument) {
+        let mut chart = self.chart.borrow_mut();
+        let decimals = format::decimals_for_tick(instrument.tick_size);
+        chart.set_price_precision(Some(decimals as u32));
+        chart.set_script_context(sym_info(instrument), self.timeframe.get().to_string());
+    }
+
+    fn show_status(&self) {
+        let text = match &*self.status.borrow() {
+            Status::Failed(message) => message.clone(),
+            _ if self.offline.get() => "Offline, connecting again…".to_owned(),
+            Status::Loading => "Loading…".to_owned(),
+            Status::Reconnecting => "The server lost the market data, connecting again…".to_owned(),
+            Status::Live(Realtime::Live) => "Live".to_owned(),
+            Status::Live(Realtime::Delayed { minutes }) => format!("Delayed {minutes} min"),
+        };
+        self.state.set_label(&text);
+        self.state.set_tooltip_text(Some(&text));
     }
 
     /// Changes the settings and writes them.
@@ -251,8 +515,12 @@ impl Shell {
         }
     }
 
-    fn instrument(&self, symbol: &Symbol) -> Option<&Instrument> {
-        self.instruments.iter().find(|i| i.symbol == *symbol)
+    fn instrument(&self, symbol: &Symbol) -> Option<Instrument> {
+        match &*self.data.borrow() {
+            Data::None => None,
+            Data::Sample(all) => all.iter().find(|i| i.symbol == *symbol).cloned(),
+            Data::Server(server) => server.market.known(symbol).map(|i| i.instrument),
+        }
     }
 
     /// Shows another symbol.
@@ -266,6 +534,9 @@ impl Shell {
         kept.insert(old, chart.drawings().to_vec());
         chart.set_drawings(kept.remove(&symbol).unwrap_or_default());
         drop((chart, kept));
+        if self.client().is_some() {
+            self.remember(|s| s.symbol = symbol.to_string());
+        }
         self.load();
     }
 
@@ -291,11 +562,15 @@ impl Shell {
         let symbol = self.symbol.borrow().clone();
         let tf = self.timeframe.get();
         if let Some(instrument) = self.instrument(&symbol) {
-            let mut chart = self.chart.borrow_mut();
-            let decimals = format::decimals_for_tick(instrument.tick_size);
-            chart.set_price_precision(Some(decimals as u32));
-            chart.set_script_context(sym_info(instrument), tf.to_string());
-            chart.set_bars(sample::bars(&symbol, tf, BARS));
+            self.set_instrument(&instrument);
+        }
+        match &*self.data.borrow() {
+            Data::None => {}
+            Data::Sample(_) => {
+                let bars = sample::bars(&symbol, tf, BARS);
+                self.chart.borrow_mut().set_bars(bars);
+            }
+            Data::Server(server) => server.chart.open(symbol.clone(), tf),
         }
         self.show_title();
         self.header.show_symbol(symbol.ticker());
@@ -307,25 +582,51 @@ impl Shell {
     fn show_title(&self) {
         let symbol = self.symbol.borrow();
         let (info, _) = tools::chart_type(&self.settings.borrow().chart_type);
-        let exchange = self.instrument(&symbol).map_or("", |i| i.exchange.as_str());
+        let exchange = self.instrument(&symbol).map(|i| i.exchange);
         // Like the web app: candles go without saying.
         let chart_type = (info.id != "candles").then_some(info.label);
-        let title = format::title(&symbol, self.timeframe.get(), chart_type, exchange);
-        self.window.set_title(Some(&format!("{title} · Candela")));
+        let title = format::title(
+            &symbol,
+            self.timeframe.get(),
+            chart_type,
+            &exchange.unwrap_or_default(),
+        );
+        // Before someone signed in there is nothing to name.
+        let signed_out = matches!(*self.data.borrow(), Data::None);
+        self.window.set_title(Some(&if signed_out {
+            "Candela".to_owned()
+        } else {
+            format!("{title} · Candela")
+        }));
         self.chart.borrow_mut().set_title(title);
     }
 
     fn show_watchlist(&self) {
         let symbols = self.symbols.borrow();
         self.watchlist.set_symbols(&symbols);
-        for symbol in symbols.iter() {
-            let tick = self.instrument(symbol).map_or(0.01, |i| i.tick_size);
-            let days = sample::bars(symbol, Timeframe::Days(1), 2);
-            if let Some(quote) = Quote::from_daily(&days, tick) {
-                self.watchlist.set_quote(symbol, quote);
-            }
-        }
         self.watchlist.select(&self.symbol.borrow());
+        match &*self.data.borrow() {
+            Data::None => {}
+            Data::Sample(all) => {
+                for i in all {
+                    let days = sample::bars(&i.symbol, Timeframe::Days(1), 2);
+                    if let Some(quote) = Quote::from_daily(&days, i.tick_size) {
+                        self.watchlist.set_quote(&i.symbol, quote);
+                    }
+                }
+            }
+            Data::Server(server) => server.quotes.watch(&symbols),
+        }
+    }
+
+    /// Adds a symbol to the watchlist or takes one off.
+    fn edit_watchlist(&self, change: impl FnOnce(&mut Vec<Symbol>)) {
+        change(&mut self.symbols.borrow_mut());
+        if self.client().is_some() {
+            let symbols = self.symbols.borrow();
+            self.remember(|s| s.watchlist = symbols.iter().map(Symbol::to_string).collect());
+        }
+        self.show_watchlist();
     }
 
     fn set_timeframe(&self, tf: Timeframe) {
@@ -366,25 +667,35 @@ impl Shell {
     /// Opens the symbol search; the result goes on the chart or into the watchlist.
     fn search(self: &Rc<Self>, query: &str, add: bool) {
         let this = Rc::downgrade(self);
-        let all = self.instruments.clone();
+        let find: search::Find = match &*self.data.borrow() {
+            Data::None => return,
+            Data::Sample(all) => {
+                let all = all.clone();
+                Box::new(move |query| {
+                    Box::pin(std::future::ready(Ok(search::matching(
+                        all.clone(),
+                        &query,
+                    ))))
+                })
+            }
+            Data::Server(server) => {
+                let client = server.market.client.clone();
+                Box::new(move |query| Box::pin(ask(client.clone(), query)))
+            }
+        };
         let title = if add { "Add symbol" } else { "Symbol search" };
-        search::open(
-            &self.window,
-            title,
-            query,
-            Rc::new(move |query| search::matching(all.clone(), query)),
-            move |symbol| {
-                let Some(shell) = this.upgrade() else { return };
-                if !add {
-                    shell.show(symbol);
-                    return;
+        search::open(&self.window, title, query, find, move |symbol| {
+            let Some(shell) = this.upgrade() else { return };
+            if !add {
+                shell.show(symbol);
+                return;
+            }
+            shell.edit_watchlist(|all| {
+                if !all.contains(&symbol) {
+                    all.push(symbol);
                 }
-                if !shell.symbols.borrow().contains(&symbol) {
-                    shell.symbols.borrow_mut().push(symbol);
-                    shell.show_watchlist();
-                }
-            },
-        );
+            });
+        });
     }
 
     /// Takes over what the chart changed itself: tools, hidden drawings, the price scale.
@@ -392,9 +703,14 @@ impl Shell {
         let mut chart = self.chart.borrow_mut();
         let changes = chart.take_drawing_changes();
         let scale = chart.take_price_scale_change();
-        if chart.take_history_request().is_some() {
-            // Generated bars have a beginning.
-            chart.prepend_bars(Vec::new());
+        if let Some(before) = chart.take_history_request() {
+            match &*self.data.borrow() {
+                Data::Server(server) => server.chart.load_before(before),
+                // Generated bars have a beginning.
+                _ => {
+                    chart.prepend_bars(Vec::new());
+                }
+            }
         }
         let (tool, hidden) = (chart.drawing_tool(), chart.drawings_hidden());
         let zoomed = chart.can_zoom_back();
@@ -450,6 +766,14 @@ impl Shell {
             && let Ok(action) = action.downcast::<gio::SimpleAction>()
         {
             action.set_state(&state);
+        }
+    }
+
+    fn enable(&self, action: &str, enabled: bool) {
+        if let Some(action) = self.window.lookup_action(action)
+            && let Ok(action) = action.downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(enabled);
         }
     }
 
@@ -608,6 +932,16 @@ impl Shell {
         });
         self.on("shortcuts", |shell| shortcuts::show(&shell.window));
         self.on("about", |shell| dialogs::about(&shell.window));
+        self.on("sign-out", |shell| {
+            if let Some(client) = shell.client() {
+                // The end of the session comes back as an event.
+                glib::spawn_future_local(async move {
+                    if let Err(e) = client.sign_out().await {
+                        eprintln!("sign out: {e}");
+                    }
+                });
+            }
+        });
         self.on("close", |shell| shell.window.close());
         for (action, keys) in shortcuts::ACCELS {
             app.set_accels_for_action(action, keys);
@@ -709,11 +1043,34 @@ impl Shell {
         // the chart, wherever the focus is.
         let keys = gtk::EventControllerKey::new();
         let this = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, keyval, keycode, state| match this.upgrade() {
-            Some(shell) => shell.on_key(keyval, keycode, state),
-            None => glib::Propagation::Proceed,
+        keys.connect_key_pressed(move |keys, keyval, keycode, state| {
+            let Some(shell) = this.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            match shell.window.visible_dialog() {
+                Some(dialog) => shell.key_for_dialog(keys, &dialog),
+                None => shell.on_key(keyval, keycode, state),
+            }
         });
         self.window.add_controller(keys);
+    }
+
+    /// The first letter opens the search. The next ones can come before its entry has the
+    /// focus, and would be lost.
+    fn key_for_dialog(
+        &self,
+        keys: &gtk::EventControllerKey,
+        dialog: &adw::Dialog,
+    ) -> glib::Propagation {
+        let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
+        let entry = AdwDialogExt::focus(dialog).and_downcast::<gtk::SearchEntry>();
+        let text = entry.and_then(|e| e.delegate());
+        match text {
+            Some(text) if !focus.is_some_and(|f| f.is_ancestor(dialog)) => {
+                glib::Propagation::from(keys.forward(text.upcast_ref::<gtk::Widget>()))
+            }
+            _ => glib::Propagation::Proceed,
+        }
     }
 
     fn on_key(
@@ -724,7 +1081,8 @@ impl Shell {
     ) -> glib::Propagation {
         let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
         let in_popover = focus.is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some());
-        if self.window.visible_dialog().is_some() || in_popover {
+        let signed_out = matches!(*self.data.borrow(), Data::None);
+        if in_popover || signed_out {
             return glib::Propagation::Proceed;
         }
         if self.type_interval(keyval, state) {
@@ -802,6 +1160,14 @@ impl Shell {
         self.typing.set_visible(!typed.is_empty());
         true
     }
+}
+
+async fn ask(client: Client, query: String) -> search::Found {
+    if query.trim().is_empty() {
+        return Err("Type a symbol or a name.".to_owned());
+    }
+    let found = client.search_symbols(query, None).await;
+    found.map_err(|e| e.user_message())
 }
 
 fn apply_theme(theme: &str) {

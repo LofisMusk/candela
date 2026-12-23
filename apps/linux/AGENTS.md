@@ -37,7 +37,7 @@ Why it is done this way, with measurements: [docs/architecture.md](../../docs/ar
 - Colours are the design tokens put over libadwaita's names (`style.rs`), shapes are in `style.css`. Don't name a CSS class like a GTK node or style class (`.down` also colours the arrows of menu buttons).
 - Keys: the window gets what the focused widget did not want and asks the interval input, then the chart's keymap, then opens the symbol search. The list in `shortcuts.rs` is tested against the keymap.
 - Pointer: `input.rs` passes raw events on. Scroll events have no position, and asking an event's own device for it ends the app on X11, so ask the seat. Enter and leave only reach an `EventControllerMotion`.
-- `~/.config/candela/settings.json` has what belongs to this computer (theme, window, panel). No secrets, and nothing that belongs to the account.
+- `~/.config/candela/settings.json` has what belongs to this computer (theme, window, panel). No secrets, and of the account only what the server cannot keep for this app yet: the watchlist and the last symbol.
 
 To see it without a window on your desktop, in a script that uses `xdotool` for input and `import -window root` for pictures:
 
@@ -50,11 +50,21 @@ env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$T XDG_CONFIG
 
 The private bus is needed because there is one Candela per session bus. Don't leave out the rest: the private bus can start portals and other services of its own, and with the real `XDG_RUNTIME_DIR` a second `xdg-document-portal` takes over the mount of the one on your desktop (`/run/user/<id>/doc`). The same goes for a headless compositor such as gamescope.
 
+## Account and data
+
+- `account.rs` is the sign-in page and keeps the one `Client`; `Shell::enter` and `Shell::leave` switch between it and the chart. "Offline" is not "signed out": it waits and tries again.
+- Closing the window waits up to 3 seconds for the client and the keyring, also during a sign-in or while connecting: the server may have replaced the stored token already.
+- The client's documents (changes that wait for a connection) are in `~/.local/share/candela`, the settings in `~/.config/candela`.
+- `keyring.rs` stores the refresh token through `oo7`. Only one process may use it, so a second start hands its arguments to the first one (`main.rs`) and ends. That is also how a passkey sign-in comes back: the browser opens `candela://auth?…`, and `data/*.desktop` registers the scheme. Packages must install that file; `cargo run` alone cannot receive the redirect.
+- `live.rs` has the chart's feed and the quotes. It subscribes first and loads then, so updates wait in the subscription's queue; after `Lagged` it loads again and keeps the place. A `Task` stops its work when it is dropped.
+- `cargo test -- --ignored` writes to the keyring of the session bus: run it only on a private bus with a Secret Service and a home of its own (see above), never on yours.
+
 ## Commands
 
 ```bash
 cd apps/linux                      # not in the root workspace
 cargo run                          # the app
+cargo run -- --demo                # generated bars, no server
 node scripts/generate.mjs          # after changing tools, icons or chart types of the web app
 cargo run --release -- --bench 5   # pans the chart for 5 s and prints what a frame costs
 cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
@@ -64,6 +74,6 @@ CI: `.github/workflows/linux.yml`, on Ubuntu 24.04 because it has the oldest GTK
 
 ## Status
 
-The window with generated bars: symbol search, intervals, chart types, all drawing tools, watchlist, price scale buttons, light and dark, narrow windows. Drawings are kept until the app closes.
+Sign-in (password, passkey through the browser), bars and live prices from the server, history paging, symbol search, intervals, chart types, all drawing tools, watchlist, price scale buttons, light and dark, narrow windows. Drawings are kept until the app closes.
 
-Not yet: the server (sign-in, bars, live prices, synced watchlists and drawings), indicators, a style bar for drawings, context menus, date ranges, undo, several charts, paper trading, alerts, settings dialog, packaging.
+Not yet: synced watchlists, layouts and drawings (the watchlist is in `settings.json` until then), provider keys, registration in the app (the web app does it), indicators, a style bar for drawings, context menus, date ranges, undo, several charts, paper trading, alerts, settings dialog, packaging.

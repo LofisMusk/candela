@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use candela_model::{Bar, Symbol};
+use candela_model::{Bar, Symbol, TimestampMs};
 use gtk::pango;
 use gtk::prelude::*;
 
@@ -18,6 +18,8 @@ pub struct Quote {
     /// Close of the day before.
     pub previous: f64,
     pub decimals: usize,
+    /// Opening time of the day.
+    day: TimestampMs,
 }
 
 impl Quote {
@@ -32,7 +34,20 @@ impl Quote {
             last: last.close,
             previous: before,
             decimals: format::decimals_for_tick(tick_size),
+            day: last.time,
         })
+    }
+
+    /// A new state of a daily bar; the first one of the next day moves the days on.
+    pub fn update(&mut self, bar: &Bar) {
+        if bar.time < self.day {
+            return;
+        }
+        if bar.time > self.day {
+            self.previous = self.last;
+            self.day = bar.time;
+        }
+        self.last = bar.close;
     }
 
     fn change(self) -> f64 {
@@ -219,21 +234,25 @@ mod tests {
 
     #[test]
     fn the_change_counts_from_the_day_before() {
-        let bar = |open, close| Bar {
-            time: 0,
+        let bar = |time, open, close| Bar {
+            time,
             open,
             high: open,
             low: close,
             close,
             volume: 0.0,
         };
-        let quote = Quote::from_daily(&[bar(8.0, 10.0), bar(11.0, 12.0)], 0.25).unwrap();
+        let mut quote = Quote::from_daily(&[bar(1, 8.0, 10.0), bar(2, 11.0, 12.0)], 0.25).unwrap();
         assert_eq!((quote.change(), quote.decimals), (2.0, 2));
+        quote.update(&bar(2, 11.0, 13.0));
+        assert_eq!(quote.change(), 3.0);
+        // The next day; a late update of the last one changes nothing.
+        quote.update(&bar(3, 13.0, 12.5));
+        quote.update(&bar(2, 11.0, 99.0));
+        assert_eq!((quote.last, quote.change()), (12.5, -0.5));
         // The first day of a market: from its open.
-        assert_eq!(
-            Quote::from_daily(&[bar(8.0, 10.0)], 1.0).unwrap().change(),
-            2.0
-        );
+        let first = Quote::from_daily(&[bar(1, 8.0, 10.0)], 1.0).unwrap();
+        assert_eq!(first.change(), 2.0);
         assert_eq!(Quote::from_daily(&[], 1.0), None);
     }
 }

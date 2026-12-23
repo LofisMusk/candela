@@ -14,6 +14,7 @@ publish = false
 
 [dependencies]
 candela-chart = { path = "../../crates/chart" }
+candela-client = { path = "../../crates/client" }
 candela-model = { path = "../../crates/model" }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
@@ -22,9 +23,13 @@ wgpu = "30"
 ash = { version = "0.38", default-features = false }
 libc = "0.2"
 anyhow = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# The Secret Service; in a sandbox a file encrypted with the portal's key.
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 pollster = "1.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
 
 [lints.rust]
 unsafe_code = "deny"
