@@ -43,6 +43,31 @@ const PATHS = {
       <rect x="14" y="14" width="6" height="6" rx="1" />
     </>
   ),
+  "layout-1": () => <rect x="4" y="5" width="16" height="14" rx="1" />,
+  "layout-2v": () => (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="1" />
+      <path d="M12 5v14" />
+    </>
+  ),
+  "layout-2h": () => (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="1" />
+      <path d="M4 12h16" />
+    </>
+  ),
+  "layout-3": () => (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="1" />
+      <path d="M12 5v14M12 12h8" />
+    </>
+  ),
+  "layout-4": () => (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="1" />
+      <path d="M12 5v14M4 12h16" />
+    </>
+  ),
   bell: () => (
     <>
       <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" />

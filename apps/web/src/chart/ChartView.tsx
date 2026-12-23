@@ -9,7 +9,7 @@ import {
   untrack,
 } from "solid-js";
 import { isApiError } from "../api";
-import { flattenBars, getBars } from "../market/api";
+import { flattenBars } from "../market/api";
 import { splitSymbol, timeframeLabel } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { marketStream } from "../market/stream";
@@ -23,7 +23,7 @@ import {
 } from "../pine/store";
 import { findRange } from "../market/ranges";
 import type { ChartState } from "../state/chartState";
-import { theme } from "../state/workspace";
+import { activeChart, theme } from "../state/workspace";
 import {
   bindDrawings,
   drawingsSyncProblem,
@@ -38,8 +38,10 @@ import {
   type StatusRow,
 } from "./engine";
 import { ensureLibraries, librariesRevision } from "../pine/libraries";
+import { loadBars } from "./barLoader";
 import { CompareFeed } from "./compareFeed";
 import { compared, patchCompared, removeCompared } from "./compareStore";
+import { crosshairLink } from "./crosshairLink";
 import { HistoryPager } from "./history";
 import { IndicatorSync } from "./indicatorSync";
 import { RequestFeed, timeframeMs } from "./requests";
@@ -51,6 +53,7 @@ import { notice, showNotice } from "./notice";
 import { chartTitle } from "./title";
 import { chartSpan } from "./chartSpan";
 import { replay } from "./replay";
+import { setBarsAt, takeReplayTime } from "./replayBars";
 import { SessionUnknown, sessionKnown } from "./sessionKnown";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { practice } from "../paper/practiceStore";
@@ -120,6 +123,8 @@ export default function ChartView(props: ChartViewProps) {
     setIndicatorViews,
     setLogReader,
   } = own;
+  /** Messages that are not about a certain chart show on the active one. */
+  const isActive = () => activeChart() === own;
   let canvas!: HTMLCanvasElement;
   const [drawings, setDrawings] = createSignal<DrawingBinding>();
   const [sync, setSync] = createSignal<IndicatorSync>();
@@ -134,7 +139,7 @@ export default function ChartView(props: ChartViewProps) {
   let series = { symbol: symbol(), timeframe: timeframe() };
   const pager = new HistoryPager({
     fetchOlder: (to, limit, signal) =>
-      getBars({ ...series, to, limit, signal }).then((r) => flattenBars(r.bars)),
+      loadBars({ ...series, to, limit, signal }).then((r) => flattenBars(r.bars)),
     onChange: () => {
       refreshViews();
       mounted()?.invalidate();
@@ -153,7 +158,7 @@ export default function ChartView(props: ChartViewProps) {
   // Other symbols/timeframes requested by scripts (request.security): loaded
   // from GET /bars, kept live over the WebSocket.
   const requestFeed = new RequestFeed({
-    fetchBars: (q) => getBars(q).then((r) => flattenBars(r.bars)),
+    fetchBars: (q) => loadBars(q).then((r) => flattenBars(r.bars)),
     subscribe: (sym, tf, listener) => marketStream.subscribe(sym, tf, listener),
     chartSpan: () => chartSpan(own),
     onChange: () => {
@@ -165,7 +170,7 @@ export default function ChartView(props: ChartViewProps) {
   // The compared symbols, over the same stretch of time as the chart's bars.
   const compareFeed = new CompareFeed({
     fetchBars: ({ signal, ...q }) =>
-      getBars({ ...q, signal }).then((r) => flattenBars(r.bars)),
+      loadBars({ ...q, signal }).then((r) => flattenBars(r.bars)),
     subscribe: (sym, tf, listener) => marketStream.subscribe(sym, tf, listener),
     onChange: () => mounted()?.invalidate(),
   });
@@ -191,8 +196,9 @@ export default function ChartView(props: ChartViewProps) {
       (loadedTo === undefined || loadedTo >= time)
     );
   };
-  /** The practice account goes through the bars of the replay. */
+  /** The practice account goes through the bars of the chart that leads the replay. */
   const syncPractice = () => {
+    if (untrack(replay.leader) !== own.id) return;
     const time = mounted()?.chart.replay()?.time;
     if (time === undefined || !complete(time)) return;
     const { symbol: sym, timeframe: tf } = chartSeries;
@@ -219,7 +225,7 @@ export default function ChartView(props: ChartViewProps) {
   let windowed = false;
   const newerPager = new NewerPager({
     fetchRange: (from, to, signal) =>
-      getBars({ ...series, from, to, signal }).then((r) => flattenBars(r.bars)),
+      loadBars({ ...series, from, to, signal }).then((r) => flattenBars(r.bars)),
     onReaching: () => feed?.loading(),
     onPage: (flat, reached) => {
       if (replay.time() === undefined) chartSeries.append(flat);
@@ -315,6 +321,7 @@ export default function ChartView(props: ChartViewProps) {
   onMount(() => {
     let disposed = false;
     let unbindScale: (() => void) | undefined;
+    let crosshair: ReturnType<typeof crosshairLink.bind> | undefined;
     Promise.all([
       mountChart(canvas, {
         afterRender: () => {
@@ -322,7 +329,8 @@ export default function ChartView(props: ChartViewProps) {
           newerPager.poll();
           if (mounted()?.chart.takeLatestRequest()) reload?.({ at: "latest" });
           requestFeed.poll();
-          replay.poll();
+          if (replay.leader() === own.id) replay.poll();
+          crosshair?.poll();
           drawings()?.poll();
           pollTradingLines();
           priceScale.poll();
@@ -333,7 +341,7 @@ export default function ChartView(props: ChartViewProps) {
             const chart = mounted()?.chart;
             const onBars = chart?.hitAt(x, y).area === "pane";
             const time = onBars ? chart?.replayTimeAt(x) : undefined;
-            if (time !== undefined) replay.jump(time);
+            if (time !== undefined) replay.jump(time, own.id);
             return;
           }
           const line = statusLineAt(x, y);
@@ -358,6 +366,7 @@ export default function ChartView(props: ChartViewProps) {
         setLogReader(() => (uid: string) => s.logs(uid));
         compareFeed.bind(m.chart);
         unbindScale = priceScale.bind(m.chart, m.invalidate);
+        crosshair = crosshairLink.bind(m.chart, m.invalidate);
         setDrawings(bindDrawings(own, m.chart, m.invalidate));
         setMounted(m);
       })
@@ -372,6 +381,7 @@ export default function ChartView(props: ChartViewProps) {
       disposed = true;
       drawings()?.unbind();
       unbindScale?.();
+      crosshair?.unbind();
       pager.dispose();
       newerPager.stop();
       requestFeed.dispose();
@@ -403,12 +413,26 @@ export default function ChartView(props: ChartViewProps) {
         refreshViews();
         m.invalidate();
       };
-      const unbind = replay.bind({
+      /** There were no bars before the replay time until now. */
+      const showedFirst = () => {
+        setDataError(undefined);
+        coverCompared();
+      };
+      const unbind = replay.bind(own.id, {
         jump(time) {
           // At once, also when other bars have to be loaded: nothing later stays visible.
           m.chart.startReplay(time);
           changed();
           if (!covered(time)) reload?.({ at: "latest" });
+        },
+        follow(time) {
+          m.chart.followReplay(time);
+          // Larger bars than the leading chart's: most steps show nothing new.
+          if (m.chart.sourceBars().length === chartSeries.bars().length)
+            return m.invalidate();
+          const first = !chartSeries.length;
+          changed();
+          if (first) showedFirst();
         },
         step() {
           // Positions on another symbol have to be closed first (ReplayDialogs).
@@ -416,10 +440,7 @@ export default function ChartView(props: ChartViewProps) {
           const first = !chartSeries.length;
           if (!m.chart.stepReplay()) return m.chart.replay()?.waiting ? "waiting" : "end";
           changed();
-          if (first) {
-            setDataError(undefined);
-            coverCompared();
-          }
+          if (first) showedFirst();
           return "stepped";
         },
         leave() {
@@ -690,18 +711,11 @@ export default function ChartView(props: ChartViewProps) {
             );
         }
         if (!flat || flat.length / 6 < MIN_PREVIEW_BARS || !covers(flat, target)) return;
-        m.chart.setBars(flat);
+        setBarsAt(m.chart, flat, replay.time());
         shown = { symbol: sym, timeframe: tf };
         applyGoal(m, goal);
         refreshViews();
         m.invalidate();
-      };
-
-      /** The replay time belongs to the page: a new chart or series takes it over. */
-      const syncReplay = () => {
-        const time = replay.time();
-        if (time !== undefined && m.chart.replay()?.time !== time)
-          m.chart.startReplay(time);
       };
 
       const load = (wanted?: Goal) => {
@@ -714,7 +728,7 @@ export default function ChartView(props: ChartViewProps) {
         newerPager.stop();
         setLoading(true);
         setDataError(undefined);
-        syncReplay();
+        takeReplayTime(m.chart, replay.time());
         const replayed = replay.time();
         const sameSymbol = shown?.symbol === sym;
         const goal: Goal =
@@ -730,7 +744,7 @@ export default function ChartView(props: ChartViewProps) {
           load({ at: "latest" });
         };
         Promise.all([
-          getBars({
+          loadBars({
             symbol: sym,
             timeframe: tf,
             to: plan.to,
@@ -751,14 +765,13 @@ export default function ChartView(props: ChartViewProps) {
             const first = shown?.symbol !== sym;
             series = { symbol: sym, timeframe: tf };
             windowed = plan.window;
-            syncReplay();
-            m.chart.setBars(flat);
+            const known = setBarsAt(m.chart, flat, replay.time());
             m.chart.setNewerAvailable(windowed);
             shown = series;
-            chartSeries.set(sym, tf, flat);
+            chartSeries.set(sym, tf, known);
             if (windowed) chartSeries.loadedTo = endOf(flat) ?? plan.to;
             if (replay.time() !== undefined) {
-              copyBars();
+              syncPractice();
               if (!chartSeries.length)
                 setDataError(
                   `${splitSymbol(sym).ticker} has no ${timeframeLabel(tf)} bars before the replay time.`,
@@ -872,7 +885,7 @@ export default function ChartView(props: ChartViewProps) {
       <Show when={!failure() && !dataError() && (loading() || !mounted())}>
         <div class="chart-loading" role="progressbar" aria-label="Loading" />
       </Show>
-      <Show when={lineError()}>
+      <Show when={isActive() && lineError()}>
         <div class="chart-older chart-line-error" role="alert">
           {lineError()}
         </div>
@@ -884,7 +897,7 @@ export default function ChartView(props: ChartViewProps) {
           </div>
         )}
       </Show>
-      <Show when={notice()}>
+      <Show when={isActive() && notice()}>
         <div class="chart-older chart-notice" role="status">
           {notice()}
         </div>

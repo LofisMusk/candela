@@ -20,7 +20,7 @@ import { ChartTypeSheet } from "../chart/ChartTypeMenu";
 import CompareDialog from "../chart/CompareDialog";
 import { compared } from "../chart/compareStore";
 import ReplayBar from "../chart/ReplayBar";
-import { replay, toggleReplay } from "../chart/replay";
+import { replay, replayChart, toggleReplay } from "../chart/replay";
 import ChartToolsSheet from "../chart/ChartToolsSheet";
 import GoToDate from "../chart/GoToDate";
 import DrawingSheet from "../drawings/DrawingSheet";
@@ -49,6 +49,7 @@ import {
   activeChart,
   addToWatchlist,
   chartBackgroundVar,
+  chartList,
   chartLook,
   priceScale,
   setSymbol,
@@ -94,6 +95,8 @@ function useLandscape() {
 
 /** Mobile layout from docs/design.md: bottom tabs, full-bleed chart, sheets. */
 export default function MobileShell() {
+  // A narrowed desktop window: the replay goes on only with the chart that leads it.
+  untrack(() => replay.leader() !== undefined && chartList.activate(replayChart()));
   const [tab, setTab] = createSignal<Tab>("chart");
   const [search, setSearch] = createSignal<{ add: boolean } | null>(null);
   const [tfSheet, setTfSheet] = createSignal(false);
@@ -191,11 +194,16 @@ export default function MobileShell() {
             </header>
           </Show>
           <main class="ms-chart" style={chartBackgroundVar()}>
-            <ChartView
-              chart={activeChart()}
-              onIndicatorTap={(uid) => setIndicatorMenu(uid)}
-              onCompare={() => setCompareSheet(true)}
-            />
+            {/* One chart, also when a layout with several was saved on a desktop. */}
+            <Show when={activeChart()} keyed>
+              {(chart) => (
+                <ChartView
+                  chart={chart}
+                  onIndicatorTap={(uid) => setIndicatorMenu(uid)}
+                  onCompare={() => setCompareSheet(true)}
+                />
+              )}
+            </Show>
             <Show when={priceScale().ready()}>
               <button
                 type="button"

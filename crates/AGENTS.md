@@ -494,12 +494,16 @@ setVolume(listed: boolean, visible: boolean): void;   // not listed = no status 
 statusRows(): StatusRow[];                       // CSS px, for buttons next to a line
 priceAt(y: number): number;                      // price pane
 redraw(): boolean;                               // draws a frame even if nothing changed, e.g. to copy the canvas right after
+crosshairTime(): number | undefined;             // time of the bar under this chart's own crosshair
+linkCrosshair(time?: number): void;              // marks the bar open at that time (another chart's crosshair); undefined removes it
 
 // module
 previewTimeframe(flat, base, target, timezone, session): Float64Array | undefined;   // candela_model::preview_timeframe
 ```
 
 In a history window `updateLastBar` is ignored (it would leave a gap), there is no last price marker, and the status line shows the last bar on screen. `setBars` ends the window.
+
+A linked crosshair is a vertical line with its time label, and the status lines show that bar. It gives way to the chart's own crosshair and never comes back through `crosshairTime()`, so charts can be linked both ways. Nothing is drawn when the time is before the first bar or after the last one.
 
 ### TypeScript contract: chart type and appearance
 
@@ -574,6 +578,7 @@ startReplay(time: number): void;                 // start, or jump to another ti
 stopReplay(): void;                              // back to the present with everything that came in meanwhile
 replay(): { time: number; canStep: boolean; waiting: boolean } | undefined;   // waiting: the next bars are not loaded
 stepReplay(): boolean;                           // closes the next bar; false = none (yet)
+followReplay(time: number): void;                // to a later time as steps would get there, for a chart beside the one that steps
 replayTimeAt(x: number): number | undefined;     // the time that makes the bar at x (CSS px) the last one
 setPickingReplay(picking: boolean): void;        // dims what comes after the bar under the pointer
 sourceBars(): Float64Array;                      // the symbol's bars on the chart, for the strategy tester

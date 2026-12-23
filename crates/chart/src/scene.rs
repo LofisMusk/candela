@@ -11,6 +11,7 @@ use crate::chart::Chart;
 use crate::layout::{AXIS_FONT_SIZE, LABEL_PADDING_X, Rect, STATUS_FONT_SIZE, text_width};
 use crate::legend::{STATUS_INSET, VOLUME_TITLE, legend_width};
 use crate::theme::Color;
+use crate::ticks::format_crosshair_time;
 
 /// Opacity of volume columns.
 pub const VOLUME_ALPHA: f32 = 0.5;
@@ -486,21 +487,17 @@ impl Chart {
                 bg,
                 fg,
             );
-            if !ch.time_label.is_empty() {
-                let w = text_width(&ch.time_label, AXIS_FONT_SIZE) + 2.0 * LABEL_PADDING_X;
-                let x = (ch.x - w / 2.0).clamp(0.0, (l.pane.w - w).max(0.0));
-                let r = Rect::new(x, l.time_axis.y + 1.0, w, l.time_axis.h - 2.0);
-                p.rect(&mut cross, &full, r, bg);
-                p.text(
-                    &mut cross,
-                    ch.time_label.clone(),
-                    x + w / 2.0,
-                    time_y,
-                    AXIS_FONT_SIZE,
-                    fg,
-                    TextAlign::Center,
-                );
+            self.draw_time_label(&p, &mut cross, &full, ch.x, &ch.time_label);
+        } else if let Some((index, x)) = self.linked_bar() {
+            for pl in &l.panes {
+                let clip = p.clip(&pl.rect);
+                let (y, color) = (l.time_axis.y, theme.crosshair);
+                p.vline(&mut cross, &clip, x, 0.0, y, color, CROSSHAIR_DASH);
             }
+            let label = self
+                .time_at(index)
+                .map(|t| format_crosshair_time(t, self.is_intraday()));
+            self.draw_time_label(&p, &mut cross, &full, x, &label.unwrap_or_default());
         }
 
         self.draw_replay_pick(&p, &mut cross);
@@ -514,6 +511,27 @@ impl Chart {
             background: theme.bg_chart,
             layers: vec![base, indicators, drawings, trading, labels, last, cross],
         }
+    }
+
+    /// The crosshair's label on the time axis, centred at `x`.
+    fn draw_time_label(&self, p: &Painter, layer: &mut Layer, full: &Rect, x: f64, label: &str) {
+        if label.is_empty() {
+            return;
+        }
+        let l = &self.layout;
+        let w = text_width(label, AXIS_FONT_SIZE) + 2.0 * LABEL_PADDING_X;
+        let x = (x - w / 2.0).clamp(0.0, (l.pane.w - w).max(0.0));
+        let r = Rect::new(x, l.time_axis.y + 1.0, w, l.time_axis.h - 2.0);
+        p.rect(layer, full, r, self.theme.text_primary);
+        p.text(
+            layer,
+            label.to_owned(),
+            x + w / 2.0,
+            l.time_axis.y + l.time_axis.h / 2.0,
+            AXIS_FONT_SIZE,
+            self.theme.bg_chart,
+            TextAlign::Center,
+        );
     }
 
     /// Candle body width in physical px (odd/even matched to the wick so it centres).
@@ -583,10 +601,8 @@ impl Chart {
         } else {
             theme.series_down
         };
-        for (name, v) in [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)] {
-            put(layer, name.to_string(), theme.text_primary, gap * 0.5);
-            put(layer, self.format_price(v), value_color, gap);
-        }
+        let prices = [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)]
+            .map(|(name, v)| (name, self.format_price(v)));
         let change = b.close - b.open;
         let pct = if b.open != 0.0 {
             change / b.open * 100.0
@@ -594,12 +610,36 @@ impl Chart {
             0.0
         };
         let sign = if change > 0.0 { "+" } else { "" };
-        put(
-            layer,
-            format!("{sign}{} ({sign}{:.2}%)", self.format_price(change), pct),
-            value_color,
-            gap,
-        );
+        let change = format!("{sign}{} ({sign}{:.2}%)", self.format_price(change), pct);
+        // A narrow chart shows what fits before the price axis; the close goes last.
+        let width = |prices: &[(&str, String)], change: &str| -> f64 {
+            let prices = prices
+                .iter()
+                .map(|(name, v)| text_width(name, size) + text_width(v, size) + gap * 1.5);
+            prices.sum::<f64>() + text_width(change, size)
+        };
+        let room = self.layout.panes.first().map_or(0.0, |pl| pl.axis.x) - x;
+        let Some((prices, change)) = [
+            (&prices[..], change.as_str()),
+            (&prices[..], ""),
+            (&prices[3..], change.as_str()),
+            (&prices[3..], ""),
+        ]
+        .into_iter()
+        .find(|(prices, change)| width(prices, change) <= room) else {
+            return;
+        };
+        let mut put = |text: &str, color: Color, gap: f64| {
+            p.text(layer, text.to_owned(), x, y, size, color, TextAlign::Left);
+            x += text_width(text, size) + gap;
+        };
+        for (name, v) in prices {
+            put(name, theme.text_primary, gap * 0.5);
+            put(v, value_color, gap);
+        }
+        if !change.is_empty() {
+            put(change, value_color, gap);
+        }
     }
 
     /// One status line per indicator (see [`Chart::legend`]).
@@ -714,6 +754,35 @@ pub(crate) mod tests {
                     .iter()
                     .all(|v| v.x >= -0.01 && v.y >= -0.01 && v.x <= w + 0.01 && v.y <= h + 0.01)
         })
+    }
+
+    #[test]
+    fn the_status_line_ends_before_the_price_axis() {
+        let mut c = chart(300);
+        c.set_title("SYMBOL");
+        let mut shown = |width: f64| {
+            c.resize(width, 400.0, 1.0);
+            let axis = c.layout().panes[0].axis.x;
+            let y = STATUS_INSET + STATUS_FONT_SIZE / 2.0;
+            let texts: Vec<String> = c
+                .scene()
+                .layers
+                .iter()
+                .flat_map(|l| l.texts.iter())
+                .filter(|t| (f64::from(t.y) - y).abs() < 0.01 && f64::from(t.x) < axis)
+                .map(|t| {
+                    assert!(f64::from(t.x) + text_width(&t.text, STATUS_FONT_SIZE) <= axis);
+                    t.text.clone()
+                })
+                .collect();
+            texts
+        };
+        let wide = shown(900.0);
+        assert_eq!(wide.len(), 10);
+        let narrow = shown(300.0);
+        assert_eq!(narrow[..2], ["SYMBOL", "C"]);
+        assert_eq!(narrow[2..], wide[8..]);
+        assert_eq!(shown(150.0), ["SYMBOL"]);
     }
 
     #[test]

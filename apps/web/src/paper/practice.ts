@@ -110,7 +110,7 @@ export const DEFAULT_CONFIG: PaperAccountConfig = {
 export interface PracticeClock {
   /** The replay time; undefined without a replay. */
   time(): number | undefined;
-  /** The symbol on the chart. */
+  /** The symbol of the chart that leads the replay: the one the account trades. */
   symbol(): string;
   /** Whether all bars from the replay time to `time` are loaded. */
   covers(time: number): boolean;
@@ -221,7 +221,7 @@ export class PracticeControl {
     this.tell(this.engine.takeEvents());
   }
 
-  /** Whether orders for the chart's symbol can be placed now. */
+  /** Whether orders for the leading chart's symbol can be placed now. */
   ready(): boolean {
     const time = this.clock.time();
     return (
@@ -231,7 +231,7 @@ export class PracticeControl {
     );
   }
 
-  /** The symbol with a position or orders that the chart no longer shows. */
+  /** The symbol with a position or orders that the leading chart no longer shows. */
   conflict(): string | undefined {
     return this.clock.time() === undefined
       ? undefined
@@ -340,7 +340,11 @@ export class PracticeControl {
 
   placeOrder(id: string, order: PaperOrderRequest): PaperOrder {
     return this.act(id, (engine) => {
-      if (!this.ready() || order.symbol !== this.clock.symbol())
+      if (order.symbol !== this.clock.symbol())
+        throw new Error(
+          `This replay account trades ${splitSymbol(this.clock.symbol()).ticker}.`,
+        );
+      if (!this.ready())
         throw new Error("The chart is still loading bars. Try again in a moment.");
       return engine.placeOrder(JSON.stringify(order));
     });

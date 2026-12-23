@@ -285,6 +285,12 @@ registerDomain(DOMAIN, {
   },
 });
 
+/** Gives a new chart the indicators of another, as its own. Not an undo step. */
+export function copyChartIndicators(from: ChartState, to: ChartState): void {
+  const list = chartIndicatorsSnapshot(from).map((i) => ({ ...i, uid: newId() }));
+  setData("charts", to.id, reconcile(list, { key: "uid" }));
+}
+
 /** Runs a change of the chart's indicators as one undo step. */
 function recorded(
   chart: ChartState,

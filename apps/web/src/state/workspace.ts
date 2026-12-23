@@ -1,4 +1,4 @@
-// What the user is looking at: the active chart, the watchlist and the theme. Persisted in
+// What the user is looking at: the charts, the watchlist and the theme. Persisted in
 // localStorage for now; moves to the server once it has a layouts/watchlists API.
 //
 // The names for one chart (`symbol`, `setTimeframe`, …) mean the active chart: what the
@@ -6,21 +6,16 @@
 // as ChartView, takes its `ChartState` instead.
 import { createEffect, createRoot, createSignal } from "solid-js";
 import type { ChartLook, ChartTypeId } from "../chart/look";
-import {
-  DEFAULT_CHART,
-  createChartState,
-  parseChart,
-  type ChartState,
-  type SavedChart,
-} from "./chartState";
+import { createChartList } from "./chartList";
+import { DEFAULT_CHART, parseChart, type SavedChart } from "./chartState";
+import { LAYOUTS_KEY, parseLayout, serializeLayout } from "./layout";
 import type { WatchItem } from "./watchlist";
 
 const KEY = "candela.workspace.v1";
-/** The id of the first chart, under which its indicators and price scale are saved. */
-const FIRST_CHART = "default";
 
 export type ThemePref = "system" | "dark" | "light";
 
+/** The chart in it is the first one; the others are in layout.ts. */
 interface Saved extends SavedChart {
   watchlist: WatchItem[];
   theme: ThemePref;
@@ -71,15 +66,17 @@ function load(): Saved {
 
 const initial = load();
 
-const chart = createChartState(FIRST_CHART, initial, storage);
+const { layout, writable } = parseLayout(storage?.getItem(LAYOUTS_KEY));
 
+/** The charts of the page. */
+export const chartList = createChartList(initial, layout, storage);
 /** The chart that the toolbar, the panels and the shortcuts work on. */
-export const activeChart = (): ChartState => chart;
+export const activeChart = chartList.active;
 
 export const symbol = () => activeChart().symbol();
-export const setSymbol = (sym: string): void => void activeChart().setSymbol(sym);
+export const setSymbol = (sym: string): void => chartList.setSymbol(sym);
 export const timeframe = () => activeChart().timeframe();
-export const setTimeframe = (tf: string): void => void activeChart().setTimeframe(tf);
+export const setTimeframe = (tf: string): void => chartList.setTimeframe(tf);
 export const volumePref = () => activeChart().volumePref();
 export const comparison = () => activeChart().comparison();
 export const chartLook = () => activeChart().chartLook();
@@ -89,7 +86,7 @@ export const setChartType = (type: ChartTypeId): void =>
   void activeChart().setChartType(type);
 export const chartBackgroundVar = () => activeChart().chartBackgroundVar();
 export const goToDate = (time: number): void => void activeChart().goToDate(time);
-export const selectRange = (label: string): void => activeChart().selectRange(label);
+export const selectRange = (label: string): void => chartList.selectRange(label);
 export const priceScale = () => activeChart().priceScale;
 
 export const [watchlist, setWatchlist] = createSignal<WatchItem[]>(initial.watchlist);
@@ -119,7 +116,7 @@ createRoot(() => {
   });
   createEffect(() => {
     const saved: Saved = {
-      ...chart.saved(),
+      ...chartList.charts()[0]!.saved(),
       watchlist: watchlist(),
       theme: themePref(),
     };
@@ -127,6 +124,15 @@ createRoot(() => {
       storage?.setItem(KEY, JSON.stringify(saved));
     } catch {
       // Private mode or full storage: keep working in memory.
+    }
+  });
+  createEffect(() => {
+    const saved = serializeLayout(chartList.saved());
+    if (!writable) return;
+    try {
+      storage?.setItem(LAYOUTS_KEY, saved);
+    } catch {
+      // As above.
     }
   });
 });

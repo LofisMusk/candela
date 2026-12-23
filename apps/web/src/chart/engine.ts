@@ -7,6 +7,7 @@
 // bundles the JS glue and emits the .wasm as an asset. The interfaces below
 // mirror the generated candela_wasm.d.ts; Pine results (typed `any` there) are
 // cast to the contract in ../pine/types.ts.
+import type { CrosshairApi } from "./crosshairLink";
 import type { DrawingApi } from "../drawings/types";
 import type { CompareTarget } from "./compareFeed";
 import type { AppearanceColors } from "./look";
@@ -31,6 +32,8 @@ import type {
 /** Bar replay (crates/AGENTS.md, "TypeScript contract: bar replay"). */
 export interface ReplayApi {
   startReplay(time: number): void;
+  /** Goes on to another chart's replay time, bar by bar. */
+  followReplay(time: number): void;
   stopReplay(): void;
   replay(): { time: number; canStep: boolean; waiting: boolean } | undefined;
   stepReplay(): boolean;
@@ -41,7 +44,7 @@ export interface ReplayApi {
 }
 
 export interface CandelaChart
-  extends DrawingApi, PriceScaleApi, CompareTarget, ReplayApi {
+  extends DrawingApi, PriceScaleApi, CompareTarget, ReplayApi, CrosshairApi {
   free(): void;
   addIndicator(source: string, inputsJson: string): AddIndicatorResult;
   removeIndicator(id: number): boolean;

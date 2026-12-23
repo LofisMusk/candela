@@ -99,6 +99,7 @@ export function helpGroups(apple = isApple): HelpGroup[] {
       rows: [
         { label: "Symbol search", keys: ["any letter"] },
         { label: "Change interval", keys: ["a number, then Enter"] },
+        { label: "Next chart of the layout", keys: ["Tab"] },
         ...shell("indicators", "goToDate", "undo", "redo", "screenshot", "fullscreen"),
         ...chart("ResetView", "ToggleLog", "TogglePercent", "ToggleInvert"),
       ],

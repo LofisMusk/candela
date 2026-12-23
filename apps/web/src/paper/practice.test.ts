@@ -225,7 +225,7 @@ describe("PracticeControl", () => {
     expect(practice.ready()).toBe(false);
     expect(() => buy()).toThrow(/loading/);
     sync();
-    expect(() => buy(B)).toThrow(/loading/);
+    expect(() => buy(B)).toThrow(/trades A/);
     buy();
     expect(practice.account()?.orders).toHaveLength(1);
   });

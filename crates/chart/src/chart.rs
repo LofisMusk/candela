@@ -156,6 +156,8 @@ pub struct Chart {
     pub(crate) apple_keys: bool,
     /// Pointer position driving the crosshair; `None` hides it.
     pub(crate) pointer: Option<(f64, f64)>,
+    /// Time under the crosshair of another chart; a pointer on this one wins.
+    pub(crate) linked_time: Option<TimestampMs>,
     /// Last tap on a Pine label or table cell with a tooltip (logical px).
     pub(crate) pine_tap: Option<(f64, f64)>,
     pub(crate) crosshair: Option<Crosshair>,
@@ -225,6 +227,7 @@ impl Chart {
             title: String::new(),
             apple_keys: false,
             pointer: None,
+            linked_time: None,
             pine_tap: None,
             crosshair: None,
             input: InputState::default(),
@@ -1398,6 +1401,31 @@ impl Chart {
         self.dirty = true;
     }
 
+    /// Marks the time under the crosshair of another chart: a vertical line at the bar open
+    /// then, whose values the status lines show. `None` removes it. A pointer on this chart
+    /// shows its own crosshair instead.
+    pub fn link_crosshair(&mut self, time: Option<TimestampMs>) {
+        if self.linked_time != time {
+            self.linked_time = time;
+            self.dirty = true;
+        }
+    }
+
+    /// The bar at the linked time (may be past the latest one) and the x of its centre.
+    /// `None` when it is not on screen.
+    pub fn linked_bar(&self) -> Option<(i64, f64)> {
+        let time = self.linked_time.filter(|_| self.crosshair.is_none())?;
+        if time < self.bars.first()?.time {
+            return None;
+        }
+        // The small step keeps rounding from ending up in the bar before.
+        let index = (self.index_at(time)? + 1e-6).floor();
+        let x = self.time.index_to_x(index);
+        (0.0..=self.layout.pane.w)
+            .contains(&x)
+            .then_some((index as i64, x))
+    }
+
     // ----- internals --------------------------------------------------------------------
 
     fn apply_layout(&mut self, price_axis_w: f64) {
@@ -1769,6 +1797,32 @@ pub(crate) mod tests {
         c.set_crosshair(c.layout().price_axis.x + 5.0, 200.0);
         assert!(c.crosshair().is_none());
         assert_eq!(c.status_bar().unwrap().time, c.bars()[299].time);
+    }
+
+    #[test]
+    fn a_linked_crosshair_marks_the_bar_open_then() {
+        let mut c = chart(200);
+        let time = c.bars()[180].time;
+        c.link_crosshair(Some(time + HOUR / 2));
+        let (index, x) = c.linked_bar().unwrap();
+        assert_eq!(index, 180);
+        assert_eq!(x, c.time_scale().index_to_x(180.0));
+        assert_eq!(c.status_index(), Some(180));
+        assert!(c.crosshair().is_none(), "not a crosshair of its own");
+        // Its own pointer wins.
+        c.set_crosshair(c.time_scale().index_to_x(190.0), 200.0);
+        assert_eq!(c.linked_bar(), None);
+        assert_eq!(c.status_index(), Some(190));
+        c.hide_crosshair();
+        assert_eq!(c.status_index(), Some(180));
+        // Off screen, before the first bar, and gone.
+        c.link_crosshair(Some(c.bars()[0].time - HOUR));
+        assert_eq!(c.linked_bar(), None);
+        c.link_crosshair(Some(c.bars()[199].time + 100 * HOUR));
+        assert_eq!(c.linked_bar(), None);
+        assert_eq!(c.status_index(), Some(199));
+        c.link_crosshair(None);
+        assert_eq!(c.linked_bar(), None);
     }
 
     #[test]

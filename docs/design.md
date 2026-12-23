@@ -54,6 +54,7 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+- **Chart area:** one to four charts (layout button). With several, a 1 px accent border marks the active one, and the toolbars, panels and shortcuts work on it.
 - **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered.
 - **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
 - **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.

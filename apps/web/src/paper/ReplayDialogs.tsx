@@ -4,7 +4,8 @@
 import { For, Match, Show, Switch, type JSX } from "solid-js";
 import { formatDateTime } from "../chart/dateInput";
 import { splitSymbol } from "../market/format";
-import { setSymbol } from "../state/workspace";
+import { replayChart } from "../chart/replay";
+import { chartList } from "../state/workspace";
 import Modal, { Confirm } from "../ui/Modal";
 import { formatDecimal, formatMoney, formatQty, toneOf } from "./decimal";
 import { formatSymbolPrice } from "./format";
@@ -13,6 +14,8 @@ import { practice } from "./practiceStore";
 import "./paper.css";
 
 const ticker = (symbol: string) => splitSymbol(symbol).ticker;
+/** The replayed chart shows `symbol` again; another chart may be the active one. */
+const backTo = (symbol: string) => chartList.setSymbol(symbol, replayChart());
 
 export default function ReplayDialogs(props: { touch?: boolean }) {
   const mode = () => (props.touch ? "sheet" : "dialog");
@@ -59,10 +62,10 @@ export default function ReplayDialogs(props: { touch?: boolean }) {
             title="Close positions first"
             mode={mode()}
             width={400}
-            onClose={() => setSymbol(symbol())}
+            onClose={() => backTo(symbol())}
             footer={
               <>
-                <button type="button" class="pd-btn" onClick={() => setSymbol(symbol())}>
+                <button type="button" class="pd-btn" onClick={() => backTo(symbol())}>
                   Back to {ticker(symbol())}
                 </button>
                 <button

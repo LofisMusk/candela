@@ -532,6 +532,18 @@ impl CandelaChart {
         self.chart.pointer_leave();
     }
 
+    /// Time of the bar under this chart's own crosshair (UTC ms), if there is one.
+    #[wasm_bindgen(js_name = crosshairTime)]
+    pub fn crosshair_time(&self) -> Option<f64> {
+        self.chart.crosshair()?.time.map(|t| t as f64)
+    }
+
+    /// Marks the time under another chart's crosshair; `undefined` removes the mark.
+    #[wasm_bindgen(js_name = linkCrosshair)]
+    pub fn link_crosshair(&mut self, time: Option<f64>) {
+        self.chart.link_crosshair(time.map(|t| t as i64));
+    }
+
     /// `wheel`, with deltas converted to pixels (`deltaMode` 1 = lines: multiply by ~40).
     #[allow(clippy::too_many_arguments)]
     pub fn wheel(
