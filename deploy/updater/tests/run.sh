@@ -571,7 +571,9 @@ t_dockerfile_keeps_cargos_cache_usable() {
   builds=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$ROOT/server/Dockerfile" | grep '^RUN .*cargo build ')
   is "$(wc -l <<<"$builds")" 2
   while read -r line; do
-    [[ $line == *'target=/src/target '*'find crates '*' -exec touch {} + '*'cargo build '* ]] || fail "no fresh file times before: $line"
+    [[ $line =~ 'target=/src/target '.*'cargo clean --workspace --release '.*'&& cargo build --release ' ]] || fail "stale code possible: $line"
+    # For the same target; without --target, clean and build mean the host's.
+    is "$(grep -o -- '--target [a-z0-9-]*' <<<"${line%%&& cargo build*}")" "$(grep -o -- '--target [a-z0-9-]*' <<<"${line#*&& cargo build}" | grep -v -- '--target web')"
   done <<<"$builds"
   # Four cache mounts, none shared by the two builds, the server's one per architecture.
   is "$(grep -o 'type=cache,id=[^,]*' <<<"$builds" | sort -u | wc -l)" 4

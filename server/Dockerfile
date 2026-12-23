@@ -23,10 +23,12 @@
 #     compile at the same time. cargo's lock for the registry is outside the
 #     mounted directory: two cargo runs on one registry mount break each other
 #     while unpacking crates. `sharing=locked` makes a second image build wait.
-#   - The workspace sources get the current time right before `cargo build`.
-#     cargo trusts file times, and a layer from the build cache keeps old ones:
-#     after a build of a newer commit, an older or reverted source would look
-#     unchanged and the newer code would be linked again.
+#   - `cargo clean --workspace` runs right before `cargo build`: it removes the
+#     workspace crates from `target` and keeps the dependencies. cargo trusts
+#     file times, and a layer from the build cache keeps old ones: after a build
+#     of a newer commit, an older or reverted source would look unchanged and the
+#     newer code would be linked again. (Not by `touch`ing the sources: that
+#     copies every file into a new layer, which takes minutes on a hard disk.)
 
 FROM --platform=$BUILDPLATFORM debian:trixie-slim AS wasm-bindgen
 COPY Cargo.lock /tmp/Cargo.lock
@@ -51,7 +53,7 @@ COPY server/Cargo.toml server/Cargo.toml
 RUN mkdir -p server/src && touch server/src/lib.rs server/src/main.rs
 RUN --mount=type=cache,id=candela-cargo-wasm,sharing=locked,target=/usr/local/cargo/registry \
     --mount=type=cache,id=candela-target-wasm,sharing=locked,target=/src/target \
-    find crates -type f -exec touch {} + \
+    cargo clean --workspace --release --locked --target wasm32-unknown-unknown \
  && cargo build --release --locked -p candela-wasm --target wasm32-unknown-unknown \
  && wasm-bindgen --target web --out-dir /wasm-pkg --out-name candela_wasm \
       target/wasm32-unknown-unknown/release/candela_wasm.wasm
@@ -109,7 +111,7 @@ COPY server server
 ARG TARGETARCH
 RUN --mount=type=cache,id=candela-cargo-server-$TARGETARCH,sharing=locked,target=/usr/local/cargo/registry \
     --mount=type=cache,id=candela-target-server-$TARGETARCH,sharing=locked,target=/src/target \
-    find crates server -type f -exec touch {} + \
+    cargo clean --workspace --release --locked \
  && cargo build --release --locked -p candela-server \
  && cp target/release/candela-server /candela-server
 
