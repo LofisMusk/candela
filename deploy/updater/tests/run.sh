@@ -35,7 +35,7 @@ migrates() { echo "$2" >"$W/migrates/sha256:$1"; }
 
 new_world() {
   W=$TMP/$1
-  mkdir -p "$W"/{bin,images,labels,bad,migrates,fail,ci,state,backups,deploy,up}
+  mkdir -p "$W"/{bin,images,labels,bad,silent,migrates,fail,ci,state,backups,deploy,up}
   cp "$HERE"/fakes/* "$W/bin/"
   : >"$W/calls"; : >"$W/ntfy"; : >"$W/out"
   echo 0 >"$W/counter"
@@ -230,12 +230,28 @@ t_bad_version_is_undone() {
 
 t_silent_server_is_undone() {
   # Runs, never crashes, does not answer: the timeout decides.
-  local c2; c2=$(commit server/src/main.rs); ci "$c2" success
-  printf '#!/bin/sh\ntouch "%s/fail/health_later"\n' "$W" >"$W/during_build"; chmod +x "$W/during_build"
-  # The old version answers until the switch.
-  sed -i 's|if fails health;|if fails health_later \&\& [ "$(field 1)" != container0 ] \&\& [ "$(field 2)" = "sha256:'"$c2"'" ];|' "$W/bin/docker"
+  local c2; c2=$(commit server/src/main.rs); ci "$c2" success; touch "$W/silent/sha256:$c2"
   go check; not_ok
   runs "$C1"; notified "/healthz does not answer"
+}
+
+t_answers_once_then_fails_is_undone() {
+  # The first health check is fine. Then, within the settle time, the server
+  # crashes, or restarts and answers again, or stops answering.
+  local c2 how
+  for how in 'echo "$c $i restarting 1 $s" >"$W/server"' \
+    'echo "$c $i running $((n + 1)) again$n" >"$W/server"' \
+    'touch "$W/silent/$i"'; do
+    c2=$(commit server/src/main.rs); ci "$c2" success; : >"$W/ntfy"; rm -f "$W/settled"
+    printf '#!/bin/bash\nW=%s\nread -r c i _ n s <"$W/server"\n[ "$i" = sha256:%s ] || exit 0\ntouch "$W/settled"\n%s\n' \
+      "$W" "$c2" "$how" >"$W/during_settle"
+    chmod +x "$W/during_settle"
+    go check; not_ok
+    [ -e "$W/settled" ] || fail "the first health check was not fine: $how"
+    runs "$C1"; live_tag "$C1"; is "$(cut -d ' ' -f 3 "$W/server")" running; not_paused
+    is "$(state .failed.commit)" "$c2"
+    notified "Candela update undone: ${c2:0:12} did not work"; notifications 1
+  done
 }
 
 t_bad_version_with_migration_stops() {
@@ -448,6 +464,16 @@ t_keeps_only_its_own_newest_dumps() {
   for _ in 1 2 3 4; do c=$(commit server/src/main.rs); ci "$c" success; go check; ok; done
   is "$(find "$W/backups" -name '*.dump' -printf '%f\n' | sort | cut -c 1-32 | paste -sd,)" \
     'backup-pre-0016.dump,candela-updater-20200101T000000Z,candela-updater-20260101T000003Z,candela-updater-20260101T000004Z'
+}
+
+t_foreign_names_in_the_dump_list_survive() {
+  local c; EXTRA=(CANDELA_UPDATER_KEEP_DUMPS=1)
+  c=$(commit server/src/main.rs); ci "$c" success; go check; ok
+  echo mine >"$W/backups/backup-pre-0016.dump"
+  jq '.dumps = ["backup-pre-0016.dump", "../deploy/Caddyfile"] + .dumps' "$W/state/state.json" >"$W/s"; cp "$W/s" "$W/state/state.json"
+  c=$(commit server/src/main.rs); ci "$c" success; go check; ok; runs "$c"
+  [ -e "$W/backups/backup-pre-0016.dump" ] || fail "removed a foreign dump"
+  [ -e "$W/deploy/Caddyfile" ] || fail "removed a file outside the backups"
 }
 
 t_keeps_the_last_images() {

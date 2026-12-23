@@ -6,7 +6,8 @@
 #   server            container id, image, status, restarts, start time
 #   migrations        rows of _sqlx_migrations (no file: no table)
 #   bad/<id>          this image crashes       migrates/<id>  rows it adds
-#   fail/<what>       make a step fail         calls          every call
+#   silent/<id>       it does not answer       calls          every call
+#   fail/<what>       make a step fail
 set -u
 W=$(cd "$(dirname "$0")/.." && pwd)
 printf 'docker %s\n' "$*" >>"$W/calls"
@@ -73,7 +74,7 @@ case $1 in
   run)
     [ -s "$W/server" ] && [ "$(field 3)" = running ] || exit 7
     [[ "$*" == *"--network container:$(field 1) "* ]] || exit 7
-    if fails health; then exit 22; fi
+    if fails health || [ -e "$W/silent/$(field 2)" ]; then exit 22; fi
     ;;
   stop) read -r c i _ n s <"$W/server"; echo "$c $i exited $n $s" >"$W/server" ;;
   start) start_server "$(field 2)" ;;

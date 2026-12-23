@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # No waiting in tests. The pause between two polls (300 s) counts down the
-# file `polls` and ends the loop at zero.
+# file `polls` and ends the loop at zero. `during_settle` runs in the pause
+# after a server's first good answer (10 s).
 W=$(cd "$(dirname "$0")/.." && pwd)
+if [ "$1" = 10 ] && [ -x "$W/during_settle" ]; then "$W/during_settle"; fi
 if [ "$1" = 300 ]; then
   n=$(($(cat "$W/polls") - 1))
   echo "$n" >"$W/polls"
