@@ -106,4 +106,36 @@ describe("the workspace", () => {
       symbol: "X:ONE",
     });
   });
+
+  it("keeps the old chart as the first of several, saved as before", async () => {
+    const storage = memory();
+    storage.setItem("candela.workspace.v1", JSON.stringify(SAVED));
+    vi.stubGlobal("localStorage", storage);
+    let ws = await import("./workspace");
+    expect(ws.chartList.shown()).toEqual([ws.activeChart()]);
+    ws.chartList.setKind("columns");
+    ws.chartList.activate(ws.chartList.shown()[1]!);
+    ws.setSymbol("X:TWO");
+    // What an older version of the app would open.
+    expect(JSON.parse(storage.data.get("candela.workspace.v1")!)).toEqual(SAVED);
+    vi.resetModules();
+    ws = await import("./workspace");
+    expect(ws.chartList.shown().map((c) => c.symbol())).toEqual([
+      "BINANCE:ETHUSDT",
+      "X:TWO",
+    ]);
+    expect(ws.symbol()).toBe("X:TWO");
+  });
+
+  it("leaves a layout of a newer version alone", async () => {
+    const storage = memory();
+    const newer = JSON.stringify({ version: 9, kind: "eight" });
+    storage.setItem("candela.workspace.v1", JSON.stringify(SAVED));
+    storage.setItem("candela.layouts.v1", newer);
+    vi.stubGlobal("localStorage", storage);
+    const ws = await import("./workspace");
+    ws.chartList.setKind("columns");
+    expect(ws.symbol()).toBe("BINANCE:ETHUSDT");
+    expect(storage.data.get("candela.layouts.v1")).toBe(newer);
+  });
 });

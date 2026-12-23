@@ -79,7 +79,10 @@ class FakeEngine {
     return log;
   }
   setDrawingIdPrefix = (prefix: string) => void (this.prefix = prefix);
-  setDrawingTool = (tool: DrawingTool | null) => void (this.tool = tool);
+  setDrawingTool(tool: DrawingTool | null) {
+    this.half = undefined;
+    this.tool = tool;
+  }
   drawingTool = () => this.tool ?? undefined;
   selectedDrawing = () => this.selected;
   selectDrawing = (id: string | null) => void (this.selected = id ?? undefined);
@@ -88,7 +91,14 @@ class FakeEngine {
     return true;
   }
   drawingKinds = () => [];
-  drawingProgress = () => undefined;
+  /** A drawing that has its first point but not the last one. */
+  half: { kind: string } | undefined;
+  drawingProgress = () => this.half;
+  /** The user puts the first point of a trend line. */
+  begin() {
+    this.half = { kind: "trend_line" };
+    this.note().progress = true;
+  }
   canZoomBack = () => false;
   drawingsHidden = () => false;
   setMagnet = () => undefined;
@@ -217,5 +227,43 @@ describe("drawings on two charts", () => {
     b.poll();
     expect(a.engine.tool).toBeNull();
     expect(store.activeTool()).toBeNull();
+  });
+
+  it("drops what is half drawn when another chart becomes active, not the tool", () => {
+    const [a, b] = [open(), open()];
+    active.chart = a.chart;
+    store.pickTool("trend_line");
+    a.engine.begin();
+    a.poll();
+    expect([store.drawingProgress(), undoLabel()]).toEqual([
+      { kind: "trend_line" },
+      "unfinished drawing",
+    ]);
+    active.chart = b.chart;
+    expect(a.engine.half).toBeUndefined();
+    expect(store.drawingProgress()).toBeUndefined();
+    expect(undoLabel()).not.toBe("unfinished drawing");
+    expect([store.activeTool(), a.engine.tool, b.engine.tool]).toEqual(
+      Array(3).fill("trend_line"),
+    );
+    // Back on the first chart there is nothing half drawn either.
+    active.chart = a.chart;
+    expect(store.drawingProgress()).toBeUndefined();
+    store.pickTool(null);
+    expect(b.engine.tool).toBeNull();
+  });
+
+  it("saves what was just finished on the chart that is left, and its selection goes", () => {
+    const [a, b] = [open(), open()];
+    active.chart = a.chart;
+    const id = a.engine.draw(1);
+    a.engine.selectDrawing(id);
+    // No frame in between.
+    active.chart = b.chart;
+    expect(b.engine.prices()).toEqual([1]);
+    expect(a.engine.selected).toBeUndefined();
+    expect(store.selectedDrawing()).toBeUndefined();
+    undo();
+    expect([a.engine.prices(), b.engine.prices()]).toEqual([[], []]);
   });
 });

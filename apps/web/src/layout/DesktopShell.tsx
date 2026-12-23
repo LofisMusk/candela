@@ -16,13 +16,14 @@ import { useNavigate } from "@solidjs/router";
 import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { canInstall, promptInstall } from "../pwa";
-import ChartView, { type ChartTarget } from "../chart/ChartView";
+import type { ChartTarget } from "../chart/ChartView";
 import ChartSettings from "../chart/ChartSettings";
 import ChartTypeMenu from "../chart/ChartTypeMenu";
 import CompareDialog from "../chart/CompareDialog";
 import { compared, patchCompared, removeCompared } from "../chart/compareStore";
 import GoToDate from "../chart/GoToDate";
 import { chartTypeInfo } from "../chart/look";
+import LayoutMenu from "../chart/LayoutMenu";
 import ObjectList from "../chart/ObjectList";
 import ReplayBar from "../chart/ReplayBar";
 import { hiddenByReplay, replay, toggleReplay, visibleQuote } from "../chart/replay";
@@ -61,8 +62,8 @@ import {
 import { change } from "../market/quotes";
 import { RANGES } from "../market/ranges";
 import {
-  activeChart,
   addToWatchlist,
+  chartList,
   chartLook,
   priceScale,
   selectRange,
@@ -73,6 +74,7 @@ import {
   theme,
   timeframe,
 } from "../state/workspace";
+import { layoutInfo } from "../state/layout";
 import Icon, { type IconName } from "../ui/Icon";
 import ContextMenu from "../ui/ContextMenu";
 import { Confirm } from "../ui/Modal";
@@ -80,6 +82,7 @@ import SymbolLogo from "../ui/SymbolLogo";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
 import VersionLabel from "../version/VersionLabel";
+import ChartGrid from "./ChartGrid";
 import { compareMenu } from "./menus";
 import { WatchlistTable } from "./Watchlist";
 import type { PaperSide } from "../api/types";
@@ -224,6 +227,7 @@ export default function DesktopShell() {
   const [templates, setTemplates] = createSignal(false);
   const [compareDialog, setCompareDialog] = createSignal(false);
   const [shotMenu, setShotMenu] = createSignal<HTMLButtonElement>();
+  const [layoutMenu, setLayoutMenu] = createSignal<HTMLButtonElement>();
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
     "watchlist" | "order" | "alerts" | "objects" | "calendar" | "notifications" | "help"
@@ -563,6 +567,13 @@ export default function DesktopShell() {
         />
         <span class="ds-spacer" />
         <ToolButton
+          icon={layoutInfo(chartList.kind()).icon}
+          label={`Layout: ${layoutInfo(chartList.kind()).label}`}
+          active={!!layoutMenu()}
+          menuOpen={!!layoutMenu()}
+          onClick={(button) => setLayoutMenu(layoutMenu() ? undefined : button)}
+        />
+        <ToolButton
           icon={theme() === "dark" ? "sun" : "moon"}
           label={theme() === "dark" ? "Light theme" : "Dark theme"}
           onClick={() => setThemePref(theme() === "dark" ? "light" : "dark")}
@@ -592,8 +603,7 @@ export default function DesktopShell() {
 
       <main class="ds-center" ref={center} aria-label="Chart">
         <div class="ds-chart">
-          <ChartView
-            chart={activeChart()}
+          <ChartGrid
             onIndicatorTap={(uid, x, y) => {
               setIndicatorMenu(undefined);
               setIndicatorMenu({ uid, x, y });
@@ -601,19 +611,23 @@ export default function DesktopShell() {
             onIndicatorSettings={setSettingsFor}
             onCompare={() => setCompareDialog(true)}
             onContextMenu={openChartMenu}
+            overlay={() => (
+              <>
+                <StyleBar />
+                <Show when={intervalInput() !== null}>
+                  <div class="ds-interval" role="status">
+                    <span class="muted">Interval</span>
+                    <b>{intervalInput()}</b>
+                    <span class="muted">
+                      {parseTimeframe(intervalInput()!)
+                        ? `→ ${timeframeLabel(parseTimeframe(intervalInput()!)!)}`
+                        : ""}
+                    </span>
+                  </div>
+                </Show>
+              </>
+            )}
           />
-          <StyleBar />
-          <Show when={intervalInput() !== null}>
-            <div class="ds-interval" role="status">
-              <span class="muted">Interval</span>
-              <b>{intervalInput()}</b>
-              <span class="muted">
-                {parseTimeframe(intervalInput()!)
-                  ? `→ ${timeframeLabel(parseTimeframe(intervalInput()!)!)}`
-                  : ""}
-              </span>
-            </div>
-          </Show>
         </div>
         <ReplayBar />
         <div class="ds-range">
@@ -959,6 +973,11 @@ export default function DesktopShell() {
             onClose={() => setTypeMenu(undefined)}
             onSettings={() => setChartSettings(true)}
           />
+        )}
+      </Show>
+      <Show when={layoutMenu()} keyed>
+        {(button) => (
+          <LayoutMenu anchor={button} onClose={() => setLayoutMenu(undefined)} />
         )}
       </Show>
       <Show when={shotMenu()} keyed>

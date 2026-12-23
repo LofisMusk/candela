@@ -14,8 +14,10 @@ import {
   VOLUME_UID,
   addChartIndicator,
   chartIndicators,
+  copyChartIndicators,
   removeAllIndicators,
   removeChartIndicator,
+  setChartIndicatorInputs,
 } from "./store";
 
 const chart = (id: string) => createChartState(id, DEFAULT_CHART, undefined);
@@ -46,6 +48,20 @@ describe("indicators of two charts", () => {
     active.chart = a;
     redo();
     expect([ids(a), ids(b)]).toEqual([["sma"], []]);
+  });
+
+  it("gives a new chart copies that are its own", () => {
+    const [a, b] = [chart("g"), chart("h")];
+    active.chart = a;
+    const uid = addChartIndicator({ kind: "builtin", id: "sma" }, { "0": 9 });
+    copyChartIndicators(a, b);
+    expect(chartIndicators(b)).toMatchObject([{ inputs: { "0": 9 }, visible: true }]);
+    expect(chartIndicators(b)[0]!.uid).not.toBe(uid);
+    setChartIndicatorInputs(uid, { "0": 20 });
+    expect(chartIndicators(b)[0]!.inputs).toEqual({ "0": 9 });
+    // Undo on the new chart does not take the copies away.
+    active.chart = b;
+    expect(undoLabel()).toBeUndefined();
   });
 
   it("clears one chart only", () => {

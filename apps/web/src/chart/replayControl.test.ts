@@ -11,6 +11,10 @@ class FakeHost implements ReplayHost {
     this.time = time;
     this.calls.push(`jump ${time}`);
   }
+  follow(time: number) {
+    this.time = time;
+    this.calls.push(`follow ${time}`);
+  }
   step(): StepResult {
     if (this.time! >= this.last) return "end";
     if (this.time! >= this.loaded) return "waiting";
@@ -42,8 +46,9 @@ describe("ReplayControl", () => {
     replay = new ReplayControl(
       (t) => notices.push(t),
       () => 100,
+      () => "a",
     );
-    replay.bind(host);
+    replay.bind("a", host);
   });
   afterEach(() => vi.useRealTimers());
 
@@ -124,7 +129,7 @@ describe("ReplayControl", () => {
   });
 
   it("keeps the replay time while no chart is mounted", () => {
-    const unbind = replay.bind(host);
+    const unbind = replay.bind("a", host);
     replay.jump(3);
     replay.play();
     unbind();
@@ -134,7 +139,7 @@ describe("ReplayControl", () => {
     expect(replay.time()).toBe(4);
     const next = new FakeHost();
     next.time = 4;
-    replay.bind(next);
+    replay.bind("a", next);
     replay.step();
     expect(replay.time()).toBe(5);
   });
@@ -162,5 +167,70 @@ describe("ReplayControl", () => {
     replay.leave();
     replay.leave();
     expect(log).toEqual(["undefined to 5", "6 to 3", "ended at 4"]);
+  });
+
+  describe("with a second chart", () => {
+    let other: FakeHost;
+    beforeEach(() => {
+      other = new FakeHost();
+      replay.bind("b", other);
+    });
+
+    it("leads with the chart it started on; the other follows its time", () => {
+      replay.jump(4, "b");
+      expect([replay.leader(), host.time, other.time]).toEqual(["b", 4, 4]);
+      replay.step();
+      expect(host.calls).toEqual(["jump 4", "follow 5"]);
+      // Another start picked on the chart that follows moves both; the leader stays.
+      replay.jump(2, "a");
+      expect([replay.leader(), host.time, other.time]).toEqual(["b", 2, 2]);
+      replay.play();
+      vi.advanceTimersByTime(2000);
+      expect([replay.time(), host.time]).toEqual([5, 5]);
+    });
+
+    it("does not take the time from the chart that follows", () => {
+      replay.jump(4);
+      other.time = 9;
+      replay.poll();
+      expect(replay.time()).toBe(4);
+      // Nor does it stop when that one has no more bars.
+      other.last = 4;
+      replay.step();
+      expect(replay.time()).toBe(5);
+    });
+
+    it("goes on when a chart that follows goes away, waits for the leader", () => {
+      const unbind = replay.bind("b", other);
+      replay.jump(4);
+      replay.play();
+      unbind();
+      expect(replay.playing()).toBe(true);
+      vi.advanceTimersByTime(1000);
+      expect([replay.time(), other.time]).toEqual([6, 5]);
+      const gone = replay.bind("a", host);
+      gone();
+      expect(replay.playing()).toBe(false);
+      expect(replay.leader()).toBe("a");
+    });
+
+    it("keeps picking while a chart is left to click on", () => {
+      const unbind = replay.bind("a", host);
+      replay.pick(true);
+      unbind();
+      expect(replay.picking()).toBe(true);
+    });
+
+    it("ends on both, and the next replay can start on the other", () => {
+      replay.jump(4);
+      replay.leave();
+      expect([host.time, other.time, replay.leader()]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      replay.jump(6, "b");
+      expect(replay.leader()).toBe("b");
+    });
   });
 });

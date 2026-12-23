@@ -7,7 +7,9 @@ import { practice } from "../paper/practiceStore";
 import Icon from "../ui/Icon";
 import GoToDate from "./GoToDate";
 import { REPLAY_SPEEDS } from "./replayControl";
-import { replay } from "./replay";
+import { replay, replayChart } from "./replay";
+import { chartList } from "../state/workspace";
+import { splitSymbol } from "../market/format";
 import { screenshotTime } from "./screenshot";
 import "./replay.css";
 
@@ -106,6 +108,9 @@ function Bar(props: { touch?: boolean }) {
               class="rp-account"
               title="The practice account of this replay. Your paper accounts are not touched."
             >
+              <Show when={!props.touch && chartList.shown().length > 1}>
+                {splitSymbol(replayChart().symbol()).ticker}{" "}
+              </Show>
               {formatMoney(a().summary.equity)}
               <span class="rp-currency"> {a().config.currency}</span>
               <Show when={a().positions.length}>
@@ -152,6 +157,28 @@ export function ReplayGuard(props: { text: string }) {
       <div>
         <button type="button" class="pd-btn primary" onClick={exitReplay}>
           Exit replay
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** In the ticket of a chart whose symbol the replay account does not trade. */
+export function ReplayElsewhere() {
+  const ticker = () => splitSymbol(replayChart().symbol()).ticker;
+  return (
+    <div class="rp-guard" role="note">
+      <p>
+        <b>The replay account trades {ticker()}.</b> A replay follows one symbol: that of
+        the chart it was started on.
+      </p>
+      <div>
+        <button
+          type="button"
+          class="pd-btn primary"
+          onClick={() => chartList.activate(replayChart())}
+        >
+          Go to {ticker()}
         </button>
       </div>
     </div>

@@ -365,6 +365,32 @@ function stopSync() {
   for (const b of boards()) b.setProblem(undefined);
 }
 
+/**
+ * Another chart became the active one: this one keeps no selection and nothing half
+ * drawn, which only the active chart shows and undoes. The tool stays, it is shared.
+ */
+function leaveBoard(b: Board) {
+  // What was finished a moment ago is saved, also as an undo step.
+  poll(b);
+  b.chart.selectDrawing(null);
+  // Setting the tool again is what drops the unfinished drawing.
+  b.chart.setDrawingTool(state.tool());
+  batch(() => {
+    b.setSelected(undefined);
+    b.setProgress(undefined);
+    closeTextEdit();
+  });
+  b.invalidate();
+}
+
+createRoot(() =>
+  createEffect(
+    on(state.board, (_, last) => {
+      if (last && last !== state.board() && boards().includes(last)) leaveBoard(last);
+    }),
+  ),
+);
+
 createRoot(() =>
   createEffect(
     on(currentUser, (user) => {

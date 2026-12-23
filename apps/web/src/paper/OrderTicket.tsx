@@ -17,6 +17,8 @@ import type {
   PaperSide,
   PaperTimeInForce,
 } from "../api/types";
+import { ReplayElsewhere } from "../chart/ReplayBar";
+import { replayChart } from "../chart/replay";
 import { formatPrice, splitSymbol } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { formatDecimal, formatMoney, fromNumber, parsePositive } from "./decimal";
@@ -47,7 +49,18 @@ export interface OrderTicketProps {
 }
 
 export default function OrderTicket(props: OrderTicketProps) {
-  return <DeskView>{(desk) => <OrderForm {...props} desk={desk} />}</DeskView>;
+  return (
+    <DeskView>
+      {(desk) => (
+        <Show
+          when={!desk.replay || props.symbol === replayChart().symbol()}
+          fallback={<ReplayElsewhere />}
+        >
+          <OrderForm {...props} desk={desk} />
+        </Show>
+      )}
+    </DeskView>
+  );
 }
 
 function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {

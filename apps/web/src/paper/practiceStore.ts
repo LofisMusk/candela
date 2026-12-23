@@ -1,18 +1,21 @@
-// The practice account of the bar replay (one per page), wired to the replay, the chart's
-// symbol and the user's settings. See practice.ts.
+// The practice account of the bar replay (one per page), wired to the replay, the symbol
+// of the chart that leads it and the user's settings. See practice.ts.
 import { createEffect, createMemo, createRoot } from "solid-js";
 import { api } from "../api";
 import type { PaperAccountConfig } from "../api/types";
 import { currentUser } from "../auth/session";
 import { showNotice } from "../chart/notice";
-import { replay } from "../chart/replay";
-import { symbol } from "../state/workspace";
+import { replay, replayChart } from "../chart/replay";
 import { signOf } from "./decimal";
 import { DEFAULT_CONFIG, PracticeControl } from "./practice";
 import { loadAccounts, selectedAccount } from "./store";
 
 export const practice = new PracticeControl(
-  { time: replay.time, symbol, covers: (time) => replay.covers(time) },
+  {
+    time: replay.time,
+    symbol: () => replayChart().symbol(),
+    covers: (time) => replay.covers(time),
+  },
   showNotice,
 );
 replay.watch({
