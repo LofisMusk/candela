@@ -243,6 +243,10 @@ same_rest
 
 step "a changed network is left to a person"
 sed -i 's/internal: true/internal: false/' "$D/docker-compose.override.yml"
+# What this version of compose makes of it, for the log.
+docker compose version
+dc exec -T -w "$D" updater sh -c "docker compose version; docker compose --progress plain --dry-run up -d --no-deps --pull never server" 2>&1 || true
+docker network inspect candela-e2e_backend -f "{{.Internal}} {{json .Labels}}"
 behave good
 publish success
 updater check | tee "$T/out" || true
