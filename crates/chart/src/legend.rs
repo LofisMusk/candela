@@ -99,7 +99,9 @@ impl Chart {
         Some(
             self.crosshair
                 .as_ref()
-                .and_then(|c| usize::try_from(c.bar_index).ok())
+                .map(|c| c.bar_index)
+                .or_else(|| self.linked_bar().map(|(index, _)| index))
+                .and_then(|i| usize::try_from(i).ok())
                 .filter(|&i| i <= last)
                 .unwrap_or_else(|| match self.time.visible_range() {
                     Some((_, end)) if self.windowed() => end.min(last),

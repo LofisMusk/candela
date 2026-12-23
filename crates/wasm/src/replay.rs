@@ -23,6 +23,12 @@ mod bindings {
             self.chart.start_replay(time as i64);
         }
 
+        /// Follows another chart's replay to a later `time` (UTC ms), bar by bar.
+        #[wasm_bindgen(js_name = followReplay)]
+        pub fn follow_replay(&mut self, time: f64) {
+            self.chart.follow_replay(time as i64);
+        }
+
         /// Back to the present, with everything that came in meanwhile.
         #[wasm_bindgen(js_name = stopReplay)]
         pub fn stop_replay(&mut self) {

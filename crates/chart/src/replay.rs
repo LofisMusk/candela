@@ -232,6 +232,34 @@ impl Chart {
         true
     }
 
+    /// Follows the replay of another chart to a later `time`: shows every bar that had
+    /// closed by then, one after the other as steps do, and sets the clock to it. The view
+    /// moves only like it does with steps. Without a replay, or for an earlier time, it is
+    /// [`Chart::start_replay`].
+    pub fn follow_replay(&mut self, time: TimestampMs) {
+        if self.replay_time().is_none_or(|now| time < now) {
+            return self.start_replay(time);
+        }
+        while self
+            .next_replay_bar()
+            .is_some_and(|(_, close)| close <= time)
+        {
+            self.step_replay();
+        }
+        if let Some(r) = &mut self.replay {
+            r.time = time;
+        }
+        self.script_chart.now = Some(time);
+        for u in self.cut_requests() {
+            self.feed_request(&u);
+        }
+        // A bar whose final update never came has closed by the clock all the same.
+        if self.resplit() {
+            self.reset_displayed();
+        }
+        self.relayout();
+    }
+
     /// Takes every loaded bar, and whether the last one had its final update.
     fn take_loaded(&mut self) -> (Vec<Bar>, bool) {
         let mut all = std::mem::take(&mut self.source);
@@ -567,6 +595,68 @@ mod tests {
             assert_eq!(a.bars(), plain.bars());
             assert_eq!(values(&a), values(&plain));
         }
+    }
+
+    #[test]
+    fn following_shows_what_steps_show_and_nothing_later() {
+        let src = "//@version=6\nindicator(\"F\")\n\
+            plot(ta.ema(close, 5))\n\
+            plot(request.security(\"X:TEST\", \"D\", close))\n\
+            plot(request.security(\"X:OTHER\", \"D\", close))\n\
+            plot(request.security(\"X:OTHER\", \"60\", close))\n";
+        let set_up = || {
+            let mut c = hourly();
+            c.add_indicator(src, BTreeMap::new()).unwrap();
+            let end = T0 + HOURS * HOUR;
+            assert!(c.set_request_bars("X:TEST", "D", series(T0, end, DAY), true));
+            assert!(c.set_request_bars("X:OTHER", "D", series(T0, end, DAY), true));
+            assert!(c.set_request_bars("X:OTHER", "60", series(T0, end, HOUR), true));
+            c
+        };
+        let mut c = set_up();
+        c.start_replay(at(100));
+        // The other chart steps by 15 minutes, then by three hours.
+        let quarters = (1..=9).map(|q| at(100) + q * HOUR / 4);
+        for time in quarters.chain([at(105), at(121), at(124)]) {
+            c.follow_replay(time);
+            let hour = (time - T0) as f64 / HOUR as f64;
+            assert_eq!(
+                c.replay().unwrap().time,
+                time,
+                "the clock is the other chart's"
+            );
+            assert_eq!(c.bars().len(), hour.floor() as usize);
+            assert_nothing_after(&c, hour);
+            // Stepping there one bar at a time.
+            let mut stepped = set_up();
+            stepped.start_replay(at(100));
+            while stepped.bars().len() < c.bars().len() {
+                assert!(stepped.step_replay());
+            }
+            assert_eq!(values(&c), values(&stepped), "at {hour}");
+        }
+        // Back.
+        c.follow_replay(at(50));
+        assert_eq!(c.bars().len(), 50);
+        assert_nothing_after(&c, 50.0);
+        // From the present.
+        c.stop_replay();
+        c.follow_replay(at(70));
+        assert_eq!(c.bars().len(), 70);
+    }
+
+    #[test]
+    fn following_ahead_of_the_loaded_bars_catches_up() {
+        let mut c = hourly();
+        c.set_bars(series(T0, at(60), HOUR));
+        c.set_newer_available(true);
+        c.start_replay(at(50));
+        c.follow_replay(at(80));
+        assert_eq!(c.bars().len(), 60);
+        assert!(c.replay().unwrap().waiting);
+        c.append_bars(series(at(60), at(120), HOUR), false);
+        assert_eq!(c.bars().len(), 80, "what had closed by the clock, not more");
+        assert_nothing_after(&c, 80.0);
     }
 
     /// Requested series: the same symbol, another one, look-ahead and intrabars.
