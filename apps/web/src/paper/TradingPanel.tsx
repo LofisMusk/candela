@@ -2,25 +2,19 @@
 // Positions / Orders / History (fills) / Account summary.
 import { For, Match, Show, Switch, createEffect, createSignal, onMount } from "solid-js";
 import { errorText } from "../api";
-import type { PaperOrder, PaperSide } from "../api/types";
+import type { PaperAccount, PaperOrder, PaperSide } from "../api/types";
 import { journalFromFill } from "../journal/actions";
 import { formatPercent, splitSymbol } from "../market/format";
 import Icon from "../ui/Icon";
 import AccountControls from "./AccountControls";
 import { formatDecimal, formatMoney, formatQty, fromNumber, toneOf } from "./decimal";
 import { ModifyOrderDialog } from "./dialogs";
-import { formatSymbolPrice, formatTime, pnlPercent } from "./format";
+import { formatSymbolPrice, pnlPercent } from "./format";
 import { kindLabel, limitPrice, orderLabel, stopPrice } from "./reducer";
-import {
-  cancelOrder,
-  closePosition,
-  fillHistory,
-  loadAccounts,
-  loadFills,
-  paper,
-  selectedAccount,
-} from "./store";
-import LiveAccount from "./LiveAccount";
+import { fillHistory, loadAccounts, loadFills, paper } from "./store";
+import DeskView from "./DeskView";
+import PracticeControls from "./PracticeControls";
+import type { TradingDesk } from "./desk";
 import { setShowTradingLines, showTradingLines } from "./linesSync";
 import "./paper.css";
 
@@ -32,21 +26,18 @@ export interface TradingPanelProps {
 }
 
 export default function TradingPanel(props: TradingPanelProps) {
-  return (
-    <LiveAccount>
-      <AccountPanel {...props} />
-    </LiveAccount>
-  );
+  return <DeskView>{(desk) => <AccountPanel {...props} desk={desk} />}</DeskView>;
 }
 
-function AccountPanel(props: TradingPanelProps) {
+function AccountPanel(props: TradingPanelProps & { desk: TradingDesk }) {
+  const { desk } = props;
   const [tab, setTab] = createSignal<Tab>("positions");
   const [modify, setModify] = createSignal<PaperOrder>();
   const [actionError, setActionError] = createSignal<string>();
   const [pending, setPending] = createSignal<Record<string, boolean>>({});
   onMount(() => void loadAccounts());
 
-  const acc = selectedAccount;
+  const acc = desk.account;
   const cur = () => acc()?.config.currency ?? "";
   const run = async (key: string, fn: () => Promise<unknown>) => {
     setActionError(undefined);
@@ -63,7 +54,8 @@ function AccountPanel(props: TradingPanelProps) {
 
   createEffect(() => {
     const a = acc();
-    if (a && tab() === "history" && !fillHistory(a.id)?.loaded) void loadFills(a.id);
+    if (a && !desk.replay && tab() === "history" && !fillHistory(a.id)?.loaded)
+      void loadFills(a.id);
   });
 
   const tabs = (): { id: Tab; label: string }[] => [
@@ -88,7 +80,9 @@ function AccountPanel(props: TradingPanelProps) {
   return (
     <div class="pt">
       <div class="pt-bar">
-        <AccountControls />
+        <Show when={desk.replay} fallback={<AccountControls />}>
+          <PracticeControls />
+        </Show>
         <Show when={acc()}>
           {(a) => (
             <dl class="pt-kpis">
@@ -109,7 +103,7 @@ function AccountPanel(props: TradingPanelProps) {
           )}
         </Show>
         <span class="ds-spacer" />
-        <Show when={paper.liveError}>
+        <Show when={!desk.replay && paper.liveError}>
           <span class="down small" title={paper.liveError}>
             Live updates failed
           </span>
@@ -157,10 +151,15 @@ function AccountPanel(props: TradingPanelProps) {
       </div>
       <div class="pt-body" role="tabpanel">
         <Switch>
-          <Match when={paper.status === "loading" || paper.status === "idle"}>
+          <Match when={desk.replay && !acc()}>
+            <p class="muted pt-empty">Loading bars…</p>
+          </Match>
+          <Match
+            when={!desk.replay && (paper.status === "loading" || paper.status === "idle")}
+          >
             <p class="muted pt-empty">Loading accounts…</p>
           </Match>
-          <Match when={paper.status === "error"}>
+          <Match when={!desk.replay && paper.status === "error"}>
             <p class="pt-empty">
               <span class="down">{paper.error}</span>{" "}
               <button
@@ -245,7 +244,7 @@ function AccountPanel(props: TradingPanelProps) {
                               title="Close the position with a market order"
                               onClick={() =>
                                 void run(key(), () =>
-                                  closePosition(acc()!.id, p.position.symbol),
+                                  desk.closePosition(acc()!.id, p.position.symbol),
                                 )
                               }
                             >
@@ -324,7 +323,7 @@ function AccountPanel(props: TradingPanelProps) {
                                     ? "OCO"
                                     : "Working"}
                           </td>
-                          <td class="muted">{formatTime(o.created_at)}</td>
+                          <td class="muted">{desk.time(o.created_at)}</td>
                           <td class="pt-actions">
                             <button
                               type="button"
@@ -338,7 +337,7 @@ function AccountPanel(props: TradingPanelProps) {
                               class="pt-act"
                               disabled={pending()[key()]}
                               onClick={() =>
-                                void run(key(), () => cancelOrder(acc()!.id, o.id))
+                                void run(key(), () => desk.cancelOrder(acc()!.id, o.id))
                               }
                             >
                               Cancel
@@ -354,19 +353,21 @@ function AccountPanel(props: TradingPanelProps) {
           </Match>
           <Match when={tab() === "history"}>
             <FillsTable
+              desk={desk}
               accountId={acc()!.id}
               currency={cur()}
               onSymbol={props.onSymbol}
             />
           </Match>
           <Match when={tab() === "summary"}>
-            <AccountSummary />
+            <AccountSummary account={acc()!} />
           </Match>
         </Switch>
       </div>
       <Show when={modify()}>
         {(o) => (
           <ModifyOrderDialog
+            desk={desk}
             accountId={acc()!.id}
             order={o()}
             onClose={() => setModify()}
@@ -378,11 +379,14 @@ function AccountPanel(props: TradingPanelProps) {
 }
 
 function FillsTable(props: {
+  desk: TradingDesk;
   accountId: string;
   currency: string;
   onSymbol: (s: string) => void;
 }) {
-  const h = () => fillHistory(props.accountId);
+  const h = () => props.desk.fills();
+  /** Pages and the journal are the server's. */
+  const older = () => (props.desk.replay ? undefined : fillHistory(props.accountId));
   return (
     <Show
       when={h()?.items.length}
@@ -417,7 +421,7 @@ function FillsTable(props: {
           <For each={h()!.items}>
             {(f) => (
               <tr>
-                <td class="muted">{formatTime(f.time)}</td>
+                <td class="muted">{props.desk.time(f.time)}</td>
                 <td>
                   <button
                     type="button"
@@ -447,14 +451,16 @@ function FillsTable(props: {
                 <td class="n">{formatDecimal(f.fill.position_after)}</td>
                 <td class="n muted">{f.fill.order_id ?? "—"}</td>
                 <td class="pt-actions">
-                  <button
-                    type="button"
-                    class="pt-act"
-                    title="Write a journal entry linked to this fill"
-                    onClick={() => journalFromFill(props.accountId, f)}
-                  >
-                    Add to journal
-                  </button>
+                  <Show when={!props.desk.replay}>
+                    <button
+                      type="button"
+                      class="pt-act"
+                      title="Write a journal entry linked to this fill"
+                      onClick={() => journalFromFill(props.accountId, f)}
+                    >
+                      Add to journal
+                    </button>
+                  </Show>
                 </td>
               </tr>
             )}
@@ -462,14 +468,14 @@ function FillsTable(props: {
         </tbody>
       </table>
       <div class="pt-more">
-        <Show when={h()!.next !== null}>
+        <Show when={older() && older()!.next !== null}>
           <button
             type="button"
             class="pt-link"
-            disabled={h()!.loading}
+            disabled={older()!.loading}
             onClick={() => void loadFills(props.accountId, true)}
           >
-            {h()!.loading ? "Loading…" : "Load older fills"}
+            {older()!.loading ? "Loading…" : "Load older fills"}
           </button>
         </Show>
       </div>
@@ -478,9 +484,9 @@ function FillsTable(props: {
 }
 
 /** Every number of the account: valuation, lifetime stats and settings. */
-export function AccountSummary() {
+function AccountSummary(props: { account: PaperAccount }) {
   return (
-    <Show when={selectedAccount()}>
+    <Show when={props.account}>
       {(a) => {
         const s = () => a().summary;
         const c = () => a().config;
@@ -558,7 +564,7 @@ export function AccountSummary() {
   );
 }
 
-export function commissionText(
+function commissionText(
   c: { per_order?: string; percent?: string; per_unit?: string } | null | undefined,
 ): string {
   const parts: string[] = [];

@@ -96,7 +96,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 ### M5: Polish
 - [ ] Multi-chart layouts
 - [ ] Pine: order-fill alerts of strategies, `calc_on_order_fills`, currency conversion, bar magnifier, extended sessions
-- [ ] Simulated trading in a bar replay
+- [x] Simulated trading in a bar replay
 - [ ] OTA update channels, signing (if the owner gets an Apple Developer account)
 - [ ] Docker Hub publishing in addition to GHCR
 
@@ -165,7 +165,8 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Position drawings | Long and short positions only draw: quantity = risk / distance to the stop, without commission or leverage, for an account of 10 000 and 1 % risk until changed. They never place orders. Provisional, confirm with owner |
 | Inside pitchfork | Our own definition: from the middle of B–C, parallel to the line from the middle of A–B to C. Provisional, confirm with owner |
 | Compare | At most 8 symbols, matched by time; while a market is closed its last close carries on. Provisional, confirm with owner |
-| Bar replay | A bar exists once it has closed by the replay clock, for the chart, indicators, requested and compared symbols alike. Orders and alerts stay on the live market, so the ticket is blocked, and live prices of the symbols on the chart are hidden. A replay ends with a page reload. Provisional, confirm with owner |
+| Bar replay | A bar exists once it has closed by the replay clock, for the chart, indicators, requested and compared symbols alike. Alerts stay on the live market, orders go to a practice account (next row), and live prices of the symbols on the chart are hidden. A replay ends with a page reload. Provisional, confirm with owner |
+| Trading in a replay | A practice account that lives in the browser for one replay; the server, the paper accounts and the journal never see it. It copies the selected paper account's settings with its current balance as the start (USD 10 000, no commission, no leverage without one); the start can be changed before the first order. Orders fill from the next replayed bar on, by the paper engine's rules. Going back in time starts it over, after a question if there was a trade or an order; a jump over bars that are not loaded and another symbol ask to close at the last price first. The results (net P&L, trades from flat to flat, win rate, profit factor, drawdown at bar closes) are shown at the end and not saved. Provisional, confirm with owner |
 | Indicator templates | Stored per account: at most 100 templates with 100 indicators each. Provisional, confirm with owner |
 | Screenshots | Made in the browser and never uploaded. Provisional, confirm with owner |
 | Undo: scope | One history per browser tab for drawings and chart indicators, in the order things happened; 100 steps, gone after a reload or sign-out. Steps on drawings belong to their symbol: they wait while another symbol is shown; indicator steps are always there. Not covered: compared symbols, chart look, scales, watchlist, alerts, paper orders. Provisional, confirm with owner |

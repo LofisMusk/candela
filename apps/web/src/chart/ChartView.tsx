@@ -6,6 +6,7 @@ import {
   on,
   onCleanup,
   onMount,
+  untrack,
 } from "solid-js";
 import { isApiError } from "../api";
 import { flattenBars, getBars } from "../market/api";
@@ -66,6 +67,7 @@ import { chartSpan } from "./chartSpan";
 import { replay } from "./replay";
 import { SessionUnknown, sessionKnown } from "./sessionKnown";
 import { lineError, useTradingLines } from "../paper/linesSync";
+import { practice } from "../paper/practiceStore";
 import { priceScale } from "./priceScale";
 import { strategyMarkers } from "../strategy/store";
 import { HISTORY_BARS, NewerPager, SeriesCache, covers, planLoad } from "./window";
@@ -174,6 +176,31 @@ export default function ChartView(props: ChartViewProps) {
     const { symbol: sym, timeframe: tf, loadedTo } = chartSeries;
     chartSeries.set(sym, tf, m.chart.sourceBars());
     chartSeries.loadedTo = loadedTo;
+    syncPractice();
+  };
+  /** Whether the chart has its own series' bars up to `time`, not those of a preview. */
+  const complete = (time: number) => {
+    const { symbol: sym, timeframe: tf, loadedTo } = chartSeries;
+    return (
+      shown?.symbol === sym &&
+      shown.timeframe === tf &&
+      (loadedTo === undefined || loadedTo >= time)
+    );
+  };
+  /** The practice account goes through the bars of the replay. */
+  const syncPractice = () => {
+    const time = mounted()?.chart.replay()?.time;
+    if (time === undefined || !complete(time)) return;
+    const { symbol: sym, timeframe: tf } = chartSeries;
+    // Which bars had closed depends on the trading hours.
+    const quote = untrack(() => quotes[sym]);
+    if (!quote?.timezone) return;
+    practice.sync({
+      symbol: sym,
+      context: JSON.stringify(scriptContext(sym, tf, quote)),
+      flat: chartSeries.bars(),
+      time,
+    });
   };
   const endOf = (flat: Float64Array) =>
     flat.length
@@ -324,6 +351,7 @@ export default function ChartView(props: ChartViewProps) {
           ref.kind === "builtin" ? pine.builtinIndicatorSource(ref.id) : ref.source;
         const s = new IndicatorSync(m.chart, sourceOf, librariesRevision);
         setPine(pine);
+        practice.bind(pine.openPractice);
         setSync(s);
         setLogReader(() => (uid: string) => s.logs(uid));
         compareFeed.bind(m.chart);
@@ -382,7 +410,8 @@ export default function ChartView(props: ChartViewProps) {
           if (!covered(time)) reload?.({ at: "latest" });
         },
         step() {
-          if (loading()) return "waiting";
+          // Positions on another symbol have to be closed first (ReplayDialogs).
+          if (loading() || practice.conflict()) return "waiting";
           const first = !chartSeries.length;
           if (!m.chart.stepReplay()) return m.chart.replay()?.waiting ? "waiting" : "end";
           changed();
@@ -402,6 +431,7 @@ export default function ChartView(props: ChartViewProps) {
           const s = m.chart.replay();
           return s && { time: s.time, end: !s.canStep && !s.waiting && !loading() };
         },
+        covers: (time) => !loading() && practice.ready() && complete(time),
       });
       onCleanup(unbind);
     }),
@@ -520,6 +550,7 @@ export default function ChartView(props: ChartViewProps) {
     on([mounted, context], ([m, ctx]) => {
       if (!m) return;
       m.chart.setScriptContext(ctx);
+      syncPractice();
       requestFeed.poll();
       refreshViews();
       m.invalidate();

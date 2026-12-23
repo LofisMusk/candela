@@ -6,8 +6,9 @@ import type { PaperAccount, PaperOrder } from "../api/types";
 import { splitSymbol } from "../market/format";
 import Modal, { Confirm } from "../ui/Modal";
 import { formatMoney, formatQty, parsePositive } from "./decimal";
+import type { TradingDesk } from "./desk";
 import { limitPrice, modifiable, orderLabel, stopPrice } from "./reducer";
-import { adjustBalance, deleteAccount, modifyOrder, resetAccount } from "./store";
+import { adjustBalance, deleteAccount, resetAccount } from "./store";
 import "./paper.css";
 
 function Footer(props: {
@@ -34,6 +35,7 @@ function Footer(props: {
 }
 
 export function ModifyOrderDialog(props: {
+  desk: TradingDesk;
   accountId: string;
   order: PaperOrder;
   sheet?: boolean;
@@ -64,7 +66,7 @@ export function ModifyOrderDialog(props: {
     if (!Object.keys(body).length) return props.onClose();
     setBusy(true);
     try {
-      await modifyOrder(props.accountId, o.id, body);
+      await props.desk.modifyOrder(props.accountId, o.id, body);
       props.onClose();
     } catch (err) {
       setError(errorText(err));

@@ -2,7 +2,7 @@
 //!
 //! Currently exposes the chart (`createChart` → `CandelaChart`, including drawing tools
 //! in `drawings.rs`, trading overlays in `trading.rs` and price scale controls in
-//! `scale.rs`). Everything is compiled only for `wasm32`; on other targets the crate is
+//! `scale.rs`) and the account of a bar replay (`practice.rs`). Everything is compiled only for `wasm32`; on other targets the crate is
 //! empty so `cargo build --workspace` stays cheap. Build with `cargo build -p candela-wasm --target wasm32-unknown-unknown` and run
 //! `wasm-bindgen --target web` on the output (the web app's build does this).
 //!
@@ -43,6 +43,7 @@ pub mod api;
 pub mod compare;
 pub mod drawings;
 pub mod look;
+pub mod practice;
 pub mod replay;
 pub mod requests;
 pub mod scale;

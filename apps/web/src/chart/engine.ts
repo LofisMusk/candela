@@ -12,6 +12,7 @@ import type { CompareTarget } from "./compareFeed";
 import type { AppearanceColors } from "./look";
 import type { PriceScaleApi } from "./priceScale";
 import type { TradingLineEvent } from "../paper/lines";
+import type { PracticeEngine } from "../paper/practice";
 import type { RunStrategyResult, TradeMarkerJson } from "../strategy/types";
 import type {
   AddIndicatorResult,
@@ -232,6 +233,7 @@ interface WasmModule {
   tradeMarkersFromFills: (json: string) => TradeMarkerJson[];
   formatAlertMessage: (template: string, placeholdersJson: string) => string;
   previewTimeframe: PineEngine["previewTimeframe"];
+  PracticeAccount: new (configJson: string) => PracticeEngine;
 }
 
 /** Pine functions that need no chart (editor diagnostics, the built-in library). */
@@ -285,6 +287,8 @@ export interface PineEngine {
   ): Float64Array | undefined;
   /** What every colour of an `AppearanceJson` is in a theme. */
   appearanceColors(json: string, theme: string): AppearanceColors;
+  /** The account of a bar replay with these settings (`PaperAccountConfig`); throws. */
+  openPractice(configJson: string): PracticeEngine;
 }
 
 const packages = import.meta.glob<WasmModule>("../wasm-pkg/candela_wasm.js");
@@ -338,6 +342,7 @@ export async function loadPine(): Promise<PineEngine> {
     previewTimeframe: (flat, base, target, tz, session) =>
       mod.previewTimeframe(flat, base, target, tz, session),
     appearanceColors: (json, theme) => mod.appearanceColors(json, theme),
+    openPractice: (configJson) => new mod.PracticeAccount(configJson),
   };
 }
 

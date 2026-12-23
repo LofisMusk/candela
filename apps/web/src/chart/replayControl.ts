@@ -2,7 +2,7 @@
 // everything after the replay time (crates/chart/src/replay.rs); this is its remote
 // control: picking the start, playing, and what the rest of the app has to know. Not
 // saved: a reload of the page is back at the present.
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 
 export interface ReplaySpeed {
   /** Milliseconds per bar. */
@@ -31,6 +31,19 @@ export interface ReplayHost {
   leave(): void;
   /** The engine's replay time and whether it has reached the last closed bar. */
   state(): { time: number; end: boolean } | undefined;
+  /** Whether every bar from the replay time to `time` is loaded. */
+  covers(time: number): boolean;
+}
+
+/** Follows the replay: the practice account (src/paper/practice.ts). */
+export interface ReplayWatcher {
+  /**
+   * The replay is about to start (`from` undefined) or to go from `from` to `to`. Returns
+   * `false` to stop it, e.g. to ask the user first; `go` moves it later.
+   */
+  moving(to: number, from: number | undefined, go: () => void): boolean;
+  /** The replay is over. */
+  ended(): void;
 }
 
 export class ReplayControl {
@@ -41,6 +54,7 @@ export class ReplayControl {
   private readonly endSignal = createSignal(false);
   private readonly jumpsSignal = createSignal(0);
   private host: ReplayHost | undefined;
+  private watcher: ReplayWatcher | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -74,6 +88,15 @@ export class ReplayControl {
     };
   }
 
+  watch(watcher: ReplayWatcher): void {
+    this.watcher = watcher;
+  }
+
+  /** Whether the chart can go to `time` without a gap in the bars. */
+  covers(time: number): boolean {
+    return this.host?.covers(time) ?? false;
+  }
+
   /** The next click on the chart is the start (or the place to jump to). */
   pick(on: boolean): void {
     if (on) this.pause();
@@ -84,7 +107,14 @@ export class ReplayControl {
   jump(time: number): void {
     this.pause();
     this.pickingSignal[1](false);
-    this.timeSignal[1](Math.min(time, this.now()));
+    const to = Math.min(time, this.now());
+    if (this.watcher?.moving(to, this.time(), () => this.move(to)) !== false)
+      this.move(to);
+  }
+
+  private move(to: number): void {
+    this.pause();
+    this.timeSignal[1](to);
     this.jumpsSignal[1]((n) => n + 1);
     this.host?.jump(this.time()!);
     this.poll();
@@ -152,9 +182,12 @@ export class ReplayControl {
     this.pause();
     this.pickingSignal[1](false);
     if (this.time() === undefined) return;
-    this.timeSignal[1](undefined);
-    this.endSignal[1](false);
-    this.jumpsSignal[1]((n) => n + 1);
+    batch(() => {
+      this.watcher?.ended();
+      this.timeSignal[1](undefined);
+      this.endSignal[1](false);
+      this.jumpsSignal[1]((n) => n + 1);
+    });
     this.host?.leave();
   }
 }

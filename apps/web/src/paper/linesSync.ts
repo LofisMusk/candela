@@ -1,15 +1,16 @@
-// Feeds the chart's order and position lines from the selected paper account
+// Feeds the chart's order and position lines from the account in use (desk.ts)
 // and carries out what the user does to them (see lines.ts for the mapping and
 // the "confirm by setting" rule). Used by ChartView; `poll` runs after every
 // rendered frame.
 import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
 import { errorText } from "../api";
+import type { PaperAccount } from "../api/types";
 import type { MountedChart } from "../chart/engine";
 import { replay } from "../chart/replay";
 import { quotes } from "../market/quotes";
 import { symbol } from "../state/workspace";
 import { currentUser } from "../auth/session";
-import * as rest from "./api";
+import { currentDesk } from "./desk";
 import {
   accountLines,
   lineAction,
@@ -96,15 +97,13 @@ export function useTradingLines(mounted: Accessor<MountedChart | undefined>): ()
     resyncs();
     // Price alerts share the chart's one set of trading lines (src/alerts/lines.ts);
     // "Show on chart" hides only orders and positions.
-    // They belong to the live market, so a replay shows none.
-    const lines = replay.active()
-      ? []
-      : [
-          ...(showTradingLines()
-            ? accountLines(selectedAccount(), symbol(), pending())
-            : []),
-          ...chartAlertLines(symbol()),
-        ];
+    // Alerts belong to the live market, so a replay shows none.
+    const lines = [
+      ...(showTradingLines()
+        ? accountLines(currentDesk()?.account(), symbol(), pending())
+        : []),
+      ...(replay.active() ? [] : chartAlertLines(symbol())),
+    ];
     const json = JSON.stringify(lines);
     if (json === last) return;
     try {
@@ -120,38 +119,40 @@ export function useTradingLines(mounted: Accessor<MountedChart | undefined>): ()
   });
 
   const handle = async (e: TradingLineEvent) => {
-    const acc = selectedAccount();
+    const desk = currentDesk();
+    const acc = desk?.account();
     const action = lineAction(acc, e);
-    if (action.type === "none" || !acc) {
+    if (action.type === "none" || !desk || !acc) {
       // The line snaps back on the next set; say why if the user acted on it.
       if (action.type === "none") showError(action.reason);
       last = "";
       setPending((m) => new Map(m));
       return;
     }
+    /** The server's answer, until its next account state; the practice account has it. */
+    const confirm = (change: (acc: PaperAccount) => PaperAccount) => {
+      const now = selectedAccount();
+      if (!desk.replay && now?.id === acc.id) putAccount(change(now));
+    };
     const opt = optimisticPrice(e, action);
     if (opt) setPendingPrice(opt[0], opt[1]);
     try {
       switch (action.type) {
         case "modify": {
-          const order = await rest.modifyOrder(acc.id, action.orderId, action.body);
-          const now = selectedAccount();
-          if (now?.id === acc.id) putAccount(withOrder(now, order));
+          const order = await desk.modifyOrder(acc.id, action.orderId, action.body);
+          confirm((now) => withOrder(now, order));
           break;
         }
-        case "cancel": {
-          await rest.cancelOrder(acc.id, action.orderId);
-          const now = selectedAccount();
-          if (now?.id === acc.id) putAccount(withoutOrder(now, action.orderId));
+        case "cancel":
+          await desk.cancelOrder(acc.id, action.orderId);
+          confirm((now) => withoutOrder(now, action.orderId));
           break;
-        }
         case "close":
-          await rest.closePosition(acc.id, action.symbol);
+          await desk.closePosition(acc.id, action.symbol);
           break;
         case "createExit": {
-          const order = await rest.placeOrder(acc.id, action.order);
-          const now = selectedAccount();
-          if (now?.id === acc.id) putAccount(withOrder(now, order));
+          const order = await desk.placeOrder(acc.id, action.order);
+          confirm((now) => withOrder(now, order));
           break;
         }
       }

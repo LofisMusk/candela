@@ -26,6 +26,9 @@ class FakeHost implements ReplayHost {
       ? undefined
       : { time: this.time, end: this.time >= this.last };
   }
+  covers(time: number) {
+    return time <= this.loaded;
+  }
 }
 
 describe("ReplayControl", () => {
@@ -134,5 +137,30 @@ describe("ReplayControl", () => {
     replay.bind(next);
     replay.step();
     expect(replay.time()).toBe(5);
+  });
+
+  it("asks its watcher before every move and tells it about the end", () => {
+    const log: string[] = [];
+    let free = true;
+    let go = () => {};
+    replay.watch({
+      moving(to, from, move) {
+        log.push(`${from} to ${to}`);
+        go = move;
+        return free;
+      },
+      ended: () => log.push(`ended at ${replay.time()}`),
+    });
+    replay.jump(5);
+    replay.play();
+    free = false;
+    replay.jump(3);
+    expect([replay.time(), replay.playing(), replay.jumps()]).toEqual([6, false, 1]);
+    go();
+    expect([replay.time(), replay.jumps()]).toEqual([3, 2]);
+    replay.step();
+    replay.leave();
+    replay.leave();
+    expect(log).toEqual(["undefined to 5", "6 to 3", "ended at 4"]);
   });
 });

@@ -538,3 +538,115 @@
 .pt-check + .pt-error {
   margin-left: var(--space-2);
 }
+
+/* ---------- practice account of a bar replay ---------- */
+.pa-replay {
+  gap: var(--space-2);
+}
+
+.pa-replay .rp-tag {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.pa-replay label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-text-secondary);
+}
+
+.pa-replay input[type="text"] {
+  width: 84px;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-chart);
+  color: var(--c-text-primary);
+  font: inherit;
+  text-align: right;
+}
+
+.pa-replay.touch input[type="text"] {
+  height: 44px;
+  font-size: 16px;
+}
+
+/* The head of the phone's Trade tab has no room for the words; the ticket has them. */
+.ms-top .pa-replay,
+.ms-top .pa-replay label {
+  min-width: 0;
+}
+
+.ms-top .pa-start {
+  display: none;
+}
+
+.ms-top .pa-replay input[type="text"] {
+  flex: 0 1 112px;
+  width: 112px;
+  min-width: 0;
+}
+
+.pa-replay.touch .pt-act {
+  height: 44px;
+  font-size: 15px;
+}
+
+.ot .pa-replay {
+  justify-content: space-between;
+}
+
+/* The panel's own subtitle says "Paper order"; in a replay the ticket has its own head. */
+.ds-panel-head:has(+ .ds-panel-body .pa-replay) .ds-panel-sub {
+  display: none;
+}
+
+/* ---------- results of a replay ---------- */
+.rs-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(140px, 30%), 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.rs-kpis > div {
+  min-width: 0;
+}
+
+.rs-kpis dt {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+}
+
+.rs-kpis dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.rs-kpis small {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.rs-trades {
+  max-height: 320px;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: 0 var(--space-2);
+  overflow: auto;
+}
+
+.full .rs-trades {
+  max-height: none;
+  padding-right: 0;
+}
+
+/* Phones: the result stays in view while the rest scrolls under it. */
+.full .rs-trades :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  background: var(--c-bg-panel);
+  padding-right: var(--space-4);
+}

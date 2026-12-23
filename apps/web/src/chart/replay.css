@@ -65,9 +65,18 @@
 .rp-note {
   flex: 1;
   min-width: 0;
+  padding-left: 12px;
   overflow: hidden;
   text-align: right;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-account {
+  flex: none;
+  padding-left: 8px;
+  border-left: 1px solid var(--c-border);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -102,7 +111,33 @@
   margin-left: auto;
 }
 
+/* The second row: what this is, when, and the practice account. */
 .rp-bar.touch .rp-tag {
+  order: 1;
+}
+
+.rp-bar.touch .rp-text {
+  order: 2;
+  padding: 6px 8px;
+}
+
+.rp-bar.touch .rp-account {
+  /* From 0, or a wide amount would wrap and move the buttons. */
+  flex: 1 1 0;
+  order: 3;
+  padding: 0 8px 0 0;
+  overflow: hidden;
+  border: 0;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
+.rp-bar.touch .rp-account,
+.rp-bar.touch .rp-text {
+  font-size: 12px;
+}
+
+.rp-bar.touch .rp-currency {
   display: none;
 }
 

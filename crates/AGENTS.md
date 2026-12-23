@@ -583,7 +583,37 @@ sourceBars(): Float64Array;                      // the symbol's bars on the cha
 - The clock belongs to the chart: it stays when another symbol or timeframe is set.
 - Set the symbol's session and time zone (`setScriptContext`) **before** its bars, since they decide when a bar closed. For compared and requested symbols without them the chart waits until the bar has closed in any time zone, so a daily bar may appear late but never early.
 - After `stopReplay()` in a history window `takeLatestRequest()` is true: load the latest bars.
-- What the host shows itself (quotes, watchlist, orders) is not covered; hide or mark it.
+- What the host shows itself (quotes, watchlist) is not covered; hide or mark it. Orders during a replay go to a practice account:
+
+### TypeScript contract: practice account
+
+Bindings in `src/practice.rs` (unit-tested natively, with a proof that nothing depends on prices after the replay time); rules in `crates/paper/src/practice.rs`. One `PracticeAccount` is one replay: no server, no storage. JSON shapes are those of the paper API ([docs/api-paper.md](../docs/api-paper.md)), amounts are decimal strings.
+
+```ts
+class PracticeAccount {
+  constructor(configJson: string);               // PaperAccountConfig; throws when it is invalid
+  setConfig(configJson: string): void;           // throws once an order was placed
+  // Every call: the symbol's bars [time, o, h, l, c, v, ...], the setScriptContext JSON (timeframe, session,
+  // time zone, mintick, pointValue) and the replay time. Bars open at `time` are ignored, bars seen before too.
+  advance(symbol: string, contextJson: string, flat: Float64Array, time: number): void;
+  state(): PracticeState;
+  placeOrder(json: string): PaperOrder;          // PaperOrderRequest; throws the engine's reason
+  modifyOrder(id: number, json: string): PaperOrder;
+  cancelOrder(id: number): void;
+  closePosition(symbol: string): PaperOrder | null;   // a market order: fills with the next bar
+  flatten(): void;                               // cancels everything, closes at the last price at once
+  fills(): PaperFill[];                          // oldest first
+  takeEvents(): PaperEventRecord[];              // since the last call, for messages
+  report(): PracticeReport;
+  free(): void;
+}
+```
+
+`PracticeState`, `PracticeTrade` and `PracticeReport` are typed in `apps/web/src/paper/practice.ts`.
+
+- The account only goes forward: for an earlier time make a new one.
+- Feed one symbol at a time. Before another symbol, `flatten()` or go back; bars of the new symbol cannot value the old position.
+- All bars between the last call and `time` must be in `flat`, or orders miss the prices in the gap.
 
 ### TypeScript contract: trading overlays
 
