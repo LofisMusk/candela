@@ -1192,6 +1192,7 @@ impl Chart {
     }
 
     fn auto_scale_all(&mut self) {
+        self.drawings.clear_zoom();
         self.price.set_auto_scale(true);
         for p in &mut self.sub_panes {
             p.price.set_auto_scale(true);

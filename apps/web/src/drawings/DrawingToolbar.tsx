@@ -6,6 +6,7 @@ import { Confirm } from "../ui/Modal";
 import {
   activeTool,
   askRemoveAll,
+  canZoomBack,
   confirmingRemoveAll,
   drawingCount,
   drawingPrefs,
@@ -16,8 +17,9 @@ import {
   toggleLockAll,
   toggleMagnet,
   toggleStay,
+  zoomBack,
 } from "./store";
-import { TOOL_GROUPS, shortcutLabel, type ToolGroup } from "./tools";
+import { TOOL_GROUPS, shortcutLabel, toolsOf, type ToolGroup } from "./tools";
 import type { MagnetMode } from "./types";
 import "../ui/tooltip.css";
 import "./drawings.css";
@@ -40,7 +42,7 @@ function Btn(props: {
       classList={{ active: props.active }}
       aria-label={props.label}
       aria-pressed={props.pressed}
-      data-tip={props.disabled ? `${props.label} (not available yet)` : props.label}
+      data-tip={props.label}
       disabled={props.disabled}
       onClick={() => props.onClick?.()}
     >
@@ -53,6 +55,13 @@ const MAGNETS: { mode: MagnetMode; label: string }[] = [
   { mode: "weak", label: "Weak magnet" },
   { mode: "strong", label: "Strong magnet" },
 ];
+
+/** Keeps a flyout inside the window: moves it up when it would leave at the bottom. */
+const fitFlyout = (el: HTMLElement) =>
+  queueMicrotask(() => {
+    const over = el.getBoundingClientRect().bottom - (innerHeight - 8);
+    if (over > 0) el.style.top = `${-over}px`;
+  });
 
 export default function DrawingToolbar() {
   const [flyout, setFlyout] = createSignal<string>();
@@ -75,10 +84,11 @@ export default function DrawingToolbar() {
 
   const current = (g: ToolGroup) => {
     const t = activeTool();
-    const inGroup = g.tools.find((x) => x.tool === t);
+    const tools = toolsOf(g);
+    const inGroup = tools.find((x) => x.tool === t);
     if (inGroup) return inGroup;
     const last = drawingPrefs().last[g.id];
-    return g.tools.find((x) => x.tool === last) ?? g.tools[0]!;
+    return tools.find((x) => x.tool === last) ?? tools[0]!;
   };
 
   const tip = (label: string, shortcut?: string) =>
@@ -96,7 +106,8 @@ export default function DrawingToolbar() {
       <For each={TOOL_GROUPS}>
         {(g) => {
           const info = () => current(g);
-          const on = () => g.tools.some((t) => t.tool === activeTool());
+          const several = toolsOf(g).length > 1;
+          const on = () => toolsOf(g).some((t) => t.tool === activeTool());
           return (
             <div class="dt-group">
               <button
@@ -111,14 +122,14 @@ export default function DrawingToolbar() {
                   pickTool(on() ? null : info().tool);
                 }}
                 onContextMenu={(e) => {
-                  if (g.tools.length < 2) return;
+                  if (!several) return;
                   e.preventDefault();
                   setFlyout(flyout() === g.id ? undefined : g.id);
                 }}
               >
                 <Icon name={info().icon} size={24} />
               </button>
-              <Show when={g.tools.length > 1}>
+              <Show when={several}>
                 <button
                   type="button"
                   class="dt-more"
@@ -130,25 +141,34 @@ export default function DrawingToolbar() {
                 </button>
               </Show>
               <Show when={flyout() === g.id}>
-                <div class="dt-flyout" role="menu" aria-label={g.label}>
-                  <For each={g.tools}>
-                    {(t) => (
-                      <button
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={activeTool() === t.tool}
-                        classList={{ active: activeTool() === t.tool }}
-                        onClick={() => {
-                          setFlyout(undefined);
-                          pickTool(t.tool);
-                        }}
-                      >
-                        <Icon name={t.icon} />
-                        <span>{t.label}</span>
-                        <span class="dt-key">
-                          {t.shortcut ? shortcutLabel(t.shortcut, isApple) : ""}
-                        </span>
-                      </button>
+                <div class="dt-flyout" role="menu" aria-label={g.label} ref={fitFlyout}>
+                  <For each={g.sections}>
+                    {(sec) => (
+                      <div role="group" aria-label={sec.label}>
+                        <div class="dt-head" aria-hidden="true">
+                          {sec.label}
+                        </div>
+                        <For each={sec.tools}>
+                          {(t) => (
+                            <button
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={activeTool() === t.tool}
+                              classList={{ active: activeTool() === t.tool }}
+                              onClick={() => {
+                                setFlyout(undefined);
+                                pickTool(t.tool);
+                              }}
+                            >
+                              <Icon name={t.icon} />
+                              <span>{t.label}</span>
+                              <span class="dt-key">
+                                {t.shortcut ? shortcutLabel(t.shortcut, isApple) : ""}
+                              </span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
                     )}
                   </For>
                 </div>
@@ -157,9 +177,9 @@ export default function DrawingToolbar() {
           );
         }}
       </For>
-      <Btn icon="pattern" label="Patterns" disabled />
-      <Btn icon="position" label="Long / short position" disabled />
-      <Btn icon="zoom" label="Zoom in" disabled />
+      <Show when={canZoomBack()}>
+        <Btn icon="d-zoomout" label="Zoom out" onClick={zoomBack} />
+      </Show>
       <span class="ds-hsep" />
       <div class="dt-group">
         <Btn

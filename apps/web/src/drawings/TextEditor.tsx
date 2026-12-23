@@ -1,14 +1,18 @@
-// Edits the text of a text drawing (opens when one is created, or from the
-// style bar). An empty text removes a drawing that was just created.
+// Edits the text of a drawing (opens when a text, callout or note is created, or
+// from the style bar).
 import { createSignal } from "solid-js";
 import Modal from "../ui/Modal";
 import { closeTextEdit, drawingById, patchDrawing } from "./store";
+import { WRITES_TEXT } from "./tools";
 
 export default function TextEditor(props: { id: string; sheet?: boolean }) {
-  const initial = drawingById(props.id)?.style.text ?? "";
+  const drawing = drawingById(props.id);
+  const initial = drawing?.style.text ?? "";
+  // Arrows and price labels are complete without text; the others are not.
+  const empty = drawing && !WRITES_TEXT.has(drawing.kind) ? "" : "Text";
   const [text, setText] = createSignal(initial === "Text" ? "" : initial);
   const save = () => {
-    const t = text().trim() ? text() : "Text";
+    const t = text().trim() ? text() : empty;
     patchDrawing(props.id, { style: { text: t } });
     closeTextEdit();
   };

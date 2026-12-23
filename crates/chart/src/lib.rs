@@ -48,8 +48,9 @@ pub use chart::{
 };
 pub use chart_type::{BoxSize, ChartType};
 pub use drawings::{
-    Drawing, DrawingChanges, DrawingFormatError, DrawingKind, DrawingPoint, DrawingStyle,
-    MagnetMode, Measurement, ToolKind,
+    Drawing, DrawingChanges, DrawingFormatError, DrawingKind, DrawingOption, DrawingPoint,
+    DrawingProgress, DrawingStyle, FibLevel, MagnetMode, Measurement, PositionSettings,
+    PositionStats, RiskUnit, ToolKind,
 };
 pub use indicator::{Indicator, IndicatorError, IndicatorId, OutputSpec, PlotStyle};
 pub use input::{Cursor, PointerButton, PointerEvent, PointerKind};

@@ -7,6 +7,7 @@
 // A value written by a newer app version is read-only and never imported.
 // Entries the engine skipped (e.g. a drawing format from a newer app) are kept
 // in the saved list so they are not lost.
+import { ALL_TOOLS } from "./tools";
 import type { DrawingJson, DrawingTool, MagnetMode } from "./types";
 
 export const DRAWINGS_KEY = "candela.drawings.v1";
@@ -96,21 +97,8 @@ export const defaultDrawingPrefs = (): DrawingPrefs => ({
   last: {},
 });
 
-const TOOLS: readonly string[] = [
-  "trend_line",
-  "ray",
-  "extended_line",
-  "horizontal_line",
-  "horizontal_ray",
-  "vertical_line",
-  "fib_retracement",
-  "rectangle",
-  "text",
-  "measure",
-];
-
 export const isDrawingTool = (v: unknown): v is DrawingTool =>
-  typeof v === "string" && TOOLS.includes(v);
+  typeof v === "string" && ALL_TOOLS.some((t) => t.tool === v);
 
 export function parseDrawingPrefs(text: string | null): DrawingPrefs {
   const d = defaultDrawingPrefs();

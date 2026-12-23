@@ -115,6 +115,10 @@ describe("drawing", () => {
     expect(
       labels(drawingMenu({ kind: "text", locked: false }, false, actions())),
     ).toEqual(["Edit text…", "Lock", "Hide", "-", "Objects on the chart", "-", "Remove"]);
+    for (const kind of ["callout", "note", "price_label", "arrow_up"] as const)
+      expect(labels(drawingMenu({ kind, locked: false }, false, actions()))[0]).toBe(
+        "Edit text…",
+      );
     expect(
       labels(drawingMenu({ kind: "trend_line", locked: false }, false, actions())),
     ).toEqual(["Lock", "Hide", "-", "Objects on the chart", "-", "Remove"]);

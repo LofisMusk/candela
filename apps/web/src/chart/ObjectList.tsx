@@ -7,7 +7,7 @@ import {
   selectDrawing,
   selectedDrawing,
 } from "../drawings/store";
-import { toolInfo } from "../drawings/tools";
+import { drawingTitle, toolInfo } from "../drawings/tools";
 import {
   VOLUME_UID,
   chartIndicators,
@@ -87,7 +87,7 @@ export default function ObjectList(props: { onSettings: (uid: string) => void })
       >
         {(d) => {
           const info = toolInfo(d.kind);
-          const label = (d.kind === "text" && d.style.text) || info?.label || d.kind;
+          const label = drawingTitle(d);
           return (
             <Row
               name={
