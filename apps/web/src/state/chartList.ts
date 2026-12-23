@@ -5,6 +5,7 @@ import {
   SCALE_PREFS_KEY,
   parseScalePrefs,
   serializeScalePrefs,
+  type ScalePrefs,
 } from "../chart/priceScale";
 import { createChartState, type ChartState, type SavedChart } from "./chartState";
 import {
@@ -24,6 +25,14 @@ export interface SetKindOptions {
   keep?: readonly ChartState[];
   /** Copies what other stores hold of `from` to the new chart, before it shows. */
   copy?: (from: ChartState, to: ChartState) => void;
+}
+
+export interface RestoredLayout {
+  kind: LayoutKind;
+  shown: readonly string[];
+  sync: LayoutSync;
+  /** Every chart, the first one first. */
+  charts: readonly ({ id: string; scale: ScalePrefs } & SavedChart)[];
 }
 
 export function createChartList(
@@ -137,6 +146,27 @@ export function createChartList(
       batch(() => {
         chart.selectRange(label);
         together("interval", chart).forEach((c) => c.setTimeframe(chart.timeframe()));
+      });
+    },
+
+    /**
+     * Takes the charts and the split of another tab or device. The active chart is this
+     * device's own; it only changes when it is not on screen any more.
+     */
+    restore(next: RestoredLayout): void {
+      batch(() => {
+        const list = next.charts.map((c) => {
+          const chart =
+            charts().find((o) => o.id === c.id) ?? createChartState(c.id, c, storage);
+          chart.restore(c);
+          chart.priceScale.restore(c.scale);
+          return chart;
+        });
+        setCharts(list);
+        setKindSignal(next.kind);
+        setShownIds(next.shown);
+        setSyncSignal(next.sync);
+        if (!next.shown.includes(activeId())) setActiveId(next.shown[0]!);
       });
     },
 

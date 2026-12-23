@@ -1,5 +1,6 @@
-// What the user is looking at: the charts, the watchlist and the theme. Persisted in
-// localStorage for now; moves to the server once it has a layouts/watchlists API.
+// What the user is looking at: the charts, the watchlist and the theme. localStorage keeps
+// it as this device last showed it, so the page opens with it at once; the watchlist and the
+// charts are synced with the server from here by workspaceSync.ts.
 //
 // The names for one chart (`symbol`, `setTimeframe`, …) mean the active chart: what the
 // toolbar, the panels and the dialogs work on. Code that belongs to a certain chart, such
@@ -10,6 +11,7 @@ import { createChartList } from "./chartList";
 import { DEFAULT_CHART, parseChart, type SavedChart } from "./chartState";
 import { LAYOUTS_KEY, parseLayout, serializeLayout } from "./layout";
 import type { WatchItem } from "./watchlist";
+import { DEFAULT_WATCHLIST } from "./watchlistDoc";
 
 const KEY = "candela.workspace.v1";
 
@@ -23,19 +25,7 @@ interface Saved extends SavedChart {
 
 const DEFAULTS: Saved = {
   ...DEFAULT_CHART,
-  watchlist: [
-    "###Crypto",
-    "BINANCE:BTCUSDT",
-    "BINANCE:ETHUSDT",
-    "BINANCE:SOLUSDT",
-    "BINANCE:XRPUSDT",
-    "###US stocks",
-    "ALPACA:AAPL",
-    "ALPACA:NVDA",
-    "ALPACA:MSFT",
-    "ALPACA:TSLA",
-    "ALPACA:SPY",
-  ],
+  watchlist: [...DEFAULT_WATCHLIST],
   theme: "system",
 };
 
