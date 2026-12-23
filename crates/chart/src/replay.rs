@@ -652,6 +652,12 @@ mod tests {
             d.value(0, c.bars().len() - 1) >= 96.0,
             "closed days are shown"
         );
+        // Today's bar is kept apart from the closed ones; that it has opened means that
+        // yesterday's has closed.
+        c.start_replay(at(HOURS - 10));
+        assert_nothing_after(&c, (HOURS - 10) as f64);
+        let d = &c.indicators()[0].data()[0];
+        assert_eq!(d.value(0, c.bars().len() - 1), (HOURS - 24) as f64);
         // The same for a daily chart's compared symbol.
         let days = series(T0, end, DAY);
         for (hour, n) in [(95, 3), (96, 4), (119, 4), (120, 5)] {

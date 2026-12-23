@@ -217,7 +217,11 @@ impl RequestStore {
             // Not the chart's session for another symbol: its day may end earlier.
             let own = (*symbol == cut.symbol).then_some(cut.info);
             let info = self.infos.get(symbol).or(own);
-            let bars = known_bars(&s.bars, timeframe, info, cut.time);
+            // Once the forming bar has opened, all the ones before it have closed.
+            let bars = match s.forming {
+                Some(f) if f.time <= cut.time => s.bars.len(),
+                _ => known_bars(&s.bars, timeframe, info, cut.time),
+            };
             // The bar that is open now looks like the chart's bars so far. Other symbols
             // have no such bars here: their last closed bar stays.
             let open = s.bars.get(bars).copied().or(s.forming).map(|b| b.time);
