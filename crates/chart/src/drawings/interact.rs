@@ -3,7 +3,7 @@
 
 use super::geom::{HANDLE_HIT_MOUSE, HANDLE_HIT_TOUCH, HitPart, Pt};
 use super::kinds::{DrawingKind, MAX_POINTS, ToolKind};
-use super::model::{Drawing, DrawingPoint, MagnetMode};
+use super::model::{DrawingPoint, MagnetMode};
 use super::stroke::simplify;
 use super::{Op, Press};
 use crate::chart::Chart;
@@ -409,7 +409,7 @@ impl Chart {
                 let new = if kind.is_position() {
                     self.new_position(&id, kind, points[0])
                 } else {
-                    Some(Drawing::new(id.clone(), kind, points))
+                    Some(self.drawings.new_drawing(&id, kind, points))
                 };
                 if let Some(mut d) = new {
                     d.style.closed = closed;

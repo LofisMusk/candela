@@ -44,7 +44,7 @@ mod shapes;
 mod stroke;
 mod zoom;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub use geom::{
     HANDLE_HIT_MOUSE, HANDLE_HIT_TOUCH, LINE_HIT_MOUSE, LINE_HIT_TOUCH, MAGNET_WEAK_DISTANCE,
@@ -240,6 +240,8 @@ pub(crate) struct DrawingState {
     views: Vec<zoom::View>,
     id_prefix: String,
     next_id: u64,
+    /// What new drawings of a kind start with ([`Chart::set_drawing_defaults`]).
+    defaults: HashMap<DrawingKind, (DrawingStyle, Option<PositionSettings>)>,
 }
 
 impl Default for DrawingState {
@@ -260,6 +262,7 @@ impl Default for DrawingState {
             views: Vec::new(),
             id_prefix: "d".to_owned(),
             next_id: 0,
+            defaults: HashMap::new(),
         }
     }
 }
@@ -299,6 +302,19 @@ impl DrawingState {
             self.tool = tool;
             self.changes.tool = true;
         }
+    }
+
+    /// A new drawing in the style new drawings of `kind` have. The text and whether a
+    /// polyline is closed belong to one drawing, so they are always the kind's.
+    fn new_drawing(&self, id: &str, kind: DrawingKind, points: Vec<DrawingPoint>) -> Drawing {
+        let mut d = Drawing::new(id, kind, points);
+        if let Some((style, position)) = self.defaults.get(&kind) {
+            let own = std::mem::replace(&mut d.style, style.clone());
+            d.style.text = own.text;
+            d.style.closed = own.closed;
+            d.position = *position;
+        }
+        d
     }
 
     /// Assigns an id when missing and inserts or replaces by id.
@@ -393,6 +409,21 @@ impl Chart {
     /// The drawing with `id`.
     pub fn drawing(&self, id: &str) -> Option<&Drawing> {
         self.drawings.list.iter().find(|d| d.id == id)
+    }
+
+    /// What new drawings start with: `style` and `position` of one example per kind, whose
+    /// other fields (also the text and `closed`) are ignored. Replaces the last set; kinds
+    /// without an example have [`DrawingKind::default_style`]. Existing drawings stay.
+    pub fn set_drawing_defaults(&mut self, examples: Vec<Drawing>) {
+        self.drawings.defaults = examples
+            .into_iter()
+            .map(|mut d| {
+                d.sanitize();
+                (d.kind, (d.style, d.position))
+            })
+            .collect();
+        // One that is being drawn shows it.
+        self.dirty = true;
     }
 
     /// Replaces all drawings (e.g. after switching symbols). Drawings without an id get

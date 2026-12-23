@@ -282,6 +282,73 @@ fn bars_that_come_and_go_leave_the_points() {
     assert!(all_inside(&c.scene()));
 }
 
+#[test]
+fn new_drawings_start_with_the_given_style() {
+    let mut c = chart(300);
+    let red = crate::theme::Color::parse("#F23645FF");
+    let example = |kind: K, f: &dyn Fn(&mut Drawing)| {
+        let n = kind.point_range().0;
+        let mut d = Drawing::new(
+            "x",
+            kind,
+            vec![
+                DrawingPoint {
+                    time: 0,
+                    price: 0.0
+                };
+                n
+            ],
+        );
+        d.style.color = red;
+        d.style.text = "mine".into();
+        d.style.closed = true;
+        d.locked = true;
+        d.visible = false;
+        f(&mut d);
+        d
+    };
+    let plan = PositionSettings {
+        account_size: 500.0,
+        ..PositionSettings::default()
+    };
+    c.set_drawing_defaults(vec![
+        example(K::TrendLine, &|d| d.style.width = 99.0),
+        example(K::Polyline, &|_| {}),
+        example(K::Note, &|_| {}),
+        example(K::LongPosition, &|d| d.position = Some(plan)),
+    ]);
+    // It shows while the drawing is still being made.
+    c.set_drawing_tool(Some(ToolKind::Draw(K::TrendLine)));
+    let p = spots(2);
+    click(&mut c, mouse(p[0].0, p[0].1));
+    c.pointer_move(mouse(p[1].0, p[1].1));
+    assert_eq!(c.preview_drawing().unwrap().style.color, red);
+    click(&mut c, mouse(p[1].0, p[1].1));
+    let line = c.drawings()[0].clone();
+    assert_eq!((line.style.color, line.style.width), (red, 10.0));
+    assert!(line.visible && !line.locked);
+
+    // Text and shape belong to a drawing.
+    let poly = create(&mut c, K::Polyline, PointerKind::Mouse);
+    assert_eq!((poly.style.color, poly.style.closed), (red, false));
+    let note = create(&mut c, K::Note, PointerKind::Mouse);
+    assert_eq!(note.style.text, "Text");
+    let position = create(&mut c, K::LongPosition, PointerKind::Mouse);
+    assert_eq!(position.position, Some(plan));
+
+    // Other kinds and existing drawings are not touched.
+    assert_eq!(
+        create(&mut c, K::Ray, PointerKind::Mouse).style,
+        K::Ray.default_style()
+    );
+    c.set_drawing_defaults(Vec::new());
+    assert_eq!(c.drawings()[0], line);
+    assert_eq!(
+        create(&mut c, K::TrendLine, PointerKind::Mouse).style,
+        K::TrendLine.default_style()
+    );
+}
+
 fn at(c: &Chart, bar: usize, price: f64) -> DrawingPoint {
     DrawingPoint {
         time: c.bars()[bar].time,
