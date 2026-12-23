@@ -33,17 +33,18 @@ export interface RequestTarget {
 }
 
 export interface RequestFeedOptions {
-  /** The latest `limit` bars of a series, oldest first, flat (GET /bars without `to`). */
+  /** The last `limit` bars of a series before `to` (default: now), oldest first, flat. */
   fetchBars(q: {
     symbol: string;
     timeframe: string;
+    to?: number;
     limit: number;
     signal: AbortSignal;
   }): Promise<Float64Array>;
   /** Live bars of a series; returns the unsubscribe function. */
   subscribe(symbol: string, timeframe: string, listener: StreamListener): () => void;
-  /** Time (UTC ms) of the chart's first bar, undefined without bars. */
-  chartStart(): number | undefined;
+  /** The stretch of time the chart's bars cover. */
+  chartSpan(): ChartSpan;
   /** Called after data was pushed (ask for a frame, refresh the status lines). */
   onChange?: () => void;
   now?: () => number;
@@ -83,17 +84,87 @@ export function timeframeMs(tf: string): number | undefined {
 export const sameTimeframe = (a: string, b: string) =>
   a === b || (/^\d/.test(a) ? a : `1${a}`) === (/^\d/.test(b) ? b : `1${b}`);
 
+/** Which stretch of time the chart shows; requested series have to cover it. */
+export interface ChartSpan {
+  /** Time (UTC ms) of the first bar, undefined without bars. */
+  start?: number;
+  /** End of the last loaded bar of a window of the past; undefined = up to the present. */
+  end?: number;
+  /** The time of a bar replay: later bars are loaded ahead, but only that far. */
+  replay?: number;
+  /** Length of a chart bar. */
+  barMs?: number;
+}
+
+/** What to load for a request, and what an earlier load got. */
+export interface RequestLoad {
+  /** Bars opening before this; undefined = the latest ones. */
+  to?: number;
+  limit: number;
+  /** The chart's first bar and the replay time it was planned for. */
+  from?: number;
+  replay?: number;
+}
+export interface LoadedRequest extends RequestLoad {
+  /** First bar's time (to know whether older bars are needed). */
+  start: number | undefined;
+  /** Fewer than `limit`: the provider has no more. */
+  got: number;
+}
+
 /**
- * How many of the latest bars to load for `r`: the chart's span plus warm-up for
- * higher timeframes, only the chart's span for intrabars, at most `calcBarsCount`
- * when the request limits it.
+ * The bars to load for `r`: the chart's span plus warm-up for higher timeframes, only the
+ * span for intrabars, at most `calcBarsCount` when the request limits it. In a replay the
+ * series runs ahead of the replay time by a part of what one request can hold, so that
+ * intrabars still reach back.
  */
-export function barsToLoad(r: DataRequest, chartStart: number | undefined, now: number) {
+export function planRequest(r: DataRequest, span: ChartSpan, now: number): RequestLoad {
   const tf = timeframeMs(r.timeframe) ?? 1440 * MINUTE;
-  const span = chartStart === undefined ? 0 : Math.max(0, now - chartStart);
-  let n = Math.ceil(span / tf) + (r.lower ? 1 : WARMUP_BARS);
-  if (r.calcBarsCount != null) n = Math.min(n, r.calcBarsCount + 1);
-  return Math.max(1, Math.min(MAX_BARS, n));
+  let to = span.end;
+  if (span.replay !== undefined) {
+    const ahead = Math.min(
+      Math.max((MAX_BARS / 5) * tf, 50 * (span.barMs ?? 0)),
+      (MAX_BARS / 2) * tf,
+    );
+    to = Math.min(to ?? Infinity, span.replay + ahead);
+  }
+  if (to !== undefined && to > now) to = undefined;
+  const until = to ?? now;
+  const length = span.start === undefined ? 0 : Math.max(0, until - span.start);
+  let n = Math.ceil(length / tf) + (r.lower ? 1 : WARMUP_BARS);
+  if (r.calcBarsCount != null) {
+    const hidden = Math.max(0, until - (span.replay ?? until));
+    n = Math.min(n, r.calcBarsCount + 1 + Math.ceil(hidden / tf));
+  }
+  const limit = Math.max(1, Math.min(MAX_BARS, n));
+  return { to, limit, from: span.start, replay: span.replay };
+}
+
+/** Whether `loaded` no longer covers what the chart shows, and loading again helps. */
+export function requestOutdated(
+  r: DataRequest,
+  loaded: LoadedRequest,
+  span: ChartSpan,
+  now: number,
+): boolean {
+  const plan = planRequest(r, span, now);
+  if (loaded.to !== undefined) {
+    // Bars after the loaded ones: the window grew, ended, or the replay got there.
+    if (span.replay === undefined) {
+      if (plan.to === undefined || plan.to > loaded.to) return true;
+    } else if (
+      (plan.to === undefined || plan.to > loaded.to) &&
+      span.replay + 2 * (span.barMs ?? 0) >= loaded.to
+    )
+      return true;
+  }
+  if (span.start === undefined || loaded.got < loaded.limit) return false;
+  if (loaded.start !== undefined && loaded.start <= span.start) return false;
+  if (loaded.limit < MAX_BARS && span.start < (loaded.from ?? Infinity)) return true;
+  // The same request again would get the same bars, unless the chart's end moved back.
+  return span.replay !== undefined
+    ? loaded.replay === undefined || span.replay < loaded.replay
+    : plan.to !== loaded.to;
 }
 
 /** Whether the last bar of a freshly loaded series is still forming. */
@@ -109,14 +180,6 @@ export function lastIsForming(
 
 const keyOf = (r: { symbol: string; timeframe: string }) => `${r.symbol}|${r.timeframe}`;
 
-interface Loaded {
-  /** First bar time of what was pushed (to know whether older bars are needed). */
-  start: number | undefined;
-  /** Bars asked for; fewer back means the provider has no more. */
-  limit: number;
-  got: number;
-}
-
 /** Errors that will not go away by retrying: the series becomes a script error. */
 const permanent = (err: unknown) =>
   isApiError(err) && err.status >= 400 && err.status < 500 && err.status !== 429;
@@ -127,7 +190,7 @@ export class RequestFeed {
   private inFlight = new Map<string, AbortController>();
   private retry = new Map<string, ReturnType<typeof setTimeout>>();
   private failures = new Map<string, number>();
-  private loaded = new Map<string, Loaded>();
+  private loaded = new Map<string, LoadedRequest>();
   private subs = new Map<string, () => void>();
 
   constructor(private readonly opts: RequestFeedOptions) {}
@@ -186,22 +249,18 @@ export class RequestFeed {
   }
 
   /**
-   * The chart got older bars (or new ones): reloads every requested series that
-   * does not reach back far enough, so requested contexts start early enough.
+   * The chart got older or newer bars, or a replay moved on: reloads every requested
+   * series that does not cover them.
    */
   extendHistory(): void {
     const t = this.target;
     if (!t) return;
-    const start = this.opts.chartStart();
-    if (start === undefined) return;
+    const span = this.opts.chartSpan();
     for (const r of t.requestedSeries()) {
       const k = keyOf(r);
       const l = this.loaded.get(k);
       if (!l || this.inFlight.has(k) || this.retry.has(k)) continue;
-      const exhausted = l.got < l.limit;
-      const reachesBack = l.start !== undefined && l.start <= start;
-      if (exhausted || reachesBack || l.limit >= MAX_BARS) continue;
-      this.load(t, r);
+      if (requestOutdated(r, l, span, this.now())) this.load(t, r);
     }
   }
 
@@ -210,6 +269,8 @@ export class RequestFeed {
     return this.opts.subscribe(r.symbol, r.timeframe, (e) => {
       if (this.target !== t) return;
       if (e.type === "bar" && sameTimeframe(e.timeframe, r.timeframe)) {
+        // Live bars do not continue a series that ends in the past.
+        if (this.loaded.get(k)?.to !== undefined) return;
         const b = e.bar;
         const ok = t.updateRequestBar(
           r.symbol,
@@ -223,7 +284,12 @@ export class RequestFeed {
           e.closed,
         );
         if (ok) this.opts.onChange?.();
-      } else if (e.type === "lagged" && this.loaded.has(k) && !this.inFlight.has(k)) {
+      } else if (
+        e.type === "lagged" &&
+        this.loaded.has(k) &&
+        this.loaded.get(k)!.to === undefined &&
+        !this.inFlight.has(k)
+      ) {
         // Updates were dropped: load the latest bars again.
         this.load(t, r);
       }
@@ -236,12 +302,13 @@ export class RequestFeed {
     const abort = new AbortController();
     this.inFlight.set(k, abort);
     const now = this.now();
-    const limit = barsToLoad(r, this.opts.chartStart(), now);
+    const plan = planRequest(r, this.opts.chartSpan(), now);
     this.opts
       .fetchBars({
         symbol: r.symbol,
         timeframe: r.timeframe,
-        limit,
+        to: plan.to,
+        limit: plan.limit,
         signal: abort.signal,
       })
       .then((flat) => {
@@ -250,12 +317,16 @@ export class RequestFeed {
         this.failures.delete(k);
         const forming = lastIsForming(flat, r.timeframe, this.now());
         t.setRequestBars(r.symbol, r.timeframe, flat, forming);
-        this.loaded.set(k, {
+        const loaded: LoadedRequest = {
+          ...plan,
           start: flat.length ? flat[0] : undefined,
-          limit,
           got: flat.length / 6,
-        });
+        };
+        this.loaded.set(k, loaded);
         this.opts.onChange?.();
+        // The chart may have moved on meanwhile.
+        if (requestOutdated(r, loaded, this.opts.chartSpan(), this.now()))
+          this.load(t, r);
       })
       .catch((err: unknown) => {
         if (gen !== this.generation || abort.signal.aborted) return;

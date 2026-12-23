@@ -891,14 +891,14 @@ impl Indicator {
                 }
             }
             BarsChange::Last { closed } => {
-                self.set_now(clock);
+                self.set_now(clock, chart.now);
                 let n = bars.len();
                 if n > 0 && self.len + 1 >= n {
                     self.step(bars, n - 1, closed);
                 }
             }
             BarsChange::Appended { closed } => {
-                self.set_now(clock);
+                self.set_now(clock, chart.now);
                 let n = bars.len();
                 // The previous bar is confirmed first, unless its close already was.
                 let confirmed = self.runtime.as_ref().map_or(0, |rt| rt.bar_count());
@@ -966,7 +966,7 @@ impl Indicator {
         }
         self.runtime = Some(rt);
         // History sees the time of the (re)calculation, live updates their own.
-        self.set_now(clock);
+        self.set_now(clock, chart.now);
         let start = clock.map(|c| c());
         let last = bars.len().saturating_sub(1);
         for (i, _) in bars.iter().enumerate() {
@@ -990,12 +990,13 @@ impl Indicator {
         }
     }
 
-    /// `timenow`: the clock's time (UTC ms) for the next updates. Without a clock
-    /// scripts see the bar's time.
-    fn set_now(&mut self, clock: Option<IndicatorClock>) {
-        if let (Some(rt), Some(c)) = (self.runtime.as_mut(), clock) {
+    /// `timenow` for the next updates: the time of a replay, else the clock's time (UTC
+    /// ms). Without a clock scripts see the bar's time.
+    fn set_now(&mut self, clock: Option<IndicatorClock>, replay: Option<i64>) {
+        let now = replay.or_else(|| clock.map(|c| c() as i64));
+        if let (Some(rt), Some(now)) = (self.runtime.as_mut(), now) {
             let mut ctx = rt.chart_context().clone();
-            ctx.now = Some(c() as i64);
+            ctx.now = Some(now);
             rt.set_chart_context(ctx);
         }
     }

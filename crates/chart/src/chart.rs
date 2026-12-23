@@ -7,6 +7,7 @@ use candela_pine::{ChartContext, DataRequest, HostContext, Lit, Program, SymInfo
 
 use crate::appearance::Appearance;
 use crate::chart_type::ChartType;
+use crate::compare::{CompareId, CompareScale, Compared};
 use crate::displayed::Displayed;
 use crate::drawings::DrawingState;
 use crate::indicator::{
@@ -19,7 +20,8 @@ use crate::layout::{
     price_axis_width,
 };
 use crate::price_scale::{PriceScale, PriceScaleMode, PriceTick};
-use crate::requests::{RequestStore, SeriesKey, merge_request};
+use crate::replay::Replay;
+use crate::requests::{RequestStore, RequestUpdate, SeriesKey, merge_request};
 use crate::theme::{Theme, ThemeKind};
 use crate::ticks::{TimeTick, auto_decimals, format_crosshair_time, format_fixed, time_ticks};
 use crate::time_scale::TimeScale;
@@ -52,10 +54,17 @@ pub enum ValueFormat {
     Auto,
 }
 
-/// An indicator pane below the main pane.
+/// What a pane below the main pane belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PaneOwner {
+    Indicator(IndicatorId),
+    Compared(CompareId),
+}
+
+/// A pane below the main pane.
 #[derive(Debug, Clone)]
 pub(crate) struct SubPane {
-    pub(crate) indicator: IndicatorId,
+    pub(crate) owner: PaneOwner,
     pub(crate) price: PriceScale,
     pub(crate) weight: f64,
 }
@@ -158,14 +167,19 @@ pub struct Chart {
     pub(crate) drawings: DrawingState,
     pub(crate) trading: TradingState,
     next_indicator: u32,
+    /// Other symbols drawn over the same time.
+    pub(crate) compared: Vec<Compared>,
+    pub(crate) next_compared: u32,
+    pub(crate) replay: Option<Replay>,
+    pub(crate) picking_replay: bool,
     pub(crate) script_host: HostContext,
     /// Chart facts for scripts (`chart.bg_color`, `chart.fg_color`); bar facts are
     /// filled in per indicator.
-    script_chart: ChartContext,
+    pub(crate) script_chart: ChartContext,
     indicator_clock: Option<IndicatorClock>,
     history: HistoryState,
     /// Data pushed for the indicators' `request.*` calls.
-    requests: RequestStore,
+    pub(crate) requests: RequestStore,
     /// Price scale state last returned by [`Chart::take_price_scale_change`].
     scale_reported: Option<PriceScaleState>,
 }
@@ -221,6 +235,10 @@ impl Chart {
             drawings: DrawingState::default(),
             trading: TradingState::default(),
             next_indicator: 1,
+            compared: Vec::new(),
+            next_compared: 1,
+            replay: None,
+            picking_replay: false,
             script_host: HostContext::default(),
             script_chart: script_chart(&Theme::dark()),
             indicator_clock: None,
@@ -244,13 +262,22 @@ impl Chart {
         self.source = bars;
         self.last_closed = false;
         self.history = HistoryState::default();
+        if let Some(r) = &mut self.replay {
+            r.new_series();
+        }
+        self.split_source();
+        self.reset_displayed();
+        self.time.scroll_to_latest();
+        self.auto_scale_all();
+        self.relayout();
+    }
+
+    /// Builds the displayed bars and runs the indicators again from the first bar.
+    pub(crate) fn reset_displayed(&mut self) {
         self.displayed = Displayed::default();
         self.rebuild();
         self.time.set_bar_count(self.bars.len());
-        self.time.scroll_to_latest();
-        self.auto_scale_all();
         self.sync_indicators(BarsChange::All);
-        self.relayout();
     }
 
     /// Inserts bars older than the first one (history paging). Bars at or after the
@@ -308,6 +335,17 @@ impl Chart {
         self.history.newer
     }
 
+    /// Whether the last bar on the chart is just the end of a window of history. The last
+    /// one of a replay is its present.
+    pub(crate) fn windowed(&self) -> bool {
+        self.history.newer && self.replay.is_none()
+    }
+
+    /// The user wants to see the latest bar: in a window of history it has to be loaded.
+    pub(crate) fn want_latest(&mut self) {
+        self.history.latest_wanted = self.windowed();
+    }
+
     /// Asks whether newer bars should be loaded (see [`Chart::set_newer_available`]):
     /// returns the time of the last bar when the view comes within
     /// [`HISTORY_MARGIN_BARS`] of it, at most once per request. Pending until
@@ -316,6 +354,10 @@ impl Chart {
         let h = &self.history;
         if !h.newer || h.newer_in_flight || self.layout.pane.w <= 0.0 {
             return None;
+        }
+        if let Some(wanted) = self.replay_wants_newer() {
+            self.history.newer_in_flight = wanted.is_some();
+            return wanted;
         }
         let last = self.source.last()?.time;
         let edge = self.time.x_to_index(self.layout.pane.w);
@@ -340,8 +382,7 @@ impl Chart {
             self.history.newer = false;
             self.history.latest_wanted = false;
         }
-        if let Some(last) = self.source.last() {
-            let last = last.time;
+        if let Some(last) = self.last_loaded() {
             bars.retain(|b| b.time > last);
         }
         bars.sort_by_key(|b| b.time);
@@ -349,7 +390,9 @@ impl Chart {
         bars.dedup_by_key(|b| b.time);
         bars.reverse();
         let n = bars.len();
-        if n > 0 {
+        if n > 0 && self.replay.is_some() {
+            self.append_waiting(bars);
+        } else if n > 0 {
             self.source.append(&mut bars);
             self.last_closed = false;
             self.source_appended_behind();
@@ -409,6 +452,9 @@ impl Chart {
     pub fn update_bar(&mut self, bar: Bar, closed: bool) -> bool {
         if self.history.newer {
             return false;
+        }
+        if self.replay.is_some() {
+            return self.update_waiting(bar, closed);
         }
         match self.source.last_mut() {
             Some(last) if last.time == bar.time => {
@@ -474,19 +520,34 @@ impl Chart {
             &self.requests,
         );
         if !ind.overlay() {
-            let mut price = PriceScale::new(0.0);
-            price.set_margins(INDICATOR_PANE_MARGIN, INDICATOR_PANE_MARGIN);
-            // New panes get the default share of the current main pane height.
-            let weight = INDICATOR_PANE_WEIGHT * self.main_weight;
-            self.sub_panes.push(SubPane {
-                indicator: id,
-                price,
-                weight,
-            });
+            self.add_sub_pane(PaneOwner::Indicator(id));
         }
         self.indicators.push(ind);
         self.relayout_panes();
         id
+    }
+
+    /// Adds a pane at the bottom.
+    pub(crate) fn add_sub_pane(&mut self, owner: PaneOwner) {
+        let mut price = PriceScale::new(0.0);
+        price.set_margins(INDICATOR_PANE_MARGIN, INDICATOR_PANE_MARGIN);
+        // New panes get the default share of the current main pane height.
+        let weight = INDICATOR_PANE_WEIGHT * self.main_weight;
+        self.sub_panes.push(SubPane {
+            owner,
+            price,
+            weight,
+        });
+    }
+
+    pub(crate) fn remove_sub_pane(&mut self, owner: PaneOwner) {
+        self.sub_panes.retain(|p| p.owner != owner);
+    }
+
+    /// The pane that belongs to `owner`.
+    pub(crate) fn pane_of(&self, owner: PaneOwner) -> Option<usize> {
+        let i = self.sub_panes.iter().position(|p| p.owner == owner)?;
+        Some(i + 1)
     }
 
     /// Removes an indicator (and its pane). Returns `false` for an unknown id.
@@ -495,7 +556,7 @@ impl Chart {
             return false;
         };
         self.indicators.remove(i);
-        self.sub_panes.retain(|p| p.indicator != id);
+        self.remove_sub_pane(PaneOwner::Indicator(id));
         self.relayout_panes();
         true
     }
@@ -543,10 +604,7 @@ impl Chart {
         if self.indicator(id)?.overlay() {
             return Some(0);
         }
-        self.sub_panes
-            .iter()
-            .position(|p| p.indicator == id)
-            .map(|i| i + 1)
+        self.pane_of(PaneOwner::Indicator(id))
     }
 
     /// Symbol information and timeframe passed to scripts (`syminfo.*`, `timeframe.*`).
@@ -556,7 +614,10 @@ impl Chart {
         let new_tick = syminfo.mintick != self.script_host.syminfo.mintick;
         self.script_host.syminfo = syminfo;
         self.script_host.timeframe = timeframe.into();
-        if new_tick && self.chart_type.is_timeless() {
+        // Session and time zone decide which bars a replay knows.
+        if self.resplit() {
+            self.reset_displayed();
+        } else if new_tick && self.chart_type.is_timeless() {
             // Box sizes from the ATR are rounded to the tick size.
             self.rebuild_in_place();
         } else {
@@ -573,6 +634,9 @@ impl Chart {
     }
 
     pub(crate) fn sync_indicators(&mut self, change: BarsChange) {
+        if change == BarsChange::All {
+            self.cut_requests();
+        }
         for ind in &mut self.indicators {
             ind.sync_with(
                 &self.bars,
@@ -631,6 +695,7 @@ impl Chart {
         let Some(key) = self.requests.set(symbol, timeframe, bars, last_forming) else {
             return false;
         };
+        self.cut_requests();
         self.recompute_users(&key);
         true
     }
@@ -650,6 +715,10 @@ impl Chart {
         let Some(key) = self.requests.update(symbol, timeframe, bar, confirmed) else {
             return false;
         };
+        if self.replay.is_some() {
+            // Not known yet; the replay shows it once its time has come.
+            return false;
+        }
         for ind in &mut self.indicators {
             if ind.uses_series(&key) {
                 ind.request_bar_updated(&key, &bar, confirmed, &self.bars);
@@ -657,6 +726,19 @@ impl Chart {
         }
         self.relayout();
         true
+    }
+
+    /// Bars of a requested series that a replay reached.
+    pub(crate) fn feed_request(&mut self, update: &RequestUpdate) {
+        for ind in &mut self.indicators {
+            if !ind.uses_series(&update.key) {
+                continue;
+            }
+            let closed = update.closed.iter().map(|b| (b, true));
+            for (bar, confirmed) in closed.chain(update.forming.iter().map(|b| (b, false))) {
+                ind.request_bar_updated(&update.key, bar, confirmed, &self.bars);
+            }
+        }
     }
 
     /// Marks a requested series as unavailable (no provider for the symbol, unknown
@@ -675,6 +757,7 @@ impl Chart {
     /// Recalculates the indicators that request that symbol.
     pub fn set_request_symbol_info(&mut self, symbol: &str, info: SymInfo) {
         let sym = self.requests.set_info(symbol, info);
+        self.cut_requests();
         let keys: Vec<SeriesKey> = self
             .requested_series()
             .into_iter()
@@ -737,10 +820,13 @@ impl Chart {
         }
     }
 
-    /// The indicator shown in pane `i` (`None` for the main pane).
+    /// The indicator shown in pane `i` (`None` for the main pane and the pane of a compared
+    /// symbol).
     pub fn pane_indicator(&self, i: usize) -> Option<&Indicator> {
-        let id = self.sub_panes.get(i.checked_sub(1)?)?.indicator;
-        self.indicator(id)
+        match self.sub_panes.get(i.checked_sub(1)?)?.owner {
+            PaneOwner::Indicator(id) => self.indicator(id),
+            PaneOwner::Compared(_) => None,
+        }
     }
 
     /// Relative pane heights (main pane first).
@@ -789,9 +875,14 @@ impl Chart {
 
     /// How values of pane `i` are formatted.
     pub fn pane_format(&self, i: usize) -> ValueFormat {
-        match self.pane_indicator(i) {
+        match i.checked_sub(1).and_then(|i| self.sub_panes.get(i)) {
             None => ValueFormat::Price,
-            Some(ind) => self.indicator_format(ind),
+            Some(p) => match p.owner {
+                PaneOwner::Indicator(id) => self
+                    .indicator(id)
+                    .map_or(ValueFormat::Price, |ind| self.indicator_format(ind)),
+                PaneOwner::Compared(id) => self.compared_format(id),
+            },
         }
     }
 
@@ -991,7 +1082,7 @@ impl Chart {
     /// The last price marker: always the symbol's real price, whatever the chart type.
     /// `None` in a window of history: its last bar is not the latest.
     pub fn last_price(&self) -> Option<LastPrice> {
-        if self.history.newer {
+        if self.windowed() {
             return None;
         }
         let bar = self.source.last()?;
@@ -1156,7 +1247,7 @@ impl Chart {
         let end = self.time_at(index + 1)?;
         Some(ViewEnd {
             time: end - 1,
-            live: !self.history.newer && self.time.follows_latest(),
+            live: !self.windowed() && self.time.follows_latest(),
         })
     }
 
@@ -1185,13 +1276,13 @@ impl Chart {
 
     /// Default spacing, latest bar in view, auto-scale on in every pane (`Alt+R`).
     pub fn reset_view(&mut self) {
-        self.history.latest_wanted = self.history.newer;
+        self.want_latest();
         self.time.reset();
         self.auto_scale_all();
         self.relayout();
     }
 
-    fn auto_scale_all(&mut self) {
+    pub(crate) fn auto_scale_all(&mut self) {
         self.drawings.clear_zoom();
         self.price.set_auto_scale(true);
         for p in &mut self.sub_panes {
@@ -1227,7 +1318,7 @@ impl Chart {
 
     /// Scrolls the latest bar back into its default position.
     pub fn scroll_to_latest(&mut self) {
-        self.history.latest_wanted = self.history.newer;
+        self.want_latest();
         self.time.scroll_to_latest();
         self.relayout();
     }
@@ -1342,6 +1433,7 @@ impl Chart {
     }
 
     fn autoscale(&mut self) {
+        self.update_compared(self.time.visible_range());
         let Some((from, to)) = self.time.visible_range() else {
             self.volume_max = 0.0;
             return;
@@ -1349,11 +1441,18 @@ impl Chart {
         let visible = &self.bars[from..=to];
         self.price.set_base_value(visible[0].close);
         for sp in &mut self.sub_panes {
-            let range = self
-                .indicators
-                .iter()
-                .find(|x| x.id() == sp.indicator)
-                .and_then(|ind| ind.value_range(from, to));
+            let range = match sp.owner {
+                PaneOwner::Indicator(id) => self
+                    .indicators
+                    .iter()
+                    .find(|x| x.id() == id)
+                    .and_then(|ind| ind.value_range(from, to)),
+                PaneOwner::Compared(id) => self
+                    .compared
+                    .iter()
+                    .find(|c| c.id() == id)
+                    .and_then(Compared::value_range),
+            };
             if let (true, Some((lo, hi))) = (sp.price.auto_scale(), range) {
                 sp.price.fit_prices(lo, hi);
             }
@@ -1380,7 +1479,7 @@ impl Chart {
         // A point & figure column can end some boxes away from the real price.
         if self.chart_type.is_timeless()
             && to + 1 == self.bars.len()
-            && !self.history.newer
+            && !self.windowed()
             && let Some(p) = self.source.last().map(|b| b.close)
             && p.is_finite()
         {
@@ -1391,6 +1490,17 @@ impl Chart {
             if let Some((a, b)) = ind.value_range(from, to) {
                 lo = lo.min(a);
                 hi = hi.max(b);
+            }
+        }
+        for c in &self.compared {
+            if c.style().scale != CompareScale::Pane
+                && let Some((a, b)) = c.value_range()
+            {
+                let (a, b) = (c.on_scale(a), c.on_scale(b));
+                if a.is_finite() && b.is_finite() {
+                    lo = lo.min(a);
+                    hi = hi.max(b);
+                }
             }
         }
         if self.price.auto_scale() && lo.is_finite() && hi.is_finite() {
@@ -1407,6 +1517,7 @@ impl Chart {
             labels.extend(self.pane_price_ticks(i).into_iter().map(|t| t.label));
         }
         labels.extend(self.indicator_axis_labels().into_iter().map(|l| l.label));
+        labels.extend(self.compared_axis_labels().into_iter().map(|l| l.label));
         labels.extend(self.trading_line_layout().into_iter().map(|g| g.axis_label));
         if let Some(c) = &self.crosshair {
             labels.push(c.price_label.clone());

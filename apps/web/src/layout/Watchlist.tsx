@@ -9,7 +9,8 @@ import {
 } from "solid-js";
 import { openCreateAlert } from "../alerts/store";
 import type { PaperSide } from "../api/types";
-import { change, quotes, watchQuote } from "../market/quotes";
+import { visibleQuote } from "../chart/replay";
+import { change, watchQuote } from "../market/quotes";
 import {
   formatChange,
   formatPercent,
@@ -181,7 +182,7 @@ function TableRow(props: {
   onContextMenu: (e: MouseEvent) => void;
 }) {
   onCleanup(watchQuote(props.symbol));
-  const q = () => quotes[props.symbol];
+  const q = () => visibleQuote(props.symbol);
   const ch = () => change(q());
   const { ticker, provider } = splitSymbol(props.symbol);
   return (
@@ -259,7 +260,7 @@ function ListRow(props: {
   onOpen: (symbol: string) => void;
 }) {
   onCleanup(watchQuote(props.symbol));
-  const q = () => quotes[props.symbol];
+  const q = () => visibleQuote(props.symbol);
   const ch = () => change(q());
   const { ticker } = splitSymbol(props.symbol);
   return (

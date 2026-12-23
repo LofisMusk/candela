@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MenuEntry, MenuItem } from "../ui/menu";
 import {
   chartMenu,
+  compareMenu,
   drawingMenu,
   watchMenu,
   type ChartMenuActions,
@@ -206,4 +207,20 @@ describe("watchlist", () => {
     expect(off(2, /down/)).toBe(true);
     expect(off(2, /up/)).toBe(false);
   });
+});
+
+it("compared symbols: hide or show, settings, own chart, remove", () => {
+  const a = { show: vi.fn(), settings: vi.fn(), openChart: vi.fn(), remove: vi.fn() };
+  const list = compareMenu(true, a);
+  expect(labels(list)).toEqual([
+    "Hide",
+    "Colour and scale…",
+    "Open its chart",
+    "-",
+    "Remove",
+  ]);
+  find(list, "Hide").run();
+  expect(a.show).toHaveBeenLastCalledWith(false);
+  find(compareMenu(false, a), "Show").run();
+  expect(a.show).toHaveBeenLastCalledWith(true);
 });

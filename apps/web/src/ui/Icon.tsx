@@ -285,6 +285,10 @@ const PATHS = {
   check: () => <path d="M5 12.5l4.5 4.5L19 7.5" />,
   pause: () => <path d="M9 6.5v11M15 6.5v11" />,
   play: () => <path d="M8 5.5v13l10-6.5z" />,
+  step: () => <path d="M6.5 6v12l9-6zM18.5 6v12" />,
+  "pick-bar": () => (
+    <path d="M12 3v18M6 8v8M4.5 9.5h3v5h-3zM15.5 12h5M18 9.5l2.5 2.5-2.5 2.5" />
+  ),
   refresh: () => (
     <>
       <path d="M19.5 11a7.5 7.5 0 1 0-2 5.5" />

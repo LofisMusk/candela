@@ -16,7 +16,9 @@ import {
   setChartIndicatorVisible,
 } from "../pine/store";
 import { volumePref } from "../state/workspace";
+import { splitSymbol } from "../market/format";
 import Icon from "../ui/Icon";
+import { compared, patchCompared, removeCompared } from "./compareStore";
 import "./chart.css";
 
 function Row(props: {
@@ -55,9 +57,35 @@ function Row(props: {
   );
 }
 
-export default function ObjectList(props: { onSettings: (uid: string) => void }) {
+export default function ObjectList(props: {
+  onSettings: (uid: string) => void;
+  onCompare: () => void;
+}) {
   return (
     <>
+      <Show when={compared().length}>
+        <div class="ob-head">Compared symbols</div>
+        <For each={compared()}>
+          {(item) => {
+            const { ticker } = splitSymbol(item.symbol);
+            return (
+              <Row
+                name={
+                  <>
+                    <i class="cp-dot" style={{ background: item.color }} />
+                    <span>{ticker}</span>
+                  </>
+                }
+                label={ticker}
+                visible={item.visible}
+                onOpen={() => props.onCompare()}
+                onVisible={(visible) => patchCompared(item.symbol, { visible })}
+                onRemove={() => removeCompared(item.symbol)}
+              />
+            );
+          }}
+        </For>
+      </Show>
       <div class="ob-head">Indicators</div>
       <Show when={volumePref() !== "removed"}>
         <Row

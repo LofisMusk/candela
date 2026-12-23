@@ -13,7 +13,7 @@ import {
   onCleanup,
   type JSX,
 } from "solid-js";
-import { quotes } from "../market/quotes";
+import { visibleQuote } from "./replay";
 import {
   chartLook,
   setChartLook,
@@ -152,7 +152,9 @@ export default function ChartSettings(props: { sheet?: boolean; onClose: () => v
     // What to go back to when the kind is switched to and fro.
     let length = p.size.kind === "atr" ? p.size.length : 14;
     let value =
-      p.size.kind === "fixed" ? p.size.value : suggestedBoxSize(quotes[symbol()]?.last);
+      p.size.kind === "fixed"
+        ? p.size.value
+        : suggestedBoxSize(visibleQuote(symbol())?.last);
     const atr = () => (p.size.kind === "atr" ? p.size : undefined);
     const fixed = () => (p.size.kind === "fixed" ? p.size : undefined);
     return (

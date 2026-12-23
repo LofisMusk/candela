@@ -20,6 +20,7 @@ import {
   paper,
   selectedAccount,
 } from "./store";
+import LiveAccount from "./LiveAccount";
 import { setShowTradingLines, showTradingLines } from "./linesSync";
 import "./paper.css";
 
@@ -31,6 +32,14 @@ export interface TradingPanelProps {
 }
 
 export default function TradingPanel(props: TradingPanelProps) {
+  return (
+    <LiveAccount>
+      <AccountPanel {...props} />
+    </LiveAccount>
+  );
+}
+
+function AccountPanel(props: TradingPanelProps) {
   const [tab, setTab] = createSignal<Tab>("positions");
   const [modify, setModify] = createSignal<PaperOrder>();
   const [actionError, setActionError] = createSignal<string>();

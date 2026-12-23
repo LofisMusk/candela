@@ -1,25 +1,17 @@
 // Buttons next to a status line on the chart while the mouse is over it: hide or show,
 // settings, remove. Phones use the indicator sheet instead (tap on the line).
 import { Show } from "solid-js";
-import {
-  VOLUME_UID,
-  chartIndicators,
-  removeChartIndicator,
-  setChartIndicatorVisible,
-} from "../pine/store";
 import Icon from "../ui/Icon";
 import type { StatusRow } from "./engine";
 
 export default function LegendButtons(props: {
   row: StatusRow;
-  uid: string;
-  onSettings?: (uid: string) => void;
+  visible: boolean;
+  onVisible: (visible: boolean) => void;
+  onSettings?: () => void;
+  onRemove: () => void;
   onClose: () => void;
 }) {
-  const visible = () =>
-    props.uid === VOLUME_UID
-      ? props.row.visible
-      : (chartIndicators().find((i) => i.uid === props.uid)?.visible ?? true);
   return (
     <div
       class="lg-buttons"
@@ -32,22 +24,22 @@ export default function LegendButtons(props: {
     >
       <button
         type="button"
-        aria-label={visible() ? "Hide" : "Show"}
-        title={visible() ? "Hide" : "Show"}
+        aria-label={props.visible ? "Hide" : "Show"}
+        title={props.visible ? "Hide" : "Show"}
         onClick={() => {
-          setChartIndicatorVisible(props.uid, !visible());
+          props.onVisible(!props.visible);
           props.onClose();
         }}
       >
-        <Icon name={visible() ? "eye" : "eye-off"} size={14} />
+        <Icon name={props.visible ? "eye" : "eye-off"} size={14} />
       </button>
-      <Show when={props.uid !== VOLUME_UID && props.onSettings}>
+      <Show when={props.onSettings}>
         <button
           type="button"
           aria-label="Settings"
           title="Settings"
           onClick={() => {
-            props.onSettings?.(props.uid);
+            props.onSettings?.();
             props.onClose();
           }}
         >
@@ -59,7 +51,7 @@ export default function LegendButtons(props: {
         aria-label="Remove"
         title="Remove"
         onClick={() => {
-          removeChartIndicator(props.uid);
+          props.onRemove();
           props.onClose();
         }}
       >

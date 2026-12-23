@@ -26,6 +26,8 @@ Goal: muscle memory from other charting platforms just works. `Mod` = `⌘` on m
 | Save layout | `Mod+S` |
 | Fullscreen chart | `Shift+F` |
 | Screenshot | `Alt+S` |
+| Bar replay: next bar | `Shift+→` |
+| Bar replay: play / pause | `Shift+↓` |
 | Add alert | `Alt+A` |
 | Close dialog / cancel tool | `Esc` |
 

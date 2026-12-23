@@ -185,3 +185,25 @@ export function watchMenu(
     { label: "Remove from watchlist", icon: "trash", danger: true, run: a.remove },
   ]);
 }
+
+export interface CompareMenuActions {
+  show: (visible: boolean) => void;
+  settings: () => void;
+  openChart: () => void;
+  remove: () => void;
+}
+
+/** Right click on a compared symbol's status line. */
+export function compareMenu(visible: boolean, a: CompareMenuActions): MenuEntry[] {
+  return [
+    {
+      label: visible ? "Hide" : "Show",
+      icon: visible ? "eye-off" : "eye",
+      run: () => a.show(!visible),
+    },
+    { label: "Colour and scale…", icon: "gear", run: a.settings },
+    { label: "Open its chart", icon: "chart", run: a.openChart },
+    "separator",
+    { label: "Remove", icon: "trash", danger: true, run: a.remove },
+  ];
+}

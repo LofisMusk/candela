@@ -4,21 +4,27 @@
 // contract: requested data"). Loads are cached briefly so a re-run on every new
 // bar does not refetch everything.
 import { errorText, isApiError } from "../api/errors";
-import { barsToLoad, lastIsForming } from "../chart/requests";
+import {
+  lastIsForming,
+  planRequest,
+  requestOutdated,
+  type ChartSpan,
+  type LoadedRequest,
+} from "../chart/requests";
 import type { DataRequest } from "../pine/types";
 
 export type FetchBars = (q: {
   symbol: string;
   timeframe: string;
+  to?: number;
   limit: number;
 }) => Promise<Float64Array>;
 
 /** How long a loaded series is reused (ms). */
 export const CACHE_MS = 60_000;
 
-interface Entry {
+interface Entry extends LoadedRequest {
   at: number;
-  limit: number;
   flat?: Float64Array;
   error?: string;
 }
@@ -45,24 +51,24 @@ export class RequestDataCache {
    * the series for `requestDataJson`. Client errors (unknown symbol, no provider)
    * become `error` entries, so the script reports them; other failures reject.
    */
-  async load(
-    requests: DataRequest[],
-    chartStart: number | undefined,
-  ): Promise<RequestSeriesJson[]> {
+  async load(requests: DataRequest[], span: ChartSpan): Promise<RequestSeriesJson[]> {
     const now = this.now();
     return Promise.all(
       requests.map(async (r): Promise<RequestSeriesJson> => {
         const key = `${r.symbol}|${r.timeframe}`;
-        const limit = barsToLoad(r, chartStart, now);
+        const plan = planRequest(r, span, now);
         let e = this.entries.get(key);
-        if (!e || now - e.at > CACHE_MS || (e.flat && e.limit < limit)) {
+        // A series that ends in the past does not change.
+        const old = e && (e.to === undefined || e.error) && now - e.at > CACHE_MS;
+        if (!e || old || (e.flat && requestOutdated(r, e, span, now))) {
           try {
             const flat = await this.fetchBars({
               symbol: r.symbol,
               timeframe: r.timeframe,
-              limit,
+              to: plan.to,
+              limit: plan.limit,
             });
-            e = { at: now, limit, flat };
+            e = { ...plan, at: now, flat, start: flat[0], got: flat.length / 6 };
           } catch (err) {
             if (!(
               isApiError(err) &&
@@ -72,8 +78,10 @@ export class RequestDataCache {
             ))
               throw err;
             e = {
+              ...plan,
               at: now,
-              limit,
+              start: undefined,
+              got: 0,
               error: `cannot load ${r.symbol} (${r.timeframe}): ${errorText(err)}`,
             };
           }

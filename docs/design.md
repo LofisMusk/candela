@@ -82,4 +82,6 @@ Tablets (iPad, Android tablets) use a sidebar plus chart, closer to the desktop 
 - Kagi lines are thick in `up` above the last shoulder and thin in `down` below the last waist. Line types use `accent`; baseline uses `up`/`down`.
 - Price scale on the right, time scale at the bottom, last price label in candle colour, countdown to bar close under it.
 - Crosshair: dashed, with value labels on both scales. Status line (top left): symbol, interval, exchange, OHLC values, change; one line per indicator with values and eye/settings/remove icons on hover.
+- Compared symbols: 2 px lines in their own colour (a fixed set, the user can change it), a status line and an axis label in that colour.
+- Bar replay: a row under the chart with an accent top edge and the word "Replay" for as long as it is on, and "Replay" in the chart's status line. Order entry is replaced by a note, never just greyed out. Live prices of the symbols on the chart show as "—".
 - Watermark: optional symbol watermark (off by default).

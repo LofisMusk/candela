@@ -56,6 +56,11 @@ export const CHART_TYPES: readonly ChartTypeInfo[] = CHART_TYPE_GROUPS.flat();
 export const chartTypeInfo = (id: ChartTypeId): ChartTypeInfo =>
   CHART_TYPES.find((t) => t.id === id) ?? CHART_TYPES[0]!;
 
+const TIMELESS: readonly ChartTypeId[] = ["renko", "lineBreak", "kagi", "pointFigure"];
+
+/** Whether each bar stands for a fixed stretch of time (not so for Renko and the like). */
+export const hasTimeAxis = (type: ChartTypeId) => !TIMELESS.includes(type);
+
 /** A box or reversal size: the ATR over `length` bars, or a price distance. */
 export type BoxSize = { kind: "atr"; length: number } | { kind: "fixed"; value: number };
 

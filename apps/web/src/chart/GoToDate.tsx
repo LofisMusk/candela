@@ -3,13 +3,22 @@ import { Show, createSignal } from "solid-js";
 import { goToDate } from "../state/workspace";
 import Modal from "../ui/Modal";
 import { formatDateTime, parseDate, parseDateTime } from "./dateInput";
+import { replay } from "./replay";
 import "./chart.css";
 
 /** The last date used in this tab: people often step around one event. */
 let last: { date: string; time: string } | undefined;
 
-export default function GoToDate(props: { sheet?: boolean; onClose: () => void }) {
-  const start = last ?? { ...formatDateTime(Date.now()), time: "00:00" };
+/** Also asks where to start a bar replay (`replay`). */
+export default function GoToDate(props: {
+  sheet?: boolean;
+  replay?: boolean;
+  onClose: () => void;
+}) {
+  const start = last ?? {
+    ...formatDateTime(replay.time() ?? Date.now()),
+    time: "00:00",
+  };
   const [date, setDate] = createSignal(start.date);
   const [time, setTime] = createSignal(start.time);
   const [error, setError] = createSignal<string>();
@@ -24,20 +33,23 @@ export default function GoToDate(props: { sheet?: boolean; onClose: () => void }
           : "Enter a date such as 5.09.2020 or 2020-09-05.",
       );
     if (t > Date.now()) return setError("That date is in the future.");
+    if (!props.replay && t > (replay.time() ?? Infinity))
+      return setError("That is after the replay time. Move the replay there instead.");
     last = { date: date(), time: time() };
-    goToDate(t);
+    if (props.replay) replay.jump(t);
+    else goToDate(t);
     props.onClose();
   };
 
   return (
     <Modal
-      title="Go to date"
+      title={props.replay ? "Replay from a date" : "Go to date"}
       mode={props.sheet ? "sheet" : "dialog"}
       width={340}
       onClose={props.onClose}
       footer={
         <button type="submit" form="go-to-date" class="pd-btn primary">
-          Go
+          {props.replay ? "Start here" : "Go"}
         </button>
       }
     >

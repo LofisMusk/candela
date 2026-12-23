@@ -8,18 +8,27 @@ use candela_chart::Chart;
 use candela_model::{Bar, Instrument, InstrumentKind, Timeframe, preview_timeframe};
 use serde_json::{Value, json};
 
-/// `StatusRow[]`: the volume overlay (if on the chart) and every indicator, with the area
-/// of its status line in CSS px.
+/// `StatusRow[]`: the volume overlay (if on the chart), every compared symbol and every
+/// indicator, with the area of its status line in CSS px.
 pub fn status_rows(chart: &Chart) -> Value {
     let rect = |r: candela_chart::Rect| json!({ "x": r.x, "y": r.y, "w": r.w, "h": r.h });
     let volume = chart
         .volume_legend()
         .map(|v| json!({ "kind": "volume", "rect": rect(v.rect), "visible": v.visible }));
+    let compared = chart.compared_legend().into_iter().map(
+        |e| json!({ "kind": "compare", "id": e.id.0, "rect": rect(e.rect), "visible": e.visible }),
+    );
     let indicators = chart.legend().into_iter().map(|e| {
         json!({ "kind": "indicator", "id": e.indicator.0, "rect": rect(e.rect),
                 "visible": e.visible })
     });
-    Value::Array(volume.into_iter().chain(indicators).collect())
+    Value::Array(
+        volume
+            .into_iter()
+            .chain(compared)
+            .chain(indicators)
+            .collect(),
+    )
 }
 
 /// Builds `target` bars from local `base` bars of a market with the given IANA timezone and
@@ -185,7 +194,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_list_volume_then_indicators() {
+    fn rows_list_volume_then_compared_then_indicators() {
         let mut c = Chart::new(800.0, 500.0, 1.0);
         c.set_bars(minutes(50));
         let src = "//@version=6\nindicator(\"A\", overlay = true)\nplot(close)\n";
@@ -194,6 +203,13 @@ mod tests {
         assert_eq!(rows[0]["kind"], "volume");
         assert_eq!(rows[1]["kind"], "indicator");
         assert!(rows[1]["rect"]["y"].as_f64() > rows[0]["rect"]["y"].as_f64());
+        let style = crate::compare::parse_style(r##"{"title":"B","color":"#FF9800"}"##);
+        let id = c.add_compared(style.unwrap(), None);
+        let rows = status_rows(&c);
+        assert_eq!(rows[1]["kind"], "compare");
+        assert_eq!(rows[1]["id"], id.0);
+        assert!(rows[2]["rect"]["y"].as_f64() > rows[1]["rect"]["y"].as_f64());
+        c.remove_compared(id);
         c.set_volume_listed(false);
         assert_eq!(status_rows(&c)[0]["kind"], "indicator");
     }

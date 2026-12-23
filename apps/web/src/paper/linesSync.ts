@@ -5,6 +5,7 @@
 import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
 import { errorText } from "../api";
 import type { MountedChart } from "../chart/engine";
+import { replay } from "../chart/replay";
 import { quotes } from "../market/quotes";
 import { symbol } from "../state/workspace";
 import { currentUser } from "../auth/session";
@@ -95,10 +96,15 @@ export function useTradingLines(mounted: Accessor<MountedChart | undefined>): ()
     resyncs();
     // Price alerts share the chart's one set of trading lines (src/alerts/lines.ts);
     // "Show on chart" hides only orders and positions.
-    const lines = [
-      ...(showTradingLines() ? accountLines(selectedAccount(), symbol(), pending()) : []),
-      ...chartAlertLines(symbol()),
-    ];
+    // They belong to the live market, so a replay shows none.
+    const lines = replay.active()
+      ? []
+      : [
+          ...(showTradingLines()
+            ? accountLines(selectedAccount(), symbol(), pending())
+            : []),
+          ...chartAlertLines(symbol()),
+        ];
     const json = JSON.stringify(lines);
     if (json === last) return;
     try {

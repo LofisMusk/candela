@@ -217,7 +217,8 @@ pineRequests(source: string, inputsJson: string, scriptContextJson: string, last
 // requestDataJson: { series?: { symbol, timeframe, bars?: number[] /* flat */, lastForming?: boolean,
 //                               error?: string }[],
 //                    symbols?: Record<string, ScriptContext> }   ("" = none)
-runStrategy(source, inputsJson, flatBars, contextJson, propsJson?, requestDataJson?);
+runStrategy(source, inputsJson, flatBars, contextJson, propsJson?, requestDataJson?, replayTime?);
+// replayTime: hides requested bars that had not closed by then (flatBars must end there already)
 runPineAlerts(source, inputsJson, flatBars, scriptContextJson, nowMs?, requestDataJson?);
 // a failed run that reached a series without data also returns missingRequests: DataRequest[]
 ```
@@ -478,7 +479,7 @@ Bindings in `src/view.rs` (JSON and preview unit-tested natively).
 ```ts
 interface ViewEnd { time: number; live: boolean }   // last instant of the bar at the right edge; live = follows new bars
 type StatusRow = { rect: { x; y; w; h: number }; visible: boolean }
-  & ({ kind: "volume" } | { kind: "indicator"; id: number });
+  & ({ kind: "volume" } | { kind: "indicator"; id: number } | { kind: "compare"; id: number });
 
 // CandelaChart
 setNewerAvailable(newer: boolean): void;         // after setBars with bars that end before the present ("history window")
@@ -492,6 +493,7 @@ centerOnTime(time: number): void;                // go to date
 setVolume(listed: boolean, visible: boolean): void;   // not listed = no status line either
 statusRows(): StatusRow[];                       // CSS px, for buttons next to a line
 priceAt(y: number): number;                      // price pane
+redraw(): boolean;                               // draws a frame even if nothing changed, e.g. to copy the canvas right after
 
 // module
 previewTimeframe(flat, base, target, timezone, session): Float64Array | undefined;   // candela_model::preview_timeframe
@@ -534,6 +536,54 @@ Behaviour the host relies on:
 - Indicators, volume and the status line use the displayed bars. `viewEnd`, `scrollToViewEnd`, `centerOnTime`, `showSince`, drawings and trade markers take times and find the brick that was forming then.
 - Renko, line break, Kagi and point & figure do not follow time: a page of older bars can add few bricks or none, so the chart asks for up to 10 pages in a row to fill the view, then waits until the user moves it.
 - A picked background brings the neutral colours (text, grid, axis lines) of the built-in theme that is readable on it. Volume columns, the last price line and the status line use the first of body, border and wick that is visible on the background.
+
+### TypeScript contract: compared symbols
+
+Bindings in `src/compare.rs` (JSON unit-tested natively). Other symbols drawn as lines over the same time. The host loads their bars in the chart's timeframe; the chart matches them by time (rules: `crates/chart/src/compare.rs`), so gaps never shift a line.
+
+```ts
+interface CompareStyleJson {
+  title: string; color: string;                  // name in the status line, "#RRGGBB"
+  scale?: "percent" | "price" | "pane";          // percent (default): change since the first visible bar;
+                                                 // price: on the main price scale; pane: a pane of its own
+  visible?: boolean; precision?: number;         // default true; decimals, by size when absent
+}
+// CandelaChart
+addCompared(styleJson: string, contextJson: string): number;     // id; contextJson as setScriptContext, "" = not known yet
+removeCompared(id: number): boolean;                             // all of these: false for an unknown id
+setComparedStyle(id: number, styleJson: string): boolean;
+setComparedInfo(id: number, contextJson: string): boolean;       // session and time zone, once known
+mergeComparedBars(id: number, flat: Float64Array): boolean;      // any part of the history, new bars win
+clearComparedBars(id: number): boolean;                          // another timeframe: "Loading…" again
+updateComparedBar(id: number, time: number, open: number, high: number, low: number, close: number, volume: number): boolean;
+setComparedError(id: number, message: string): boolean;          // shown in its status line
+```
+
+- Compared symbols stay across `setBars`; clear their bars when the timeframe changes, not when the symbol does.
+- While the other market is closed its last close carries on, so load one bar before the range too.
+- On chart types without time a bar shows the price at the moment it was finished.
+- `statusRows()` lists them with `kind: "compare"`.
+
+### TypeScript contract: bar replay
+
+Bindings in `src/replay.rs` (JSON unit-tested natively); rules in `crates/chart/src/replay.rs`. The chart has a clock, and only bars that had **closed** by it exist: for indicators, last price, volume, scales, compared symbols and requested data alike.
+
+```ts
+// CandelaChart
+startReplay(time: number): void;                 // start, or jump to another time; UTC ms
+stopReplay(): void;                              // back to the present with everything that came in meanwhile
+replay(): { time: number; canStep: boolean; waiting: boolean } | undefined;   // waiting: the next bars are not loaded
+stepReplay(): boolean;                           // closes the next bar; false = none (yet)
+replayTimeAt(x: number): number | undefined;     // the time that makes the bar at x (CSS px) the last one
+setPickingReplay(picking: boolean): void;        // dims what comes after the bar under the pointer
+sourceBars(): Float64Array;                      // the symbol's bars on the chart, for the strategy tester
+```
+
+- Keep pushing everything as usual, future included: `setBars`, `appendBars`, `updateLastBar`, `setRequestBars`, `updateRequestBar` and `mergeComparedBars` sort it out. Load bars around the replay time, not only up to it: the later ones are what a step shows. `wantsHistoryAfter()` asks for more before they run out.
+- The clock belongs to the chart: it stays when another symbol or timeframe is set.
+- Set the symbol's session and time zone (`setScriptContext`) **before** its bars, since they decide when a bar closed. For compared and requested symbols without them the chart waits until the bar has closed in any time zone, so a daily bar may appear late but never early.
+- After `stopReplay()` in a history window `takeLatestRequest()` is true: load the latest bars.
+- What the host shows itself (quotes, watchlist, orders) is not covered; hide or mark it.
 
 ### TypeScript contract: trading overlays
 

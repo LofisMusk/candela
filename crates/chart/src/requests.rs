@@ -15,8 +15,39 @@
 
 use std::collections::BTreeMap;
 
-use candela_model::Bar;
+use candela_model::{Bar, TimestampMs};
 use candela_pine::{DataRequest, Runtime, SymInfo, request_key};
+
+use crate::replay::{forming_from, is_higher, known_bars};
+
+/// The clock of a replay ([`crate::replay`]) and the chart it runs on.
+pub(crate) struct Cut<'a> {
+    /// Bars that closed after it are not known.
+    pub(crate) time: TimestampMs,
+    /// The chart's symbol and timeframe, normalised.
+    pub(crate) symbol: String,
+    pub(crate) timeframe: String,
+    /// Session and time zone of the chart's symbol.
+    pub(crate) info: &'a SymInfo,
+    /// The chart's known bars.
+    pub(crate) bars: &'a [Bar],
+}
+
+/// Bars of a series that became known.
+pub(crate) struct RequestUpdate {
+    pub(crate) key: SeriesKey,
+    pub(crate) closed: Vec<Bar>,
+    pub(crate) forming: Option<Bar>,
+}
+
+/// What a replay shows of a series.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Known {
+    /// Number of confirmed bars that had closed.
+    bars: usize,
+    /// The bar that was open, built from the chart's bars.
+    forming: Option<Bar>,
+}
 
 /// A requested series: normalised `(symbol, timeframe)`.
 pub type SeriesKey = (String, String);
@@ -34,6 +65,18 @@ struct StoredSeries {
     forming: Option<Bar>,
     /// Set when the host could not load the series.
     error: Option<String>,
+    /// Set during a replay.
+    known: Option<Known>,
+}
+
+impl StoredSeries {
+    /// The confirmed bars and the forming one that scripts may see.
+    fn visible(&self) -> (&[Bar], Option<Bar>) {
+        match self.known {
+            Some(k) => (&self.bars[..k.bars.min(self.bars.len())], k.forming),
+            None => (&self.bars, self.forming),
+        }
+    }
 }
 
 /// Series pushed by the host for `request.*` calls, shared by all indicators of a chart.
@@ -83,6 +126,7 @@ impl RequestStore {
                 bars,
                 forming,
                 error: None,
+                known: None,
             },
         );
         Some(key)
@@ -159,6 +203,47 @@ impl RequestStore {
         self.infos.clear();
     }
 
+    /// Hides everything that is not known at the time of a replay (`None`: no replay) and
+    /// returns what became known since the last call.
+    pub(crate) fn set_cut(&mut self, cut: Option<&Cut<'_>>) -> Vec<RequestUpdate> {
+        let Some(cut) = cut else {
+            for s in self.series.values_mut() {
+                s.known = None;
+            }
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for ((symbol, timeframe), s) in &mut self.series {
+            // Not the chart's session for another symbol: its day may end earlier.
+            let own = (*symbol == cut.symbol).then_some(cut.info);
+            let info = self.infos.get(symbol).or(own);
+            // Once the forming bar has opened, all the ones before it have closed.
+            let bars = match s.forming {
+                Some(f) if f.time <= cut.time => s.bars.len(),
+                _ => known_bars(&s.bars, timeframe, info, cut.time),
+            };
+            // The bar that is open now looks like the chart's bars so far. Other symbols
+            // have no such bars here: their last closed bar stays.
+            let open = s.bars.get(bars).copied().or(s.forming).map(|b| b.time);
+            let forming = open
+                .filter(|&t| {
+                    t < cut.time && *symbol == cut.symbol && is_higher(timeframe, &cut.timeframe)
+                })
+                .and_then(|t| forming_from(cut.bars, t));
+            let now = Known { bars, forming };
+            let before = s.known.replace(now);
+            if before != Some(now) {
+                let from = before.map_or(bars, |k| k.bars.min(bars));
+                out.push(RequestUpdate {
+                    key: (symbol.clone(), timeframe.clone()),
+                    closed: s.bars[from..bars].to_vec(),
+                    forming,
+                });
+            }
+        }
+        out
+    }
+
     /// Pushes every series and symbol info into a fresh runtime.
     pub(crate) fn load_into(&self, rt: &mut Runtime) {
         for (sym, info) in &self.infos {
@@ -167,13 +252,16 @@ impl RequestStore {
         for ((sym, tf), s) in &self.series {
             if let Some(e) = &s.error {
                 rt.set_request_error(sym, tf, e);
-            } else if let Some(f) = s.forming {
-                let mut all = Vec::with_capacity(s.bars.len() + 1);
-                all.extend_from_slice(&s.bars);
+                continue;
+            }
+            let (bars, forming) = s.visible();
+            if let Some(f) = forming {
+                let mut all = Vec::with_capacity(bars.len() + 1);
+                all.extend_from_slice(bars);
                 all.push(f);
                 rt.set_request_bars(sym, tf, &all, true);
             } else {
-                rt.set_request_bars(sym, tf, &s.bars, false);
+                rt.set_request_bars(sym, tf, bars, false);
             }
         }
     }

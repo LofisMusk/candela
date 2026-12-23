@@ -6,6 +6,7 @@ import { symbol, timeframe } from "../state/workspace";
 import type { MountedChart } from "./engine";
 import { formatDateTime } from "./dateInput";
 import { showNotice } from "./notice";
+import { replay } from "./replay";
 import { chartTitle } from "./title";
 
 /** Height, side padding and font size of the caption (CSS px). */
@@ -94,7 +95,8 @@ function capture(): Shot | undefined {
     return undefined;
   }
   const now = Date.now();
-  const image = withCaption(chart, now);
+  // During a replay the chart shows an earlier time.
+  const image = withCaption(chart, replay.time() ?? now);
   return {
     name: screenshotName(splitSymbol(symbol()).ticker, timeframe(), now),
     png: new Promise((resolve, reject) =>

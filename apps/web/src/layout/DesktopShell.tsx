@@ -20,9 +20,13 @@ import { canInstall, promptInstall } from "../pwa";
 import ChartView, { type ChartTarget } from "../chart/ChartView";
 import ChartSettings from "../chart/ChartSettings";
 import ChartTypeMenu from "../chart/ChartTypeMenu";
+import CompareDialog from "../chart/CompareDialog";
+import { compared, patchCompared, removeCompared } from "../chart/compareStore";
 import GoToDate from "../chart/GoToDate";
 import { chartTypeInfo } from "../chart/look";
 import ObjectList from "../chart/ObjectList";
+import ReplayBar from "../chart/ReplayBar";
+import { hiddenByReplay, replay, toggleReplay, visibleQuote } from "../chart/replay";
 import ScreenshotMenu from "../chart/ScreenshotMenu";
 import { canCapture, downloadScreenshot } from "../chart/screenshot";
 import DrawingToolbar from "../drawings/DrawingToolbar";
@@ -49,7 +53,7 @@ import {
   symbolVenue,
   timeframeLabel,
 } from "../market/format";
-import { change, quotes } from "../market/quotes";
+import { change } from "../market/quotes";
 import { RANGES } from "../market/ranges";
 import {
   addToWatchlist,
@@ -63,10 +67,12 @@ import {
   timeframe,
 } from "../state/workspace";
 import Icon, { type IconName } from "../ui/Icon";
+import ContextMenu from "../ui/ContextMenu";
 import { Confirm } from "../ui/Modal";
 import SymbolLogo from "../ui/SymbolLogo";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
+import { compareMenu } from "./menus";
 import { WatchlistTable } from "./Watchlist";
 import type { PaperSide } from "../api/types";
 import OrderTicket from "../paper/OrderTicket";
@@ -208,6 +214,7 @@ export default function DesktopShell() {
   const [typeMenu, setTypeMenu] = createSignal<HTMLButtonElement>();
   const [chartSettings, setChartSettings] = createSignal(false);
   const [templates, setTemplates] = createSignal(false);
+  const [compareDialog, setCompareDialog] = createSignal(false);
   const [shotMenu, setShotMenu] = createSignal<HTMLButtonElement>();
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
@@ -312,6 +319,7 @@ export default function DesktopShell() {
         dateDialog() ||
         chartSettings() ||
         templates() ||
+        compareDialog() ||
         textEditId() ||
         journalEdit() ||
         alertDialog()
@@ -336,6 +344,23 @@ export default function DesktopShell() {
         e.preventDefault();
         altAction();
         return;
+      }
+      // Bar replay: Shift+→ next bar, Shift+↓ play or pause, Esc stops picking.
+      const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
+      if (replay.active() && plain && !inField && !t?.isContentEditable) {
+        const running = replay.time() !== undefined;
+        const action =
+          e.key === "Escape" && replay.picking()
+            ? () => replay.pick(false)
+            : running && e.shiftKey && e.key === "ArrowRight"
+              ? () => replay.step()
+              : running && e.shiftKey && e.key === "ArrowDown"
+                ? () => replay.toggle()
+                : undefined;
+        if (action) {
+          e.preventDefault();
+          return action();
+        }
       }
       // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
       // chart canvas does not have focus; on the canvas the engine got them already.
@@ -473,7 +498,12 @@ export default function DesktopShell() {
             {(source) => <small class="ds-symbol-source">{source()}</small>}
           </Show>
         </button>
-        <ToolButton icon="plus-circle" label="Compare or add symbol" disabled />
+        <ToolButton
+          icon="plus-circle"
+          label="Compare or add symbol"
+          active={compareDialog() || compared().length > 0}
+          onClick={() => setCompareDialog(true)}
+        />
         <Sep />
         <For each={TIMEFRAMES}>
           {(tf) => (
@@ -522,7 +552,14 @@ export default function DesktopShell() {
           text="Alert"
           onClick={() => openCreateAlert()}
         />
-        <ToolButton icon="replay" label="Bar replay" text="Replay" disabled />
+        <ToolButton
+          icon="replay"
+          label={replay.active() ? "Exit bar replay" : "Bar replay"}
+          text="Replay"
+          active={replay.active()}
+          disabled={!canCapture()}
+          onClick={toggleReplay}
+        />
         <Sep />
         <ToolButton icon="undo" label="Undo" disabled />
         <ToolButton icon="redo" label="Redo" disabled />
@@ -559,6 +596,7 @@ export default function DesktopShell() {
               setIndicatorMenu({ uid, x, y });
             }}
             onIndicatorSettings={setSettingsFor}
+            onCompare={() => setCompareDialog(true)}
             onContextMenu={openChartMenu}
           />
           <StyleBar />
@@ -574,6 +612,7 @@ export default function DesktopShell() {
             </div>
           </Show>
         </div>
+        <ReplayBar />
         <div class="ds-range">
           <For each={RANGES}>
             {(r) => (
@@ -661,7 +700,10 @@ export default function DesktopShell() {
             <span>Objects on the chart</span>
           </div>
           <div class="ds-panel-body">
-            <ObjectList onSettings={setSettingsFor} />
+            <ObjectList
+              onSettings={setSettingsFor}
+              onCompare={() => setCompareDialog(true)}
+            />
           </div>
         </aside>
       </Show>
@@ -867,6 +909,9 @@ export default function DesktopShell() {
       <Show when={templates()}>
         <TemplatesDialog onClose={() => setTemplates(false)} />
       </Show>
+      <Show when={compareDialog()}>
+        <CompareDialog onClose={() => setCompareDialog(false)} />
+      </Show>
       <Show when={dateDialog()}>
         <GoToDate onClose={() => setDateDialog(false)} />
       </Show>
@@ -918,6 +963,23 @@ export default function DesktopShell() {
               onRemoveIndicators={() => setConfirmIndicators(true)}
               onClose={() => setChartTarget(undefined)}
             />
+          ) : t.on === "compare" ? (
+            <ContextMenu
+              x={t.x}
+              y={t.y}
+              label="Compared symbol"
+              title={splitSymbol(t.symbol).ticker}
+              entries={compareMenu(
+                compared().find((i) => i.symbol === t.symbol)?.visible ?? true,
+                {
+                  show: (visible) => patchCompared(t.symbol, { visible }),
+                  settings: () => setCompareDialog(true),
+                  openChart: () => setSymbol(t.symbol),
+                  remove: () => removeCompared(t.symbol),
+                },
+              )}
+              onClose={() => setChartTarget(undefined)}
+            />
           ) : (
             <PriceScaleMenu x={t.x} y={t.y} onClose={() => setChartTarget(undefined)} />
           )
@@ -960,7 +1022,7 @@ export default function DesktopShell() {
 
 /** Selected symbol under the watchlist: price, change, day range, volume. */
 function Details(): JSX.Element {
-  const q = () => quotes[symbol()];
+  const q = () => visibleQuote(symbol());
   // "NASDAQ · stock · Yahoo": exchange, kind, then the provider of provider symbols.
   const subtitle = () => {
     const [exchange, source] = symbolVenue(symbol(), q()?.exchange);
@@ -997,11 +1059,13 @@ function Details(): JSX.Element {
           : ""}
       </div>
       <div class="muted small">
-        {q()?.delayedMinutes
-          ? `Delayed ${q()!.delayedMinutes} min · ${q()?.source}`
-          : q()?.source
-            ? `Real-time · ${q()?.source}`
-            : ""}
+        {hiddenByReplay(symbol())
+          ? "Live price hidden during bar replay"
+          : q()?.delayedMinutes
+            ? `Delayed ${q()!.delayedMinutes} min · ${q()?.source}`
+            : q()?.source
+              ? `Real-time · ${q()?.source}`
+              : ""}
       </div>
       <Show when={q()?.error}>
         <div class="down small">{q()?.error}</div>

@@ -10,6 +10,7 @@
 //! Everything here is target-independent and unit-tested natively; `web` only converts
 //! arguments.
 
+use candela_chart::replay::bars_known_at;
 use candela_chart::{Chart, DataRequest};
 use candela_model::Bar;
 use candela_pine::{ChartContext, HostContext, Limits, Runtime, SymInfo};
@@ -124,6 +125,22 @@ impl RequestData {
             }
         }
         Ok(out)
+    }
+
+    /// Drops every bar that had not closed at `time` (a replay). `info` is the chart's
+    /// symbol, `symbol` its name; for others without an own entry in `symbols` nothing is
+    /// assumed about their session.
+    pub fn cut(&mut self, time: i64, info: &SymInfo) {
+        let chart = format!("{}:{}", info.prefix, info.ticker);
+        for (sym, tf, data, forming) in &mut self.series {
+            let own = self.infos.iter().find(|(s, _)| s == sym).map(|(_, i)| i);
+            let info = own.or((*sym == chart).then_some(info));
+            if let Ok(bars) = data {
+                let known = bars_known_at(bars, tf, info, time).len();
+                bars.truncate(known);
+                *forming = false;
+            }
+        }
     }
 
     /// Pushes everything into `rt` (before its first update).

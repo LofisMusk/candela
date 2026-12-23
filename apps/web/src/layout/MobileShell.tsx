@@ -17,6 +17,10 @@ import { canInstall, iosCanAddToHomeScreen, promptInstall } from "../pwa";
 import ChartView from "../chart/ChartView";
 import ChartSettings from "../chart/ChartSettings";
 import { ChartTypeSheet } from "../chart/ChartTypeMenu";
+import CompareDialog from "../chart/CompareDialog";
+import { compared } from "../chart/compareStore";
+import ReplayBar from "../chart/ReplayBar";
+import { replay, toggleReplay } from "../chart/replay";
 import ChartToolsSheet from "../chart/ChartToolsSheet";
 import GoToDate from "../chart/GoToDate";
 import DrawingSheet from "../drawings/DrawingSheet";
@@ -96,6 +100,7 @@ export default function MobileShell() {
   const [tester, setTester] = createSignal(false);
   const [drawSheet, setDrawSheet] = createSignal(false);
   const [templates, setTemplates] = createSignal(false);
+  const [compareSheet, setCompareSheet] = createSignal(false);
   const [toolSheet, setToolSheet] = createSignal(false);
   const [dateSheet, setDateSheet] = createSignal(false);
   const [scaleSheet, setScaleSheet] = createSignal(false);
@@ -176,7 +181,10 @@ export default function MobileShell() {
             </header>
           </Show>
           <main class="ms-chart" style={chartBackgroundVar()}>
-            <ChartView onIndicatorTap={(uid) => setIndicatorMenu(uid)} />
+            <ChartView
+              onIndicatorTap={(uid) => setIndicatorMenu(uid)}
+              onCompare={() => setCompareSheet(true)}
+            />
             <Show when={priceScale.ready()}>
               <button
                 type="button"
@@ -209,6 +217,7 @@ export default function MobileShell() {
             </Show>
             <StyleBar touch />
           </main>
+          <ReplayBar touch />
         </Match>
 
         <Match when={tab() === "watchlist"}>
@@ -368,6 +377,9 @@ export default function MobileShell() {
       <Show when={dateSheet()}>
         <GoToDate sheet onClose={() => setDateSheet(false)} />
       </Show>
+      <Show when={compareSheet()}>
+        <CompareDialog sheet onClose={() => setCompareSheet(false)} />
+      </Show>
       <Show when={templates()}>
         <TemplatesDialog sheet onClose={() => setTemplates(false)} />
       </Show>
@@ -376,6 +388,17 @@ export default function MobileShell() {
           tools={[
             { label: "Create alert…", icon: "bell", run: () => openCreateAlert() },
             { label: "Go to date…", icon: "cal", run: () => setDateSheet(true) },
+            {
+              label: "Compare symbols…",
+              icon: "plus-circle",
+              note: compared().length || undefined,
+              run: () => setCompareSheet(true),
+            },
+            {
+              label: replay.active() ? "Exit bar replay" : "Bar replay…",
+              icon: "replay",
+              run: toggleReplay,
+            },
             {
               label: "Indicator templates…",
               icon: "grid",
