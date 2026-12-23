@@ -10,7 +10,9 @@
 //!   between the server's answer and the store;
 //! - the new refresh token is stored before anybody gets the new access token;
 //! - a sign-out or another sign-in meanwhile wins (`generation`): the tokens of
-//!   the refresh are then revoked, not stored.
+//!   the refresh are then revoked, not stored;
+//! - a token goes only to work that began in the same session
+//!   (`SessionCounters::ended`): what one user started never runs as the next.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -152,8 +154,9 @@ struct State {
     shut_down: bool,
 }
 
-/// What the WebSocket follows: `ended` counts the sessions that are over,
-/// `started` the ones that began.
+/// `ended` counts the sessions that are over, `started` the ones that began.
+/// `ended` also tells sessions apart: it changes under the lock of the state,
+/// together with the token and the user, and not when the same user signs in again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct SessionCounters {
     pub(crate) started: u64,
@@ -207,6 +210,26 @@ impl Session {
         self.state().user.clone()
     }
 
+    /// The session of now, for [`Session::call`] and [`Session::access_token`].
+    pub(crate) fn ended(&self) -> u64 {
+        self.counters.borrow().ended
+    }
+
+    /// The user and their session.
+    pub(crate) fn owner(&self) -> Option<(User, u64)> {
+        let state = self.state();
+        Some((state.user.clone()?, self.ended()))
+    }
+
+    /// `NotSignedIn` once the session `ended` is over.
+    fn check(&self, ended: u64) -> Result<()> {
+        if self.ended() == ended {
+            Ok(())
+        } else {
+            Err(Error::NotSignedIn)
+        }
+    }
+
     /// Refuses everything from now on. The stored session stays.
     pub(crate) fn shut_down(&self) {
         {
@@ -217,20 +240,23 @@ impl Session {
         self.listeners.close();
     }
 
-    /// Sends with the access token. After a `401` it gets a new token and tries
-    /// once more. `Err` for every answer but 2xx.
-    pub(crate) async fn call(self: &Arc<Self>, req: Request) -> Result<Response> {
-        let access = self.access_token(EXPIRY_MARGIN).await?;
-        let res = self.http.send(&req, Some(&access.token)).await?;
+    /// Sends with the access token of the session `ended`. After a `401` it gets a
+    /// new token and tries once more. `Err` for every answer but 2xx, and
+    /// `NotSignedIn` when that session is over, also if it ended meanwhile.
+    pub(crate) async fn call(self: &Arc<Self>, ended: u64, req: Request) -> Result<Response> {
+        let (res, token) = self.send(ended, &req).await?;
         if res.status != StatusCode::UNAUTHORIZED {
             return res.into_result();
         }
-        self.reject(&access.token);
-        let access = self.access_token(EXPIRY_MARGIN).await?;
-        self.http
-            .send(&req, Some(&access.token))
-            .await?
-            .into_result()
+        self.reject(&token);
+        self.send(ended, &req).await?.0.into_result()
+    }
+
+    async fn send(self: &Arc<Self>, ended: u64, req: &Request) -> Result<(Response, Secret)> {
+        let access = self.access_token(ended, EXPIRY_MARGIN).await?;
+        let res = self.http.send(req, Some(&access.token)).await;
+        self.check(ended)?;
+        Ok((res?, access.token))
     }
 
     /// The server refused `token`: forget it, unless it was replaced already.
@@ -241,13 +267,19 @@ impl Session {
         }
     }
 
-    /// A token that lives longer than `margin`, refreshed first if necessary.
-    pub(crate) async fn access_token(self: &Arc<Self>, margin: Duration) -> Result<AccessToken> {
+    /// A token of the session `ended` that lives longer than `margin`, refreshed
+    /// first if necessary.
+    pub(crate) async fn access_token(
+        self: &Arc<Self>,
+        ended: u64,
+        margin: Duration,
+    ) -> Result<AccessToken> {
         let flight = {
             let mut state = self.state();
             if state.shut_down {
                 return Err(Error::ShutDown);
             }
+            self.check(ended)?;
             match &state.access {
                 Some(access) if access.remaining() > margin => {
                     return Ok(AccessToken {
@@ -263,6 +295,8 @@ impl Session {
         // Not checked against `margin` again: a server with very short tokens
         // would keep this going for ever.
         let state = self.state();
+        // What was waited for may have been the sign-in of somebody else.
+        self.check(ended)?;
         let access = state.access.as_ref().ok_or(Error::NotSignedIn)?;
         Ok(AccessToken {
             token: access.token.clone(),
@@ -381,16 +415,19 @@ impl Session {
         // Over as of now: whoever finds this token refused needs a new refresh.
         state.flight = None;
         let before = state.user.replace(tokens.user.clone());
+        let same_user = before.as_ref().is_some_and(|u| u.id == tokens.user.id);
+        let replaced = before.is_some() && !same_user;
+        if !same_user {
+            self.counters.send_modify(|c| {
+                c.ended += u64::from(replaced);
+                c.started += 1;
+            });
+        }
         drop(state);
 
-        let same_user = before.as_ref().is_some_and(|u| u.id == tokens.user.id);
-        if before.is_some() && !same_user {
-            self.counters.send_modify(|c| c.ended += 1);
+        if replaced {
             self.listeners
                 .emit(&SessionEvent::SignedOut { expired: false });
-        }
-        if !same_user {
-            self.counters.send_modify(|c| c.started += 1);
         }
         if before.as_ref() != Some(&tokens.user) {
             self.listeners
@@ -408,7 +445,7 @@ impl Session {
     /// the stored token disappeared (`refused` is then `None`).
     async fn end(self: &Arc<Self>, generation: u64, refused: Option<&Secret>) {
         let _storing = self.storing.lock().await;
-        let had_user = {
+        let over = {
             let mut state = self.state();
             if state.generation != generation {
                 return;
@@ -416,7 +453,11 @@ impl Session {
             state.generation += 1;
             state.access = None;
             state.unsaved = None;
-            state.user.take().is_some()
+            let over = state.user.take().is_some() || refused.is_some();
+            if over {
+                self.counters.send_modify(|c| c.ended += 1);
+            }
+            over
         };
         if let Some(refused) = refused {
             let refused = refused.expose().to_owned();
@@ -433,8 +474,7 @@ impl Session {
                 tracing::warn!(error = %err, "the ended session was not removed from the store");
             }
         }
-        if had_user || refused.is_some() {
-            self.counters.send_modify(|c| c.ended += 1);
+        if over {
             self.listeners
                 .emit(&SessionEvent::SignedOut { expired: true });
         }
@@ -448,6 +488,7 @@ impl Session {
             state.generation += 1;
             state.access = None;
             state.user = None;
+            self.counters.send_modify(|c| c.ended += 1);
             let unsaved = state.unsaved.take();
             let session = Arc::clone(&self);
             // A request made meanwhile waits for this instead of refreshing with
@@ -463,7 +504,6 @@ impl Session {
                 Err(Error::NotSignedIn)
             }));
         }
-        self.counters.send_modify(|c| c.ended += 1);
         self.listeners
             .emit(&SessionEvent::SignedOut { expired: false });
 
