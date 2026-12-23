@@ -19,6 +19,7 @@ async fn main() -> anyhow::Result<()> {
     let pool = db::connect_and_migrate(&config.database_url).await?;
     let mailer = Mailer::from_config(config.smtp.as_ref())?;
     let bind = config.bind;
+    let commit = config.commit.clone().unwrap_or_else(|| "unknown".into());
     let state = AppState::new(config, pool, mailer, AuthQuotas::default())?;
     state.attachments.start_sweeper(state.db.clone());
     if let Some(web) = &state.web {
@@ -26,7 +27,12 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    tracing::info!(addr = %bind, version = env!("CARGO_PKG_VERSION"), "candela-server listening");
+    tracing::info!(
+        addr = %bind,
+        version = env!("CARGO_PKG_VERSION"),
+        commit,
+        "candela-server listening"
+    );
 
     axum::serve(
         listener,

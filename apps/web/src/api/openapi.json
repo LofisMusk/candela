@@ -6276,7 +6276,15 @@
       "Health": {
         "type": "object",
         "required": ["status", "version"],
-        "properties": { "status": { "type": "string" }, "version": { "type": "string" } }
+        "properties": {
+          "commit": {
+            "type": ["string", "null"],
+            "description": "Git commit the server was built from (7 to 40 hexadecimal characters,\nnormally the full hash). Left out when unknown, e.g. in local builds.",
+            "example": "b759b95d0c1f4a3e8d2b6c7f9a0e1d2c3b4a5f60"
+          },
+          "status": { "type": "string" },
+          "version": { "type": "string" }
+        }
       },
       "ImportSkippedLine": {
         "type": "object",

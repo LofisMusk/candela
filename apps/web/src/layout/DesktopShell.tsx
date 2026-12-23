@@ -72,6 +72,7 @@ import { Confirm } from "../ui/Modal";
 import SymbolLogo from "../ui/SymbolLogo";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
+import VersionLabel from "../version/VersionLabel";
 import { compareMenu } from "./menus";
 import { WatchlistTable } from "./Watchlist";
 import type { PaperSide } from "../api/types";
@@ -841,6 +842,7 @@ export default function DesktopShell() {
             )}
           </For>
           <span class="ds-spacer" />
+          <VersionLabel />
           <button
             type="button"
             class="ds-btn"

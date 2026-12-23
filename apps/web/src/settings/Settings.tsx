@@ -16,6 +16,7 @@ import {
 } from "solid-js";
 import { useIsMobile } from "../layout/useIsMobile";
 import Icon from "../ui/Icon";
+import VersionLabel from "../version/VersionLabel";
 import AccountSection from "./AccountSection";
 import { SECTIONS, sectionId, type SectionId } from "./model";
 import SecuritySection from "./SecuritySection";
@@ -129,23 +130,28 @@ export default function Settings() {
           <Show
             when={section()}
             fallback={
-              <div class="st-group">
-                <For each={SECTIONS}>
-                  {(s) => (
-                    <A
-                      href={`/settings/${s.id}`}
-                      state={{ inApp: true }}
-                      class="st-row st-link"
-                    >
-                      <span class="st-row-main">
-                        <span>{s.label}</span>
-                        <span class="muted">{s.hint}</span>
-                      </span>
-                      <Icon name="chev" />
-                    </A>
-                  )}
-                </For>
-              </div>
+              <>
+                <div class="st-group">
+                  <For each={SECTIONS}>
+                    {(s) => (
+                      <A
+                        href={`/settings/${s.id}`}
+                        state={{ inApp: true }}
+                        class="st-row st-link"
+                      >
+                        <span class="st-row-main">
+                          <span>{s.label}</span>
+                          <span class="muted">{s.hint}</span>
+                        </span>
+                        <Icon name="chev" />
+                      </A>
+                    )}
+                  </For>
+                </div>
+                <p class="st-version">
+                  Version <VersionLabel />
+                </p>
+              </>
             }
           >
             {(id) => body(id())}

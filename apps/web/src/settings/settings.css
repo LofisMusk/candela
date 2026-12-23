@@ -438,6 +438,22 @@
   align-self: center;
 }
 
+/* The last line of the list, with links tall enough to tap. */
+.st-version {
+  margin: var(--space-2) var(--space-3) 0;
+  color: var(--c-text-secondary);
+  font-size: 13px;
+}
+
+.st-version .version {
+  font-size: inherit;
+}
+
+.st-version a {
+  display: inline-block;
+  line-height: 44px;
+}
+
 a.pd-btn.st-btn-link {
   display: inline-flex;
   align-items: center;

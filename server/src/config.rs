@@ -244,6 +244,9 @@ pub struct Config {
     /// default none: accounts that may read server-wide data such as the
     /// Databento spend. Stored lower-cased.
     pub admins: Vec<String>,
+    /// `CANDELA_COMMIT`: the git commit this server was built from, reported by
+    /// `/healthz`. The Docker image sets it; `None` when unset or not a hash.
+    pub commit: Option<String>,
 }
 
 /// Databento, the server-wide paid history source.
@@ -349,6 +352,7 @@ impl fmt::Debug for Config {
             .field("logos", &self.logos)
             .field("calendar", &self.calendar)
             .field("admins", &self.admins)
+            .field("commit", &self.commit)
             .finish()
     }
 }
@@ -516,6 +520,7 @@ impl Config {
                     .collect()
             })
             .unwrap_or_default();
+        let commit = get("CANDELA_COMMIT").and_then(|raw| parse_commit(&raw));
         let vapid_private_key = parse_vapid(&get, &mut errors);
         let vapid_subject = match get("CANDELA_VAPID_SUBJECT").map(|s| s.trim().to_owned()) {
             None => public_url
@@ -594,6 +599,7 @@ impl Config {
                 logos,
                 calendar,
                 admins,
+                commit,
             }),
             _ => Err(ConfigError(errors)),
         }
@@ -1058,6 +1064,14 @@ where
     }
 }
 
+/// A git commit: 7 to 40 hexadecimal characters, stored in lower case. Anything
+/// else counts as unknown rather than as an error: it is only information.
+fn parse_commit(raw: &str) -> Option<String> {
+    let hash = raw.trim();
+    let valid = (7..=40).contains(&hash.len()) && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    valid.then(|| hash.to_ascii_lowercase())
+}
+
 fn parse_bool(
     get: &impl Fn(&str) -> Option<String>,
     key: &str,
@@ -1131,6 +1145,31 @@ mod tests {
             v.push(("CANDELA_DATABENTO_API_KEY", "db-0123456789abcdef"));
             v.push((key, bad));
             assert!(load(&v).is_err(), "{key}={bad} accepted");
+        }
+    }
+
+    #[test]
+    fn commit_is_a_hash_or_unknown() {
+        let commit = |value: &str| {
+            let mut vars = MINIMAL.to_vec();
+            vars.push(("CANDELA_COMMIT", value));
+            load(&vars).unwrap().commit
+        };
+        assert_eq!(load(MINIMAL).unwrap().commit, None);
+        let full = "b759b95d0c1f4a3e8d2b6c7f9a0e1d2c3b4a5f60";
+        assert_eq!(commit(full).as_deref(), Some(full));
+        assert_eq!(commit(" B759B95\n").as_deref(), Some("b759b95"));
+        for unknown in [
+            "",
+            "dev",
+            "main",
+            "b759b9",
+            "b759b95g",
+            "b759b95-dirty",
+            &format!("{full}0"),
+            "żżżżżżż",
+        ] {
+            assert_eq!(commit(unknown), None, "{unknown:?} accepted");
         }
     }
 
