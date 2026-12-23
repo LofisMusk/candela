@@ -191,7 +191,7 @@ function SelectedStyle(props: { touch?: boolean }) {
                 disabled={selectedIsLocked()}
                 onClick={() => toggle("templates")}
               >
-                <Icon name="grid" />
+                <Icon name="templates" />
               </button>
               <Show when={pop() === "templates" && !selectedIsLocked()}>
                 <Show
@@ -391,7 +391,7 @@ function SelectedStyle(props: { touch?: boolean }) {
                 disabled={d().locked}
                 onClick={() => patchSelected({ style: { closed: !d().style.closed } })}
               >
-                <Icon name="d-triangle" />
+                <Icon name="d-closed" />
               </button>
             </Show>
             <Show when={has("labels")}>

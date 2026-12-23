@@ -88,7 +88,7 @@ export default function DrawingTemplates(props: {
         />
       </Show>
       <button type="button" class="dtp-action" onClick={() => apply(undefined)}>
-        <Icon name="undo" size={16} />
+        <Icon name="reset" size={16} />
         Reset to default
       </button>
       <div class="dtp-list">

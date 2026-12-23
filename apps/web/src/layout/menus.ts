@@ -43,7 +43,7 @@ export function chartMenu(s: ChartMenuState, a: ChartMenuActions): MenuEntry[] {
   return menuEntries([
     {
       label: `Add alert on ${s.ticker}${at}…`,
-      icon: "bell",
+      icon: "bell-plus",
       keys: "Alt+A",
       run: a.addAlert,
     },
@@ -71,8 +71,8 @@ export function chartMenu(s: ChartMenuState, a: ChartMenuActions): MenuEntry[] {
       run: a.addToWatchlist,
     },
     "separator",
-    { label: "Go to date…", icon: "cal", keys: "Alt+G", run: a.goToDate },
-    { label: "Reset chart view", icon: "refresh", keys: "Alt+R", run: a.resetView },
+    { label: "Go to date…", icon: "cal-search", keys: "Alt+G", run: a.goToDate },
+    { label: "Reset chart view", icon: "reset", keys: "Alt+R", run: a.resetView },
     { label: "Indicators…", icon: "fx", keys: "/", run: a.openIndicators },
     { label: "Objects on the chart", icon: "layers", run: a.openObjects },
     "separator",
@@ -175,14 +175,14 @@ export function watchMenu(
     ]);
   return menuEntries([
     { label: "Open chart", icon: "chart", run: a.open },
-    { label: "Add alert…", icon: "bell", run: a.addAlert },
+    { label: "Add alert…", icon: "bell-plus", run: a.addAlert },
     { label: "Buy…", icon: "buy", run: () => a.trade("buy") },
     { label: "Sell…", icon: "sell", run: () => a.trade("sell") },
     { label: "Copy symbol", icon: "copy", run: a.copySymbol },
     "separator",
     move(-1),
     move(1),
-    { label: "Add section above", icon: "section", run: a.addSection },
+    { label: "Add section above", icon: "section-add", run: a.addSection },
     "separator",
     { label: "Remove from watchlist", icon: "trash", danger: true, run: a.remove },
   ]);
@@ -236,9 +236,9 @@ export function watchSheet(
     steps,
     to: targets
       .filter((t) => t.index !== own)
-      .map((t) => ({ label: t.title, icon: "section", run: () => a.moveTo(t.index) })),
+      .map((t) => ({ label: t.title, icon: "move-into", run: () => a.moveTo(t.index) })),
     rest: [
-      { label: "Add section above", icon: "plus", run: a.addSection },
+      { label: "Add section above", icon: "section-add", run: a.addSection },
       { label: "Remove from watchlist", icon: "trash", danger: true, run: a.remove },
     ],
   };

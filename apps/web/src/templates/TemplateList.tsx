@@ -124,7 +124,7 @@ export function TemplateRows<T extends TemplateItem>(props: {
               disabled={m().busy() || props.empty}
               onClick={() => m().setAsk({ kind: "overwrite", template: t })}
             >
-              <Icon name="refresh" size={16} />
+              <Icon name="save" size={16} />
             </button>
             <button
               type="button"
@@ -134,7 +134,7 @@ export function TemplateRows<T extends TemplateItem>(props: {
               disabled={m().busy()}
               onClick={() => m().setRenaming(t.id)}
             >
-              <Icon name="pencil" size={16} />
+              <Icon name="edit" size={16} />
             </button>
             <button
               type="button"

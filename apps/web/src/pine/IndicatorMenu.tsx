@@ -195,7 +195,7 @@ export default function IndicatorMenu(props: IndicatorMenuProps) {
               role="menuitem"
               onClick={act(() => props.onAlert?.(props.uid))}
             >
-              <Icon name="bell" />
+              <Icon name="bell-plus" />
               Add alert on {indicatorTitle(i())}…
             </button>
           </Show>
@@ -204,12 +204,12 @@ export default function IndicatorMenu(props: IndicatorMenuProps) {
             role="menuitem"
             onClick={act(() => setChartIndicatorVisible(props.uid, !i().visible))}
           >
-            <Icon name="eye" />
+            <Icon name={i().visible ? "eye-off" : "eye"} />
             {i().visible ? "Hide" : "Show"}
           </button>
           <Show when={props.onEditor}>
             <button type="button" role="menuitem" onClick={act(openSource)}>
-              <Icon name="text" />
+              <Icon name="code" />
               {script() ? "Edit source" : "Open source as a copy"}
             </button>
           </Show>

@@ -6,6 +6,47 @@
   color: var(--c-down);
 }
 
+/* ---------- drag and drop ---------- */
+.wl-drag {
+  position: relative;
+}
+
+/* No hover on the rows the pointer passes. */
+.wl-drag.active {
+  cursor: grabbing;
+}
+
+.wl-drag.active > * {
+  pointer-events: none;
+}
+
+.wl-drag .dragged {
+  opacity: 0.4;
+}
+
+.wl-drop {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--c-accent);
+}
+
+/* A drag or a held finger must not select the text. */
+.wl-row,
+.wl-section,
+.wl-list {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.wl-section-input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* ---------- desktop table ---------- */
 .wl-table {
   width: 100%;

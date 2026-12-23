@@ -17,7 +17,8 @@
     "gen:api": "tsx scripts/gen-api.ts",
     "test": "vitest run",
     "wasm": "tsx scripts/build-wasm.ts",
-    "icons": "tsx scripts/generate-icons.ts"
+    "icons": "tsx scripts/generate-icons.ts",
+    "lucide": "tsx scripts/lucide.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

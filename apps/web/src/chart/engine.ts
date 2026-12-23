@@ -596,7 +596,10 @@ export async function mountChart(
 
   const ro = new ResizeObserver(() => {
     chart.resize(canvas.clientWidth, canvas.clientHeight, devicePixelRatio);
-    invalidate();
+    // A new size clears the canvas. This runs after the frame's callbacks and before it is
+    // painted, so waiting for the next frame would show an empty chart in between.
+    cancelAnimationFrame(frame);
+    draw();
   });
   ro.observe(canvas);
 

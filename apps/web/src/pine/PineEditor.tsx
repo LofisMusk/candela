@@ -660,17 +660,17 @@ export default function PineEditor() {
     const library = libraryTitle();
     return menuEntries([
       { label: "Rename", icon: "edit", run: () => setRenaming(true) },
-      { label: "Export", icon: "install", run: () => exportScript(name(), source()) },
+      { label: "Export", icon: "download", run: () => exportScript(name(), source()) },
       !!result() &&
         kind !== "library" && {
           label: publishLabel(),
-          icon: "share",
+          icon: "publish",
           disabled: !pineEngine(),
           run: openPublish,
         },
       !!library && {
         label: publishing() ? "Publishing…" : "Publish new version",
-        icon: "share",
+        icon: "publish",
         disabled: publishing() || !pineEngine(),
         run: () => void publish(),
       },
