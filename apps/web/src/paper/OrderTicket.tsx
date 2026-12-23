@@ -17,13 +17,13 @@ import type {
   PaperSide,
   PaperTimeInForce,
 } from "../api/types";
-import { ReplayGuard } from "../chart/ReplayBar";
-import { replay } from "../chart/replay";
 import { formatPrice, splitSymbol } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { formatDecimal, formatMoney, fromNumber, parsePositive } from "./decimal";
+import DeskView from "./DeskView";
+import PracticeControls from "./PracticeControls";
+import type { TradingDesk } from "./desk";
 import { estimateOrder } from "./reducer";
-import { placeOrder, selectedAccount } from "./store";
 import "./paper.css";
 
 type Kind = PaperOrderKind["type"];
@@ -46,21 +46,13 @@ export interface OrderTicketProps {
   onNoAccount?: () => void;
 }
 
-/** Orders fill on the live market, so there is no ticket next to a chart of the past. */
 export default function OrderTicket(props: OrderTicketProps) {
-  return (
-    <Show
-      when={!replay.active()}
-      fallback={
-        <ReplayGuard text="Orders fill at live prices, not at those of the replayed chart." />
-      }
-    >
-      <OrderForm {...props} />
-    </Show>
-  );
+  return <DeskView>{(desk) => <OrderForm {...props} desk={desk} />}</DeskView>;
 }
 
-function OrderForm(props: OrderTicketProps) {
+function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
+  const { desk } = props;
+  const selectedAccount = desk.account;
   const [side, setSide] = createSignal<PaperSide>(props.side ?? "buy");
   const [kind, setKind] = createSignal<Kind>("market");
   const [qty, setQty] = createSignal("1");
@@ -90,7 +82,7 @@ function OrderForm(props: OrderTicketProps) {
   });
   const quote = () => quotes[props.symbol];
   const decimals = () => quote()?.decimals ?? 2;
-  const last = () => quote()?.last;
+  const last = () => desk.last(props.symbol);
   const fmt = (n: number) => formatPrice(n, decimals()).replaceAll(" ", "");
 
   // Fill empty price fields from the last price when they appear.
@@ -187,7 +179,8 @@ function OrderForm(props: OrderTicketProps) {
     setError(undefined);
     const acc = selectedAccount();
     if (!acc) {
-      props.onNoAccount?.();
+      if (desk.replay) setError("The chart is still loading bars.");
+      else props.onNoAccount?.();
       return;
     }
     const r = request();
@@ -197,10 +190,10 @@ function OrderForm(props: OrderTicketProps) {
     }
     setBusy(true);
     try {
-      const o = await placeOrder(acc.id, r);
-      setDone(
-        `Order #${o.id} accepted${o.kind.type === "market" ? ", fills at the next trade" : ""}.`,
-      );
+      const o = await desk.placeOrder(acc.id, r);
+      const next = desk.replay ? "bar" : "trade";
+      const fills = o.kind.type === "market" ? `, fills at the next ${next}` : "";
+      setDone(`Order #${o.id} accepted${fills}.`);
       clearTimeout(doneTimer);
       doneTimer = setTimeout(() => setDone(undefined), 4000);
       props.onPlaced?.();
@@ -240,6 +233,9 @@ function OrderForm(props: OrderTicketProps) {
       onSubmit={(e) => void submit(e)}
       aria-label="Order ticket"
     >
+      <Show when={desk.replay}>
+        <PracticeControls touch={props.touch} />
+      </Show>
       <div class="ot-sides" role="radiogroup" aria-label="Side">
         <button
           type="button"
@@ -250,7 +246,7 @@ function OrderForm(props: OrderTicketProps) {
           onClick={() => setSide("buy")}
         >
           <span>Buy</span>
-          <small>{quote()?.last !== undefined ? fmt(quote()!.last!) : "—"}</small>
+          <small>{last() !== undefined ? fmt(last()!) : "—"}</small>
         </button>
         <button
           type="button"
@@ -261,7 +257,7 @@ function OrderForm(props: OrderTicketProps) {
           onClick={() => setSide("sell")}
         >
           <span>Sell</span>
-          <small>{quote()?.last !== undefined ? fmt(quote()!.last!) : "—"}</small>
+          <small>{last() !== undefined ? fmt(last()!) : "—"}</small>
         </button>
       </div>
       <div class="seg" role="radiogroup" aria-label="Order type">
@@ -392,7 +388,7 @@ function OrderForm(props: OrderTicketProps) {
         {side() === "buy" ? "Buy" : "Sell"} {formatDecimal(parsePositive(qty()) ?? "0")}{" "}
         {splitSymbol(props.symbol).ticker} {kindShort()}
       </button>
-      <Show when={!selectedAccount()}>
+      <Show when={!desk.replay && !selectedAccount()}>
         <p class="fm-hint">Create a paper account to place orders.</p>
       </Show>
     </form>
