@@ -52,6 +52,9 @@ jobs:
           context: .
           file: server/Dockerfile
           platforms: linux/amd64,linux/arm64
+          # Shown by the web app and by /healthz.
+          build-args: |
+            CANDELA_COMMIT=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -6,6 +6,8 @@
 // means "the origin this page was loaded from" (the same-origin deployment,
 // where candela-server serves the web app itself).
 
+import { parseCommit } from "../version/commit";
+
 export type ServerUrlResult = { ok: true; url: string } | { ok: false; error: string };
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
@@ -97,7 +99,14 @@ export function scopedKey(key: string, base: string): string {
   return base ? `${key}@${base}` : key;
 }
 
-export type ProbeResult = { ok: true; version: string } | { ok: false; error: string };
+export type ProbeResult =
+  | {
+      ok: true;
+      version: string;
+      /** The commit the server was built from; null when it does not say. */
+      commit: string | null;
+    }
+  | { ok: false; error: string };
 
 /**
  * Checks that `base` answers `GET /healthz` like a Candela server. Errors say
@@ -138,8 +147,12 @@ export async function probeServer(
   } catch {
     // Not JSON: not a Candela server.
   }
-  const b = body as { status?: unknown; version?: unknown } | null;
+  const b = body as { status?: unknown; version?: unknown; commit?: unknown } | null;
   if (!res.ok || b?.status !== "ok")
     return { ok: false, error: `${label} does not look like a Candela server.` };
-  return { ok: true, version: typeof b.version === "string" ? b.version : "" };
+  return {
+    ok: true,
+    version: typeof b.version === "string" ? b.version : "",
+    commit: parseCommit(b.commit),
+  };
 }

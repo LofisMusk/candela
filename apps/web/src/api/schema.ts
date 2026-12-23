@@ -1985,6 +1985,12 @@ export interface components {
      */
     Frequency: "once" | "once_per_bar" | "once_per_bar_close" | "once_per_minute";
     Health: {
+      /**
+       * @description Git commit the server was built from (7 to 40 hexadecimal characters,
+       *     normally the full hash). Left out when unknown, e.g. in local builds.
+       * @example b759b95d0c1f4a3e8d2b6c7f9a0e1d2c3b4a5f60
+       */
+      commit?: string | null;
       status: string;
       version: string;
     };

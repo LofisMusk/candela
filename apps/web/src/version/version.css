@@ -1,0 +1,15 @@
+.version {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.version a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.version a:hover {
+  color: var(--c-text-primary);
+  text-decoration: underline;
+}

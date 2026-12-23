@@ -56,7 +56,10 @@ COPY apps/web ./
 COPY --from=wasm /wasm-pkg src/wasm-pkg
 # Served by candela-server at "/", talking to the API on the same origin.
 ENV VITE_DEFAULT_SERVER_URL=
-RUN pnpm build --base / \
+# The commit the app shows (see CANDELA_COMMIT below). Declared only here, so a
+# new hash keeps every layer above.
+ARG CANDELA_COMMIT=
+RUN VITE_COMMIT="$CANDELA_COMMIT" pnpm build --base / \
  && test -f dist/index.html \
  && ls dist/assets/*.wasm >/dev/null
 # Brotli (q11) and gzip (-9) twins of every compressible file worth it: the
@@ -104,6 +107,11 @@ WORKDIR /var/lib/candela
 # CANDELA_WEB_DIR: unset it (e.g. `CANDELA_WEB_DIR=` in .env) to serve the API only.
 ENV CANDELA_BIND=0.0.0.0:8080 CANDELA_WEB_DIR=/usr/share/candela/web RUST_LOG=info
 EXPOSE 8080
+# The commit this image was built from, shown by the web app and by /healthz:
+#   docker build --build-arg CANDELA_COMMIT="$(git rev-parse HEAD)" …
+# Optional. A runtime variable, so a new hash alone never recompiles the server.
+ARG CANDELA_COMMIT=
+ENV CANDELA_COMMIT=$CANDELA_COMMIT
 LABEL org.opencontainers.image.source="https://github.com/LofisMusk/candela" \
       org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
       org.opencontainers.image.description="Candela server and web app"

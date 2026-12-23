@@ -692,6 +692,31 @@ async fn openapi_and_healthz(pool: PgPool) {
         (status, health["status"].as_str()),
         (StatusCode::OK, Some("ok"))
     );
+    // No CANDELA_COMMIT: the field is left out, as on servers before it existed.
+    assert_eq!(
+        health,
+        json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") })
+    );
+}
+
+#[sqlx::test]
+async fn healthz_reports_the_commit(pool: PgPool) {
+    const SHA: &str = "b759b95d0c1f4a3e8d2b6c7f9a0e1d2c3b4a5f60";
+    let with_commit = |value: &str| {
+        let env = [("CANDELA_COMMIT", value)];
+        TestApp::with(pool.clone(), &env, AuthQuotas::unlimited())
+    };
+    let (status, health) = with_commit(SHA).get("/healthz", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        health,
+        json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION"), "commit": SHA })
+    );
+
+    // Not a hash: the server runs, the commit is unknown.
+    let (status, health) = with_commit("main").get("/healthz", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(health.get("commit").is_none(), "{health}");
 }
 
 // ---- Pending sign-ups (pre-registration takeover) ----

@@ -134,8 +134,26 @@ describe("probeServer", () => {
     expect(await probeServer("https://c.example", PAGES, fetchImpl)).toEqual({
       ok: true,
       version: "0.1.0",
+      commit: null,
     });
     expect(seen).toEqual(["https://c.example/healthz"]);
+  });
+
+  it("reads the server's commit when it reports a valid one", async () => {
+    const commit = "5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f80";
+    for (const [reported, expected] of [
+      [commit, commit],
+      [null, null],
+      ["main", null],
+      [5, null],
+    ])
+      expect(
+        await probeServer(
+          "https://c.example",
+          PAGES,
+          respond({ status: "ok", version: "0.1.0", commit: reported }),
+        ),
+      ).toEqual({ ok: true, version: "0.1.0", commit: expected });
   });
 
   it("probes the same origin with a relative path", async () => {

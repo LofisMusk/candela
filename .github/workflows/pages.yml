@@ -66,6 +66,8 @@ jobs:
           # The multi-server build: shows the Server field on the sign-in screens.
           VITE_SERVER_PICKER: "true"
           VITE_DEFAULT_SERVER_URL: ${{ vars.CANDELA_DEFAULT_SERVER_URL }}
+          # The commit shown in the app.
+          VITE_COMMIT: ${{ github.sha }}
           PAGES_BASE_PATH: ${{ vars.PAGES_BASE_PATH }}
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
