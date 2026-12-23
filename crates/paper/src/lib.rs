@@ -61,6 +61,12 @@
 //!   it, liquidation happens at the gap price and the balance can go negative
 //!   (kept as is; the host may reset the account).
 //!
+//! # Bar replay
+//!
+//! [`Practice`] is the account of a bar replay: an engine that is fed with the bars the
+//! replay shows, plus the trades and results. Its rules are in the type's module
+//! (`src/practice.rs`).
+//!
 //! # Limits
 //!
 //! Quantities and prices must be at most [`MAX_QUANTITY`] / [`MAX_PRICE`],
@@ -77,6 +83,7 @@ mod event;
 pub mod import;
 mod order;
 mod position;
+mod practice;
 mod price;
 
 use rust_decimal::Decimal;
@@ -91,6 +98,9 @@ pub use order::{
     SymbolSpec, TimeInForce,
 };
 pub use position::Position;
+pub use practice::{
+    ClosedBar, LastPrice, Practice, PracticeError, PracticeFill, PracticeReport, PracticeTrade,
+};
 pub use price::{TickRounding, price_from_f64, round_to_tick};
 
 /// Largest accepted order quantity or multiplier (1e12).
