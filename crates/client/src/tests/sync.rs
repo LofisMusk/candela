@@ -23,7 +23,7 @@ fn line(id: &str, price: f64) -> Value {
 }
 
 /// Waits until `check` holds.
-async fn until(what: &str, check: impl Fn() -> bool) {
+pub(super) async fn until(what: &str, check: impl Fn() -> bool) {
     soon(what, async {
         while !check() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -43,7 +43,7 @@ async fn changed(chart: &SymbolDrawings) {
     .await;
 }
 
-fn puts(mock: &Mock, path: &str) -> Vec<(String, Value)> {
+pub(super) fn puts(mock: &Mock, path: &str) -> Vec<(String, Value)> {
     mock.inner()
         .seen
         .iter()
@@ -63,7 +63,7 @@ fn gets(mock: &Mock, path: &str) -> usize {
 }
 
 /// A socket that accepted the subscription `op`.
-async fn subscribed(mock: &Mock, op: &str) -> Peer {
+pub(super) async fn subscribed(mock: &Mock, op: &str) -> Peer {
     let mut peer = mock.live_socket().await;
     accept(&mut peer, op).await;
     peer
@@ -76,10 +76,10 @@ async fn accept(peer: &mut Peer, op: &str) {
 }
 
 /// A folder of the test that is gone afterwards.
-struct Dir(PathBuf);
+pub(super) struct Dir(pub(super) PathBuf);
 
 impl Dir {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let name = format!("candela-client-{}", crate::random::id().unwrap());
         Self(std::env::temp_dir().join(name))
     }
@@ -91,7 +91,7 @@ impl Drop for Dir {
     }
 }
 
-async fn client_in(mock: &Mock, dir: &Path) -> Client {
+pub(super) async fn client_in(mock: &Mock, dir: &Path) -> Client {
     let client = Client::with_timing(
         ClientConfig {
             server: mock.url(),

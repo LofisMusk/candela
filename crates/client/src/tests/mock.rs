@@ -410,11 +410,11 @@ fn answer(shared: &Shared, path: &str, seen: &Seen) -> Response {
     }
 }
 
-/// Drawings and scripts, with the rules for versions that all documents share.
+/// Drawings, scripts, watchlists and layouts, with the rules for versions that all documents share.
 fn documents(inner: &mut Inner, path: &str, seen: &Seen) -> Response {
     let path = path.trim_start_matches('/');
     let (folder, id) = path.split_once('/').unwrap_or((path, ""));
-    if !matches!(folder, "drawings" | "scripts") || id.contains('/') {
+    if !matches!(folder, "drawings" | "scripts" | "watchlists" | "layouts") || id.contains('/') {
         return problem(404, "not_found");
     }
     if let Some((status, code)) = inner.broken {
@@ -451,6 +451,8 @@ fn documents(inner: &mut Inner, path: &str, seen: &Seen) -> Response {
             return problem(412, "version_conflict");
         }
         "PUT" if folder == "drawings" => Some(Some(seen.body["drawings"].clone())),
+        "PUT" if folder == "watchlists" => Some(Some(seen.body["items"].clone())),
+        "PUT" if folder == "layouts" => Some(Some(seen.body["layout"].clone())),
         "PUT" => Some(Some(seen.body.clone())),
         "DELETE" => Some(None),
         other => panic!("{other} {path}"),
@@ -475,6 +477,10 @@ fn documents(inner: &mut Inner, path: &str, seen: &Seen) -> Response {
         } else {
             content
         };
+    } else if folder == "watchlists" {
+        body["items"] = content;
+    } else if folder == "layouts" {
+        body["layout"] = content;
     } else {
         body["id"] = id.into();
         body["kind"] = "indicator".into();

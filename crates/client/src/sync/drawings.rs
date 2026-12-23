@@ -249,7 +249,7 @@ impl SymbolDrawings {
     /// Changes from elsewhere that the chart does not show yet are not lost.
     /// `undo`: by an undo or redo, which gives way to other devices.
     pub fn edit(&self, drawings: Vec<Value>, undo: bool) {
-        self.view.edit(undo, |_| Value::Array(drawings));
+        self.view.edit(undo, |_| Some(Value::Array(drawings)));
     }
 
     /// Whether the drawings are saved.

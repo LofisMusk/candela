@@ -10,6 +10,7 @@ mod session;
 mod stream;
 mod sync;
 mod topics;
+mod workspace;
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};

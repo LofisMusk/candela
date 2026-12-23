@@ -16,11 +16,11 @@ use candela_client::{
     AccountEvent, AlertChange, AlertCondition, AlertEvent, AlertFrequency, BarsRequest,
     CalendarRequest, Client, ClientConfig, CommunityFilter, Error, ErrorCode, JournalEntryInput,
     JournalFilter, LogoRequest, MarketEvent, MarketSubscription, MemoryTokenStore, NewAlert,
-    NotificationChange, PaperImportRequest, PasskeyScreen, SyncStatus, TokenStore,
+    NotificationChange, PaperImportRequest, PasskeyScreen, SyncStatus, TokenStore, WatchlistEntry,
 };
 use candela_model::{Symbol, Timeframe};
 use rust_decimal::Decimal;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("set {name}"))
@@ -444,5 +444,33 @@ async fn documents_on_two_devices() {
     let resolved = one.resolve_libraries(vec![path]).await.unwrap();
     assert_eq!((resolved.libraries.len(), resolved.errors.len()), (1, 0));
 
+    let (w1, w2) = tokio::join!(one.workspace(), two.workspace());
+    let (w1, w2) = (w1.unwrap(), w2.unwrap());
+    let (l1, l2) = (w1.watchlist(), w2.watchlist());
+    until("the watchlist", || {
+        l1.status() == SyncStatus::Saved && l2.status() == SyncStatus::Saved
+    })
+    .await;
+    let entry = |name: &str| WatchlistEntry::Symbol {
+        symbol: name.parse().unwrap(),
+    };
+    let with = |mut list: Vec<WatchlistEntry>, name: &str| {
+        list.push(entry(name));
+        list
+    };
+    l1.edit(with(l1.entries(), "ALPACA:AMD"));
+    l2.edit(with(l2.entries(), "ALPACA:INTC"));
+    assert_eq!(tokio::join!(w1.flush(), w2.flush()), (true, true));
+    until("both symbols", || {
+        l1.entries().len() == 13 && l1.entries() == l2.entries()
+    })
+    .await;
+    let (c1, c2) = (w1.layout(), w2.layout());
+    until("the layout", || c1.status() == SyncStatus::Saved).await;
+    let mut layout: Value = c1.layout();
+    layout["charts"][0]["timeframe"] = "60".into();
+    c1.edit(layout.clone());
+    assert!(w1.flush().await);
+    until("the layout there", || c2.layout() == layout).await;
     tokio::join!(one.shut_down(), two.shut_down());
 }

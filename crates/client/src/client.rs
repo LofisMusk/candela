@@ -33,7 +33,7 @@ pub struct ClientConfig {
     /// Where the platform keeps the refresh token.
     pub token_store: Arc<dyn TokenStore>,
     /// The app's own folder for data (not one for caches: changes made offline
-    /// wait there). Drawings and scripts are readable files in it, one folder per
+    /// wait there). Drawings, scripts, the watchlist and the layout are readable files in it, one folder per
     /// user. `None`: nothing survives the end of the app.
     pub data_dir: Option<PathBuf>,
 }

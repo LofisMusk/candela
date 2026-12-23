@@ -55,6 +55,12 @@ pub(super) enum ClientMessage {
     ScriptsUnsubscribe {
         id: u64,
     },
+    WorkspaceSubscribe {
+        id: u64,
+    },
+    WorkspaceUnsubscribe {
+        id: u64,
+    },
 }
 
 /// Server → client.
@@ -133,6 +139,16 @@ pub(super) enum ServerMessage {
         deleted: bool,
     },
     ScriptsLagged {},
+    WorkspaceSubscribed {
+        id: Option<u64>,
+    },
+    WorkspaceChanged {
+        kind: String,
+        id: String,
+        version: i64,
+        deleted: bool,
+    },
+    WorkspaceLagged {},
     Error {
         id: Option<u64>,
         code: String,

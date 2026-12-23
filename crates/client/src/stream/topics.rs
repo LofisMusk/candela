@@ -24,6 +24,8 @@ pub(crate) enum Topic {
     Alerts,
     Drawings,
     Scripts,
+    /// Watchlists and layouts.
+    Workspace,
 }
 
 /// What comes in on a topic.

@@ -505,6 +505,7 @@ impl Actor {
                 Topic::Alerts => ClientMessage::AlertsUnsubscribe { id },
                 Topic::Drawings => ClientMessage::DrawingsUnsubscribe { id },
                 Topic::Scripts => ClientMessage::ScriptsUnsubscribe { id },
+                Topic::Workspace => ClientMessage::WorkspaceUnsubscribe { id },
             });
         }
     }
@@ -519,6 +520,7 @@ impl Actor {
             Topic::Alerts => ClientMessage::AlertsSubscribe { id },
             Topic::Drawings => ClientMessage::DrawingsSubscribe { id },
             Topic::Scripts => ClientMessage::ScriptsSubscribe { id },
+            Topic::Workspace => ClientMessage::WorkspaceSubscribe { id },
         });
         self.requests.insert(id, Asked::Topic(topic));
     }
@@ -802,7 +804,8 @@ impl Actor {
             ServerMessage::AccountSubscribed { id }
             | ServerMessage::AlertsSubscribed { id }
             | ServerMessage::DrawingsSubscribed { id }
-            | ServerMessage::ScriptsSubscribed { id } => {
+            | ServerMessage::ScriptsSubscribed { id }
+            | ServerMessage::WorkspaceSubscribed { id } => {
                 if let Some(Asked::Topic(topic)) = id.and_then(|id| self.requests.remove(&id))
                     && let Some(subject) = self.topics.get_mut(&topic)
                 {
@@ -853,6 +856,22 @@ impl Actor {
                     deleted,
                 };
                 self.tell_topic(&Topic::Scripts, &notice);
+            }
+            ServerMessage::WorkspaceChanged {
+                kind,
+                id,
+                version,
+                deleted,
+            } => {
+                let notice = Notice::Document {
+                    key: format!("{kind}/{id}"),
+                    version,
+                    deleted,
+                };
+                self.tell_topic(&Topic::Workspace, &notice);
+            }
+            ServerMessage::WorkspaceLagged {} => {
+                self.tell_topic(&Topic::Workspace, &Notice::Lagged);
             }
             ServerMessage::AlertsLagged {} => self.tell_topic(&Topic::Alerts, &Notice::Lagged),
             ServerMessage::DrawingsLagged {} => self.tell_topic(&Topic::Drawings, &Notice::Lagged),

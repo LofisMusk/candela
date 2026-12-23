@@ -49,11 +49,13 @@ impl<K: Kind> View<K> {
         shown.clone()
     }
 
-    /// The user made `change` out of what is shown. News that is not shown yet is
-    /// merged with it.
-    pub(super) fn edit(&self, undo: bool, change: impl FnOnce(Option<&Value>) -> Value) {
+    /// The user made `change` out of what is shown (`None`: nothing changed). News
+    /// that is not shown yet is merged with it.
+    pub(super) fn edit(&self, undo: bool, change: impl FnOnce(Option<&Value>) -> Option<Value>) {
         let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
-        let new = change(shown.as_ref());
+        let Some(new) = change(shown.as_ref()) else {
+            return;
+        };
         let before = shown.replace(new.clone());
         self.engine
             .edit(&self.key, self.id, undo, move |current, _| {

@@ -102,7 +102,8 @@ pub use stream::{
     ConnectionState, MarketEvent, MarketStream, MarketSubscription, StreamStatus,
 };
 pub use sync::{
-    DocumentEvent, Drawings, Script, ScriptEvent, ScriptEvents, Scripts, SymbolDrawings, SyncStatus,
+    DocumentEvent, Drawings, Layout, Script, ScriptEvent, ScriptEvents, Scripts, SymbolDrawings,
+    SyncStatus, Watchlist, WatchlistEntry, Workspace,
 };
 pub use templates::{DrawingTemplate, IndicatorTemplate, IndicatorTemplateSummary};
 pub use token::{MemoryTokenStore, TokenStore, TokenStoreError};

@@ -1,12 +1,14 @@
 //! Documents that follow the user across devices and survive being offline:
-//! drawings and scripts. `engine.rs` does the work.
+//! drawings, scripts, the watchlist and the layout. `engine.rs` does the work.
 
 mod drawings;
 mod engine;
 mod json;
+mod merge3;
 mod scripts;
 mod store;
 mod view;
+mod workspace;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +25,8 @@ use self::scripts::ScriptDocument;
 pub use self::scripts::{Script, ScriptEvent, ScriptEvents, Scripts};
 use self::store::Folder;
 pub use self::view::DocumentEvent;
+use self::workspace::WorkspaceKind;
+pub use self::workspace::{Layout, Watchlist, WatchlistEntry, Workspace};
 use crate::session::Session;
 use crate::stream::{MarketStream, Timing};
 use crate::{Client, Error, Result};
@@ -50,6 +54,7 @@ struct Engines {
     owner: Option<(String, u64)>,
     drawings: Option<Arc<Engine<DrawingKind>>>,
     scripts: Option<Arc<Engine<ScriptDocument>>>,
+    workspace: Option<Arc<Engine<WorkspaceKind>>>,
 }
 
 impl Engines {
@@ -59,6 +64,10 @@ impl Engines {
             engine.stored().await;
         }
         if let Some(engine) = self.scripts.take() {
+            engine.close();
+            engine.stored().await;
+        }
+        if let Some(engine) = self.workspace.take() {
             engine.close();
             engine.stored().await;
         }
@@ -139,5 +148,14 @@ impl Client {
             .run(async move { sync.engine(|e| &mut e.scripts).await })
             .await?;
         Ok(Scripts { engine })
+    }
+
+    /// The user's watchlist and chart layout. `NotSignedIn` without a session.
+    pub async fn workspace(&self) -> Result<Workspace> {
+        let sync = Arc::clone(self.sync());
+        let engine = self
+            .run(async move { sync.engine(|e| &mut e.workspace).await })
+            .await?;
+        Ok(Workspace { engine })
     }
 }

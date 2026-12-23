@@ -42,6 +42,7 @@ The API client of every native app: REST and WebSocket on tokio, reqwest and tok
 | Live | `stream().subscribe(symbol, timeframe)` → `MarketSubscription`; `stream().state_events()`; `stream().wake()` |
 | Drawings | `drawings()` → `Drawings::open(symbol)` → `SymbolDrawings` (`drawings`, `edit`, `status`, `next`); `flush` |
 | Scripts | `scripts()` → `Scripts` (`list`, `get`, `create`, `update`, `delete`, `status`, `events`, `flush`): all of the user's scripts, on the device |
+| Watchlist, layout | `workspace()` → `Workspace::watchlist` (typed entries) and `::layout` (the JSON document), used like `SymbolDrawings` |
 | Libraries, community | `publish_library`, `libraries`, `library`, `set_library_published`, `library_version`, `resolve_libraries`; `publish_script`, `script_publication`, `unpublish_script`, `community_scripts`, `community_script` |
 | Templates | `indicator_templates`, `drawing_templates` and `create_`/`update_`/`delete_` of both, with the version the app has |
 | Paper trading | `paper_accounts`, `create_`/`update_`/`reset_`/`delete_paper_account`, `deposit`, `withdraw`, `place_order`, `place_oco`, `modify_order`, `cancel_order`, `close_position`, `paper_fills`, `paper_events`; live: `stream().account(id)` → `AccountEvent` |
@@ -58,7 +59,8 @@ What an app has to do:
 - **Tell errors apart** by variant and `ErrorCode`, show `Error::user_message()`. `NotSignedIn` = sign-in screen; `is_transient()` = keep what is on screen and try again. `resume` failing with a transient error is "offline", not "signed out".
 - **Reload on `MarketEvent::Lagged`** (after a reconnect, or when the listener was too slow): the latest bars from `bars`. `AccountEvent::Reload` and `AlertEvent::Reload` mean the same for fills and alerts.
 - **Give `ClientConfig::data_dir`** the app's folder for data, not one for caches: changes made offline wait there. `None` keeps documents in memory only.
-- **Documents (drawings, scripts): read, show, `edit`.** `edit` gets the whole new content and saves by itself about a second later. On `DocumentEvent::Changed` read again, but not under the user's hands (a drag, an open dialog): what the user does before that is merged with the news. Show `Retrying`, `Refused` and `Newer` of `status()`. Call `flush()` before `sign_out`. The handles end with the session; get new ones after the next sign-in.
+- **Documents (drawings, scripts, watchlist, layout): read, show, `edit`.** `edit` gets the whole new content and saves by itself about a second later. On `DocumentEvent::Changed` read again, but not under the user's hands (a drag, an open dialog): what the user does before that is merged with the news. Show `Retrying`, `Refused` and `Newer` of `status()`. Call `flush()` before `sign_out`. The handles end with the session; get new ones after the next sign-in.
+- **Layout:** change only what the user changed in the document that `layout()` returned; fields and charts the app does not know must stay.
 - **Call `wake()`** when the app returns to the foreground, the computer wakes up or the network changes.
 
 Rules inside the crate:
@@ -67,11 +69,11 @@ Rules inside the crate:
 - Secrets are `token::Secret` (redacted `Debug`); no URL or token in errors and logs. Redirects are not followed.
 - `stream/actor.rs` is one task that owns the socket and all subscriptions. Topics besides prices (accounts, alerts, the documents' notices) are in `stream/topics.rs`; the server is asked again for them after every reconnect. Differences to the web app: it closes an unused socket after a minute, treats 75 s of silence as a dead connection (the server pings every 30 s), and replaces a refused token instead of trying it again.
 - Listeners' queues (`events.rs`) are bounded: on overflow the data is dropped and `Lagged` queued, never the connection blocked.
-- `sync/engine.rs` keeps versioned documents in step: `base` (the server's `version`) and `local` per document, a `PUT` with `If-Match` when they differ, fetch and merge on `412`, one task per busy document. A new kind of document is a `Kind`: its endpoints and its merge. The merges are the web app's: by drawing (`sync/drawings.rs`), by field with a "conflict copy" of the source (`sync/scripts.rs`); keep both sides the same.
+- `sync/engine.rs` keeps versioned documents in step: `base` (the server's `version`) and `local` per document, a `PUT` with `If-Match` when they differ, fetch and merge on `412`, one task per busy document. A new kind of document is a `Kind`: its endpoints and its merge. The merges are the web app's: by drawing (`sync/drawings.rs`), by field with a "conflict copy" of the source (`sync/scripts.rs`), three-way JSON (`sync/merge3.rs`, where a spelled-out default such as `visible: true` does not count as a change when the other side removed the entry); keep both sides the same.
 - Offline copies (`sync/store.rs`): `<data_dir>/documents/<server and user>/<kind>/<document>.json`, names hashed, written atomically. Unlike the web app, a user who starts offline sees them only once the session has resumed, since nobody knows before who it is; unsaved changes are sent then.
 - Tests run against an in-process server (`src/tests/mock.rs`) that rotates refresh tokens, revokes on replay and keeps versioned documents. `tests/live.rs` is the whole way through a real server, ignored by default; its header says how to run it.
 
-Status: everything in the table. Not yet: managing passkeys (list, rename, delete); loading helpers the web app has in TypeScript (`logoLoader.ts`, `liveFeed.ts`, `history.ts`, `quotes.ts`).
+Status: everything in the table. The watchlist and the layout need a server with `/api/v1/watchlists` and `/layouts`. Not yet: a typed layout; managing passkeys (list, rename, delete); loading helpers the web app has in TypeScript (`logoLoader.ts`, `liveFeed.ts`, `history.ts`, `quotes.ts`).
 
 ## candela-ffi
 UniFFI bindings over `client`, `chart`, `pine` (compile/check for the editor) and `paper` (local preview). It generates:

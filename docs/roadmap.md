@@ -91,6 +91,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 - [x] `client` crate ([crates/AGENTS.md](../crates/AGENTS.md#candela-client))
   - [x] Session with token rotation, passkey code exchange, market data over REST, the live stream
   - [x] Drawings and scripts with offline copies, templates, paper trading, journal, alerts, notifications, calendar, imports
+  - [x] Watchlist and chart layout synced like drawings
 - [ ] `ffi` crate: `client` and the other crates exposed to Swift/Kotlin/C#
 - [ ] `apps/apple` (iOS + macOS)
 - [ ] `apps/android` (+ UnifiedPush, self-update)
