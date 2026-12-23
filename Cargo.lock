@@ -700,8 +700,10 @@ version = "0.0.1"
 dependencies = [
  "candela-chart",
  "candela-model",
+ "candela-paper",
  "candela-pine",
  "js-sys",
+ "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
