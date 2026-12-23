@@ -84,4 +84,4 @@ jobs:
 
   # >>> app CI jobs: each app workstream adds its build/test job below
   # (apple: macos-latest, android: ubuntu + JDK, windows: windows-latest,
-  #  linux: ubuntu + GTK4, web: ubuntu + Node). Keep them path-filtered.
+  #  web: ubuntu + Node). Keep them path-filtered. Linux: linux.yml.

@@ -14,6 +14,8 @@ Read first: [docs/design.md](../../docs/design.md) (look and layout), [docs/keyb
 
 Expose `ChartSurface::new(raw_window_handle | platform-specific handle, size, scale_factor)`. Each platform owns the native view and calls `resize`, `render` and the input events. Rendering is on demand (when dirty), not a busy loop.
 
+Toolkits that take textures instead of a window handle (GTK) make the texture themselves and call `Renderer::render_chart(view, width, height, chart)`; `apps/linux/src/host/` does.
+
 ## Rules
 
 - The model and layout math (`viewport`, scales, hit-testing) must be **renderer-independent** and unit-tested without a GPU.
@@ -105,4 +107,4 @@ Bar replay (`replay.rs`): `start_replay(time)`, `step_replay`, `follow_replay(ti
 
 Following another chart (`view_link.rs`): `view_span()`, `take_view_move()`, `follow_view(span, same_interval)`. Whatever moves the view for the user sets `view_moved`; a new way to move it must do so too, and code that moves it for another reason must not. The followed span is applied again when bars are added (`keep_following`). Price scales are never touched. The title in the status line is hit-tested by `title_at` (`legend.rs`).
 
-Next: a raw-window-handle constructor for the native shells (needs `unsafe` with `// SAFETY:`), countdown to bar close under the last price label, exchange time zones on the time axis, kinetic scrolling, then the Linux GTK4 hosting spike (open decision #2).
+Next: a raw-window-handle constructor for the native shells (needs `unsafe` with `// SAFETY:`), countdown to bar close under the last price label, exchange time zones on the time axis, kinetic scrolling.

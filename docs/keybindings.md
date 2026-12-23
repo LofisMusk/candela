@@ -27,7 +27,7 @@ Where they are defined: the chart's own keys in `crates/chart/src/keymap.rs`, th
 | Scroll to latest bar | `Alt+Shift+→` *(tentative)* |
 | Undo / Redo (drawings, indicators) | `Mod+Z` / `Mod+Y` or `Mod+Shift+Z` (macOS: only `⌘⇧Z`, `⌘Y` opens the browser history). Text fields and the Pine editor keep their own undo |
 | Save layout | `Mod+S` |
-| Fullscreen chart | `Shift+F` |
+| Fullscreen chart | `Shift+F` (Linux: also `F11`) |
 | Screenshot | `Alt+S` |
 | Bar replay: next bar | `Shift+→` |
 | Bar replay: play / pause | `Shift+↓` |
@@ -59,6 +59,7 @@ Where they are defined: the chart's own keys in `crates/chart/src/keymap.rs`, th
 | Toggle Pine editor | `Mod+E` *(tentative)* |
 | Toggle watchlist | `Alt+W` *(tentative)* |
 | Next / previous watchlist symbol | `Space` / `Shift+Space` |
+| List of all shortcuts (Linux) | `Ctrl+?` |
 | Paper trading: buy / sell ticket | `Shift+B` / `Shift+S` *(tentative)* |
 
 ## Context menus

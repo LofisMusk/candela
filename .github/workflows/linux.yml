@@ -1,0 +1,67 @@
+name: Linux app
+
+# Its own workflow because of the path filter. Not a required check: a required one
+# that is filtered out would block the merge.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/linux.yml"
+      - "apps/linux/**"
+      - "crates/**"
+      - "docs/design-tokens.json"
+      # What scripts/generate.mjs reads.
+      - "apps/web/src/ui/lucide.ts"
+      - "apps/web/src/ui/ownIcons.ts"
+      - "apps/web/src/drawings/tools.ts"
+      - "apps/web/src/chart/look.ts"
+      - "apps/web/src/market/format.ts"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (fmt, clippy, test)
+    # Not "latest": 24.04 has GTK 4.14 and libadwaita 1.5, the oldest we support.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/linux
+    steps:
+      - uses: actions/checkout@v7
+      - name: GTK, libadwaita and a display without a GPU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev xvfb xauth dbus-x11 libegl1 libgl1-mesa-dri mesa-vulkan-drivers
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/linux
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: generated.rs is up to date
+        run: node scripts/generate.mjs && git diff --exit-code src/generated.rs
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - name: Draw the chart in a window
+        run: |
+          cargo build --locked
+          timeout 120 dbus-run-session -- xvfb-run -a target/debug/candela-linux --bench 3 | tee out.txt
+          grep "main thread per frame" out.txt
