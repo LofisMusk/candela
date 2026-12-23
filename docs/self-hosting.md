@@ -59,7 +59,7 @@ Updating:
 docker compose pull && docker compose up -d
 ```
 
-Database migrations run automatically on start.
+Database migrations run automatically on start. To let the server update itself, see [Automatic updates](#automatic-updates).
 
 ## Option B: bare metal (systemd)
 
@@ -240,6 +240,135 @@ Back up three things together:
 Cached logos (`$CANDELA_DATA_DIR/logos`) need no backup: the server fetches them again. They are in the archive above; add `--exclude ./logos` to leave them out. The same goes for the public calendars in `$CANDELA_DATA_DIR/calendar`.
 
 Take the database dump and the attachments copy at about the same time. If they drift apart after a restore, nothing breaks: files without a database row are removed by the server's hourly sweep (once they are an hour old), and an attachment whose file is missing answers `404`.
+
+## Automatic updates
+
+Optional, for the Docker Compose setup. A small extra container, `updater`, looks at `main` on GitHub every 5 minutes. When there is a new commit **and its CI is green**, it builds the image on your machine from a clean checkout, dumps the database and replaces the `server` container; nothing else in the stack is touched. If the new version does not work, the old one comes back. GitHub needs no access to your machine: no SSH key, no open port, no token.
+
+You run `main`, not releases. For releases only, leave this off and update by hand.
+
+**Security.** The updater holds the Docker socket, and whoever controls that socket controls everything the Docker daemon can do. With a system-wide Docker that is root on the machine. So give Candela a [rootless Docker under a user of its own](#rootless-docker-for-candela): then the socket reaches only Candela's containers and that user's files. You also trust everyone who can merge into `main`, because their code is built and run without asking you. The container itself has no published ports, no capabilities and a read-only root filesystem, and mounts the deploy directory read-only.
+
+### Setup
+
+A build needs several GB of disk space (images and build cache) and the memory to compile Rust. You also need `deploy/updater/` next to your `docker-compose.yml` (it is there if you cloned the repository). Run everything in the deploy directory, with the stack running.
+
+1. Give the image that runs now the tag the updater works with:
+   ```bash
+   docker tag "$(docker inspect -f '{{.Image}}' "$(docker compose ps -q server)")" ghcr.io/lofismusk/candela-server:deployed
+   ```
+2. In `.env`, set (the other settings are explained in `.env.example`):
+   ```bash
+   CANDELA_VERSION=deployed
+   CANDELA_DEPLOY_DIR=/home/candela/candela/deploy             # this directory
+   CANDELA_UPDATER_DOCKER_SOCK=/run/user/1002/docker.sock      # rootless: the uid of the user
+   CANDELA_UPDATER_NTFY_URL=https://ntfy.sh/<long random name> # optional: messages about updates
+   ```
+   With a system-wide Docker, leave out `CANDELA_UPDATER_DOCKER_SOCK` and set `CANDELA_UPDATER_USER=<your uid>:<gid of the docker group>` instead (`id -u`, `getent group docker`), so that the updater can read `.env` and write the dumps.
+3. Create the directory for the dumps and start:
+   ```bash
+   mkdir -p backups
+   docker compose --profile updater up -d --build
+   docker compose logs -f updater
+   ```
+
+The first poll builds and deploys the newest green commit, because the updater does not know which commit your image was made from. **A new, empty installation** needs no image from the registry: skip step 1, start `docker compose --profile updater up -d --build db updater`, then run `docker compose exec updater candela-deploy deploy main` and, when it is done, `docker compose --profile updater up -d` with your other profiles.
+
+Good to know:
+
+- `deployed` is a tag that exists only on your machine. A plain `docker compose up -d` keeps the version that runs. `docker compose pull` finds no such tag in the registry and reports an error for `server`; pull the others by name (`docker compose pull db caddy`), or put `pull_policy: never` for `server` into your `docker-compose.override.yml`.
+- An override file, another project name (`COMPOSE_PROJECT_NAME` in `.env` or `-p`) and extra `-f` files are honoured. Variables must be in `.env`: the updater does not see the environment of your shell. A deploy uses the `.env` and compose files as they are at that moment, so an edit you have not applied yet takes effect with it.
+- The updater follows `CANDELA_UPDATER_REPO` and `CANDELA_UPDATER_BRANCH`, so a fork works too, if its CI has the checks in `CANDELA_UPDATER_CHECKS`.
+
+### Commands
+
+`docker compose exec updater candela-deploy <command>`:
+
+| Command | What it does |
+|---|---|
+| `status` | what runs, what is waiting or failed, whether a rollback is possible |
+| `check` | look for a new commit now |
+| `deploy <commit>` | build and deploy this commit of `main` (`main` for the newest). Refuses when CI is not green; `--force` overrides that. A commit that is not the newest also pauses automatic updates |
+| `rollback` | go back to the version before, and pause automatic updates. `--no-dump` skips the dump |
+| `pause`, `resume` | stop and continue automatic updates. `pause` during a build stops it before the switch |
+
+### What happens when something goes wrong
+
+| Case | Result |
+|---|---|
+| CI is still running | wait, look again at the next polls |
+| CI failed | skip the commit, one message; asked again every 30 minutes in case someone re-runs the job |
+| The commit changes nothing in the image (documentation) | nothing |
+| The build or the dump fails | nothing was changed; one message, the commit is not tried again |
+| The new version crashes or does not answer `/healthz` within 2 minutes, the database was not migrated | the previous version comes back (users see a short interruption); the commit is not tried again |
+| The same, but the new version already migrated the database | the previous server would refuse to start, so nothing is undone: updates pause and the message lists the steps below |
+| The updater or the machine restarts in the middle | before the switch it starts over; after it, it finishes or undoes the deploy |
+| GitHub is unreachable, `.env` has a mistake, … | try again at every poll; one message after 12 polls (an hour) |
+
+A commit that failed is tried again only with `deploy <commit>`; a newer commit is tried as usual. Raw output of the last build, dump and compose call and the log of the last failed server are in the updater, under `/var/lib/candela-updater/logs` (e.g. `docker compose exec updater cat /var/lib/candela-updater/logs/build.log`).
+
+### Rollback and dumps
+
+Before every switch the updater writes a checked `pg_dump` to `deploy/backups/` (`CANDELA_UPDATER_BACKUP_DIR`) and keeps its last 10 (`CANDELA_UPDATER_KEEP_DUMPS`); it never deletes files it did not write. These dumps protect you from a bad update, not from a broken disk: they hold only the database and are on the same machine, so keep making [backups](#backups).
+
+`rollback` changes only the server, not the data. It works as long as no migration ran since the previous version.
+
+#### Going back after a migration
+
+**This loses everything saved since the dump was made**, so prefer a fix on `main` and `deploy <commit>`. The message and `status` name the dump; in the deploy directory:
+
+```bash
+docker compose stop server
+docker compose exec -T db pg_dump -Fc -U candela candela > before-restore.dump
+docker compose exec -T db dropdb -U candela --force candela
+docker compose exec -T db createdb -U candela -O candela candela
+docker compose exec -T updater cat /backups/<dump> | docker compose exec -T db pg_restore -U candela -d candela --exit-on-error
+docker compose exec updater candela-deploy rollback
+```
+
+`rollback` then sees that the database fits the previous version again. Afterwards `resume` continues with commits newer than the one that failed. `before-restore.dump` holds the newer data; delete it when you no longer need it.
+
+### Updating the stack files
+
+Changes to `docker-compose.yml`, `Caddyfile`, `.env.example` or the updater itself are never applied automatically. You get a message with the file names, and `status` lists them until your copies match. Take over the changes (`git pull`, or copy the files), then:
+
+```bash
+docker compose --profile updater up -d --build
+```
+
+Add your other profiles. The updater also stops and tells you when a network in the compose files changed, because applying that restarts the database: run the same command yourself.
+
+### Disk space
+
+The updater keeps the running and the previous image and the last 3 builds (`CANDELA_UPDATER_KEEP_IMAGES`), and removes only tags it made. The build cache makes builds fast and grows over time. `CANDELA_UPDATER_BUILD_CACHE_MAX=20GB` limits it after each deploy, but for everything this Docker daemon builds, not only Candela, so it is off by default.
+
+### Rootless Docker for Candela
+
+A user without `sudo` and outside the `docker` group runs a Docker daemon of its own ([Docker's guide](https://docs.docker.com/engine/security/rootless/)). In short, as root:
+
+```bash
+useradd --create-home --shell /bin/bash candela
+apt install uidmap docker-ce-rootless-extras   # or your distribution's packages
+loginctl enable-linger candela                 # keep it running without a login
+```
+
+Then as that user (`machinectl shell candela@`, not `su`, so that systemd's user session works):
+
+```bash
+mkdir -p ~/.config/docker ~/.config/systemd/user/docker.service.d
+echo '{ "userland-proxy": false }' > ~/.config/docker/daemon.json
+printf '[Service]\nEnvironment=DOCKER_IGNORE_BR_NETFILTER_ERROR=1\n' > ~/.config/systemd/user/docker.service.d/candela.conf
+dockerd-rootless-setuptool.sh install
+```
+
+The socket is `/run/user/<uid>/docker.sock`. Checked with Docker 29.7 and RootlessKit 3:
+
+- `"userland-proxy": false` keeps the real client addresses, which Candela needs for rate limiting, without a special network driver such as `pasta`.
+- Docker then asks for the kernel module `br_netfilter`. `DOCKER_IGNORE_BR_NETFILTER_ERROR=1` avoids loading it on the host.
+- **Firewall rules bound to Docker's bridge names do not apply.** Traffic of rootless containers leaves as ordinary processes of the user. To keep the containers away from your router or LAN, filter outgoing traffic by that user (e.g. nftables `meta skuid candela` in the `output` chain) and accept established connections first.
+- Ports below 1024 need `net.ipv4.ip_unprivileged_port_start`, or let the router forward 80 and 443 to higher ports.
+
+Volumes are not shared with a system-wide Docker. To move an existing stack, dump the database, copy the `data` volume and `.env` (`CANDELA_SECRET_KEY`!), and restore them in the new one before you switch over.
 
 ## Push notifications
 
