@@ -11,6 +11,7 @@ use candela_client::{
 };
 use gtk::{gio, glib};
 
+use crate::documents::Documents;
 use crate::keyring::Keyring;
 use crate::task::{Task, backoff};
 
@@ -34,7 +35,7 @@ pub struct Account {
     /// Since the start of the attempt: that the session could not be stored is known before
     /// the user is signed in.
     events: RefCell<Option<SessionEvents>>,
-    ready: Box<dyn Fn(Client, User, SessionEvents)>,
+    ready: Box<dyn Fn(Client, User, SessionEvents, Documents)>,
 }
 
 fn button(label: &str, classes: &[&str]) -> gtk::Button {
@@ -79,7 +80,7 @@ fn page(children: &[&gtk::Widget]) -> gtk::ScrolledWindow {
 
 impl Account {
     /// `ready` gets the client once someone is signed in.
-    pub fn new(ready: impl Fn(Client, User, SessionEvents) + 'static) -> Rc<Self> {
+    pub fn new(ready: impl Fn(Client, User, SessionEvents, Documents) + 'static) -> Rc<Self> {
         let title = gtk::Label::builder()
             .label("Sign in to Candela")
             .css_classes(["title-2"])
@@ -176,10 +177,7 @@ impl Account {
             let mut failures = 0;
             loop {
                 match client.resume().await {
-                    Ok(Some(user)) => {
-                        account.finish(client, user);
-                        return Ok(());
-                    }
+                    Ok(Some(user)) => return account.finish(client, user).await,
                     Ok(None) => {
                         account.show_form("");
                         return Ok(());
@@ -223,10 +221,7 @@ impl Account {
         };
         self.run("Signing in…", |account| async move {
             match client.finish_passkey_sign_in(attempt, url).await {
-                Ok(user) => {
-                    account.finish(client, user);
-                    Ok(())
-                }
+                Ok(user) => account.finish(client, user).await,
                 Err(Error::UnexpectedCallback) => {
                     account.waiting.set_label(IN_BROWSER);
                     Ok(())
@@ -249,8 +244,7 @@ impl Account {
             let user = client
                 .sign_in(name.trim().to_owned(), password.into())
                 .await?;
-            account.finish(client, user);
-            Ok(())
+            account.finish(client, user).await
         });
     }
 
@@ -319,13 +313,20 @@ impl Account {
         Ok(client)
     }
 
-    fn finish(&self, client: Client, user: User) {
+    /// Someone is signed in; the chart opens once their documents are there.
+    async fn finish(&self, client: Client, user: User) -> Result<()> {
         self.passkey.take();
         self.password.set_text("");
         self.name.set_text(&user.username);
+        let documents = Documents::open(&client, |reason| {
+            let text = format!("Your chart cannot be loaded: {reason}\nTrying again…");
+            self.waiting.set_label(&text);
+        });
+        let documents = documents.await?;
         let events = self.events.take();
         let events = events.unwrap_or_else(|| client.session_events());
-        (self.ready)(client, user, events);
+        (self.ready)(client, user, events, documents);
+        Ok(())
     }
 
     /// Shows `text` while `work` runs, and its error in the form.

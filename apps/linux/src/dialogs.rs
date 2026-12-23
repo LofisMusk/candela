@@ -17,6 +17,17 @@ pub fn confirm_removal(parent: &impl IsA<gtk::Widget>, count: usize, remove: imp
     dialog.present(Some(parent));
 }
 
+/// Asks before signing out with changes the server does not have.
+pub async fn confirm_sign_out(parent: &impl IsA<gtk::Widget>) -> bool {
+    let body = "The server does not have your last changes to the watchlist or the chart. They \
+                stay on this computer and are sent when you sign in here again.";
+    let dialog = adw::AlertDialog::new(Some("Sign out with unsent changes?"), Some(body));
+    dialog.add_responses(&[("cancel", "Cancel"), ("sign-out", "Sign Out")]);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.choose_future(Some(parent)).await == "sign-out"
+}
+
 /// Edits the text of a note; `done` gets the new one.
 pub fn edit_text(parent: &impl IsA<gtk::Widget>, text: &str, done: impl Fn(String) + 'static) {
     let buffer = gtk::TextBuffer::builder().text(text).build();

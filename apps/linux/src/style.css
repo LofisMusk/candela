@@ -182,6 +182,19 @@ dialog.floating sheet {
   border-radius: 0;
 }
 
+.watchlist > row.section {
+  min-height: 26px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: @candela_secondary;
+}
+
+.watchlist > row.section:hover {
+  background: none;
+  color: @candela_secondary;
+}
+
 .watchlist > row:hover,
 .watchlist > row:selected {
   background-color: @candela_hover;

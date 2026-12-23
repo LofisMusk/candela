@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use candela_client::WatchlistEntry;
 use candela_model::{Bar, Symbol, TimestampMs};
 use gtk::pango;
 use gtk::prelude::*;
@@ -110,6 +111,12 @@ impl Watchlist {
             .css_classes(["watchlist"])
             .selection_mode(gtk::SelectionMode::Single)
             .build();
+        let empty = gtk::Label::builder()
+            .label("No symbols")
+            .margin_top(12)
+            .css_classes(["secondary"])
+            .build();
+        list.set_placeholder(Some(&empty));
         list.connect_row_activated(move |_, row| {
             if let Some(symbol) = symbol_of(row) {
                 open(symbol);
@@ -153,17 +160,42 @@ impl Watchlist {
         }
     }
 
-    /// Shows these symbols; the quotes of the ones that stay are kept.
-    pub fn set_symbols(&self, symbols: &[Symbol]) {
+    /// Shows these entries. The quotes of symbols that stay are kept, and the keyboard focus:
+    /// on its symbol, or on the one that takes its place.
+    pub fn set_entries(&self, entries: &[WatchlistEntry]) {
+        let focused = self.list.focus_child().and_downcast::<gtk::ListBoxRow>();
+        let place = focused.as_ref().map(ListBoxRowExt::index);
         let mut old = self.rows.take();
         self.list.remove_all();
         let mut rows = HashMap::new();
-        for symbol in symbols {
-            let row = old.remove(symbol).unwrap_or_else(|| self.row(symbol));
-            self.list.append(&row.row);
-            rows.insert(symbol.clone(), row);
+        for entry in entries {
+            match entry {
+                WatchlistEntry::Section { title } => self.list.append(&section(title)),
+                WatchlistEntry::Symbol { symbol } => {
+                    let row = old.remove(symbol).unwrap_or_else(|| self.row(symbol));
+                    self.list.append(&row.row);
+                    rows.insert(symbol.clone(), row);
+                }
+            }
         }
         self.rows.replace(rows);
+        let Some((row, place)) = focused.zip(place) else {
+            return;
+        };
+        if row.parent().is_some() {
+            row.grab_focus();
+            return;
+        }
+        // The next symbol, else the last one before.
+        let at = |i| {
+            self.list
+                .row_at_index(i)
+                .filter(ListBoxRowExt::is_selectable)
+        };
+        let next = (place..entries.len() as i32).chain((0..place).rev());
+        if let Some(row) = next.into_iter().find_map(at) {
+            row.grab_focus();
+        }
     }
 
     fn row(&self, symbol: &Symbol) -> Row {
@@ -220,6 +252,22 @@ impl Watchlist {
             });
         }
     }
+}
+
+/// The heading of a section: neither the mouse nor the keyboard can pick it.
+fn section(title: &str) -> gtk::ListBoxRow {
+    let label = gtk::Label::builder()
+        .label(title)
+        .xalign(0.0)
+        .ellipsize(pango::EllipsizeMode::End)
+        .build();
+    gtk::ListBoxRow::builder()
+        .child(&label)
+        .activatable(false)
+        .selectable(false)
+        .focusable(false)
+        .css_classes(["section"])
+        .build()
 }
 
 fn symbol_of(row: &gtk::ListBoxRow) -> Option<Symbol> {
