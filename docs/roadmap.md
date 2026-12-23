@@ -116,6 +116,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Market data | Pluggable providers, users' own keys, server-side gateway |
 | Pine import | Paste / `.pine` file / GitHub or Gist URL + built-in library. No scraping of tradingview.com |
 | License | PolyForm Noncommercial 1.0.0 + CLA via sign-off |
+| Hosting | The owner's server at https://candelatrade.online is the main one, with web app and API on one origin. The GitHub Pages copy of the web app is a fallback that talks to it (owner, Dec 2026). Details: [self-hosting.md](self-hosting.md#web-app-on-github-pages) |
 | Registry | GHCR (`ghcr.io/lofismusk/candela-server`) |
 | Apple signing | None for now (no paid developer account); unsigned builds |
 | Pine scripts storage | Per user on the server, synced like drawings (versions, `If-Match`, tombstones, client-chosen ids); the web app moves `candela.pine.v1` scripts there on first sign-in ([api-scripts.md](api-scripts.md)) |

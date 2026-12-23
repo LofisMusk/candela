@@ -188,7 +188,15 @@ Passkeys belong to `example.com` and work on both origins: in the web app on `ht
 
 ## Web app on GitHub Pages
 
-The public Candela web app is published at `https://lofismusk.github.io/candela/`, and users enter their server's address at sign-in. To let it use your server, add to `.env`:
+The main Candela is **https://candelatrade.online**: the owner's server, which serves the web app and the API on one origin (the [Own domain](#own-domain-web-app-and-api-on-one-origin) setup). `https://lofismusk.github.io/candela/` is only the **fallback copy** of the web app. It has no data of its own: it needs a running Candela server, `https://candelatrade.online` unless the user enters another one at sign-in. So it helps when the server's own copy of the app cannot be used, not when the server is down. It also follows `main`, so it can be newer than the server it talks to; features the server does not have yet then fail with an error.
+
+To allow it as a fallback for your server, one line in `.env` is enough (this is how candelatrade.online runs):
+
+```bash
+CANDELA_CORS_ORIGINS=https://lofismusk.github.io
+```
+
+Links and passkeys then stay on your server's own address, and on the fallback copy users sign in with a password. Only if Pages should be the **main** web app of your server, because you have no address of your own to serve it from, set all four:
 
 ```bash
 CANDELA_CORS_ORIGINS=https://lofismusk.github.io
@@ -264,10 +272,10 @@ Bought bars are cached in PostgreSQL forever (`bars_cache`, symbols `DATABENTO:*
 
 ## Using the hosted web app on GitHub Pages
 
-Without a domain of your own, you don't need to host the web app: the build at **https://lofismusk.github.io/candela/** (or the custom domain the project uses, see below) works with any Candela server, and each user enters their server's address on the sign-in screen.
+The web app your own server serves is the normal way to use Candela. The fallback copy at **https://lofismusk.github.io/candela/** works with any Candela server that allows it: its Server field starts with `https://candelatrade.online`, and users of another server enter that address on the sign-in screen.
 
 1. Give the server a public HTTPS address, e.g. a free DuckDNS subdomain: see [Free subdomain (DuckDNS + Let's Encrypt)](#free-subdomain-duckdns--lets-encrypt).
-2. Allow the Pages site on the server (CORS for `https://lofismusk.github.io`, links to `https://lofismusk.github.io/candela/`, passkeys for `lofismusk.github.io`): see [Web app on GitHub Pages](#web-app-on-github-pages).
+2. Allow the Pages site on the server (CORS for `https://lofismusk.github.io`; links and passkeys only if Pages is to be the main web app): see [Web app on GitHub Pages](#web-app-on-github-pages).
 3. Open https://lofismusk.github.io/candela/, enter the server's address (`candela-demo.duckdns.org` is enough; `https://` is added) under **Server** and press **Connect**. The app checks `https://<server>/healthz` first and says what is wrong: not reachable or not allowing this site, not a Candela server, or no answer. The choice is remembered on this device (Settings → Account shows it). Changing it signs you out. Data kept on the device per server, such as unsynced drawings, stays with the server it belongs to.
 4. On a phone, add the page to the home screen (iOS: Share → Add to Home Screen) to install it as an app; Web Push works from the installed app.
 
