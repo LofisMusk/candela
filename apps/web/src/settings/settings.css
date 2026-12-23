@@ -488,11 +488,6 @@ a.pd-btn.st-btn-link {
   color: var(--c-up);
 }
 
-/* Drill-in rows: the shared chevron points right. */
-.st-link > .icon {
-  transform: rotate(-90deg);
-}
-
 .st-mobile .st-key-check,
 .st-mobile .st-key-link {
   min-height: 44px;

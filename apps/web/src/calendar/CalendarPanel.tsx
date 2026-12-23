@@ -208,12 +208,12 @@ export default function CalendarPanel(props: CalendarPanelProps) {
         <span aria-live="polite">{weekLabel(week())}</span>
         <button
           type="button"
-          class="cal-icon cal-next"
+          class="cal-icon"
           aria-label="Next week"
           title="Next week"
           onClick={() => setWeek(addDays(week(), 7))}
         >
-          <Icon name="back" />
+          <Icon name="next" />
         </button>
       </div>
       <div class="cal-filters">

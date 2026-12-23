@@ -8,7 +8,10 @@
 - No big rounded cards, no hero sections, no illustrations, no marketing copy inside the app.
 - Corner radius: 4px for controls, 6px for popovers and dialogs. Spacing on a 4px grid. Dense toolbars (36–38px high).
 - Font: the system UI font (SF Pro, Segoe UI Variable, Cantarell/Inter on Linux, `system-ui` on the web). Numbers use **tabular figures**.
-- Icons: one consistent line icon set (1.5px stroke, 18px or 24px grid). Use an open-licensed set (e.g. Lucide or Tabler, MIT) or draw our own. **Never copy TradingView icons.**
+- Icons: **[Lucide](https://lucide.dev)** (ISC, some icons MIT), one set everywhere. **Never copy TradingView icons.**
+  - Pick the icon that shows what the button **does** or the thing it opens, not one that looks good, and look at it next to its neighbours at its real size: two buttons side by side must never look alike.
+  - What Lucide does not have (Fibonacci tools, patterns, positions, most chart types) we draw by its rules: 24px grid, 2px stroke, round caps and joins, about 1px of padding, 2px between separate shapes, no fills except solid candles and the flyout marker. Points of a drawing are circles of radius 2; chart types stand on the axis of Lucide's `chart-line`.
+  - Sizes: 18px in toolbars and menus, 24px in icon bars and phone tabs, 14–16px in dense rows. The stroke is **1.5px on screen** from 18px up, so large icons are not bolder than small ones, and Lucide's own 2 units of the grid below that.
 - Motion: fast and functional only (≤150 ms), honouring "reduce motion".
 
 ## Colour tokens

@@ -583,14 +583,14 @@ export default function DesktopShell() {
           onClick={() => setIndicators(true)}
         />
         <ToolButton
-          icon="grid"
+          icon="templates"
           label="Indicator templates"
           active={templates()}
           onClick={() => setTemplates(true)}
         />
         <Sep />
         <ToolButton
-          icon="bell"
+          icon="bell-plus"
           label={withKeys("Create alert", "alert")}
           text="Alert"
           onClick={() => openCreateAlert()}
@@ -703,7 +703,7 @@ export default function DesktopShell() {
             title={withKeys("Go to date", "goToDate")}
             onClick={() => setDateDialog(true)}
           >
-            <Icon name="cal" size={16} />
+            <Icon name="cal-search" size={16} />
           </button>
           <span class="ds-spacer" />
           <span class="muted ds-clock">{clock()} (UTC)</span>
@@ -899,7 +899,7 @@ export default function DesktopShell() {
         />
         <span class="ds-spacer" />
         <RailButton
-          icon="message"
+          icon="inbox"
           label={unread() ? `Notifications (${unread()} new)` : "Notifications"}
           dot={unread() > 0}
           active={showsRight("notifications")}

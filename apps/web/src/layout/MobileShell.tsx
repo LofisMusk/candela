@@ -173,7 +173,7 @@ export default function MobileShell() {
                 aria-label="Drawing tools"
                 onClick={() => setDrawSheet(true)}
               >
-                <Icon name="pencil" />
+                <Icon name="draw" />
               </button>
               <button
                 type="button"
@@ -223,7 +223,7 @@ export default function MobileShell() {
             <Show when={activeTool()}>
               {(t) => (
                 <div class="ms-tool-chip" role="status">
-                  <Icon name={toolInfo(t())?.icon ?? "pencil"} size={16} />
+                  <Icon name={toolInfo(t())?.icon ?? "draw"} size={16} />
                   <span>{toolInfo(t())?.label}</span>
                   <button
                     type="button"
@@ -289,7 +289,7 @@ export default function MobileShell() {
                   onClick={() => setNotifications(true)}
                 >
                   <span class="nt-badge">
-                    <Icon name="message" />
+                    <Icon name="inbox" />
                     <Show when={unread()}>
                       <i class="nt-dot" />
                     </Show>
@@ -383,7 +383,7 @@ export default function MobileShell() {
               }}
             >
               Go to date…
-              <Icon name="cal" />
+              <Icon name="cal-search" />
             </button>
           </div>
         </div>
@@ -434,8 +434,8 @@ export default function MobileShell() {
         <ChartToolsSheet
           head={<HistoryButtons />}
           tools={[
-            { label: "Create alert…", icon: "bell", run: () => openCreateAlert() },
-            { label: "Go to date…", icon: "cal", run: () => setDateSheet(true) },
+            { label: "Create alert…", icon: "bell-plus", run: () => openCreateAlert() },
+            { label: "Go to date…", icon: "cal-search", run: () => setDateSheet(true) },
             {
               label: "Compare symbols…",
               icon: "plus-circle",
@@ -449,7 +449,7 @@ export default function MobileShell() {
             },
             {
               label: "Indicator templates…",
-              icon: "grid",
+              icon: "templates",
               run: () => setTemplates(true),
             },
           ]}
@@ -596,15 +596,15 @@ function More(props: {
             <span>{currentUser()?.username}</span>
             <span class="muted">{currentUser()?.email}</span>
           </span>
-          <Icon name="chev" />
+          <Icon name="next" />
         </A>
         <A href="/settings/security" state={{ inApp: true }} class="ms-row ms-link">
           <span>Security</span>
-          <Icon name="chev" />
+          <Icon name="next" />
         </A>
         <A href="/settings/notifications" state={{ inApp: true }} class="ms-row ms-link">
           <span>Notifications</span>
-          <Icon name="chev" />
+          <Icon name="next" />
         </A>
       </section>
       <section>
@@ -618,11 +618,11 @@ function More(props: {
         <h2>Trading</h2>
         <button type="button" class="ms-row" onClick={() => props.onJournal()}>
           <span>Journal</span>
-          <Icon name="chev" />
+          <Icon name="next" />
         </button>
         <button type="button" class="ms-row" onClick={() => props.onCalendar()}>
           <span>Calendar</span>
-          <Icon name="chev" />
+          <Icon name="next" />
         </button>
         <button type="button" class="ms-row" onClick={() => props.onTester()}>
           <span>Strategy Tester</span>
@@ -652,14 +652,14 @@ function More(props: {
           onClick={() => props.onChartSettings()}
         >
           <span>Chart settings</span>
-          <Icon name="chev" />
+          <Icon name="next" />
         </button>
       </section>
       <section>
         <h2>App</h2>
         <button type="button" class="ms-row" onClick={() => props.onHelp()}>
           <span>Help</span>
-          <Icon name="chev" />
+          <Icon name="next" />
         </button>
         <Show when={canInstall()}>
           <button
