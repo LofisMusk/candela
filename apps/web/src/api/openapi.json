@@ -1288,7 +1288,7 @@
       "post": {
         "tags": ["auth"],
         "summary": "Exchange a refresh token for a new access token and a new refresh token.",
-        "description": "Refresh tokens are single-use. Presenting an already-rotated token is\ntreated as theft: the whole session is revoked. Clients must therefore\nserialise refreshes (e.g. one in flight per session across browser tabs).",
+        "description": "Refresh tokens are single-use. A client that lost the answer can repeat the\nrequest with the same token for 30 seconds and gets the same new refresh\ntoken. After that, presenting the token before the current one is treated as\ntheft: the whole session is revoked.",
         "operationId": "refresh_tokens",
         "requestBody": {
           "content": {

@@ -28,7 +28,35 @@ Priority list: [docs/pine.md](../docs/pine.md#built-in-ta-priority-list-for-cand
 - Not implemented (not on the list): `vwap` standard-deviation bands, `ta.sar` bar-index quirks beyond the reference algorithm.
 
 ## candela-client
-The API client used by every app: REST + WebSocket (tokio + reqwest + tokio-tungstenite), token refresh, reconnect with backoff, subscription multiplexing, a small local cache. It exposes an async, callback/stream-friendly API that `ffi` can wrap. It mirrors the server API: when the server API changes, update the client in the same PR or the next one.
+The API client of every native app: REST and WebSocket on tokio, reqwest and tokio-tungstenite. GTK uses it directly, the other apps through `ffi`. It mirrors the server API ([docs/api-auth.md](../docs/api-auth.md), [docs/api-market.md](../docs/api-market.md)): when the server API changes, update the client in the same PR or the next one. The web app has its own in TypeScript (`apps/web/src/api`, `apps/web/src/market/stream.ts`); both should behave the same.
+
+**Shape.** One `Client` per server and user; clones share everything. Public types are owned, without lifetimes or generics. Every call is `async` and returns `Result<_, Error>`; events come from objects with `async fn next(&self) -> Option<Event>` (`None` = over), and dropping the object unsubscribes. The futures run on any executor: the work happens on the Tokio runtime `Client::new` is called in, else on one the crate starts. Dropping a future cancels its request.
+
+| Area | API |
+|---|---|
+| Server | `ServerUrl::parse` (what people type; https, or http for localhost only), `Client::server_info` (is this a Candela server?) |
+| Session | `sign_in`, `resume` (at every start), `sign_out`, `current_user`, `me`, `session_events` (`SignedIn`, `SignedOut { expired }`, `NotSaved`), `shut_down` (before quitting) |
+| Accounts | `register`, `resend_verification`, `forgot_password`; the links in the emails open the web app |
+| Passkeys | `passkeys_available`, `begin_passkey_sign_in` → open `PasskeySignIn::url` → `finish_passkey_sign_in` with the `candela://auth?…` redirect (`UnexpectedCallback`: not ours, keep waiting) |
+| Market | `bars`, `search_symbols`, `resolve_symbol`, `logo` (an image, an Elbstream address with conditions, or none), `providers`, `provider_credentials`, `save_provider_key`, `delete_provider_key` |
+| Live | `stream().subscribe(symbol, timeframe)` → `MarketSubscription`; `stream().state_events()`; `stream().wake()` |
+
+What an app has to do:
+
+- **Implement `TokenStore`** with the platform's secret storage. The methods may block; they run on a thread for blocking work. `save` must be durable when it returns, and only one process may use a stored session (make the app single-instance): the server ends a session when it sees a used refresh token again.
+- **Tell errors apart** by variant and `ErrorCode`, show `Error::user_message()`. `NotSignedIn` = sign-in screen; `is_transient()` = keep what is on screen and try again. `resume` failing with a transient error is "offline", not "signed out".
+- **Reload on `MarketEvent::Lagged`** (after a reconnect, or when the listener was too slow): the latest bars from `bars`.
+- **Call `wake()`** when the app returns to the foreground, the computer wakes up or the network changes.
+
+Rules inside the crate:
+
+- `session.rs` is the only place that changes tokens. One change at a time (`State::flight`: refresh, sign-in or sign-out), each in its own task so that a caller that gives up loses no rotated token; the new refresh token is stored before the access token is handed out; `generation` voids the answers of a session that is over. Only a problem document with `401`/`403` ends the session, not a proxy's error page.
+- Secrets are `token::Secret` (redacted `Debug`); no URL or token in errors and logs. Redirects are not followed.
+- `stream/actor.rs` is one task that owns the socket and all subscriptions. New topics (accounts, drawings, scripts, alerts) go there, as in the web app's `stream.ts`. Differences to the web app: it closes an unused socket after a minute, treats 75 s of silence as a dead connection (the server pings every 30 s), and replaces a refused token instead of trying it again.
+- Listeners' queues (`events.rs`) are bounded: on overflow the data is dropped and `Lagged` queued, never the connection blocked.
+- Tests run against an in-process server (`src/tests/mock.rs`) that rotates refresh tokens and revokes on replay. `tests/live.rs` is the whole way through a real server, ignored by default; its header says how to run it.
+
+Status: everything in the table. Not yet: drawings, templates, scripts, paper trading, journal, alerts, notifications, calendar and imports (next PR); managing passkeys (list, rename, delete); loading helpers the web app has in TypeScript (`logoLoader.ts`, `liveFeed.ts`, `history.ts`, `quotes.ts`).
 
 ## candela-ffi
 UniFFI bindings over `client`, `chart`, `pine` (compile/check for the editor) and `paper` (local preview). It generates:

@@ -447,9 +447,10 @@ export interface paths {
     put?: never;
     /**
      * Exchange a refresh token for a new access token and a new refresh token.
-     * @description Refresh tokens are single-use. Presenting an already-rotated token is
-     *     treated as theft: the whole session is revoked. Clients must therefore
-     *     serialise refreshes (e.g. one in flight per session across browser tabs).
+     * @description Refresh tokens are single-use. A client that lost the answer can repeat the
+     *     request with the same token for 30 seconds and gets the same new refresh
+     *     token. After that, presenting the token before the current one is treated as
+     *     theft: the whole session is revoked.
      */
     post: operations["refresh_tokens"];
     delete?: never;

@@ -41,7 +41,7 @@ use tower_http::trace::TraceLayer;
 use utoipa::ToSchema;
 
 use crate::{
-    auth::tokens::JwtKeys,
+    auth::tokens::{JwtKeys, RefreshKey},
     config::Config,
     email::Mailer,
     market::{
@@ -61,6 +61,7 @@ pub struct AppStateInner {
     pub db: PgPool,
     pub mailer: Mailer,
     pub jwt: JwtKeys,
+    pub refresh_key: RefreshKey,
     pub limiter: RateLimiter,
     pub quotas: AuthQuotas,
     pub market: Arc<Gateway>,
@@ -133,6 +134,7 @@ impl AppState {
         hub: HubConfig,
     ) -> anyhow::Result<Self> {
         let jwt = JwtKeys::new(&config.jwt_secret)?;
+        let refresh_key = RefreshKey::new(&config.jwt_secret);
         let market = Arc::new(
             Gateway::new(providers, &config.secret_key, hub).with_databento(
                 config
@@ -183,6 +185,7 @@ impl AppState {
             db,
             mailer,
             jwt,
+            refresh_key,
             limiter: RateLimiter::new(),
             quotas,
             market,
