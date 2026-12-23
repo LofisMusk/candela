@@ -77,6 +77,20 @@ impl TestApp {
         }
     }
 
+    async fn refresh(&self, token: &str) -> (StatusCode, Value) {
+        self.post("/api/v1/auth/refresh", json!({ "refresh_token": token }))
+            .await
+    }
+
+    /// Lets `seconds` pass for every session.
+    async fn age_sessions(&self, seconds: i32) {
+        sqlx::query("UPDATE sessions SET last_used_at = last_used_at - make_interval(secs => $1)")
+            .bind(f64::from(seconds))
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
     async fn send(&self, req: Request<Body>) -> (StatusCode, Value, axum::http::HeaderMap) {
         let res = self.router.clone().oneshot(req).await.unwrap();
         let status = res.status();
@@ -409,6 +423,84 @@ async fn unknown_user_and_wrong_password_look_the_same(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_lost_refresh_answer_can_be_asked_for_again(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let login = app.signed_up("net@example.com", "net", "password-1").await;
+    let r1 = login["refresh_token"].as_str().unwrap().to_owned();
+    let (status, body) = app.refresh(&r1).await;
+    assert_eq!(status, StatusCode::OK);
+    let r2 = body["refresh_token"].as_str().unwrap().to_owned();
+
+    // The same token again gives the same successor, as often as needed.
+    app.age_sessions(20).await;
+    for _ in 0..2 {
+        let (status, body) = app.refresh(&r1).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["refresh_token"], r2);
+        let (status, _) = app
+            .get("/api/v1/auth/me", body["access_token"].as_str())
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    // Repeating did not extend the time: 31 s after the rotation it is theft.
+    app.age_sessions(11).await;
+    let (status, body) = app.refresh(&r1).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNAUTHORIZED, "invalid_token")
+    );
+    let (status, _) = app.refresh(&r2).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test]
+async fn a_token_two_rotations_old_is_never_accepted(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let login = app.signed_up("two@example.com", "two", "password-1").await;
+    let r1 = login["refresh_token"].as_str().unwrap().to_owned();
+    let (_, body) = app.refresh(&r1).await;
+    let r2 = body["refresh_token"].as_str().unwrap().to_owned();
+    let (_, body) = app.refresh(&r2).await;
+    let r3 = body["refresh_token"].as_str().unwrap().to_owned();
+
+    let (status, _) = app.refresh(&r1).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, body) = app.refresh(&r2).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["refresh_token"], r3);
+}
+
+#[sqlx::test]
+async fn a_repeated_refresh_does_not_bring_a_session_back(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let login = app.signed_up("out@example.com", "out", "password-1").await;
+    let r1 = login["refresh_token"].as_str().unwrap().to_owned();
+    let (_, body) = app.refresh(&r1).await;
+    let (status, _) = app
+        .post(
+            "/api/v1/auth/logout",
+            json!({ "refresh_token": body["refresh_token"] }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = app.refresh(&r1).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test]
+async fn two_refreshes_at_once_get_the_same_token(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let login = app
+        .signed_up("tabs@example.com", "tabs", "password-1")
+        .await;
+    let r1 = login["refresh_token"].as_str().unwrap().to_owned();
+    let ((s1, a), (s2, b)) = tokio::join!(app.refresh(&r1), app.refresh(&r1));
+    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(a["refresh_token"], b["refresh_token"]);
+}
+
+#[sqlx::test]
 async fn refresh_rotates_and_detects_reuse(pool: PgPool) {
     let app = TestApp::new(pool);
     let login = app.signed_up("rot@example.com", "rot", "password-1").await;
@@ -425,7 +517,8 @@ async fn refresh_rotates_and_detects_reuse(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK);
 
-    // Replaying the rotated token revokes the session, so r2 dies too.
+    // Replaying the rotated token later revokes the session, so r2 dies too.
+    app.age_sessions(31).await;
     let (status, body) = app
         .post("/api/v1/auth/refresh", json!({ "refresh_token": r1 }))
         .await;

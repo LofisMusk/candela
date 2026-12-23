@@ -63,7 +63,8 @@ An email address belongs to an account only once it is **verified**. Until then,
 - Unknown account and wrong password both give `401 invalid_credentials`. A correct password on an unverified account gives `403 email_not_verified`: offer "resend link".
 - Send `Authorization: Bearer <access_token>` on authenticated requests. The access token lives 15 min.
 - `POST /refresh` `{ refresh_token }` returns a **new pair** (same shape as login). Refresh tokens are single-use and live 30 days from the last refresh. Replace the stored refresh token every time.
-- Replaying an old (already rotated) refresh token is treated as theft and revokes that session. Clients must therefore never run two refreshes for the same session at once; in the web app, serialise refreshes across tabs (for example with the Web Locks API) and share the result.
+- **Lost answer:** for 30 seconds after a refresh, the same request with the old token gives the same new refresh token again (with a fresh access token). A client that got no answer (connection lost, timeout) repeats the request at once instead of signing the user out. Repeating does not extend the 30 seconds, and it stops working as soon as the new token has been used.
+- After those 30 seconds, replaying the old refresh token is treated as theft and revokes that session. Still run only one refresh per session at a time; in the web app, serialise refreshes across tabs (for example with the Web Locks API) and share the result.
 - `POST /logout` `{ refresh_token }` revokes that session and always answers `204`. The access token stays valid until it expires (max 15 min), so drop it client-side.
 - `GET /me` returns the `user` object for the access token. `has_password` is `false` for passwordless (passkey-only) accounts: offer "Set a password" (the forgot-password email) instead of "Change password".
 - Password login on a passwordless account gives `401 invalid_credentials`, like a wrong password.

@@ -3,7 +3,7 @@
 // (`ChartView`); the rest of the app mostly works on the active one through
 // state/workspace.ts. Indicators are in pine/store.ts under this chart's id, drawings in
 // drawings/store.ts under the symbol.
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { parseComparison, type Comparison } from "../chart/compare";
 import type { MountedChart } from "../chart/engine";
 import { parseLook, type ChartLook, type ChartTypeId } from "../chart/look";
@@ -12,6 +12,7 @@ import { BarSeries } from "../chart/series";
 import { findRange } from "../market/ranges";
 import type { IndicatorView } from "../pine/store";
 import type { PineLog } from "../pine/types";
+import { jsonEqual } from "./json";
 
 /** The volume columns on the price pane: shown, hidden (still listed) or removed. */
 export type VolumePref = "shown" | "hidden" | "removed";
@@ -139,6 +140,16 @@ export function createChartState(
     /** Reads the `log.*()` messages of an indicator. */
     logReader,
     setLogReader,
+
+    /** Takes what another tab or device has. What is the same stays untouched. */
+    restore: (next: SavedChart) =>
+      batch(() => {
+        setSymbol(next.symbol);
+        setTimeframe(next.timeframe);
+        setVolumePref(next.volume);
+        if (!jsonEqual(chartLook(), next.look)) setChartLook(next.look);
+        if (!jsonEqual(comparison(), next.compare)) setComparison(next.compare);
+      }),
 
     saved: (): SavedChart => ({
       symbol: symbol(),

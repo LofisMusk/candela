@@ -17,6 +17,8 @@
 //!   write to the user's drawings; see `docs/api-drawings.md`.
 //! - **Scripts** (`scripts_subscribe`) push `scripts_changed` after every
 //!   write to the user's Pine scripts; see `docs/api-scripts.md`.
+//! - **Workspace** (`workspace_subscribe`) pushes `workspace_changed` after
+//!   every write to a watchlist or a chart layout; see `docs/api-workspace.md`.
 //! - **Alerts** (`alerts_subscribe`) push `alert_triggered`, `alert_state`
 //!   and `alert_deleted`; see `docs/api-alerts.md`.
 
@@ -56,6 +58,7 @@ use crate::{
     },
     paper::{AccountView, Push},
     scripts::ScriptsChanged,
+    workspace::WorkspaceChanged,
 };
 
 /// Time allowed for the first `auth` message.
@@ -128,6 +131,16 @@ pub enum ClientMessage {
     },
     /// Stop `scripts_changed` messages.
     ScriptsUnsubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// Start `workspace_changed` messages for every watchlist and layout.
+    WorkspaceSubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+    },
+    /// Stop `workspace_changed` messages.
+    WorkspaceUnsubscribe {
         #[serde(default)]
         id: Option<u64>,
     },
@@ -269,6 +282,25 @@ pub enum ServerMessage {
     /// `dropped` notifications were lost (slow connection): compare every
     /// script's version with `GET /scripts`.
     ScriptsLagged {
+        dropped: u64,
+    },
+    WorkspaceSubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    WorkspaceUnsubscribed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u64>,
+    },
+    /// A watchlist or layout was written or deleted (by any client of the
+    /// user, this one included): `version` is the new version.
+    WorkspaceChanged {
+        #[serde(flatten)]
+        change: WorkspaceChanged,
+    },
+    /// `dropped` notifications were lost (slow connection): compare the
+    /// versions with `GET /watchlists` and `GET /layouts`.
+    WorkspaceLagged {
         dropped: u64,
     },
     AlertsSubscribed {
@@ -414,6 +446,8 @@ struct Connection {
     drawing_changes: Option<broadcast::Receiver<DrawingsChanged>>,
     /// Script changes of this user (after `scripts_subscribe`).
     script_changes: Option<broadcast::Receiver<ScriptsChanged>>,
+    /// Watchlist and layout changes of this user (after `workspace_subscribe`).
+    workspace_changes: Option<broadcast::Receiver<WorkspaceChanged>>,
     /// Alert notices of this user (after `alerts_subscribe`).
     alert_notices: Option<broadcast::Receiver<Notice>>,
 }
@@ -449,6 +483,7 @@ impl Connection {
             accounts: HashSet::new(),
             drawing_changes: None,
             script_changes: None,
+            workspace_changes: None,
             alert_notices: None,
         }
     }
@@ -504,6 +539,7 @@ impl Connection {
                 push = next_push(&mut self.pushes) => self.on_push(push).await,
                 change = next_change(&mut self.drawing_changes) => self.on_drawings(change).await,
                 change = next_change(&mut self.script_changes) => self.on_scripts(change).await,
+                change = next_change(&mut self.workspace_changes) => self.on_workspace(change).await,
                 notice = next_notice(&mut self.alert_notices) => self.on_alert(notice).await,
                 () = tokio::time::sleep_until(self.deadline) => {
                     let (code, message) = if self.user.is_some() {
@@ -635,6 +671,20 @@ impl Connection {
                 };
                 self.send(&reply).await
             }
+            ClientMessage::WorkspaceSubscribe { id } => {
+                if self.workspace_changes.is_none() {
+                    self.workspace_changes = Some(self.state.workspace.subscribe(user));
+                }
+                self.send(&ServerMessage::WorkspaceSubscribed { id }).await
+            }
+            ClientMessage::WorkspaceUnsubscribe { id } => {
+                let reply = if self.workspace_changes.take().is_some() {
+                    ServerMessage::WorkspaceUnsubscribed { id }
+                } else {
+                    ServerMessage::error(id, "not_subscribed", "not subscribed to the workspace")
+                };
+                self.send(&reply).await
+            }
             ClientMessage::DrawingsUnsubscribe { id } => {
                 let reply = if self.drawing_changes.take().is_some() {
                     ServerMessage::DrawingsUnsubscribed { id }
@@ -696,6 +746,24 @@ impl Connection {
                 // The notifier forgot the channel; listen on a new one.
                 self.script_changes = self.user.map(|u| self.state.scripts.subscribe(u));
                 ServerMessage::ScriptsLagged { dropped: 0 }
+            }
+        };
+        self.send(&msg).await
+    }
+
+    async fn on_workspace(
+        &mut self,
+        change: Result<WorkspaceChanged, broadcast::error::RecvError>,
+    ) -> Flow {
+        let msg = match change {
+            Ok(change) => ServerMessage::WorkspaceChanged { change },
+            Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                ServerMessage::WorkspaceLagged { dropped }
+            }
+            Err(broadcast::error::RecvError::Closed) => {
+                // The notifier forgot the channel; listen on a new one.
+                self.workspace_changes = self.user.map(|u| self.state.workspace.subscribe(u));
+                ServerMessage::WorkspaceLagged { dropped: 0 }
             }
         };
         self.send(&msg).await
@@ -1018,7 +1086,7 @@ async fn next_push(
     }
 }
 
-/// The next drawings or scripts notification, or never without a receiver.
+/// The next drawings, scripts or workspace notification, or never without a receiver.
 async fn next_change<T: Clone>(
     rx: &mut Option<broadcast::Receiver<T>>,
 ) -> Result<T, broadcast::error::RecvError> {
@@ -1067,6 +1135,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::workspace::Kind;
 
     #[test]
     fn client_messages_parse() {
@@ -1121,6 +1190,11 @@ mod tests {
         assert_eq!(m, ClientMessage::ScriptsSubscribe { id: Some(6) });
         let m: ClientMessage = serde_json::from_str(r#"{"op":"scripts_unsubscribe"}"#).unwrap();
         assert_eq!(m, ClientMessage::ScriptsUnsubscribe { id: None });
+        let m: ClientMessage =
+            serde_json::from_str(r#"{"op":"workspace_subscribe","id":7}"#).unwrap();
+        assert_eq!(m, ClientMessage::WorkspaceSubscribe { id: Some(7) });
+        let m: ClientMessage = serde_json::from_str(r#"{"op":"workspace_unsubscribe"}"#).unwrap();
+        assert_eq!(m, ClientMessage::WorkspaceUnsubscribe { id: None });
         let m: ClientMessage = serde_json::from_str(r#"{"op":"alerts_subscribe","id":5}"#).unwrap();
         assert_eq!(m, ClientMessage::AlertsSubscribe { id: Some(5) });
         let m: ClientMessage = serde_json::from_str(r#"{"op":"alerts_unsubscribe"}"#).unwrap();
@@ -1241,6 +1315,21 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&m).unwrap(),
             json!({"type": "scripts_changed", "id": "a1", "version": 2, "deleted": false})
+        );
+        assert_eq!(
+            json(ServerMessage::WorkspaceChanged {
+                change: WorkspaceChanged {
+                    kind: Kind::Watchlist,
+                    id: "default".into(),
+                    version: 3,
+                    deleted: false,
+                }
+            }),
+            json!({"type": "workspace_changed", "kind": "watchlist", "id": "default", "version": 3, "deleted": false})
+        );
+        assert_eq!(
+            json(ServerMessage::WorkspaceLagged { dropped: 2 }),
+            json!({"type": "workspace_lagged", "dropped": 2})
         );
         let alert_id = Uuid::nil();
         assert_eq!(

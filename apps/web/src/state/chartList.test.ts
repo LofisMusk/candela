@@ -156,4 +156,30 @@ describe("what charts share", () => {
     l.setKind("columns");
     expect(symbols(l)).toEqual(["X:B", "X:B"]);
   });
+
+  it("takes the charts of another device and keeps its own active one", () => {
+    const l = open();
+    l.setKind("columns");
+    const [a, b] = l.shown();
+    l.activate(b!);
+    const look = a!.chartLook();
+    const scale = { mode: "log", inverted: false } as const;
+    const chart = (id: string, symbol: string) => ({ id, ...FIRST, symbol, scale });
+    const next = {
+      kind: "columns" as const,
+      shown: ["default", "chart-2"],
+      sync: { symbol: true, interval: false, crosshair: true, time: false },
+      charts: [chart("default", "X:1"), chart("chart-2", "X:2"), chart("chart-7", "X:3")],
+    };
+    l.restore(next);
+    // The same charts, so their views stay; a chart does not follow the active one here.
+    expect(l.shown()).toEqual([a, b]);
+    expect(symbols(l)).toEqual(["X:1", "X:2", "X:3"]);
+    expect(l.active()).toBe(b);
+    expect(a!.chartLook()).toBe(look);
+    expect(a!.priceScale.state()).toMatchObject({ mode: "log", inverted: false });
+
+    l.restore({ ...next, kind: "single", shown: ["default"], charts: [next.charts[0]!] });
+    expect([ids(l), symbols(l), l.active()]).toEqual([["default"], ["X:1"], a]);
+  });
 });

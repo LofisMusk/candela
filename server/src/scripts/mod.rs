@@ -17,10 +17,7 @@
 pub mod community;
 pub mod libraries;
 
-use std::{
-    collections::HashMap,
-    sync::{Mutex, MutexGuard, PoisonError},
-};
+use std::collections::HashMap;
 
 use axum::{
     Json, Router,
@@ -31,7 +28,6 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -40,6 +36,7 @@ use crate::{
     auth::AuthUser,
     drawings::{etag, if_match, if_none_match},
     error::{ApiError, ApiResult, FieldError, Problem},
+    notify,
     paper::handlers::ms,
 };
 
@@ -53,8 +50,6 @@ pub const MAX_SCRIPTS: i64 = 500;
 pub const MAX_NAME_CHARS: usize = 100;
 /// Longest script id (`[A-Za-z0-9_-]`).
 pub const MAX_ID_CHARS: usize = 64;
-/// Buffered notifications per user before a slow connection lags.
-const NOTIFY_CAPACITY: usize = 64;
 const PROBLEM: &str = "application/problem+json";
 
 /// Script and library routes.
@@ -204,35 +199,7 @@ pub struct ScriptsChanged {
 }
 
 /// Per-user fan-out of [`ScriptsChanged`] to WebSocket connections.
-#[derive(Default)]
-pub struct Notifier {
-    channels: Mutex<HashMap<Uuid, broadcast::Sender<ScriptsChanged>>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    // Every critical section leaves the map consistent.
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Notifier {
-    /// A receiver of every change to `user`'s scripts.
-    pub fn subscribe(&self, user: Uuid) -> broadcast::Receiver<ScriptsChanged> {
-        lock(&self.channels)
-            .entry(user)
-            .or_insert_with(|| broadcast::channel(NOTIFY_CAPACITY).0)
-            .subscribe()
-    }
-
-    /// Sends `change` to `user`'s receivers; forgets the channel once nobody listens.
-    pub fn notify(&self, user: Uuid, change: ScriptsChanged) {
-        let mut channels = lock(&self.channels);
-        if let Some(tx) = channels.get(&user)
-            && tx.send(change).is_err()
-        {
-            channels.remove(&user);
-        }
-    }
-}
+pub type Notifier = notify::Notifier<ScriptsChanged>;
 
 // ---- Validation ----
 

@@ -24,6 +24,7 @@ import {
 import { findRange } from "../market/ranges";
 import type { ChartState } from "../state/chartState";
 import { activeChart, theme } from "../state/workspace";
+import { workspaceSyncProblem } from "../state/workspaceSync";
 import {
   bindDrawings,
   drawingsSyncProblem,
@@ -137,6 +138,12 @@ export default function ChartView(props: ChartViewProps) {
   } = own;
   /** Messages that are not about a certain chart show on the active one. */
   const isActive = () => activeChart() === own;
+  /** Why changes are not reaching the server; one line at a time. */
+  const syncProblem = () => {
+    const drawings = drawingsSyncProblem(own);
+    if (drawings) return `Drawings not synced: ${drawings.message}`;
+    return isActive() ? workspaceSyncProblem() : undefined;
+  };
   let canvas!: HTMLCanvasElement;
   const [drawings, setDrawings] = createSignal<DrawingBinding>();
   const [sync, setSync] = createSignal<IndicatorSync>();
@@ -997,12 +1004,10 @@ export default function ChartView(props: ChartViewProps) {
           {lineError()}
         </div>
       </Show>
-      <Show when={drawingsSyncProblem(own)}>
-        {(p) => (
-          <div class="chart-older chart-sync-error" role="status">
-            Drawings not synced: {p().message}
-          </div>
-        )}
+      <Show when={syncProblem()}>
+        <div class="chart-older chart-sync-error" role="status">
+          {syncProblem()}
+        </div>
       </Show>
       <Show when={isActive() && notice()}>
         <div class="chart-older chart-notice" role="status">
