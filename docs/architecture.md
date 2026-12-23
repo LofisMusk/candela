@@ -75,6 +75,7 @@ Schemas are owned by the server workstream; see `server/migrations`.
 ## API
 
 - REST under `/api/v1`, JSON, documented with OpenAPI (generated with `utoipa`, served at `/api/v1/openapi.json`).
+- `GET /healthz` (no sign-in): `{ status: "ok", version, commit? }`. `commit` is the git commit the server was built from (full hash), left out when the build did not say. Images get it, for the server and the web app, from the build argument `CANDELA_COMMIT`.
 - WebSocket at `/api/v1/ws`: one multiplexed socket per client. Market data uses `subscribe`/`unsubscribe` messages per symbol with optional bar timeframes (see [api-market.md](api-market.md)); paper accounts and alerts will add their own messages on the same socket.
 - The web app and `candela-client` are generated or hand-written against that spec. **API changes go through the server workstream** and must update the spec.
 

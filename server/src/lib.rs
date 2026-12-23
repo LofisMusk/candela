@@ -31,7 +31,7 @@ pub mod ws;
 
 use std::{ops::Deref, sync::Arc};
 
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, extract::State, routing::get};
 use serde::Serialize;
 use sqlx::PgPool;
 use tower_http::trace::TraceLayer;
@@ -197,15 +197,21 @@ impl AppState {
 pub struct Health {
     status: &'static str,
     version: &'static str,
+    /// Git commit the server was built from (7 to 40 hexadecimal characters,
+    /// normally the full hash). Left out when unknown, e.g. in local builds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "b759b95d0c1f4a3e8d2b6c7f9a0e1d2c3b4a5f60")]
+    commit: Option<String>,
 }
 
 /// Liveness probe.
 #[utoipa::path(get, path = "/healthz", tag = "meta", operation_id = "healthz",
     responses((status = 200, description = "Server is up", body = Health)))]
-pub async fn healthz() -> Json<Health> {
+pub async fn healthz(State(state): State<AppState>) -> Json<Health> {
     Json(Health {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
+        commit: state.config.commit.clone(),
     })
 }
 
