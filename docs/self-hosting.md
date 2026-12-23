@@ -259,7 +259,7 @@ You run `main`, not releases. For releases only, leave this off and update by ha
 
 ### Setup
 
-A build needs several GB of disk space (images and build cache) and the memory to compile Rust. You also need `deploy/updater/` next to your `docker-compose.yml` (it is there if you cloned the repository). Run everything in the deploy directory, with the stack running.
+A build needs several GB of disk space (images and build cache) and the memory to compile Rust. The first one compiles everything and takes a while (10 minutes and more on a small machine); later ones reuse the compiled dependencies from Docker's build cache and only compile Candela itself. The running version stays up meanwhile. You also need `deploy/updater/` next to your `docker-compose.yml` (it is there if you cloned the repository). Run everything in the deploy directory, with the stack running.
 
 1. Give the image that runs now the tag the updater works with:
    ```bash
@@ -349,7 +349,7 @@ Add your other profiles. After an edit that adds a network, run it soon: until t
 
 ### Disk space
 
-The updater keeps the running and the previous image and the last 3 builds (`CANDELA_UPDATER_KEEP_IMAGES`), and removes only tags it made. The build cache makes builds fast and grows over time. `CANDELA_UPDATER_BUILD_CACHE_MAX=20GB` limits it after each deploy, but for everything this Docker daemon builds, not only Candela, so it is off by default.
+The updater keeps the running and the previous image and the last 3 builds (`CANDELA_UPDATER_KEEP_IMAGES`), and removes only tags it made. The build cache makes builds fast and grows over time; when it is cleared, the next build is a full one again. Docker itself [clears](https://docs.docker.com/build/cache/garbage-collection/) compile caches that no build used for two days, unless they are small. `CANDELA_UPDATER_BUILD_CACHE_MAX=20GB` limits it after each deploy, but for everything this Docker daemon builds, not only Candela, so it is off by default.
 
 ### Rootless Docker for Candela
 

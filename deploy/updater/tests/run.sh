@@ -103,6 +103,7 @@ always() {
     fail "compose up without its limits"
   fi
   if grep -qE 'system prune|image prune|volume|compose .* (down|rm|stop|restart|pull)( |$)' "$W/calls"; then fail "a forbidden docker call"; fi
+  if grep -q 'build .*--no-cache' "$W/calls"; then fail "a build that empties cargo's cache mounts"; fi
   if [ -n "$(find "$W/backups" -name '.*.tmp')" ]; then fail "a temporary dump is left"; fi
   if [ -e "$W/state/job.json" ]; then fail "job.json is left"; fi
 }
@@ -534,12 +535,10 @@ t_ntfy() {
 
 t_clean_checkout() {
   local c2; c2=$(commit server/src/main.rs); ci "$c2" success; go check
-  touch "$W/state/src/server/stray.rs"; echo x >>"$W/state/src/server/src/main.rs"; touch -d 2001-01-01 "$W/state/src/README.md"
-  git -C "$W/state/src" update-index -q --refresh
+  touch "$W/state/src/server/stray.rs"; echo x >>"$W/state/src/server/src/main.rs"
   c2=$(commit crates/a.rs); ci "$c2" success; go check; runs "$c2"
   [ ! -e "$W/state/src/server/stray.rs" ] || fail "stray file in the build"
   is "$(git -C "$W/state/src" status --porcelain)" ""
-  is "$(find "$W/state/src" -path '*/.git' -prune -o -type f -mmin +5 -print)" ""
   is "$(stat -c %a "$W/state/src/server/src/main.rs")" 644
   is "$(stat -c %a "$(find "$W/backups" -name '*.dump' | head -n 1)")" 600
   # A damaged checkout is cloned again.
@@ -564,6 +563,20 @@ t_image_paths_match_docker_yml() {
     grep -vx '.github/workflows/docker.yml' | sed 's|/\*\*$||' | sort)
   [ -n "$theirs" ] || fail "no paths found in docker.yml"
   is "$ours" "$theirs"
+}
+
+t_dockerfile_keeps_cargos_cache_usable() {
+  # The updater counts on server/Dockerfile here; the reasons are at its top.
+  local builds line
+  builds=$(sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$ROOT/server/Dockerfile" | grep '^RUN .*cargo build ')
+  is "$(wc -l <<<"$builds")" 2
+  while read -r line; do
+    [[ $line == *'target=/src/target '*'find crates '*' -exec touch {} + '*'cargo build '* ]] || fail "no fresh file times before: $line"
+  done <<<"$builds"
+  # Four cache mounts, none shared by the two builds, the server's one per architecture.
+  is "$(grep -o 'type=cache,id=[^,]*' <<<"$builds" | sort -u | wc -l)" 4
+  is "$(grep -o 'type=cache' <<<"$builds" | wc -l)" 4
+  is "$(grep -o 'id=[^,]*-$TARGETARCH,' <<<"$builds" | wc -l)" 2
 }
 
 t_default_checks_match_ci_yml() {

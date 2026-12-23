@@ -48,7 +48,7 @@ git -C "$UP" init -q -b main
 cat >"$UP/server/Dockerfile" <<'DOCKERFILE'
 FROM postgres:17-alpine AS build
 COPY server/run.sh /run.sh
-RUN sh -n /run.sh
+RUN --mount=type=cache,id=candela-e2e,target=/cache sh -n /run.sh && echo >>/cache/builds && echo "build $(wc -l </cache/builds) with this cache"
 FROM postgres:17-alpine
 COPY --from=build /run.sh /run.sh
 COPY server/migrations /migrations
@@ -188,6 +188,10 @@ updater check
 runs "$C2"
 publish success
 if updater check; then die "a broken version counts as a success"; fi
+# cargo's cache mounts must survive from build to build. The first build with
+# this one was made in the setup.
+uses=$(dc exec -T updater cat /var/lib/candela-updater/logs/build.log | sed -nE 's/^#[0-9]+ [0-9.]+ build ([0-9]+) with this cache$/\1/p')
+[ "${uses:-0}" -ge 2 ] || die "the updater's build started with an empty cache mount (build \"$uses\")"
 runs "$C2"
 message "Candela update undone: ${HEAD:0:12}"
 dc exec -T updater cat /var/lib/candela-updater/logs/failed-server.log | grep 'I am broken' >/dev/null || die "no log of the failed server"
@@ -214,7 +218,7 @@ updater resume
 step "the updater is killed during the build and during the switch"
 rm "$UP/server/migrations/0003_drop.sql"
 behave slow
-sed -i 's/^RUN sh -n.*/RUN sleep 5/' "$UP/server/Dockerfile"
+sed -i 's/^RUN .*/RUN sleep 5/' "$UP/server/Dockerfile"
 publish success
 updater check >"$T/check" 2>&1 &
 wait_for 20 "deploy of ${HEAD:0:12}, step: prepare"
