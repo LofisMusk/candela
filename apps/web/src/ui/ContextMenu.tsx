@@ -4,6 +4,7 @@
 import { For, Show, onCleanup, onMount } from "solid-js";
 import { Portal } from "solid-js/web";
 import { shortcutLabel } from "../drawings/tools";
+import { isApple } from "../shortcuts/keymap";
 import Icon from "./Icon";
 import {
   clampToViewport,
@@ -13,9 +14,6 @@ import {
   type MenuItem,
 } from "./menu";
 import "./context-menu.css";
-
-const isApple =
-  /Mac|iPhone|iPad/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
 
 export interface MenuPosition {
   /** Client coordinates of the pointer. */

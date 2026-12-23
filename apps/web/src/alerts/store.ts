@@ -7,7 +7,7 @@ import { marketStream } from "../market/stream";
 import { blockedByReplay, visibleQuote } from "../chart/replay";
 import { chartSeries } from "../chart/series";
 import { chartIndicators, indicatorTitle, pineEngine } from "../pine/store";
-import { symbol, timeframe } from "../state/workspace";
+import { setSymbol, setTimeframe, symbol, timeframe } from "../state/workspace";
 import type { Alert, AlertTrigger, CreateAlert, UpdateAlert } from "../api/types";
 import * as rest from "./api";
 import {
@@ -248,6 +248,14 @@ export function showAlertsPanel(alertId?: string): void {
   // A plain counter: reading the signal here would subscribe a calling effect.
   setPanelRequest({ alertId, n: ++requests });
 }
+
+/** What a click on a toast or a notification does, like the link in a push message. */
+export function showAlert(a: { id: string; symbol?: string; timeframe?: string }): void {
+  if (a.symbol) setSymbol(a.symbol);
+  if (a.timeframe) setTimeframe(a.timeframe);
+  showAlertsPanel(a.id);
+}
+
 let claimed = 0;
 /**
  * The pending panel request, once: a shell that mounts after the request

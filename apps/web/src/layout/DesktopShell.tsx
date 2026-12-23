@@ -4,7 +4,6 @@ import {
   Suspense,
   createEffect,
   createSignal,
-  batch,
   lazy,
   mergeProps,
   on,
@@ -33,13 +32,19 @@ import DrawingToolbar from "../drawings/DrawingToolbar";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
 import { drawingKey, selectDrawing, textEditId } from "../drawings/store";
+import HelpPanel from "../help/HelpPanel";
+import { useHistoryKeys } from "../history/keys";
+import { redo, redoLabel, undo, undoLabel } from "../history/store";
 import { journalEdit } from "../journal/actions";
+import NotificationsPanel from "../notifications/NotificationsPanel";
+import { unread } from "../notifications/inboxStore";
 import { editorRequest, openInEditor } from "../pine/actions";
 import IndicatorMenu from "../pine/IndicatorMenu";
 import IndicatorSettings from "../pine/IndicatorSettings";
 import IndicatorsDialog, { STRATEGIES } from "../pine/IndicatorsDialog";
 import TemplatesDialog from "../pine/TemplatesDialog";
-import { VOLUME_UID, chartIndicators, removeChartIndicator } from "../pine/store";
+import { removeAllIndicators } from "../pine/store";
+import { isShortcut, withKeys, type ShortcutId } from "../shortcuts/keymap";
 import { testerRequest } from "../strategy/store";
 import {
   TIMEFRAMES,
@@ -94,8 +99,6 @@ const CalendarPanel = lazy(() => import("../calendar/CalendarPanel"));
 const JournalEditor = lazy(() => import("../journal/JournalEditor"));
 const StrategyTester = lazy(() => import("../strategy/StrategyTester"));
 
-const SOON = "Not available yet";
-
 interface ToolButtonProps {
   icon: IconName;
   label: string;
@@ -104,14 +107,14 @@ interface ToolButtonProps {
   disabled?: boolean;
   /** On the icon rail: larger, with a styled tooltip on its left. */
   rail?: boolean;
+  /** Something new is waiting: a dot on the icon. */
+  dot?: boolean;
   /** Set for a button that opens a menu: whether it is open. */
   menuOpen?: boolean;
   onClick?: (button: HTMLButtonElement) => void;
 }
 
 function ToolButton(props: ToolButtonProps) {
-  const hint = () =>
-    props.disabled ? `${props.label} (${SOON.toLowerCase()})` : props.label;
   return (
     <button
       type="button"
@@ -119,13 +122,18 @@ function ToolButton(props: ToolButtonProps) {
       classList={{ active: props.active, "tip left": props.rail }}
       disabled={props.disabled}
       aria-label={props.label}
-      title={props.rail ? undefined : hint()}
-      data-tip={props.rail ? hint() : undefined}
+      title={props.rail ? undefined : props.label}
+      data-tip={props.rail ? props.label : undefined}
       aria-haspopup={props.menuOpen === undefined ? undefined : "menu"}
       aria-expanded={props.menuOpen}
       onClick={(e) => props.onClick?.(e.currentTarget)}
     >
-      <Icon name={props.icon} size={props.rail ? 24 : 18} />
+      <span class="nt-badge">
+        <Icon name={props.icon} size={props.rail ? 24 : 18} />
+        <Show when={props.dot}>
+          <i class="nt-dot" />
+        </Show>
+      </span>
       <Show when={props.text}>
         <span class="ds-btn-text">{props.text}</span>
       </Show>
@@ -155,8 +163,6 @@ const BOTTOM_EMPTY: Record<BottomTab, string> = {
 };
 
 const PANEL_KEY = "candela.desktop-panel.v1";
-const isApple =
-  /Mac|iPhone|iPad/.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent);
 const clampPanel = (h: number) =>
   Math.round(Math.min(Math.max(h, 120), Math.max(160, innerHeight - 220)));
 
@@ -219,7 +225,7 @@ export default function DesktopShell() {
   const [shotMenu, setShotMenu] = createSignal<HTMLButtonElement>();
   /** Right panel: the watchlist, the order ticket or the alerts. */
   const [rightPanel, setRightPanel] = createSignal<
-    "watchlist" | "order" | "alerts" | "objects" | "calendar"
+    "watchlist" | "order" | "alerts" | "objects" | "calendar" | "notifications" | "help"
   >("watchlist");
   const [chartTarget, setChartTarget] = createSignal<ChartTarget>();
   const [confirmIndicators, setConfirmIndicators] = createSignal(false);
@@ -230,11 +236,6 @@ export default function DesktopShell() {
     if (target.on === "drawing") selectDrawing(target.id);
     setChartTarget(target);
   };
-  const removeIndicators = () =>
-    batch(() => {
-      for (const { uid } of [...chartIndicators()]) removeChartIndicator(uid);
-      removeChartIndicator(VOLUME_UID);
-    });
   /** Alert to highlight in the panel (opened from a toast or a notification). */
   const [alertHighlight, setAlertHighlight] = createSignal<string>();
   createEffect(() => {
@@ -295,19 +296,14 @@ export default function DesktopShell() {
 
   const ticker = () => splitSymbol(symbol()).ticker;
 
+  useHistoryKeys();
+
   // Typing on the chart: letters open symbol search, digits the interval box.
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const inField = !!t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
-      // Mod+E: toggle the Pine editor (docs/keybindings.md, tentative).
-      if (
-        (isApple ? e.metaKey : e.ctrlKey) &&
-        !e.altKey &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === "e" &&
-        !inField
-      ) {
+      if (isShortcut("pineEditor", e) && !inField) {
         e.preventDefault();
         if (bottomOpen() && bottomTab() === "Pine Editor") setBottomOpen(false);
         else showEditor();
@@ -326,36 +322,26 @@ export default function DesktopShell() {
         alertDialog()
       )
         return;
-      // Alt+A: add alert, Alt+G: go to date, Alt+S: screenshot (docs/keybindings.md).
-      // `code`, since Alt+A types "å" on macOS.
-      const altAction = {
-        KeyA: () => openCreateAlert(),
-        KeyG: () => setDateDialog(true),
-        KeyS: () => void downloadScreenshot(),
-      }[e.code];
-      if (
-        altAction &&
-        e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.shiftKey &&
-        !inField &&
-        !t?.isContentEditable
-      ) {
+      const typing = inField || !!t?.isContentEditable;
+      const always: [ShortcutId, () => void][] = [
+        ["alert", () => openCreateAlert()],
+        ["goToDate", () => setDateDialog(true)],
+        ["screenshot", () => void downloadScreenshot()],
+      ];
+      const shortcut = always.find(([id]) => isShortcut(id, e));
+      if (shortcut && !typing) {
         e.preventDefault();
-        altAction();
-        return;
+        return shortcut[1]();
       }
-      // Bar replay: Shift+→ next bar, Shift+↓ play or pause, Esc stops picking.
-      const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
-      if (replay.active() && plain && !inField && !t?.isContentEditable) {
+      // Bar replay; Esc stops picking its start.
+      if (replay.active() && !typing) {
         const running = replay.time() !== undefined;
         const action =
           e.key === "Escape" && replay.picking()
             ? () => replay.pick(false)
-            : running && e.shiftKey && e.key === "ArrowRight"
+            : running && isShortcut("replayNext", e)
               ? () => replay.step()
-              : running && e.shiftKey && e.key === "ArrowDown"
+              : running && isShortcut("replayPlay", e)
                 ? () => replay.toggle()
                 : undefined;
         if (action) {
@@ -391,22 +377,22 @@ export default function DesktopShell() {
         e.preventDefault();
         return;
       }
-      if (e.shiftKey && (e.key === "B" || e.key === "S")) {
-        // Paper trading: buy / sell ticket (docs/keybindings.md, tentative).
+      const [buy, sell] = [isShortcut("buy", e), isShortcut("sell", e)];
+      if (buy || sell) {
         e.preventDefault();
-        openTicket(e.key === "B" ? "buy" : "sell");
-      } else if (e.key === "/") {
+        openTicket(buy ? "buy" : "sell");
+      } else if (isShortcut("fullscreen", e)) {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (isShortcut("indicators", e)) {
         e.preventDefault();
         setIndicators(true);
       } else if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         setIntervalInput(e.key);
-      } else if (/^[a-zA-Z]$/.test(e.key) && !(e.shiftKey && /^[FBS]$/.test(e.key))) {
+      } else if (/^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
         setSearch({ query: e.key.toUpperCase(), add: false });
-      } else if (e.shiftKey && e.key === "F") {
-        e.preventDefault();
-        toggleFullscreen();
       }
     };
     document.addEventListener("keydown", onKey);
@@ -535,7 +521,7 @@ export default function DesktopShell() {
         <Sep />
         <ToolButton
           icon="fx"
-          label="Indicators (/)"
+          label={withKeys("Indicators", "indicators")}
           text="Indicators"
           active={!!indicators()}
           onClick={() => setIndicators(true)}
@@ -549,7 +535,7 @@ export default function DesktopShell() {
         <Sep />
         <ToolButton
           icon="bell"
-          label="Create alert (Alt+A)"
+          label={withKeys("Create alert", "alert")}
           text="Alert"
           onClick={() => openCreateAlert()}
         />
@@ -562,8 +548,18 @@ export default function DesktopShell() {
           onClick={toggleReplay}
         />
         <Sep />
-        <ToolButton icon="undo" label="Undo" disabled />
-        <ToolButton icon="redo" label="Redo" disabled />
+        <ToolButton
+          icon="undo"
+          label={withKeys(undoLabel() ? `Undo: ${undoLabel()}` : "Undo", "undo")}
+          disabled={!undoLabel()}
+          onClick={undo}
+        />
+        <ToolButton
+          icon="redo"
+          label={withKeys(redoLabel() ? `Redo: ${redoLabel()}` : "Redo", "redo")}
+          disabled={!redoLabel()}
+          onClick={redo}
+        />
         <span class="ds-spacer" />
         <ToolButton
           icon={theme() === "dark" ? "sun" : "moon"}
@@ -576,10 +572,14 @@ export default function DesktopShell() {
           active={chartSettings()}
           onClick={() => setChartSettings(true)}
         />
-        <ToolButton icon="full" label="Fullscreen (Shift+F)" onClick={toggleFullscreen} />
+        <ToolButton
+          icon="full"
+          label={withKeys("Fullscreen", "fullscreen")}
+          onClick={toggleFullscreen}
+        />
         <ToolButton
           icon="camera"
-          label="Screenshot (Alt+S)"
+          label={withKeys("Screenshot", "screenshot")}
           disabled={!canCapture()}
           active={!!shotMenu()}
           menuOpen={!!shotMenu()}
@@ -632,7 +632,7 @@ export default function DesktopShell() {
             type="button"
             class="ds-btn small"
             aria-label="Go to date"
-            title="Go to date (Alt+G)"
+            title={withKeys("Go to date", "goToDate")}
             onClick={() => setDateDialog(true)}
           >
             <Icon name="cal" size={16} />
@@ -693,6 +693,24 @@ export default function DesktopShell() {
           <Suspense>
             <CalendarPanel onOpen={setSymbol} />
           </Suspense>
+        </aside>
+      </Show>
+      <Show when={rightPanel() === "notifications"}>
+        <aside class="ds-panel" aria-label="Notifications">
+          <div class="ds-panel-head">
+            <span>Notifications</span>
+          </div>
+          <NotificationsPanel />
+        </aside>
+      </Show>
+      <Show when={rightPanel() === "help"}>
+        <aside class="ds-panel" aria-label="Help">
+          <div class="ds-panel-head">
+            <span>Help</span>
+          </div>
+          <div class="ds-panel-body">
+            <HelpPanel />
+          </div>
         </aside>
       </Show>
       <Show when={rightPanel() === "objects"}>
@@ -764,7 +782,7 @@ export default function DesktopShell() {
         />
         <RailButton
           icon="ticket"
-          label="Order ticket (Shift+B / Shift+S)"
+          label={withKeys("Order ticket", "buy", "sell")}
           active={rightPanel() === "order"}
           onClick={() =>
             rightPanel() === "order" ? setRightPanel("watchlist") : openTicket("buy")
@@ -807,8 +825,23 @@ export default function DesktopShell() {
           }
         />
         <span class="ds-spacer" />
-        <RailButton icon="message" label="Notifications" disabled />
-        <RailButton icon="help" label="Help" disabled />
+        <RailButton
+          icon="message"
+          label={unread() ? `Notifications (${unread()} new)` : "Notifications"}
+          dot={unread() > 0}
+          active={rightPanel() === "notifications"}
+          onClick={() =>
+            setRightPanel(
+              rightPanel() === "notifications" ? "watchlist" : "notifications",
+            )
+          }
+        />
+        <RailButton
+          icon="help"
+          label="Help"
+          active={rightPanel() === "help"}
+          onClick={() => setRightPanel(rightPanel() === "help" ? "watchlist" : "help")}
+        />
       </nav>
 
       <section class="ds-bottom" aria-label="Bottom panel">
@@ -994,7 +1027,7 @@ export default function DesktopShell() {
           confirm="Remove"
           danger
           onConfirm={() => {
-            removeIndicators();
+            removeAllIndicators();
             setConfirmIndicators(false);
           }}
           onClose={() => setConfirmIndicators(false)}

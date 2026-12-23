@@ -271,3 +271,129 @@
   background: none;
   color: var(--c-down);
 }
+
+.wl-list-section.edit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 calc(44px + var(--space-2) + var(--space-4)) 0 var(--space-4);
+  border: 0;
+  border-bottom: 1px solid var(--c-border);
+  background: none;
+  font-family: inherit;
+  text-align: left;
+}
+
+/* 16 px: Safari zooms in on smaller fields. */
+.wl-list-section .wl-section-input {
+  height: 40px;
+  padding: 0 var(--space-2);
+  font-size: 16px;
+}
+
+.wl-list-dots {
+  display: grid;
+  color: var(--c-text-secondary);
+}
+
+.wl-list-add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--c-accent);
+  font: inherit;
+  font-size: 15px;
+}
+
+/* The edit sheet; long section lists scroll. */
+.ms-sheet.wl-sheet {
+  display: block;
+  max-height: 80dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.wl-sheet .ms-grab {
+  display: block;
+  margin: 0 auto var(--space-3);
+}
+
+.wl-sheet h3 {
+  margin: var(--space-4) 0 0;
+  color: var(--c-text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.wl-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.wl-steps button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 15px;
+}
+
+.wl-steps button:disabled {
+  opacity: 0.4;
+}
+
+.wl-steps button:active:not(:disabled),
+.wl-sheet-row:active {
+  background: var(--c-bg-hover);
+}
+
+.wl-sheet-rest {
+  margin-top: var(--space-4);
+}
+
+.wl-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--c-border);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+}
+
+.wl-sheet-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wl-sheet-row.danger {
+  color: var(--c-down);
+}
+
+/* The border already shows the focus. */
+.wl-section-input:focus-visible {
+  outline: none;
+}

@@ -11,8 +11,11 @@ import { webLock } from "../api/client";
 import { apiBase } from "../api/server";
 import { currentUser } from "../auth/session";
 import { marketStream } from "../market/stream";
+import { applyChanges, diffDocs, type Doc } from "../history/changes";
+import { recordStep, registerDomain } from "../history/store";
 import { DrawingsCache, importLegacyDrawings } from "./cache";
-import { drawingsEqual } from "./merge";
+import { describeChanges } from "./describe";
+import { drawingId, drawingsEqual } from "./merge";
 import {
   DRAWING_PREFS_KEY,
   entriesForSave,
@@ -81,6 +84,7 @@ const state = createRoot(() => {
   const [progress, setProgress] = createSignal<DrawingProgress>();
   const [zoomed, setZoomed] = createSignal(false);
   const [confirmRemoveAll, setConfirmRemoveAll] = createSignal(false);
+  const [shownSymbol, setShownSymbol] = createSignal<string>();
   return {
     tool,
     setTool,
@@ -104,6 +108,8 @@ const state = createRoot(() => {
     setZoomed,
     confirmRemoveAll,
     setConfirmRemoveAll,
+    shownSymbol,
+    setShownSymbol,
   };
 });
 
@@ -127,6 +133,17 @@ export const drawingProgress = state.progress;
 export const canZoomBack = state.zoomed;
 /** Why the shown symbol's drawings are not synced (only set on errors). */
 export const drawingsSyncProblem = state.problem;
+
+/** A new note, callout or text: writing its text belongs to creating it. */
+let newText: string | undefined;
+const newTextKey = (id: string) => (id === newText ? `new ${id}` : undefined);
+
+/** Records what turned `before` into the chart's drawings as one undo step. */
+function recordDrawings(before: readonly Doc[], after: readonly Doc[], key?: string) {
+  const changes = diffDocs(before, after, drawingId);
+  const label = describeChanges(changes);
+  recordStep({ domain: "drawings", scope: bound?.symbol, label, changes, key });
+}
 
 function updatePrefs(fn: (p: DrawingPrefs) => DrawingPrefs) {
   const next = fn(state.prefs());
@@ -156,10 +173,12 @@ function refreshSelection() {
   state.setSelected(d ? structuredClone(d) : undefined);
 }
 
-function save() {
+/** Saves what the user changed, as one undo step. */
+function save(key?: string) {
   const b = bound;
   if (!b?.symbol) return;
   const current = b.chart.drawings();
+  recordDrawings(state.list() as unknown as Doc[], current as unknown as Doc[], key);
   state.setCount(current.length);
   state.setList(structuredClone(current));
   const entries = entriesForSave(current, b.stored, b.skipped);
@@ -188,12 +207,55 @@ function show(b: Bound, list: StoredDrawing[], keep: boolean) {
   batch(() => {
     state.setCount(ids.size);
     state.setList(structuredClone(shown));
+    // Setting the drawings also drops one that was half drawn.
+    state.setProgress(b.chart.drawingProgress());
     if (keep) refreshSelection();
     else state.setSelected(undefined);
     const text = state.textEdit();
     if (!keep || (text && !ids.has(text))) state.setTextEdit(undefined);
   });
   b.invalidate();
+}
+
+// Undo and redo of the drawings of the symbol on the chart.
+registerDomain("drawings", {
+  shown: (step) =>
+    state.shownSymbol() !== undefined && step.scope === state.shownSymbol(),
+  flush: () => pollDrawings(),
+  unfinished: () => state.progress() !== undefined,
+  drop: () => cancelDrawing(),
+  apply: (step, changes) => {
+    const b = bound;
+    if (!b?.symbol || step.scope !== b.symbol) return [];
+    const now = entriesForSave(b.chart.drawings(), b.stored, b.skipped);
+    const r = applyChanges(now, changes, drawingId);
+    if (!r.applied.length) return [];
+    show(b, r.list, true);
+    if (sync) sync.edited(b.symbol, r.list, true);
+    else pendingEdits.set(b.symbol, r.list);
+    return r.applied;
+  },
+});
+
+// "Lock all" and "Hide all" belong to this device, not to a symbol.
+type Toggle = "locked" | "hidden";
+registerDomain("drawing-toggles", {
+  shown: () => state.shownSymbol() !== undefined,
+  apply: (_, changes) => {
+    for (const { id, to } of changes) setToggle(id as Toggle, to?.on === true);
+    return changes;
+  },
+});
+
+const setToggle = (id: Toggle, on: boolean) => updatePrefs((p) => ({ ...p, [id]: on }));
+
+function recordToggle(id: Toggle, on: boolean) {
+  const verb = id === "locked" ? (on ? "lock" : "unlock") : on ? "hide" : "show";
+  recordStep({
+    domain: "drawing-toggles",
+    label: `${verb} all drawings`,
+    changes: [{ id, from: { on: !on }, to: { on } }],
+  });
 }
 
 /** Opens `symbol` in the sync and shows its cached drawings. */
@@ -300,6 +362,7 @@ export function bindDrawings(chart: DrawingApi, invalidate: () => void): () => v
     if (bound !== b) return;
     bound = undefined;
     batch(() => {
+      state.setShownSymbol(undefined);
       state.setSelected(undefined);
       state.setTextEdit(undefined);
       state.setProgress(undefined);
@@ -312,7 +375,10 @@ export function bindDrawings(chart: DrawingApi, invalidate: () => void): () => v
 export function loadSymbolDrawings(symbol: string): void {
   const b = bound;
   if (!b) return;
+  // What was drawn a moment ago still belongs to the last symbol.
+  if (b.symbol !== undefined && b.symbol !== symbol) pollDrawings();
   b.symbol = symbol;
+  state.setShownSymbol(symbol);
   state.setProblem(undefined);
   openSymbol(b, symbol);
 }
@@ -325,7 +391,13 @@ export function pollDrawings(): void {
   const ch = b.chart.takeDrawingChanges();
   if (!ch) return;
   batch(() => {
-    if (ch.created.length || ch.updated.length || ch.removed.length) save();
+    const written = ch.created.find((id) => {
+      const kind = b.chart.drawings().find((d) => d.id === id)?.kind;
+      return kind !== undefined && WRITES_TEXT.has(kind);
+    });
+    if (written) newText = written;
+    if (ch.created.length || ch.updated.length || ch.removed.length)
+      save(written && newTextKey(written));
     if (ch.tool) {
       const t = b.chart.drawingTool() ?? null;
       state.setTool(t);
@@ -333,14 +405,12 @@ export function pollDrawings(): void {
     if (ch.progress) state.setProgress(b.chart.drawingProgress());
     if (ch.hidden) {
       const hidden = b.chart.drawingsHidden();
-      updatePrefs((p) => ({ ...p, hidden }));
+      if (hidden !== state.prefs().hidden) recordToggle("hidden", hidden);
+      setToggle("hidden", hidden);
     }
-    for (const id of ch.created) {
-      const d = b.chart.drawings().find((x) => x.id === id);
-      if (d && WRITES_TEXT.has(d.kind)) {
-        b.chart.selectDrawing(id);
-        state.setTextEdit(id);
-      }
+    if (written) {
+      b.chart.selectDrawing(written);
+      state.setTextEdit(written);
     }
     refreshSelection();
   });
@@ -390,11 +460,15 @@ export function toggleStay(): void {
 }
 
 export function toggleLockAll(): void {
-  updatePrefs((p) => ({ ...p, locked: !p.locked }));
+  const on = !state.prefs().locked;
+  recordToggle("locked", on);
+  setToggle("locked", on);
 }
 
 export function toggleHideAll(): void {
-  updatePrefs((p) => ({ ...p, hidden: !p.hidden }));
+  const on = !state.prefs().hidden;
+  recordToggle("hidden", on);
+  setToggle("hidden", on);
 }
 
 /** Whether "Remove all drawings?" is being asked (the drawing toolbar shows it). */
@@ -406,10 +480,15 @@ export const askRemoveAll = (ask: boolean): void => {
 /** Removes every drawing of the current symbol. */
 export function removeAllDrawings(): void {
   const b = bound;
-  if (!b) return;
+  if (!b?.symbol) return;
+  pollDrawings();
+  const before = entriesForSave(b.chart.drawings(), b.stored, b.skipped);
   b.chart.setDrawings("[]");
   b.stored = [];
   b.skipped = new Set();
+  recordDrawings(before, []);
+  // Recorded with the entries this version cannot show, so `save` has nothing to add.
+  state.setList([]);
   save();
   state.setSelected(undefined);
   b.invalidate();
@@ -430,7 +509,7 @@ export function patchSelected(patch: Record<string, unknown>): void {
 export function patchDrawing(id: string, patch: Record<string, unknown>): void {
   const b = bound;
   if (b?.chart.updateDrawing(id, JSON.stringify(patch))) {
-    save();
+    save(newTextKey(id));
     refreshSelection();
     b.invalidate();
   }
@@ -474,6 +553,7 @@ export function drawingById(id: string): DrawingJson | undefined {
 }
 
 export function closeTextEdit(): void {
+  newText = undefined;
   state.setTextEdit(undefined);
 }
 

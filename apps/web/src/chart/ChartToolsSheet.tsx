@@ -20,6 +20,8 @@ export interface ChartTool {
 }
 
 export default function ChartToolsSheet(props: {
+  /** Above the list; using it leaves the sheet open. */
+  head?: JSX.Element;
   tools: ChartTool[];
   onClose: () => void;
 }) {
@@ -59,6 +61,7 @@ export default function ChartToolsSheet(props: {
       >
         <span class="ms-grab" />
         <h2>Chart tools</h2>
+        {props.head}
         <For each={props.tools}>{row}</For>
         <h3 class="ct-head">Screenshot</h3>
         <For each={image}>{row}</For>

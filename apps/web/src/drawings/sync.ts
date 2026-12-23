@@ -13,7 +13,14 @@ import type { ApiClient } from "../api/client";
 import { isApiError, errorText } from "../api/errors";
 import type { DrawingSymbolList, SymbolDrawings } from "../api/types";
 import type { CachedSymbol, DrawingsCache } from "./cache";
-import { drawingsEqual, mergeDrawings, mergeMigration, refusedIndexes } from "./merge";
+import { diffDocs } from "../history/changes";
+import {
+  drawingId,
+  drawingsEqual,
+  mergeDrawings,
+  mergeMigration,
+  refusedIndexes,
+} from "./merge";
 import type { StoredDrawing } from "./storage";
 
 export interface ServerDrawings {
@@ -140,9 +147,19 @@ export class DrawingsSync {
     return this.get(symbol)?.local ?? [];
   }
 
-  /** The user changed the drawings of `symbol`; saved after the debounce. */
-  edited(symbol: string, local: StoredDrawing[]): void {
+  /**
+   * The user changed the drawings of `symbol`; saved after the debounce. `undo`: by an
+   * undo or redo, which gives way to changes made elsewhere in the meantime.
+   */
+  edited(symbol: string, local: StoredDrawing[], undo = false): void {
     const e = this.get(symbol) ?? emptyEntry();
+    const undone = new Set(e.undone);
+    for (const { id } of diffDocs(e.local, local, drawingId)) {
+      if (undo) undone.add(id);
+      else undone.delete(id);
+    }
+    if (undone.size) e.undone = [...undone];
+    else delete e.undone;
     e.local = local;
     this.put(symbol, e);
     const r = this.run(symbol);
@@ -297,7 +314,7 @@ export class DrawingsSync {
     let local: StoredDrawing[];
     if (!isDirty(e)) local = doc.drawings;
     else if (e.migrate) local = mergeMigration(e.local, doc.drawings, this.newId);
-    else local = mergeDrawings(e.base, e.local, doc.drawings);
+    else local = mergeDrawings(e.base, e.local, doc.drawings, new Set(e.undone));
     const next: CachedSymbol = {
       ...e,
       base: doc.drawings,
@@ -306,6 +323,7 @@ export class DrawingsSync {
     };
     delete next.stale;
     delete next.migrate;
+    if (!isDirty(next)) delete next.undone;
     if (!drawingsEqual(before, local)) this.host.apply(symbol, local);
     return next;
   }
@@ -331,6 +349,7 @@ export class DrawingsSync {
         delete next.stale;
         delete next.migrate;
         delete next.legacy;
+        if (!isDirty(next)) delete next.undone;
         this.put(symbol, next);
       } catch (err) {
         if (isApiError(err, "version_conflict")) {

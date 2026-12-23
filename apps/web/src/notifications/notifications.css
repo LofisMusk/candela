@@ -1,0 +1,58 @@
+/* The notifications panel; rows and buttons come from alerts/alerts.css. */
+.nt-row {
+  display: flex;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.nt-row .al-main:disabled {
+  cursor: default;
+  background: none;
+}
+
+.nt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-time {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+}
+
+.nt-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-accent);
+}
+
+.nt-touch .al-main {
+  min-height: 60px;
+  padding: var(--space-2) var(--space-4);
+  font-size: 15px;
+}
+
+.nt-touch .nt-time,
+.nt-touch .nt-name {
+  font-size: 13px;
+}
+
+/* On an icon: something new is waiting. */
+.nt-badge {
+  position: relative;
+  display: inline-flex;
+}
+
+.nt-badge > .nt-dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  outline: 2px solid var(--c-bg-panel);
+}

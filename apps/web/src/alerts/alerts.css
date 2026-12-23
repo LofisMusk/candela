@@ -438,7 +438,8 @@
 /* Toasts */
 .al-toasts {
   position: fixed;
-  right: var(--space-4);
+  /* Beside the icon rail (46 px), whose Notifications button lights up now. */
+  right: calc(46px + var(--space-2));
   bottom: calc(var(--space-4) + 24px);
   z-index: 60;
   display: flex;
