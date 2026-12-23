@@ -5,6 +5,7 @@ import {
   compareMenu,
   drawingMenu,
   watchMenu,
+  watchSheet,
   type ChartMenuActions,
   type ChartMenuState,
   type DrawingMenuActions,
@@ -206,6 +207,43 @@ describe("watchlist", () => {
     expect(off(0, /up/)).toBe(true);
     expect(off(2, /down/)).toBe(true);
     expect(off(2, /up/)).toBe(false);
+  });
+});
+
+describe("watchlist sheet on phones", () => {
+  const LIST = ["X", "###A", "a", "###B", "b"];
+  const actions = () => ({
+    move: vi.fn(),
+    moveTo: vi.fn(),
+    addSection: vi.fn(),
+    rename: vi.fn(),
+    remove: vi.fn(),
+  });
+
+  it("offers a symbol the other sections", () => {
+    const a = actions();
+    const sheet = watchSheet(LIST, 2, a);
+    expect(labels(sheet.to)).toEqual(["No section", "B"]);
+    sheet.to[1]!.run();
+    expect(a.moveTo).toHaveBeenLastCalledWith(3);
+    sheet.to[0]!.run();
+    expect(a.moveTo).toHaveBeenLastCalledWith(-1);
+    expect(labels(watchSheet(LIST, 0, a).to)).toEqual(["A", "B"]);
+    expect(watchSheet(["a", "b"], 0, a).to).toEqual([]);
+    expect(labels(sheet.rest)).toEqual(["Add section above", "Remove from watchlist"]);
+  });
+
+  it("moves, renames and removes a section", () => {
+    const a = actions();
+    const sheet = watchSheet(LIST, 3, a);
+    expect(sheet.steps.map((s) => !s.disabled)).toEqual([true, false]);
+    sheet.steps[0]!.run();
+    expect(a.move).toHaveBeenLastCalledWith(-1);
+    expect(sheet.to).toEqual([]);
+    expect(labels(sheet.rest)).toEqual([
+      "Rename section",
+      "Remove section, keep symbols",
+    ]);
   });
 });
 

@@ -3,10 +3,14 @@ import {
   addSection,
   canMoveItem,
   canMoveSection,
+  moveEntry,
   moveItem,
   moveSection,
+  moveToSection,
   removeAt,
   renameSection,
+  sectionOf,
+  sections,
   sharedTickers,
 } from "./watchlist";
 
@@ -61,6 +65,60 @@ describe("moving sections", () => {
 
   it("moves an empty section and sections that share a name", () => {
     expect(moveSection(["###S", "###S", "a"], 0, 1)).toEqual(["###S", "a", "###S"]);
+  });
+});
+
+describe("moving with the index", () => {
+  it("follows a symbol and a section", () => {
+    for (let i = 0; i < LIST.length; i++)
+      for (const by of [-1, 1] as const) {
+        const moved = moveEntry(LIST, i, by);
+        expect(moved.list[moved.index]).toBe(LIST[i]);
+      }
+    expect(moveEntry(LIST, 1, 1).index).toBe(3);
+    expect(moveEntry(LIST, 1, -1)).toEqual({ list: LIST, index: 1 });
+    expect(moveEntry(LIST, 7, 1)).toEqual({ list: LIST, index: 7 });
+  });
+
+  it("tells sections with the same name apart", () => {
+    expect(moveEntry(["###S", "a", "###S"], 2, -1)).toEqual({
+      list: ["###S", "###S", "a"],
+      index: 0,
+    });
+  });
+});
+
+describe("moving a symbol to a section", () => {
+  it("lists the sections and finds a symbol's own", () => {
+    expect(sections(LIST)).toEqual([
+      { index: 1, title: "A" },
+      { index: 4, title: "B" },
+      { index: 6, title: "C" },
+    ]);
+    expect([0, 2, 5].map((i) => sectionOf(LIST, i))).toEqual([-1, 1, 4]);
+  });
+
+  it("puts it last in the section, up or down the list", () => {
+    expect(moveToSection(LIST, 2, 4)).toEqual([
+      ...["X", "###A", "b"],
+      ...["###B", "c", "a"],
+      ...["###C", "d"],
+    ]);
+    expect(moveToSection(LIST, 7, 1)).toEqual([
+      ...["X", "###A", "a", "b", "d"],
+      ...["###B", "c", "###C"],
+    ]);
+    expect(moveToSection(["a", "###S"], 0, 1)).toEqual(["###S", "a"]);
+  });
+
+  it("moves above the first section", () => {
+    expect(moveToSection(LIST, 5, -1).slice(0, 3)).toEqual(["X", "c", "###A"]);
+    expect(moveToSection(["###S", "a"], 1, -1)).toEqual(["a", "###S"]);
+  });
+
+  it("changes nothing within its own section or for a header", () => {
+    expect(moveToSection(LIST, 2, 1)).toEqual(LIST);
+    expect(moveToSection(LIST, 4, 1)).toEqual(LIST);
   });
 });
 

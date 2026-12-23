@@ -55,6 +55,41 @@ export function moveSection(list: List, i: number, by: -1 | 1): WatchItem[] {
   ];
 }
 
+/** Moves the symbol or section at `i` one step and says where it is now. */
+export function moveEntry(
+  list: List,
+  i: number,
+  by: -1 | 1,
+): { list: WatchItem[]; index: number } {
+  if (!isSection(list[i]!))
+    return { list: moveItem(list, i, by), index: canMoveItem(list, i, by) ? i + by : i };
+  const other = neighbourSection(list, i, by);
+  const index = other < 0 ? i : by === -1 ? other : i + sectionEnd(list, other) - other;
+  return { list: moveSection(list, i, by), index };
+}
+
+/** The sections by the index of their header. */
+export const sections = (list: List): { index: number; title: string }[] =>
+  list.flatMap((item, index) =>
+    isSection(item) ? [{ index, title: sectionTitle(item) }] : [],
+  );
+
+/** Index of the header the symbol at `i` is under; -1 above the first section. */
+export function sectionOf(list: List, i: number): number {
+  for (let j = i; j >= 0; j--) if (isSection(list[j]!)) return j;
+  return -1;
+}
+
+/** Moves the symbol at `i` to the end of a section (its header's index; -1 = the top). */
+export function moveToSection(list: List, i: number, header: number): WatchItem[] {
+  const item = list[i]!;
+  if (isSection(item) || sectionOf(list, i) === header) return [...list];
+  const end = sectionEnd(list, header);
+  const out = [...list.slice(0, end), item, ...list.slice(end)];
+  out.splice(i < end ? i : i + 1, 1);
+  return out;
+}
+
 /** Puts a header above the entry at `i`; what follows, up to the next header, joins it. */
 export const addSection = (list: List, i: number, title: string): WatchItem[] => [
   ...list.slice(0, i),
