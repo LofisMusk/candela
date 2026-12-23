@@ -9,7 +9,7 @@ import {
 } from "solid-js";
 import { isApiError } from "../api";
 import { flattenBars, getBars } from "../market/api";
-import { splitSymbol, symbolVenue, timeframeLabel } from "../market/format";
+import { timeframeLabel } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { marketStream } from "../market/stream";
 import type { IndicatorRef } from "../pine/storage";
@@ -53,7 +53,10 @@ import { RequestFeed } from "./requests";
 import { scriptContext } from "./scriptContext";
 import LegendButtons from "./LegendButtons";
 import { LiveFeed } from "./liveFeed";
-import { chartTypeJson, chartTypeSuffix } from "./look";
+import { chartTypeJson } from "./look";
+import { notice, showNotice } from "./notice";
+import { bindScreenshots } from "./screenshot";
+import { chartTitle } from "./title";
 import { chartSeries, seriesChanged } from "./series";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { priceScale } from "./priceScale";
@@ -63,7 +66,6 @@ import "./chart.css";
 
 /** Fewer preview bars than this look worse than the old chart for a moment longer. */
 const MIN_PREVIEW_BARS = 60;
-const NOTICE_MS = 6000;
 
 /** Where to put the view once bars are on the chart. */
 type Goal =
@@ -163,15 +165,6 @@ export default function ChartView(props: ChartViewProps) {
   });
   const cache = new SeriesCache();
 
-  const [notice, setNotice] = createSignal<string>();
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  const showNotice = (text: string) => {
-    setNotice(text);
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => setNotice(undefined), NOTICE_MS);
-  };
-  onCleanup(() => clearTimeout(noticeTimer));
-
   // Status line under the mouse, for its buttons.
   const [hovered, setHovered] = createSignal<{ row: StatusRow; uid: string }>();
   const hover = (x: number, y: number) => {
@@ -221,6 +214,7 @@ export default function ChartView(props: ChartViewProps) {
     let disposed = false;
     let unbindDrawings: (() => void) | undefined;
     let unbindScale: (() => void) | undefined;
+    let unbindScreenshots: (() => void) | undefined;
     Promise.all([
       mountChart(canvas, {
         afterRender: () => {
@@ -253,6 +247,7 @@ export default function ChartView(props: ChartViewProps) {
         setLogReader(() => (uid: string) => s.logs(uid));
         unbindDrawings = bindDrawings(m.chart, m.invalidate);
         unbindScale = priceScale.bind(m.chart, m.invalidate);
+        unbindScreenshots = bindScreenshots(m);
         setMounted(m);
       })
       .catch((err: unknown) => {
@@ -266,6 +261,7 @@ export default function ChartView(props: ChartViewProps) {
       disposed = true;
       unbindDrawings?.();
       unbindScale?.();
+      unbindScreenshots?.();
       pager.dispose();
       newerPager.stop();
       requestFeed.dispose();
@@ -339,13 +335,8 @@ export default function ChartView(props: ChartViewProps) {
     if (!m) return;
     const sym = symbol();
     const q = quotes[sym];
-    const { ticker } = splitSymbol(sym);
-    const venue = symbolVenue(sym, q?.exchange).join(" · ");
     const delayed = q?.delayedMinutes ? ` · ${q.delayedMinutes} min delayed` : "";
-    const type = chartTypeSuffix(activeLook().type);
-    m.chart.setTitle(
-      `${ticker} · ${timeframeLabel(timeframe())}${type} · ${venue}${delayed}`,
-    );
+    m.chart.setTitle(chartTitle() + delayed);
     m.chart.setPricePrecision(q ? q.decimals : null);
     m.invalidate();
   });

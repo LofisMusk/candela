@@ -133,6 +133,8 @@ export interface CandelaChart extends DrawingApi, PriceScaleApi {
     ...mods: Modifiers
   ): void;
   render(): boolean;
+  /** Draws even if nothing changed; the canvas can be copied in the same task only. */
+  redraw(): boolean;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
   setAppleKeymap(apple: boolean): void;
   setBars(data: Float64Array): void;
@@ -331,6 +333,8 @@ export interface MountedChart {
   chart: CandelaChart;
   /** Ask for a frame (after setBars/updateLastBar/setTheme...). */
   invalidate(): void;
+  /** Copies what the chart shows right now; undefined when it could not be drawn. */
+  capture(): HTMLCanvasElement | undefined;
   dispose(): void;
 }
 
@@ -526,6 +530,15 @@ export async function mountChart(
   return {
     chart,
     invalidate,
+    capture() {
+      // A changed surface (resize, lost context) is set up again by the first try.
+      if (disposed || !(chart.redraw() || chart.redraw())) return undefined;
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext("2d")?.drawImage(canvas, 0, 0);
+      return copy;
+    },
     dispose() {
       disposed = true;
       ac.abort();

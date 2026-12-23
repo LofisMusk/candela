@@ -53,7 +53,9 @@ import {
   publishLibraryVersion,
   setLibraryPublished,
 } from "./scriptsApi";
+import ContextMenu from "../ui/ContextMenu";
 import Icon from "../ui/Icon";
+import { menuEntries } from "../ui/menu";
 import {
   NEW_SCRIPT,
   declaredTitle,
@@ -640,8 +642,56 @@ export default function PineEditor() {
     return r && !r.ok ? r.diagnostics : [];
   };
 
+  const publishLabel = () =>
+    publication()?.published ? `Published v${publication()!.version}…` : "Publish…";
+  const libraryPath = () => {
+    const info = libraryInfo();
+    if (info === null) return "Not published yet";
+    return info
+      ? `${info.library.owner}/${info.library.name}/${info.library.latest_version}`
+      : "";
+  };
+  const toggleUpgraded = () => (upgraded() ? setUpgraded(undefined) : showUpgraded());
+
+  /** What a narrow panel has no room for (`.pe-wide` in editor.css), by its button. */
+  const [moreMenu, setMoreMenu] = createSignal<HTMLButtonElement>();
+  const moreActions = () => {
+    const kind = result()?.kind;
+    const library = libraryTitle();
+    return menuEntries([
+      { label: "Rename", icon: "edit", run: () => setRenaming(true) },
+      { label: "Export", icon: "install", run: () => exportScript(name(), source()) },
+      !!result() &&
+        kind !== "library" && {
+          label: publishLabel(),
+          icon: "share",
+          disabled: !pineEngine(),
+          run: openPublish,
+        },
+      !!library && {
+        label: publishing() ? "Publishing…" : "Publish new version",
+        icon: "share",
+        disabled: publishing() || !pineEngine(),
+        run: () => void publish(),
+      },
+      !!library &&
+        !!libraryInfo() && {
+          label: "Published",
+          checked: libraryInfo()!.library.published,
+          run: () => void togglePublished(!libraryInfo()!.library.published),
+        },
+      upgradable() && {
+        label: "Show upgraded code",
+        checked: upgraded() !== undefined,
+        run: toggleUpgraded,
+      },
+      "separator",
+      { label: "Delete", icon: "trash", danger: true, run: remove },
+    ]);
+  };
+
   return (
-    <div class="pe">
+    <div class="pe" classList={{ long: !!libraryTitle() || upgradable() }}>
       <div class="pe-bar" role="toolbar" aria-label="Pine editor">
         <div class="pe-pop">
           <Show
@@ -733,10 +783,10 @@ export default function PineEditor() {
         <button type="button" class="pe-btn" title="Save (Mod+S)" onClick={() => save()}>
           Save
         </button>
-        <button type="button" class="pe-btn" onClick={() => setRenaming(true)}>
+        <button type="button" class="pe-btn pe-wide" onClick={() => setRenaming(true)}>
           Rename
         </button>
-        <button type="button" class="pe-btn" onClick={remove}>
+        <button type="button" class="pe-btn pe-wide" onClick={remove}>
           Delete
         </button>
         <span class="pe-sep" />
@@ -783,7 +833,7 @@ export default function PineEditor() {
         </div>
         <button
           type="button"
-          class="pe-btn"
+          class="pe-btn pe-wide"
           onClick={() => exportScript(name(), source())}
         >
           Export
@@ -791,7 +841,7 @@ export default function PineEditor() {
         <Show when={result() && result()!.kind !== "library"}>
           <button
             type="button"
-            class="pe-btn"
+            class="pe-btn pe-wide"
             disabled={!pineEngine()}
             title={
               publication()?.published
@@ -800,23 +850,17 @@ export default function PineEditor() {
             }
             onClick={openPublish}
           >
-            {publication()?.published
-              ? `Published v${publication()!.version}…`
-              : "Publish…"}
+            {publishLabel()}
           </button>
         </Show>
         <Show when={libraryTitle()}>
-          <span class="pe-sep" />
-          <span class="pe-lib" title="Imported as user/Library/version">
-            {libraryInfo()
-              ? `${libraryInfo()!.library.owner}/${libraryInfo()!.library.name}/${libraryInfo()!.library.latest_version}`
-              : libraryInfo() === null
-                ? "Not published yet"
-                : ""}
+          <span class="pe-sep pe-wide" />
+          <span class="pe-lib pe-wide" title="Imported as user/Library/version">
+            {libraryPath()}
           </span>
           <button
             type="button"
-            class="pe-btn"
+            class="pe-btn pe-wide"
             disabled={publishing() || !pineEngine()}
             title="Save and publish the next version; earlier versions stay importable"
             onClick={() => void publish()}
@@ -825,7 +869,7 @@ export default function PineEditor() {
           </button>
           <Show when={libraryInfo()}>
             <label
-              class="pe-check"
+              class="pe-check pe-wide"
               title="Let other users of this server import every version of this library"
             >
               <input
@@ -840,10 +884,10 @@ export default function PineEditor() {
         <Show when={upgradable()}>
           <button
             type="button"
-            class="pe-btn"
+            class="pe-btn pe-wide"
             aria-pressed={upgraded() !== undefined}
             title="This script is Pine v4/v5; Candela upgrades it to v6 before running it"
-            onClick={() => (upgraded() ? setUpgraded(undefined) : showUpgraded())}
+            onClick={toggleUpgraded}
           >
             Show upgraded code
           </button>
@@ -860,6 +904,30 @@ export default function PineEditor() {
             <span class="pe-count">{logs().length}</span>
           </Show>
         </button>
+        <button
+          type="button"
+          class="pe-btn pe-more"
+          aria-label="More actions"
+          title="More actions"
+          aria-haspopup="menu"
+          aria-expanded={!!moreMenu()}
+          onClick={(e) => setMoreMenu(moreMenu() ? undefined : e.currentTarget)}
+        >
+          <Icon name="dots" />
+        </button>
+        <Show when={moreMenu()} keyed>
+          {(button) => (
+            <ContextMenu
+              x={button.getBoundingClientRect().left}
+              y={button.getBoundingClientRect().bottom + 4}
+              anchor={button}
+              label="More actions"
+              title={libraryTitle() ? libraryPath() : undefined}
+              entries={moreActions()}
+              onClose={() => setMoreMenu(undefined)}
+            />
+          )}
+        </Show>
         <span class="pe-spacer" />
         <Show when={scriptsProblem() && !status()}>
           <span class="pe-status error" title={scriptsProblem()!.message}>

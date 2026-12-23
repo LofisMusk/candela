@@ -152,8 +152,27 @@
   padding: 0 3px;
 }
 
-.ds-symbol span {
+/* The only part of the toolbar without a fixed width: it gives way. */
+.ds-symbol {
+  flex: 0 1 auto;
+  min-width: 90px;
+}
+
+.ds-symbol > :is(svg, .wl-badge, small) {
+  flex: none;
+}
+
+.ds-symbol > span:last-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
+}
+
+/* Narrow windows: buttons with an icon lose their text, the tooltip still has it. */
+@media (max-width: 1240px) {
+  .ds-top .ds-btn-text {
+    display: none;
+  }
 }
 
 .ds-user {
