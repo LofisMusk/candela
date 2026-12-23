@@ -4,7 +4,7 @@
 import { createEffect, createRoot, createSignal, onCleanup } from "solid-js";
 import { currentUser } from "../auth/session";
 import { marketStream } from "../market/stream";
-import { quotes } from "../market/quotes";
+import { blockedByReplay, visibleQuote } from "../chart/replay";
 import { chartSeries } from "../chart/series";
 import { chartIndicators, indicatorTitle, pineEngine } from "../pine/store";
 import { symbol, timeframe } from "../state/workspace";
@@ -202,11 +202,13 @@ const [dialog, setDialog] = createSignal<AlertDialogRequest>();
 export { dialog as alertDialog };
 
 export const closeAlertDialog = () => setDialog(undefined);
-export const editAlert = (alert: Alert) => setDialog({ kind: "edit", alert });
+export const editAlert = (alert: Alert) => {
+  if (!blockedByReplay("Alerts watch")) setDialog({ kind: "edit", alert });
+};
 
-/** The chart's last price: the live quote, else the last bar's close. */
+/** The chart's last price: the live quote (not in a replay), else the last bar's close. */
 export function lastPrice(sym = symbol()): number | undefined {
-  const q = quotes[sym]?.last;
+  const q = visibleQuote(sym)?.last;
   if (q !== undefined && Number.isFinite(q)) return q;
   if (chartSeries.symbol === sym && chartSeries.length) {
     const bars = chartSeries.bars();
@@ -231,6 +233,7 @@ export function pineSeed(uid: string): FormSeed["pine"] | undefined {
 export function openCreateAlert(
   opts: { price?: number; indicatorUid?: string } = {},
 ): void {
+  if (blockedByReplay("Alerts watch")) return;
   const seed: FormSeed = { symbol: symbol(), timeframe: timeframe() };
   if (opts.indicatorUid) seed.pine = pineSeed(opts.indicatorUid);
   else seed.price = opts.price ?? lastPrice();

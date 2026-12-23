@@ -6,8 +6,9 @@ import {
   MAX_BARS,
   RequestFeed,
   WARMUP_BARS,
-  barsToLoad,
   lastIsForming,
+  planRequest,
+  requestOutdated,
   sameTimeframe,
   timeframeMs,
   type RequestTarget,
@@ -81,7 +82,7 @@ const flush = async () => {
 };
 
 interface Fetch {
-  q: { symbol: string; timeframe: string; limit: number; signal: AbortSignal };
+  q: Parameters<ConstructorParameters<typeof RequestFeed>[0]["fetchBars"]>[0];
   resolve: (v: Float64Array) => void;
   reject: (e: unknown) => void;
 }
@@ -100,12 +101,58 @@ describe("helpers", () => {
   });
 
   it("loads the chart span plus warm-up, intrabars only for the span", () => {
-    const start = NOW - 10 * DAY;
-    expect(barsToLoad(req("X:A", "1D"), start, NOW)).toBe(10 + WARMUP_BARS);
-    expect(barsToLoad(req("X:A", "60", true), start, NOW)).toBe(241);
-    expect(barsToLoad(req("X:A", "1", true), start, NOW)).toBe(MAX_BARS);
-    expect(barsToLoad({ ...req("X:A", "1D"), calcBarsCount: 50 }, start, NOW)).toBe(51);
-    expect(barsToLoad(req("X:A", "1D"), undefined, NOW)).toBe(WARMUP_BARS);
+    const span = { start: NOW - 10 * DAY };
+    const limit = (r: DataRequest) => planRequest(r, span, NOW).limit;
+    expect(limit(req("X:A", "1D"))).toBe(10 + WARMUP_BARS);
+    expect(limit(req("X:A", "60", true))).toBe(241);
+    expect(limit(req("X:A", "1", true))).toBe(MAX_BARS);
+    expect(limit({ ...req("X:A", "1D"), calcBarsCount: 50 })).toBe(51);
+    expect(planRequest(req("X:A", "1D"), {}, NOW)).toMatchObject({
+      to: undefined,
+      limit: WARMUP_BARS,
+    });
+  });
+
+  it("a window of the past asks for bars up to its end", () => {
+    const span = { start: NOW - 30 * DAY, end: NOW - 20 * DAY };
+    expect(planRequest(req("X:A", "1D"), span, NOW)).toMatchObject({
+      to: NOW - 20 * DAY,
+      limit: 10 + WARMUP_BARS,
+    });
+  });
+
+  it("a replay loads ahead, but keeps room for intrabars before it", () => {
+    const span = { start: NOW - 90 * DAY, replay: NOW - 60 * DAY, barMs: HOUR };
+    const intrabars = planRequest(req("X:A", "1", true), span, NOW);
+    // 50 chart bars = 3000 minutes, but at most half a request.
+    expect(intrabars).toMatchObject({ to: NOW - 60 * DAY + 2500 * 60_000, limit: 5000 });
+    // Days: to the present.
+    expect(planRequest(req("X:A", "1D"), span, NOW).to).toBeUndefined();
+    // The bars that are still hidden do not use up `calc_bars_count`.
+    const few = { ...req("X:A", "60"), calcBarsCount: 10 };
+    expect(planRequest(few, span, NOW).limit).toBe(11 + 1000);
+  });
+
+  it("loads again only when that helps", () => {
+    const r = req("X:A", "1", true);
+    const at = (replay: number, start = NOW - 90 * DAY) => ({
+      start,
+      replay,
+      barMs: HOUR,
+    });
+    const t = NOW - 60 * DAY;
+    const plan = planRequest(r, at(t), NOW);
+    const loaded = { ...plan, start: plan.to! - 5000 * 60_000, got: 5000 };
+    expect(requestOutdated(r, loaded, at(t), NOW)).toBe(false);
+    expect(requestOutdated(r, loaded, at(t + 5 * HOUR), NOW)).toBe(false);
+    // The replay reaches the loaded end, or jumped back.
+    expect(requestOutdated(r, loaded, at(t + 40 * HOUR), NOW)).toBe(true);
+    expect(requestOutdated(r, loaded, at(t - HOUR), NOW)).toBe(true);
+    // The replay is over: up to the present again.
+    expect(requestOutdated(r, loaded, { start: NOW - 90 * DAY }, NOW)).toBe(true);
+    // The provider has nothing older.
+    const short = { ...loaded, got: 10, start: t - DAY };
+    expect(requestOutdated(r, short, at(t - HOUR), NOW)).toBe(false);
   });
 
   it("the last bar forms until its timeframe has passed", () => {
@@ -121,6 +168,7 @@ describe("RequestFeed", () => {
   let listeners: Map<string, StreamListener>;
   let unsubscribed: string[];
   let start: number | undefined;
+  let end: number | undefined;
   let changes: number;
   let feed: RequestFeed;
 
@@ -131,6 +179,7 @@ describe("RequestFeed", () => {
     listeners = new Map();
     unsubscribed = [];
     start = NOW - 10 * DAY;
+    end = undefined;
     changes = 0;
     feed = new RequestFeed({
       fetchBars: (q) =>
@@ -139,7 +188,7 @@ describe("RequestFeed", () => {
         listeners.set(`${s}|${tf}`, l);
         return () => unsubscribed.push(`${s}|${tf}`);
       },
-      chartStart: () => start,
+      chartSpan: () => ({ start, end }),
       onChange: () => changes++,
       now: () => NOW,
     });
@@ -217,6 +266,51 @@ describe("RequestFeed", () => {
     feed.extendHistory();
     expect(fetches).toHaveLength(3);
     expect(fetches[2]!.q).toMatchObject({ symbol: "X:A", limit: 2500 });
+  });
+
+  it("a window's series ends with it and takes live bars only at the present", async () => {
+    chart.wanted = [req("X:A", "1D")];
+    end = NOW - 40 * DAY;
+    start = NOW - 50 * DAY;
+    feed.poll();
+    expect(fetches[0]!.q.to).toBe(end);
+    fetches[0]!.resolve(days(510, 60));
+    await flush();
+    const bar = { time: 100 * DAY, open: 1, high: 2, low: 1, close: 2, volume: 1 };
+    const live = () =>
+      listeners.get("X:A|1D")!({
+        type: "bar",
+        symbol: "X:A",
+        timeframe: "1D",
+        bar,
+        closed: false,
+      });
+    live();
+    expect(chart.updates).toHaveLength(0);
+    end = undefined; // paged forward to the present
+    feed.extendHistory();
+    expect(fetches).toHaveLength(2);
+    expect(fetches[1]!.q.to).toBeUndefined();
+    fetches[1]!.resolve(days(550, 100));
+    await flush();
+    live();
+    expect(chart.updates).toHaveLength(1);
+  });
+
+  it("loads again when the chart moved on during a load", async () => {
+    chart.wanted = [req("X:A", "1D")];
+    end = NOW - 40 * DAY;
+    feed.poll();
+    end = undefined;
+    feed.extendHistory();
+    expect(fetches).toHaveLength(1);
+    fetches[0]!.resolve(days(510, 60));
+    await flush();
+    expect(fetches).toHaveLength(2);
+    expect(fetches[1]!.q.to).toBeUndefined();
+    fetches[1]!.resolve(days(510, 100));
+    await flush();
+    expect(fetches).toHaveLength(2);
   });
 
   it("reset drops loads in flight and subscriptions", async () => {

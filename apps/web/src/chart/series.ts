@@ -10,6 +10,11 @@ const STRIDE = 6;
 export class BarSeries {
   symbol = "";
   timeframe = "";
+  /**
+   * End of the last loaded bar when newer ones exist but are not loaded (a window of the
+   * past). In a replay the bars here end earlier, at the replay time.
+   */
+  loadedTo: number | undefined;
   private data = new Float64Array();
 
   get length(): number {
@@ -25,6 +30,7 @@ export class BarSeries {
   set(symbol: string, timeframe: string, flat: Float64Array): void {
     this.symbol = symbol;
     this.timeframe = timeframe;
+    this.loadedTo = undefined;
     this.data = flat.slice(0, flat.length - (flat.length % STRIDE));
   }
 

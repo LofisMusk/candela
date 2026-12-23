@@ -25,6 +25,8 @@ import { compared, patchCompared, removeCompared } from "../chart/compareStore";
 import GoToDate from "../chart/GoToDate";
 import { chartTypeInfo } from "../chart/look";
 import ObjectList from "../chart/ObjectList";
+import ReplayBar from "../chart/ReplayBar";
+import { hiddenByReplay, replay, toggleReplay, visibleQuote } from "../chart/replay";
 import ScreenshotMenu from "../chart/ScreenshotMenu";
 import { canCapture, downloadScreenshot } from "../chart/screenshot";
 import DrawingToolbar from "../drawings/DrawingToolbar";
@@ -51,7 +53,7 @@ import {
   symbolVenue,
   timeframeLabel,
 } from "../market/format";
-import { change, quotes } from "../market/quotes";
+import { change } from "../market/quotes";
 import { RANGES } from "../market/ranges";
 import {
   addToWatchlist,
@@ -342,6 +344,23 @@ export default function DesktopShell() {
         altAction();
         return;
       }
+      // Bar replay: Shift+→ next bar, Shift+↓ play or pause, Esc stops picking.
+      const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
+      if (replay.active() && plain && !inField && !t?.isContentEditable) {
+        const running = replay.time() !== undefined;
+        const action =
+          e.key === "Escape" && replay.picking()
+            ? () => replay.pick(false)
+            : running && e.shiftKey && e.key === "ArrowRight"
+              ? () => replay.step()
+              : running && e.shiftKey && e.key === "ArrowDown"
+                ? () => replay.toggle()
+                : undefined;
+        if (action) {
+          e.preventDefault();
+          return action();
+        }
+      }
       // Drawing shortcuts (Alt+T, Alt+H, ..., Delete, Esc, Mod+Alt+H) when the
       // chart canvas does not have focus; on the canvas the engine got them already.
       if (
@@ -532,7 +551,14 @@ export default function DesktopShell() {
           text="Alert"
           onClick={() => openCreateAlert()}
         />
-        <ToolButton icon="replay" label="Bar replay" text="Replay" disabled />
+        <ToolButton
+          icon="replay"
+          label={replay.active() ? "Exit bar replay" : "Bar replay"}
+          text="Replay"
+          active={replay.active()}
+          disabled={!canCapture()}
+          onClick={toggleReplay}
+        />
         <Sep />
         <ToolButton icon="undo" label="Undo" disabled />
         <ToolButton icon="redo" label="Redo" disabled />
@@ -585,6 +611,7 @@ export default function DesktopShell() {
             </div>
           </Show>
         </div>
+        <ReplayBar />
         <div class="ds-range">
           <For each={RANGES}>
             {(r) => (
@@ -980,7 +1007,7 @@ export default function DesktopShell() {
 
 /** Selected symbol under the watchlist: price, change, day range, volume. */
 function Details(): JSX.Element {
-  const q = () => quotes[symbol()];
+  const q = () => visibleQuote(symbol());
   // "NASDAQ · stock · Yahoo": exchange, kind, then the provider of provider symbols.
   const subtitle = () => {
     const [exchange, source] = symbolVenue(symbol(), q()?.exchange);
@@ -1017,11 +1044,13 @@ function Details(): JSX.Element {
           : ""}
       </div>
       <div class="muted small">
-        {q()?.delayedMinutes
-          ? `Delayed ${q()!.delayedMinutes} min · ${q()?.source}`
-          : q()?.source
-            ? `Real-time · ${q()?.source}`
-            : ""}
+        {hiddenByReplay(symbol())
+          ? "Live price hidden during bar replay"
+          : q()?.delayedMinutes
+            ? `Delayed ${q()!.delayedMinutes} min · ${q()?.source}`
+            : q()?.source
+              ? `Real-time · ${q()?.source}`
+              : ""}
       </div>
       <Show when={q()?.error}>
         <div class="down small">{q()?.error}</div>

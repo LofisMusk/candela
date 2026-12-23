@@ -27,7 +27,20 @@ import type {
 } from "../pine/types";
 
 // Price scale: crates/AGENTS.md, "TypeScript contract: price scale" (priceScale.ts).
-export interface CandelaChart extends DrawingApi, PriceScaleApi, CompareTarget {
+/** Bar replay (crates/AGENTS.md, "TypeScript contract: bar replay"). */
+export interface ReplayApi {
+  startReplay(time: number): void;
+  stopReplay(): void;
+  replay(): { time: number; canStep: boolean; waiting: boolean } | undefined;
+  stepReplay(): boolean;
+  replayTimeAt(x: number): number | undefined;
+  setPickingReplay(picking: boolean): void;
+  /** The symbol's bars on the chart (flat), in a replay without later ones. */
+  sourceBars(): Float64Array;
+}
+
+export interface CandelaChart
+  extends DrawingApi, PriceScaleApi, CompareTarget, ReplayApi {
   free(): void;
   addIndicator(source: string, inputsJson: string): AddIndicatorResult;
   removeIndicator(id: number): boolean;
@@ -208,6 +221,7 @@ interface WasmModule {
     contextJson: string,
     propsJson?: string | null,
     requestDataJson?: string | null,
+    replayTime?: number | null,
   ) => RunStrategyResult;
   pineRequests: (
     source: string,
@@ -244,6 +258,8 @@ export interface PineEngine {
     flatBars: Float64Array,
     contextJson: string,
     requestDataJson?: string,
+    /** Hides requested bars that closed after it; `flatBars` has to end there already. */
+    replayTime?: number,
   ): RunStrategyResult;
   /** The series a script requests (`request.security`), found by a dry run. */
   pineRequests(
@@ -305,8 +321,16 @@ export async function loadPine(): Promise<PineEngine> {
     pineImports: (source) => mod.pineImports(source),
     listBuiltinIndicators: () => mod.listBuiltinIndicators(),
     builtinIndicatorSource: (id) => mod.builtinIndicatorSource(id),
-    runStrategy: (source, inputs, bars, ctx, requestData) =>
-      mod.runStrategy(source, inputs, bars, ctx, undefined, requestData ?? ""),
+    runStrategy: (source, inputs, bars, ctx, requestData, replayTime) =>
+      mod.runStrategy(
+        source,
+        inputs,
+        bars,
+        ctx,
+        undefined,
+        requestData ?? "",
+        replayTime,
+      ),
     pineRequests: (source, inputs, ctx, lastBarTime) =>
       mod.pineRequests(source, inputs, ctx, lastBarTime),
     tradeMarkersFromFills: (json) => mod.tradeMarkersFromFills(json),

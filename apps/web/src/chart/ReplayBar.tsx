@@ -1,0 +1,137 @@
+// The controls of the bar replay, a row under the chart. It is there from the moment the
+// start is being picked until the user leaves, so it also says that the chart is not live.
+import { For, Show, createSignal } from "solid-js";
+import Icon from "../ui/Icon";
+import GoToDate from "./GoToDate";
+import { REPLAY_SPEEDS } from "./replayControl";
+import { replay } from "./replay";
+import { screenshotTime } from "./screenshot";
+import "./replay.css";
+
+export default function ReplayBar(props: { touch?: boolean }) {
+  const [dateDialog, setDateDialog] = createSignal(false);
+  const running = () => replay.time() !== undefined;
+  return (
+    <Show when={replay.active()}>
+      <div
+        class="rp-bar"
+        classList={{ touch: props.touch }}
+        role="toolbar"
+        aria-label="Bar replay"
+      >
+        <span class="rp-tag">Replay</span>
+        <Show
+          when={!replay.picking()}
+          fallback={
+            <span class="rp-text" role="status">
+              {props.touch ? "Tap" : "Click"} the bar to start from
+            </span>
+          }
+        >
+          <button
+            type="button"
+            class="rp-btn"
+            aria-label={replay.playing() ? "Pause" : "Play"}
+            title={`${replay.playing() ? "Pause" : "Play"} (Shift+↓)`}
+            disabled={replay.atEnd()}
+            onClick={() => replay.toggle()}
+          >
+            <Icon name={replay.playing() ? "pause" : "play"} />
+          </button>
+          <button
+            type="button"
+            class="rp-btn"
+            aria-label="Next bar"
+            title="Next bar (Shift+→)"
+            disabled={replay.atEnd()}
+            onClick={() => replay.step()}
+          >
+            <Icon name="step" />
+          </button>
+          <select
+            class="rp-speed"
+            aria-label="Speed"
+            title="Speed"
+            value={replay.speed()}
+            onChange={(e) => replay.setSpeed(Number(e.currentTarget.value))}
+          >
+            <For each={REPLAY_SPEEDS}>
+              {(s) => <option value={s.ms}>{s.label}</option>}
+            </For>
+          </select>
+          <button
+            type="button"
+            class="rp-btn"
+            aria-label="Pick another bar"
+            title="Pick another bar on the chart"
+            onClick={() => replay.pick(true)}
+          >
+            <Icon name="pick-bar" />
+          </button>
+        </Show>
+        <button
+          type="button"
+          class="rp-btn"
+          aria-label="Pick a date"
+          title="Pick a date"
+          onClick={() => setDateDialog(true)}
+        >
+          <Icon name="cal" />
+        </button>
+        <Show when={!replay.picking() && replay.time()}>
+          {(time) => (
+            <span class="rp-text" role="status">
+              {screenshotTime(time())}
+              <Show when={replay.atEnd()}>
+                <span class="muted"> · latest closed bar</span>
+              </Show>
+            </span>
+          )}
+        </Show>
+        <span class="rp-note muted">Orders and alerts stay on the live market</span>
+        <button
+          type="button"
+          class="rp-btn rp-exit"
+          onClick={() =>
+            replay.picking() && running() ? replay.pick(false) : exitReplay()
+          }
+        >
+          {replay.picking() ? "Cancel" : "Exit"}
+        </button>
+      </div>
+      <Show when={dateDialog()}>
+        <GoToDate replay sheet={props.touch} onClose={() => setDateDialog(false)} />
+      </Show>
+    </Show>
+  );
+}
+
+function exitReplay() {
+  replay.pick(false);
+  replay.leave();
+}
+
+/** In place of what trades on the live market while the chart is in the past. */
+export function ReplayGuard(props: {
+  text: string;
+  /** Offers to show the live data anyway. */
+  onShow?: () => void;
+}) {
+  return (
+    <div class="rp-guard" role="note">
+      <p>
+        <b>Bar replay is on.</b> {props.text}
+      </p>
+      <div>
+        <button type="button" class="pd-btn primary" onClick={exitReplay}>
+          Exit replay
+        </button>
+        <Show when={props.onShow}>
+          <button type="button" class="pd-btn" onClick={() => props.onShow?.()}>
+            Show anyway
+          </button>
+        </Show>
+      </div>
+    </div>
+  );
+}

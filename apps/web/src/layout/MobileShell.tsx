@@ -19,6 +19,8 @@ import ChartSettings from "../chart/ChartSettings";
 import { ChartTypeSheet } from "../chart/ChartTypeMenu";
 import CompareDialog from "../chart/CompareDialog";
 import { compared } from "../chart/compareStore";
+import ReplayBar from "../chart/ReplayBar";
+import { replay, toggleReplay } from "../chart/replay";
 import ChartToolsSheet from "../chart/ChartToolsSheet";
 import GoToDate from "../chart/GoToDate";
 import DrawingSheet from "../drawings/DrawingSheet";
@@ -213,6 +215,7 @@ export default function MobileShell() {
             </Show>
             <StyleBar touch />
           </main>
+          <ReplayBar touch />
         </Match>
 
         <Match when={tab() === "watchlist"}>
@@ -387,6 +390,11 @@ export default function MobileShell() {
               icon: "plus-circle",
               note: compared().length || undefined,
               run: () => setCompareSheet(true),
+            },
+            {
+              label: replay.active() ? "Exit bar replay" : "Bar replay…",
+              icon: "replay",
+              run: toggleReplay,
             },
             {
               label: "Indicator templates…",

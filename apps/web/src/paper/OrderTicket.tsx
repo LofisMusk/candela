@@ -17,6 +17,8 @@ import type {
   PaperSide,
   PaperTimeInForce,
 } from "../api/types";
+import { ReplayGuard } from "../chart/ReplayBar";
+import { replay } from "../chart/replay";
 import { formatPrice, splitSymbol } from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { formatDecimal, formatMoney, fromNumber, parsePositive } from "./decimal";
@@ -44,7 +46,21 @@ export interface OrderTicketProps {
   onNoAccount?: () => void;
 }
 
+/** Orders fill on the live market, so there is no ticket next to a chart of the past. */
 export default function OrderTicket(props: OrderTicketProps) {
+  return (
+    <Show
+      when={!replay.active()}
+      fallback={
+        <ReplayGuard text="Orders fill at live prices, not at those of the replayed chart." />
+      }
+    >
+      <OrderForm {...props} />
+    </Show>
+  );
+}
+
+function OrderForm(props: OrderTicketProps) {
   const [side, setSide] = createSignal<PaperSide>(props.side ?? "buy");
   const [kind, setKind] = createSignal<Kind>("market");
   const [qty, setQty] = createSignal("1");

@@ -1,0 +1,124 @@
+/* Bar replay: the row under the chart and the notes in place of live trading. */
+.rp-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  padding: 0 6px;
+  overflow: hidden;
+  background: var(--c-bg-panel);
+  border-top: 2px solid var(--c-accent);
+  font-size: 13px;
+}
+
+.rp-tag {
+  margin: 0 8px 0 4px;
+  color: var(--c-accent);
+  font-weight: 600;
+}
+
+.rp-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 6px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+}
+
+.rp-btn:hover:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+.rp-btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.rp-speed {
+  flex: none;
+  height: 28px;
+  padding: 0 4px;
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  color: inherit;
+  font: inherit;
+}
+
+.rp-text {
+  padding: 0 8px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-btn.rp-exit {
+  padding: 0 10px;
+  color: var(--c-accent);
+  font-weight: 600;
+}
+
+/* Phones: 44 px targets; the text goes below the buttons. */
+.rp-bar.touch {
+  flex-wrap: wrap;
+  height: auto;
+  padding: 0 4px;
+}
+
+.rp-bar.touch .rp-btn {
+  min-width: 44px;
+  height: 44px;
+}
+
+.rp-bar.touch .rp-speed {
+  height: 36px;
+  font-size: 16px;
+}
+
+.rp-bar.touch .rp-note {
+  display: none;
+}
+
+.rp-bar.touch .rp-exit {
+  margin-left: auto;
+}
+
+.rp-bar.touch .rp-tag {
+  display: none;
+}
+
+.rp-guard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.rp-guard p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.rp-guard div {
+  display: flex;
+  gap: var(--space-2);
+}

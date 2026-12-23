@@ -14,6 +14,8 @@ import {
   onCleanup,
   untrack,
 } from "solid-js";
+import { chartSpan } from "../chart/chartSpan";
+import { replay } from "../chart/replay";
 import { chartSeries, seriesVersion } from "../chart/series";
 import { flattenBars, getBars } from "../market/api";
 import { scriptContext } from "../chart/scriptContext";
@@ -91,6 +93,8 @@ const root = createRoot(() => {
     JSON.stringify(scriptContext(symbol(), timeframe(), quotes[symbol()])),
   );
 
+  let jumps = 0;
+  let lastRun = 0;
   createEffect(() => {
     const key = job();
     const ctx = context();
@@ -104,7 +108,9 @@ const root = createRoot(() => {
       return;
     }
     const prev = untrack(result);
-    const sameSeries = prev.symbol === sym && prev.timeframe === tf;
+    // A replay that started, jumped or ended: the old report may know what comes next.
+    const jumped = jumps !== (jumps = replay.jumps());
+    const sameSeries = !jumped && prev.symbol === sym && prev.timeframe === tf;
     // Keep the last report on screen while re-running the same series.
     if (!sameSeries) setResult({ status: "waiting", symbol: sym, timeframe: tf });
     let cancelled = false;
@@ -130,6 +136,10 @@ const root = createRoot(() => {
         setResult({ status: "error", error: "The strategy's source is not available." });
         return;
       }
+      lastRun = Date.now();
+      // The bars end at the replay time already.
+      const replayTime = untrack(replay.time);
+      const span = chartSpan();
       // A copy: loading requested series is async and live bars change the buffer.
       const bars = chartSeries.bars().slice();
       const base = {
@@ -152,12 +162,12 @@ const root = createRoot(() => {
         let res: ReturnType<typeof engine.runStrategy> | undefined;
         for (let attempt = 0; attempt < 4; attempt++) {
           if (requests.length) {
-            const series = await requestData.load(requests, base.firstTime);
+            const series = await requestData.load(requests, span);
             if (cancelled) return;
             data = JSON.stringify({ series });
           }
           const t0 = performance.now();
-          res = engine.runStrategy(source, json, bars, ctx, data);
+          res = engine.runStrategy(source, json, bars, ctx, data, replayTime);
           took = performance.now() - t0;
           const missing = res.ok ? [] : (res.missingRequests ?? []);
           if (!missing.length) break;
@@ -178,7 +188,11 @@ const root = createRoot(() => {
         });
       }
     };
-    const timer = setTimeout(() => void run(), DEBOUNCE_MS);
+    // A playing replay adds bars faster than the delay: run at that pace anyway.
+    const wait = untrack(replay.playing)
+      ? Math.max(0, lastRun + DEBOUNCE_MS - Date.now())
+      : DEBOUNCE_MS;
+    const timer = setTimeout(() => void run(), wait);
     onCleanup(() => {
       cancelled = true;
       clearTimeout(timer);

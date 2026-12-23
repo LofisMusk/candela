@@ -56,12 +56,15 @@ import { IndicatorSync } from "./indicatorSync";
 import { RequestFeed, timeframeMs } from "./requests";
 import { scriptContext } from "./scriptContext";
 import LegendButtons from "./LegendButtons";
-import { LiveFeed } from "./liveFeed";
+import { LiveFeed, type FeedSeries } from "./liveFeed";
 import { chartTypeJson } from "./look";
 import { notice, showNotice } from "./notice";
 import { bindScreenshots } from "./screenshot";
 import { chartTitle } from "./title";
 import { chartSeries, seriesChanged } from "./series";
+import { chartSpan } from "./chartSpan";
+import { replay } from "./replay";
+import { SessionUnknown, sessionKnown } from "./sessionKnown";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { priceScale } from "./priceScale";
 import { strategyMarkers } from "../strategy/store";
@@ -70,6 +73,9 @@ import "./chart.css";
 
 /** Fewer preview bars than this look worse than the old chart for a moment longer. */
 const MIN_PREVIEW_BARS = 60;
+
+/** A replay starts with at least this many bars before it, if there are any. */
+const REPLAY_LEAD = 150;
 
 /** Where to put the view once bars are on the chart. */
 type Goal =
@@ -143,7 +149,7 @@ export default function ChartView(props: ChartViewProps) {
   const requestFeed = new RequestFeed({
     fetchBars: (q) => getBars(q).then((r) => flattenBars(r.bars)),
     subscribe: (sym, tf, listener) => marketStream.subscribe(sym, tf, listener),
-    chartStart: () => (chartSeries.length ? chartSeries.bars()[0] : undefined),
+    chartSpan,
     onChange: () => {
       refreshViews();
       mounted()?.invalidate();
@@ -158,11 +164,21 @@ export default function ChartView(props: ChartViewProps) {
     onChange: () => mounted()?.invalidate(),
   });
   const coverCompared = () => {
-    const flat = chartSeries.bars();
-    if (!flat.length) return;
-    const end = flat[flat.length - 6]! + (timeframeMs(series.timeframe) ?? 0);
-    compareFeed.cover(flat[0]!, windowed ? end : undefined);
+    if (chartSeries.length)
+      compareFeed.cover(chartSeries.bars()[0]!, chartSeries.loadedTo);
   };
+  /** Copies the engine's bars to the series: during a replay they end at its time. */
+  const copyBars = () => {
+    const m = mounted();
+    if (!m) return;
+    const { symbol: sym, timeframe: tf, loadedTo } = chartSeries;
+    chartSeries.set(sym, tf, m.chart.sourceBars());
+    chartSeries.loadedTo = loadedTo;
+  };
+  const endOf = (flat: Float64Array) =>
+    flat.length
+      ? flat[flat.length - 6]! + (timeframeMs(series.timeframe) ?? 0)
+      : undefined;
 
   // Newer pages of a window of the past (go to date); see window.ts.
   let feed: LiveFeed | undefined;
@@ -175,12 +191,15 @@ export default function ChartView(props: ChartViewProps) {
       getBars({ ...series, from, to, signal }).then((r) => flattenBars(r.bars)),
     onReaching: () => feed?.loading(),
     onPage: (flat, reached) => {
-      chartSeries.append(flat);
+      if (replay.time() === undefined) chartSeries.append(flat);
+      else copyBars();
+      chartSeries.loadedTo = reached ? undefined : (endOf(flat) ?? chartSeries.loadedTo);
       if (reached) {
         windowed = false;
         feed?.loaded();
       } else feed?.detach();
       coverCompared();
+      requestFeed.extendHistory();
       seriesChanged();
       refreshViews();
       mounted()?.invalidate();
@@ -274,12 +293,20 @@ export default function ChartView(props: ChartViewProps) {
           newerPager.poll();
           if (mounted()?.chart.takeLatestRequest()) reload?.({ at: "latest" });
           requestFeed.poll();
+          replay.poll();
           pollDrawings();
           pollTradingLines();
           priceScale.poll();
         },
         onHover: hover,
         onTap: (x, y, e) => {
+          if (replay.picking()) {
+            const chart = mounted()?.chart;
+            const onBars = chart?.hitAt(x, y).area === "pane";
+            const time = onBars ? chart?.replayTimeAt(x) : undefined;
+            if (time !== undefined) replay.jump(time);
+            return;
+          }
           const line = statusLineAt(x, y);
           if (line?.on === "indicator")
             props.onIndicatorTap?.(line.uid, e.clientX, e.clientY);
@@ -328,6 +355,62 @@ export default function ChartView(props: ChartViewProps) {
       // tabs and the strategy tester (More → Strategy Tester) still reads them.
       mounted()?.dispose();
     });
+  });
+
+  // Bar replay: the engine hides what came later, `load` gets the bars around its time.
+  const covered = (time: number) =>
+    !loading() &&
+    shown?.symbol === symbol() &&
+    shown.timeframe === timeframe() &&
+    chartSeries.length >= REPLAY_LEAD &&
+    (chartSeries.loadedTo === undefined || chartSeries.loadedTo > time);
+  createEffect(
+    on(mounted, (m) => {
+      if (!m) return;
+      const changed = () => {
+        copyBars();
+        seriesChanged();
+        requestFeed.extendHistory();
+        refreshViews();
+        m.invalidate();
+      };
+      const unbind = replay.bind({
+        jump(time) {
+          // At once, also when other bars have to be loaded: nothing later stays visible.
+          m.chart.startReplay(time);
+          changed();
+          if (!covered(time)) reload?.({ at: "latest" });
+        },
+        step() {
+          if (loading()) return "waiting";
+          const first = !chartSeries.length;
+          if (!m.chart.stepReplay()) return m.chart.replay()?.waiting ? "waiting" : "end";
+          changed();
+          if (first) {
+            setDataError(undefined);
+            coverCompared();
+          }
+          return "stepped";
+        },
+        leave() {
+          m.chart.stopReplay();
+          m.chart.takeLatestRequest();
+          changed();
+          if (windowed || loading() || dataError()) reload?.({ at: "latest" });
+        },
+        state() {
+          const s = m.chart.replay();
+          return s && { time: s.time, end: !s.canStep && !s.waiting && !loading() };
+        },
+      });
+      onCleanup(unbind);
+    }),
+  );
+  createEffect(() => {
+    const m = mounted();
+    if (!m) return;
+    m.chart.setPickingReplay(replay.picking());
+    m.invalidate();
   });
 
   // Drawings belong to the symbol (timeframe changes keep them).
@@ -472,7 +555,7 @@ export default function ChartView(props: ChartViewProps) {
     if (!range || series?.timeframe !== range.timeframe || series.symbol !== symbol())
       return false;
     setPendingRange(null);
-    const since = range.since(Date.now());
+    const since = range.since(replay.time() ?? Date.now());
     if (since === null) m.chart.fit();
     else m.chart.showSince(since);
     m.invalidate();
@@ -484,8 +567,12 @@ export default function ChartView(props: ChartViewProps) {
     on(pendingRange, () => {
       const m = mounted();
       if (!m || !pendingRange()) return;
-      // Ranges end now: a window of the past has to go first.
-      if (windowed && findRange(pendingRange()!)?.timeframe === series.timeframe)
+      // Ranges end now (or at the replay time): a window of the past has to go first.
+      if (
+        windowed &&
+        replay.time() === undefined &&
+        findRange(pendingRange()!)?.timeframe === series.timeframe
+      )
         reload?.({ at: "latest" });
       else applyRange(m);
     }),
@@ -557,7 +644,7 @@ export default function ChartView(props: ChartViewProps) {
       // Shows something of the new timeframe at once: the series as it was last seen, or
       // its bars built from the smaller timeframe on screen. The server's bars replace it.
       const showInterim = (goal: Goal) => {
-        const target = goal.at === "latest" ? undefined : goal.time;
+        const target = goal.at === "latest" ? replay.time() : goal.time;
         let flat = cache.get(sym, tf);
         if (!flat && chartSeries.symbol === sym && !(windowed && !target)) {
           const { timezone, session } = quotes[sym] ?? {};
@@ -578,6 +665,13 @@ export default function ChartView(props: ChartViewProps) {
         m.invalidate();
       };
 
+      /** The replay time belongs to the page: a new chart or series takes it over. */
+      const syncReplay = () => {
+        const time = replay.time();
+        if (time !== undefined && m.chart.replay()?.time !== time)
+          m.chart.startReplay(time);
+      };
+
       const load = (wanted?: Goal) => {
         abort.abort();
         abort = new AbortController();
@@ -588,12 +682,14 @@ export default function ChartView(props: ChartViewProps) {
         newerPager.stop();
         setLoading(true);
         setDataError(undefined);
+        syncReplay();
+        const replayed = replay.time();
         const sameSymbol = shown?.symbol === sym;
         const goal: Goal =
           wanted ?? (sameSymbol && !pendingRange() ? keepView(m) : { at: "latest" });
         if (sameSymbol && shown?.timeframe !== tf && !pendingRange()) showInterim(goal);
         const plan = planLoad(
-          goal.at === "latest" ? undefined : goal.time,
+          goal.at === "latest" ? replayed : goal.time,
           tf,
           Date.now(),
         );
@@ -601,10 +697,20 @@ export default function ChartView(props: ChartViewProps) {
           showNotice(why);
           load({ at: "latest" });
         };
-        getBars({ symbol: sym, timeframe: tf, to: plan.to, limit: HISTORY_BARS, signal })
-          .then((res) => {
+        Promise.all([
+          getBars({
+            symbol: sym,
+            timeframe: tf,
+            to: plan.to,
+            limit: HISTORY_BARS,
+            signal,
+          }),
+          // Which bars had closed by the replay time depends on the trading hours.
+          replayed === undefined ? undefined : sessionKnown(sym, signal),
+        ])
+          .then(([res]) => {
             const flat = flattenBars(res.bars);
-            if (plan.window && flat.length === 0)
+            if (plan.window && flat.length === 0 && replayed === undefined)
               return giveUp(`No ${timeframeLabel(tf)} bars that far back.`);
             // The user may have scrolled the preview meanwhile.
             const moved =
@@ -613,17 +719,28 @@ export default function ChartView(props: ChartViewProps) {
             const first = shown?.symbol !== sym;
             series = { symbol: sym, timeframe: tf };
             windowed = plan.window;
+            syncReplay();
             m.chart.setBars(flat);
             m.chart.setNewerAvailable(windowed);
             shown = series;
             chartSeries.set(sym, tf, flat);
+            if (windowed) chartSeries.loadedTo = endOf(flat) ?? plan.to;
+            if (replay.time() !== undefined) {
+              copyBars();
+              if (!chartSeries.length)
+                setDataError(
+                  `${splitSymbol(sym).ticker} has no ${timeframeLabel(tf)} bars before the replay time.`,
+                );
+            }
             // Older pages go to the chart and to the series copy (strategy tester).
             pager.reset({
               wantsHistoryBefore: () => m.chart.wantsHistoryBefore(),
               historyRequestFailed: () => m.chart.historyRequestFailed(),
               prependBars: (older) => {
                 const n = m.chart.prependBars(older);
-                if (chartSeries.prepend(older)) seriesChanged();
+                if (replay.time() !== undefined) copyBars();
+                else chartSeries.prepend(older);
+                if (n) seriesChanged();
                 requestFeed.extendHistory();
                 coverCompared();
                 return n;
@@ -645,8 +762,11 @@ export default function ChartView(props: ChartViewProps) {
           })
           .catch((err: unknown) => {
             if (signal.aborted) return;
-            const message = isApiError(err) ? err.message : "Could not load bars.";
-            if (plan.window) return giveUp(message);
+            const message =
+              isApiError(err) || err instanceof SessionUnknown
+                ? err.message
+                : "Could not load bars.";
+            if (plan.window && replayed === undefined) return giveUp(message);
             m.chart.setBars(new Float64Array());
             shown = undefined;
             windowed = false;
@@ -661,7 +781,12 @@ export default function ChartView(props: ChartViewProps) {
       };
 
       // Ticks, closes and gaps: see liveFeed.ts.
-      const live = new LiveFeed(m.chart, chartSeries, tf, {
+      const copy: FeedSeries = {
+        // In a replay the engine keeps live bars for later.
+        update: (...bar) =>
+          replay.time() === undefined ? chartSeries.update(...bar) : "ignored",
+      };
+      const live = new LiveFeed(m.chart, copy, tf, {
         reload: () => load(),
         barOpened: seriesChanged,
         invalidate: () => m.invalidate(),
@@ -676,7 +801,7 @@ export default function ChartView(props: ChartViewProps) {
         newerPager.stop();
         unsubscribe();
         reload = undefined;
-        if (!windowed && chartSeries.length)
+        if (!windowed && replay.time() === undefined && chartSeries.length)
           cache.set(chartSeries.symbol, chartSeries.timeframe, chartSeries.bars());
       });
     }),

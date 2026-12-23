@@ -21,11 +21,15 @@ describe("RequestDataCache", () => {
         if (q.symbol === "X:NOPE")
           throw new ApiError(404, "unknown_symbol", "Unknown symbol");
         if (q.symbol === "X:DOWN") throw new TypeError("network");
-        return new Float64Array([9 * DAY, 1, 1, 1, 2, 1, 10 * DAY, 1, 1, 1, 3, 1]);
+        const two = [9 * DAY, 1, 1, 1, 2, 1, 10 * DAY, 1, 1, 1, 3, 1];
+        if (q.symbol !== "X:LONG") return new Float64Array(two);
+        return new Float64Array(
+          Array.from({ length: q.limit }, () => [9 * DAY, 1, 1, 1, 1, 1]).flat(),
+        );
       },
       () => now,
     );
-    const out = await cache.load([req("X:A"), req("X:NOPE")], 8 * DAY);
+    const out = await cache.load([req("X:A"), req("X:NOPE")], { start: 8 * DAY });
     expect(out[0]).toEqual({
       symbol: "X:A",
       timeframe: "1D",
@@ -34,14 +38,18 @@ describe("RequestDataCache", () => {
     });
     expect(out[1]!.error).toMatch(/^cannot load X:NOPE \(1D\)/);
     expect(calls).toEqual(["X:A:503", "X:NOPE:503"]);
-    await cache.load([req("X:A")], 8 * DAY);
+    // The provider has no more than these two bars.
+    await cache.load([req("X:A")], { start: 2 * DAY });
     expect(calls).toHaveLength(2);
     // a longer chart needs more bars
-    await cache.load([req("X:A")], 2 * DAY);
-    expect(calls.at(-1)).toBe("X:A:509");
+    await cache.load([req("X:LONG")], { start: 8 * DAY });
+    await cache.load([req("X:LONG")], { start: 2 * DAY });
+    expect(calls.slice(2)).toEqual(["X:LONG:503", "X:LONG:509"]);
     now += CACHE_MS + 1;
-    await cache.load([req("X:A")], 2 * DAY);
-    expect(calls).toHaveLength(4);
-    await expect(cache.load([req("X:DOWN")], 2 * DAY)).rejects.toThrow("network");
+    await cache.load([req("X:LONG")], { start: 2 * DAY });
+    expect(calls).toHaveLength(5);
+    await expect(cache.load([req("X:DOWN")], { start: 2 * DAY })).rejects.toThrow(
+      "network",
+    );
   });
 });
