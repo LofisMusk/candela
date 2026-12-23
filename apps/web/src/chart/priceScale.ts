@@ -155,17 +155,32 @@ export class PriceScaleControls {
   poll(): void {
     const s = this.chart?.takePriceScaleChange();
     if (!s) return;
+    this.save(s);
     this.setState(s);
-    if (s.mode !== this.saved.mode || s.inverted !== this.saved.inverted) {
-      this.saved = { mode: s.mode, inverted: s.inverted };
-      try {
-        this.storage?.setItem(
-          SCALE_PREFS_KEY,
-          serializeScalePrefs(this.read(), this.saved, this.chartId),
-        );
-      } catch {
-        // Private mode or full storage: keep working in memory.
-      }
+  }
+
+  /** Mode and inversion as another tab or device has them. */
+  restore({ mode, inverted }: ScalePrefs): void {
+    if (mode === this.saved.mode && inverted === this.saved.inverted) return;
+    this.save({ mode, inverted });
+    if (this.chart)
+      this.run((c) => {
+        c.setPriceScaleMode(mode);
+        c.setInverted(inverted);
+      });
+    else this.setState({ ...this.state(), mode, inverted });
+  }
+
+  private save({ mode, inverted }: ScalePrefs): void {
+    if (mode === this.saved.mode && inverted === this.saved.inverted) return;
+    this.saved = { mode, inverted };
+    try {
+      this.storage?.setItem(
+        SCALE_PREFS_KEY,
+        serializeScalePrefs(this.read(), this.saved, this.chartId),
+      );
+    } catch {
+      // Private mode or full storage: keep working in memory.
     }
   }
 

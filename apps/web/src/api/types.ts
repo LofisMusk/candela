@@ -177,3 +177,7 @@ export type IndicatorTemplateInput = Schemas["IndicatorTemplateInput"];
 export type DrawingTemplate = Schemas["DrawingTemplate"];
 export type DrawingTemplateList = Schemas["DrawingTemplateList"];
 export type DrawingTemplateInput = Schemas["DrawingTemplateInput"];
+
+// Watchlists and chart layouts (docs/api-workspace.md).
+export type StoredWatchlist = Schemas["Watchlist"];
+export type StoredLayout = Schemas["ChartLayout"];

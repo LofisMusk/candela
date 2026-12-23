@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT user_id, token_hash, previous_token_hash, expires_at, revoked_at\n         FROM sessions WHERE id = $1 FOR UPDATE",
+  "query": "SELECT user_id, token_hash, previous_token_hash, expires_at, revoked_at,\n                  last_used_at > now() - make_interval(secs => $2) AS \"just_rotated!\"\n         FROM sessions WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -57,11 +57,18 @@
             "name": "revoked_at"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "just_rotated!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Float8"
       ]
     },
     "nullable": [
@@ -69,8 +76,9 @@
       false,
       true,
       false,
-      true
+      true,
+      null
     ]
   },
-  "hash": "f7d19040cdaeeaf76ec721df341516e5b439e915e03f37bedc90d3b72f03aef2"
+  "hash": "092756336f7cc972d13a552e0cd9abfe2246d038beb72c52e4f6366a8d7426e8"
 }

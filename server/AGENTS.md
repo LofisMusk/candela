@@ -16,7 +16,9 @@ server/src/
   db.rs            pool + migrations (sqlx::migrate!, run on startup)
   error.rs         ApiError -> JSON problem responses
   auth/            register, login, refresh, verify email, reset password, passkeys
-  users/  watchlists/  layouts/  drawings/  scripts/
+  users/  drawings/  scripts/
+  workspace.rs     watchlists and chart layouts (one table of versioned documents)
+  notify.rs        per-user change notices to WebSocket connections
   paper/  journal/  alerts/  push/
   market/          gateway: provider keys (crypto, credentials), provider instances
                    (providers), bar cache (cache), live bar aggregation (live), fan-out (hub)
@@ -47,7 +49,7 @@ server/migrations/ NNNN_description.sql (forward-only)
 
 ## Status
 
-- Done: env config validated at startup (`config.rs`), PostgreSQL pool + embedded migrations (`db.rs`, `migrations/0001_auth.sql`: `users`, `sessions`, `email_tokens`), auth under `/api/v1/auth` (register, verify-email, resend-verification, login by email or username, refresh with rotation and reuse detection, logout, forgot/reset password, me), SMTP or log mailer, in-memory per-IP and per-account rate limiting, OpenAPI at `/api/v1/openapi.json`. Client contract: [docs/api-auth.md](../docs/api-auth.md).
+- Done: env config validated at startup (`config.rs`), PostgreSQL pool + embedded migrations (`db.rs`, `migrations/0001_auth.sql`: `users`, `sessions`, `email_tokens`), auth under `/api/v1/auth` (register, verify-email, resend-verification, login by email or username, refresh with rotation, reuse detection and 30 s to repeat a lost refresh (`RefreshKey`: the next token is derived from the old one, so it can be given again; `sessions.last_used_at` is the time of the rotation, so nothing else may set it), logout, forgot/reset password, me), SMTP or log mailer, in-memory per-IP and per-account rate limiting, OpenAPI at `/api/v1/openapi.json`. Client contract: [docs/api-auth.md](../docs/api-auth.md).
 - Done (market gateway): `migrations/0002_market.sql` (`provider_credentials`, `bars_cache`, `bars_cache_ranges`); provider keys CRUD under `/api/v1/providers` (XChaCha20-Poly1305, row-bound associated data, masked responses); `GET /api/v1/bars` with the PostgreSQL bar cache (complete-range tracking, only closed bars stored, Alpaca → Yahoo fallback); `GET /api/v1/symbols` and `/symbols/resolve`; WebSocket `/api/v1/ws` with one upstream per symbol (one per user for Alpaca), server-side bars for every timeframe, reconnect with backoff. Client contract: [docs/api-market.md](../docs/api-market.md). Tests swap providers via `AppState::with_providers` and a mock `ProviderFactory`.
 - Done (journal attachments): images on the local data volume, see "Journal attachment notes".
 - Done (paper trading + journal): `migrations/0003_paper.sql` (`paper_accounts`, `paper_events`: the engine's event log, the only source of truth) and `0004_journal.sql` (`journal_entries`); `/api/v1/paper/accounts…` (accounts CRUD, reset, deposit/withdraw, orders incl. OCO/brackets, modify, cancel, positions and close, fills and event-log pages) and `/api/v1/journal/entries…`; WebSocket `account_subscribe` pushes `account_events` + `account`. Client contract: [docs/api-paper.md](../docs/api-paper.md).
@@ -67,6 +69,7 @@ server/migrations/ NNNN_description.sql (forward-only)
 - Done (import): `migrations/0015_paper_imports.sql` (`paper_imported_orders`: which order of which file is in which account); `/api/v1/imports/watchlist`, `/imports/paper/preview`, `/imports/paper` (`imports/`: `watchlist.rs`, `paper.rs`, `symbols.rs`). Preview and import share `build`, so the preview is what happens; `commit` writes the account events and the order keys in one transaction and returns `Stale` when the account changed or another request won, then the handler builds again (3 tries). Appending swaps the account's engine (`Paper::replace_engine`) and pushes the state, not the events. Tests: `tests/imports.rs`. Client contract: [docs/api-paper.md](../docs/api-paper.md).
 - Done (indicator templates): `migrations/0016_indicator_templates.sql` (`indicator_templates`: a name and an opaque JSON array per user); `/api/v1/indicator-templates…` in `templates.rs`, with the versions and `If-Match` of drawings but plain deletes and no WebSocket notices, since clients keep no copy. Only `ref.kind` is checked, so entries of newer apps survive. Tests: `tests/templates.rs`. Client contract: [docs/api-templates.md](../docs/api-templates.md).
 - Done (drawing templates): `migrations/0018_drawing_templates.sql` (`drawing_templates`: kind, name and an opaque JSON object per user); `/api/v1/drawing-templates…` in `drawing_templates.rs`, with the checks and versions of indicator templates. The list carries the settings, so there is no single `GET`. The server does not know the kinds, so a newer app can save templates for new ones. Tests: `tests/drawing_templates.rs`. Client contract: [docs/api-templates.md](../docs/api-templates.md#drawing-templates).
+- Done (watchlists and layouts): `migrations/0019_workspace.sql` (`workspace_documents`: kind, client-chosen id, name, version, JSON content, tombstones); `/api/v1/watchlists…` and `/api/v1/layouts…` in `workspace.rs`, WebSocket `workspace_subscribe` → `workspace_changed`. See "Workspace notes". Client contract: [docs/api-workspace.md](../docs/api-workspace.md).
 - Done (event calendar): `GET /api/v1/calendar`; `migrations/0017_calendar.sql` allows `FINNHUB` in `provider_credentials`. See "Calendar notes". Client contract: [docs/api-calendar.md](../docs/api-calendar.md).
 - Not yet: an admin role beyond `CANDELA_ADMINS`, Coinbase adapter, verifying Alpaca keys with the provider on save, single-flight for concurrent identical history fetches of the free providers, cache eviction (`bars_cache` grows with use), metrics.
 
@@ -183,8 +186,15 @@ server/migrations/ NNNN_description.sql (forward-only)
 
 - `drawings.rs`: the server never parses drawings into chart types (`candela-chart` pulls in wgpu); `validate` checks the shape only and keeps unknown kinds and newer format versions, so an older server does not lose what a newer app wrote. Keep its version-1 kinds in step with `DrawingKind` in `crates/chart/src/drawings/model.rs`.
 - Concurrency is a compare-and-set in one statement: `INSERT … ON CONFLICT DO NOTHING` for version 0, `UPDATE … WHERE version = $expected` otherwise; no row back means a conflict, answered with the current version in `ETag`. Clearing keeps the row so versions stay monotonic (no ABA when a symbol is deleted and drawn again).
-- `drawings::Notifier` (in `AppState`): per-user `broadcast` channels, dropped when a send finds no receiver. The WebSocket subscribes only after `drawings_subscribe` (opt-in, so older clients never see the new message types).
+- `drawings::Notifier` (in `AppState`; `notify::Notifier<T>`, shared with scripts and the workspace): per-user `broadcast` channels, dropped when a send finds no receiver. The WebSocket subscribes only after `drawings_subscribe` (opt-in, so older clients never see the new message types).
 - The symbol limit counts other non-empty documents before writing; two concurrent first writes on new symbols can exceed it by one (accepted).
+
+## Workspace notes
+
+- Watchlists and layouts share a table, the storage code and the handlers' bodies; `Kind` is the difference. Versions work as for drawings, deletes as for scripts. `default` cannot be deleted: every app shows it.
+- The server checks what every client needs to read a document (`validate_items`, `validate_layout`) and keeps the rest: unknown entry types and fields, and layouts of a newer format version unchecked but for size and NUL characters. When the format gets a version 2, raise `LAYOUT_VERSION` and check both.
+- The limit of 50 counts the other documents before writing; concurrent creations can exceed it by one (accepted, as for drawings).
+- Tests: `tests/workspace.rs` (versions, conflicts, concurrent writes, limits, two users, unknown content, WebSocket notices), unit tests in `workspace.rs`, message shapes in `ws::tests`.
 
 ## Scripts notes
 

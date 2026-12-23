@@ -1288,7 +1288,7 @@
       "post": {
         "tags": ["auth"],
         "summary": "Exchange a refresh token for a new access token and a new refresh token.",
-        "description": "Refresh tokens are single-use. Presenting an already-rotated token is\ntreated as theft: the whole session is revoked. Clients must therefore\nserialise refreshes (e.g. one in flight per session across browser tabs).",
+        "description": "Refresh tokens are single-use. A client that lost the answer can repeat the\nrequest with the same token for 30 seconds and gets the same new refresh\ntoken. After that, presenting the token before the current one is treated as\ntheft: the whole session is revoked.",
         "operationId": "refresh_tokens",
         "requestBody": {
           "content": {
@@ -3285,6 +3285,291 @@
           },
           "404": {
             "description": "`not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/layouts": {
+      "get": {
+        "tags": ["workspace"],
+        "summary": "List the user's chart layouts.",
+        "operationId": "list_layouts",
+        "responses": {
+          "200": {
+            "description": "Every layout without its content, deleted ones included",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ChartLayoutList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/layouts/{id}": {
+      "get": {
+        "tags": ["workspace"],
+        "summary": "Get a chart layout.",
+        "operationId": "get_layout",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Layout id",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "default"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "A version as sent in `ETag`: 304 if it is still current",
+            "required": false,
+            "schema": { "type": ["string", "null"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The layout; `ETag` = its version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The quoted version, e.g. `\"3\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ChartLayout" }
+              }
+            }
+          },
+          "304": { "description": "Not modified (`If-None-Match`)" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: never stored",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["workspace"],
+        "summary": "Create, replace or rename a chart layout.",
+        "operationId": "put_layout",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Layout id, chosen by the client",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "default"
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this write is based on, as sent in `ETag` (`\"0\"` creates it; a tombstone's version restores it)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ChartLayoutInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; `version` (and `ETag`) is the new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ChartLayout" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: renaming a deleted one",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version. Fetch, merge and retry",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over 4 MiB",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (bad id, name, `If-Match` or layout) or `limit_reached` (50 layouts)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["workspace"],
+        "summary": "Delete a chart layout.",
+        "operationId": "delete_layout",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Layout id; `default` cannot be deleted",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this delete is based on, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted: the tombstone with its new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ChartLayout" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: deleted already",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id or `If-Match`, or `default`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
             "content": {
               "application/problem+json": {
                 "schema": { "$ref": "#/components/schemas/Problem" }
@@ -5774,6 +6059,291 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/watchlists": {
+      "get": {
+        "tags": ["workspace"],
+        "summary": "List the user's watchlists.",
+        "operationId": "list_watchlists",
+        "responses": {
+          "200": {
+            "description": "Every watchlist without its entries, deleted ones included",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/WatchlistList" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/watchlists/{id}": {
+      "get": {
+        "tags": ["workspace"],
+        "summary": "Get a watchlist.",
+        "operationId": "get_watchlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Watchlist id",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "default"
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "A version as sent in `ETag`: 304 if it is still current",
+            "required": false,
+            "schema": { "type": ["string", "null"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The watchlist; `ETag` = its version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The quoted version, e.g. `\"3\"`"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Watchlist" }
+              }
+            }
+          },
+          "304": { "description": "Not modified (`If-None-Match`)" },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: never stored",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "put": {
+        "tags": ["workspace"],
+        "summary": "Create, replace or rename a watchlist.",
+        "operationId": "put_watchlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Watchlist id, chosen by the client",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "default"
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this write is based on, as sent in `ETag` (`\"0\"` creates it; a tombstone's version restores it)",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/WatchlistInput" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored; `version` (and `ETag`) is the new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Watchlist" }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: renaming a deleted one",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version. Fetch, merge and retry",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "413": {
+            "description": "`too_large`: over 512 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed` (bad id, name, `If-Match` or entry) or `limit_reached` (5000 entries, 50 watchlists)",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      },
+      "delete": {
+        "tags": ["workspace"],
+        "summary": "Delete a watchlist.",
+        "operationId": "delete_watchlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Watchlist id; `default` cannot be deleted",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "The version this delete is based on, as sent in `ETag`",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted: the tombstone with its new version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The new quoted version"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Watchlist" }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: deleted already",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: changed since that version; `ETag` = the current version",
+            "headers": {
+              "ETag": {
+                "schema": { "type": "string" },
+                "description": "The current quoted version"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation_failed`: bad id or `If-Match`, or `default`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          },
+          "428": {
+            "description": "`precondition_required`: no `If-Match`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/ws": {
       "get": {
         "tags": ["market"],
@@ -6155,6 +6725,60 @@
           "status": { "$ref": "#/components/schemas/DeliveryStatus" }
         }
       },
+      "ChartLayout": {
+        "type": "object",
+        "description": "A chart layout.",
+        "required": ["id", "name", "version", "deleted", "updated_at", "layout"],
+        "properties": {
+          "deleted": { "type": "boolean", "description": "`layout` is `{}` then." },
+          "id": {
+            "type": "string",
+            "description": "Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`. `default` is the one\nevery app shows.",
+            "example": "default"
+          },
+          "layout": {
+            "type": "object",
+            "description": "The grid and its charts (`docs/api-workspace.md`)."
+          },
+          "name": { "type": "string", "example": "Layout" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grows by one on every write. Also the `ETag`. Not the format version,\nwhich is `layout.version`."
+          }
+        }
+      },
+      "ChartLayoutInput": {
+        "type": "object",
+        "description": "The new content of a layout (`PUT`).",
+        "properties": {
+          "layout": {
+            "type": ["object", "null"],
+            "description": "At most 4 MiB as compact JSON. Absent keeps the stored one (rename); a\nnew layout needs it."
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "1–100 characters. Absent keeps the stored one (\"Default\" for a new one)."
+          }
+        }
+      },
+      "ChartLayoutList": {
+        "type": "object",
+        "description": "Every chart layout of the user, deleted ones included.",
+        "required": ["layouts"],
+        "properties": {
+          "layouts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DocumentSummary" },
+            "description": "Oldest first."
+          }
+        }
+      },
       "CommunityPage": {
         "type": "object",
         "description": "A page of published scripts.",
@@ -6394,6 +7018,22 @@
         "type": "string",
         "description": "What happened on one channel.",
         "enum": ["sent", "partial", "failed", "skipped"]
+      },
+      "DocumentSummary": {
+        "type": "object",
+        "description": "A watchlist or layout without its content.",
+        "required": ["id", "name", "version", "deleted", "updated_at"],
+        "properties": {
+          "deleted": { "type": "boolean" },
+          "id": { "type": "string", "example": "default" },
+          "name": { "type": "string" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": { "type": "integer", "format": "int64" }
+        }
       },
       "DrawingTemplate": {
         "type": "object",
@@ -9098,6 +9738,39 @@
           }
         }
       },
+      "Watchlist": {
+        "type": "object",
+        "description": "A watchlist.",
+        "required": ["id", "name", "version", "deleted", "updated_at", "items"],
+        "properties": {
+          "deleted": { "type": "boolean", "description": "`items` is empty then." },
+          "id": {
+            "type": "string",
+            "description": "Chosen by the client: 1–64 of `A-Z a-z 0-9 _ -`. `default` is the one\nevery app shows.",
+            "example": "default"
+          },
+          "items": {
+            "type": "array",
+            "items": { "type": "object" },
+            "description": "Symbols and section headers, in order (`docs/api-workspace.md`).",
+            "example": [
+              { "title": "Crypto", "type": "section" },
+              { "symbol": "BINANCE:BTCUSDT", "type": "symbol" }
+            ]
+          },
+          "name": { "type": "string", "example": "Watchlist" },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "UTC ms."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grows by one on every write. Also the `ETag`."
+          }
+        }
+      },
       "WatchlistEntry": {
         "oneOf": [
           {
@@ -9173,6 +9846,33 @@
             "description": "Entries without a counterpart here."
           }
         }
+      },
+      "WatchlistInput": {
+        "type": "object",
+        "description": "The new content of a watchlist (`PUT`).",
+        "properties": {
+          "items": {
+            "type": ["array", "null"],
+            "items": { "type": "object" },
+            "description": "Up to 5000 entries, at most 512 KiB as compact JSON. Absent keeps the\nstored ones (rename); a new watchlist needs them."
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "1–100 characters. Absent keeps the stored one (\"Default\" for a new one)."
+          }
+        }
+      },
+      "WatchlistList": {
+        "type": "object",
+        "description": "Every watchlist of the user, deleted ones included.",
+        "required": ["watchlists"],
+        "properties": {
+          "watchlists": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/DocumentSummary" },
+            "description": "Oldest first."
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -9220,6 +9920,10 @@
     {
       "name": "templates",
       "description": "Indicator templates (named sets of chart indicators) and drawing templates (named styles for one kind of drawing), with optimistic concurrency (`If-Match`) (docs/api-templates.md)"
+    },
+    {
+      "name": "workspace",
+      "description": "Watchlists and chart layouts, synced across devices with optimistic concurrency (`If-Match`); change notifications over the WebSocket (docs/api-workspace.md)"
     },
     {
       "name": "notifications",

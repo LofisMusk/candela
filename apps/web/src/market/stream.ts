@@ -65,6 +65,20 @@ export type ScriptsMessage =
   | { type: "scripts_lagged"; dropped: number };
 export type ScriptsListener = (event: ScriptsMessage) => void;
 
+/** Watchlist and layout notifications (docs/api-workspace.md "Real-time"). */
+export type WorkspaceMessage =
+  | { type: "workspace_subscribed"; id?: number }
+  | { type: "workspace_unsubscribed"; id?: number }
+  | {
+      type: "workspace_changed";
+      kind: "watchlist" | "layout";
+      id: string;
+      version: number;
+      deleted: boolean;
+    }
+  | { type: "workspace_lagged"; dropped: number };
+export type WorkspaceListener = (event: WorkspaceMessage) => void;
+
 /** Alert notices (docs/api-alerts.md "Real time"). */
 export type AlertsListener = (event: AlertsMessage) => void;
 
@@ -77,6 +91,14 @@ export type StreamEvent = ServerMessage | { type: "lagged" };
 export type StreamListener = (event: StreamEvent) => void;
 
 export type ConnectionState = "idle" | "connecting" | "live" | "offline";
+
+type AnyMessage =
+  | ServerMessage
+  | AccountMessage
+  | DrawingsMessage
+  | ScriptsMessage
+  | WorkspaceMessage
+  | AlertsMessage;
 
 /** Key of one server-side subscription: symbol alone (trades) or symbol + timeframe. */
 const subKey = (symbol: string, timeframe?: string) =>
@@ -107,6 +129,8 @@ export class MarketStream {
   private readonly drawingsListeners = new Set<DrawingsListener>();
   /** Listeners of the user's script notifications (one server subscription). */
   private readonly scriptsListeners = new Set<ScriptsListener>();
+  /** Listeners of the user's watchlist and layout notifications (one subscription). */
+  private readonly workspaceListeners = new Set<WorkspaceListener>();
   /** Listeners of the user's alert notices (one server subscription). */
   private readonly alertsListeners = new Set<AlertsListener>();
   private readonly stateSignal = createSignal<ConnectionState>("idle");
@@ -222,6 +246,26 @@ export class MarketStream {
   }
 
   /**
+   * Watchlist and layout notifications of the signed-in user. `workspace_subscribed`
+   * arrives after every (re)connect: compare versions then, as notices may have been
+   * missed. Returns the function that undoes exactly this subscription.
+   */
+  subscribeWorkspace(listener: WorkspaceListener) {
+    const first = this.workspaceListeners.size === 0;
+    this.workspaceListeners.add(listener);
+    if (first && this.authed) this.send({ op: "workspace_subscribe", id: this.nextId++ });
+    this.ensureConnected();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.workspaceListeners.delete(listener);
+      if (this.workspaceListeners.size === 0 && this.authed)
+        this.send({ op: "workspace_unsubscribe", id: this.nextId++ });
+    };
+  }
+
+  /**
    * Alert notices of the signed-in user. `alerts_subscribed` arrives after every
    * (re)connect: reload the list then, as notices may have been missed. Returns
    * the function that undoes exactly this subscription.
@@ -247,6 +291,7 @@ export class MarketStream {
       this.accountCounts.size > 0 ||
       this.drawingsListeners.size > 0 ||
       this.scriptsListeners.size > 0 ||
+      this.workspaceListeners.size > 0 ||
       this.alertsListeners.size > 0
     );
   }
@@ -259,6 +304,7 @@ export class MarketStream {
     this.accountListeners.clear();
     this.drawingsListeners.clear();
     this.scriptsListeners.clear();
+    this.workspaceListeners.clear();
     this.alertsListeners.clear();
     this.close();
     this.setState("idle");
@@ -355,11 +401,9 @@ export class MarketStream {
 
   private onMessage(data: unknown) {
     if (typeof data !== "string") return;
-    let msg:
-      ServerMessage | AccountMessage | DrawingsMessage | ScriptsMessage | AlertsMessage;
+    let msg: AnyMessage;
     try {
-      msg = JSON.parse(data) as
-        ServerMessage | AccountMessage | DrawingsMessage | ScriptsMessage | AlertsMessage;
+      msg = JSON.parse(data) as AnyMessage;
     } catch {
       return;
     }
@@ -375,6 +419,12 @@ export class MarketStream {
       case "scripts_changed":
       case "scripts_lagged":
         for (const l of [...this.scriptsListeners]) l(msg);
+        return;
+      case "workspace_subscribed":
+      case "workspace_unsubscribed":
+      case "workspace_changed":
+      case "workspace_lagged":
+        for (const l of [...this.workspaceListeners]) l(msg);
         return;
       case "alerts_subscribed":
       case "alerts_unsubscribed":
@@ -415,6 +465,8 @@ export class MarketStream {
             this.send({ op: "drawings_subscribe", id: this.nextId++ });
           if (this.scriptsListeners.size)
             this.send({ op: "scripts_subscribe", id: this.nextId++ });
+          if (this.workspaceListeners.size)
+            this.send({ op: "workspace_subscribe", id: this.nextId++ });
           if (this.alertsListeners.size)
             this.send({ op: "alerts_subscribe", id: this.nextId++ });
           if (this.dropped) {

@@ -12,6 +12,12 @@ import type { PineValue } from "./types";
 export const PINE_STORAGE_KEY = "candela.pine.v1";
 export const PINE_STORAGE_VERSION = 1;
 
+/**
+ * Stands for the volume columns wherever an indicator uid is expected (status line
+ * buttons, menu, object list): they are drawn by the chart itself, not by a script.
+ */
+export const VOLUME_UID = "$volume";
+
 export interface UserScript {
   id: string;
   name: string;

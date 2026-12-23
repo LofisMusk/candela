@@ -99,7 +99,8 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
   - [x] The chart in GTK
 
 ### M5: Polish
-- [x] Multi-chart layouts (web, desktop; saved in the browser until the server has a layouts API)
+- [x] Multi-chart layouts (web, desktop)
+- [x] Watchlist and layout synced between devices (server and web); client contract in [api-workspace.md](api-workspace.md)
 - [ ] Pine: order-fill alerts of strategies, `calc_on_order_fills`, currency conversion, bar magnifier, extended sessions
 - [x] Simulated trading in a bar replay
 - [ ] OTA update channels, signing (if the owner gets an Apple Developer account)
@@ -109,7 +110,6 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 
 | # | Question | Context |
 |---|---|---|
-| 6 | Windows distribution: MSIX + App Installer (auto-update) vs. Velopack-style installer | Windows workstream; signing affects SmartScreen. |
 | 7 | Docker Hub namespace, once Docker Hub publishing is wanted | Owner picked GHCR-only for now. |
 
 ## Decided
@@ -117,6 +117,11 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Topic | Decision |
 |---|---|
 | UI stack | Rust core + native shells (SwiftUI, Compose, WinUI 3, GTK4, TS + WASM) |
+| Native apps: order | Desktop first: Linux, then Windows. The phone apps and macOS are built on the owner's Mac (owner, Dec 2026) |
+| Windows distribution | Installer made with Velopack, updated from GitHub Releases; unsigned for now, so SmartScreen warns (owner, Dec 2026) |
+| Watchlists and layouts | Synced through the server, so every device and native app shows the same ones (owner, Dec 2026). Named documents with client-chosen ids; today everybody has one of each, `default`. Contract: [api-workspace.md](api-workspace.md) |
+| Watchlists and layouts: first sync | A browser's data goes to the first account that signs in there. Two watchlists are joined without dropping a symbol; two layouts: the user is asked once, the other one is stored as well. Provisional, confirm with owner |
+| Watchlists and layouts: open pages | They follow changes made elsewhere, a chart only while nobody is using it (3 s without input, no dialog, drawing or replay). Two windows of one account therefore always show the same symbols; active chart, zoom, theme and panels stay per device. Provisional, confirm with owner |
 | Market data | Pluggable providers, users' own keys, server-side gateway |
 | Pine import | Paste / `.pine` file / GitHub or Gist URL + built-in library. No scraping of tradingview.com |
 | License | PolyForm Noncommercial 1.0.0 + CLA via sign-off |
@@ -144,7 +149,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Passwordless accounts | Passkeys may be the only credential: sign-up with email + username + a passkey and no password is allowed; recovery via email (the reset-password link sets a password). The last sign-in method of an account cannot be deleted (owner, Dec 2026) |
 | Server: passkeys | Ceremony state in server memory (5.5 min, single-use; lost on restart); passkeys ask for a discoverable credential (`residentKey: preferred`) and require user verification; sign-in by username/email answers unknown accounts with stable decoy credential IDs; passkeys are disabled (`503 passkeys_unavailable`) when `CANDELA_PUBLIC_URL`'s host cannot be an RP ID (IP address). Provisional, confirm with owner |
 | Web: Settings | A page per section at `/settings/:section` (Account, Security, Notifications, Data providers, Import), drawn over the shell so the chart stays mounted; desktop: section list on the left; phones: More → grouped list → one screen per section. Passwords are set or changed through the reset email (no change-password endpoint). Provisional, confirm with owner |
-| Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session. Login is refused until the email is verified |
+| Auth tokens | Access JWT (HS256) 15 min; opaque rotating refresh token 30 days, extended on each refresh; replaying a rotated refresh token revokes the session, except within 30 s of the refresh, when a client that lost the answer gets the same new token again (owner, Dec 2026). Login is refused until the email is verified |
 | v1 data providers | Binance (spot + USDⓈ-M futures), Alpaca (free plan, IEX) and Yahoo (best-effort fallback); Coinbase, Twelve Data later (was open decision #5). Finnhub is used for company earnings only |
 | Linux chart surface | wgpu (Vulkan) draws into dmabufs that GTK shows as `GdkTexture`s; when that cannot be set up or fails while running, frames are copied through memory instead. No `GtkGLArea` (owner, 23 Dec 2026) (was open decision #2). Measurements: [architecture.md](architecture.md#linux-chart-surface) |
 | Journal attachments | Stored on a local disk volume only (a directory mounted into the server container, backed up with the database); no S3-compatible storage for now (owner, Dec 2026) (was open decision #4) |
@@ -197,7 +202,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Web: icons | [Lucide](https://lucide.dev) (owner, Dec 2026), our own in its style where it has none. The shapes are generated into the repo instead of a dependency: about 100 short strings, no component per icon. Rules: [design.md](design.md) |
 | Web: app icon | Temporary flat icon (two candles) from one source SVG, `apps/web/brand/icon.svg`; `pnpm icons` regenerates every size. Swap it for the owner's logo by replacing that SVG. Provisional (overnight), confirm with owner |
 | Web: iOS standalone | `apple-mobile-web-app-status-bar-style` = `default` (the page starts below the status bar, so `100dvh` fills the screen and the bar follows the theme colour); `black-translucent` was rejected because iOS left a gap under the tab bar. Landscape chart stays inside the safe area. Provisional (overnight), confirm with owner |
-| Web: indicators storage | Chart indicators and user scripts in `localStorage` until the server has layouts/scripts APIs: `candela.pine.v1` (`{version, scripts, charts: {default: [...]}}`; a newer version is opened read-only), the editor draft in `candela.pine-editor.v1`, the bottom panel in `candela.desktop-panel.v1`. Built-ins are stored by id, scripts by id plus a copy of their source. Provisional (overnight), confirm with owner |
+| Web: indicators storage | Chart indicators in `localStorage`, synced as part of the layout: `candela.pine.v1` (`{version, scripts, charts: {default: [...]}}`; a newer version is opened read-only; `scripts` is empty since scripts are synced on their own), the editor draft in `candela.pine-editor.v1`, the bottom panel in `candela.desktop-panel.v1`. Built-ins are stored by id, scripts by id plus a copy of their source. Provisional (overnight), confirm with owner |
 | Web: Pine editor | CodeMirror 6 with our own Pine v6 stream grammar (no third-party Pine grammar), lint from `compilePine` after 300 ms; lazy-loaded chunk; the bottom panel opens on the Pine Editor tab; `Mod+Enter` adds/updates on chart, `Mod+S` saves, `Mod+E` toggles the editor. Phones get a Scripts screen under More (paste, file, link, add to chart) instead of an editor. Provisional (overnight), confirm with owner |
 | Web: script URL import | Fetched in the browser (no credentials, no referrer, 512 KB cap, HTML rejected); GitHub blob URLs map to `raw.githubusercontent.com`, Gists go through the public Gist API; `tradingview.com` refused. Provisional (overnight), confirm with owner |
 | Web: history paging | `GET /bars?to=<oldest−1>` with 1000 bars per page, one request at a time, cancelled on symbol/timeframe change; an empty page ends history; after an error the pager waits (1 s, doubling up to 30 s) before calling `historyRequestFailed`, so the chart asks again without hammering a failing server. Provisional (overnight), confirm with owner |
@@ -207,7 +212,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Server: Alpaca fallback | A user without Alpaca keys who requests `ALPACA:X` gets Yahoo's `X` (`BRK.B` → `BRK-B`); responses carry the actual `source`. Shared bar cache is keyed by source, so Alpaca data fetched with one user's key is only served to users who have Alpaca keys themselves; Alpaca streams are per user. Provisional (overnight), confirm with owner |
 | Server: market gateway limits | `/bars`: `limit` default 1000, max 5000; `from`/`to` spans up to 50 000 bars. Bars are cached once closed + 2 min (+ feed delay). WebSocket: auth by first message (not URL), 100 symbols and 8 timeframes per symbol per connection, close code 4401 for auth failures. `CANDELA_SECRET_KEY` is now required. Keys are not verified with the provider when saved. Provisional (overnight), confirm with owner |
 | Web: layout | Follows the approved mockup in [mockups/layout.html](mockups/layout.html). Controls for features that were not built yet stayed visible but disabled until they landed; none is left |
-| Web: watchlist storage | Watchlist (with `###` section rows), active symbol, timeframe and theme live in `localStorage` until the server has a watchlists/layouts API. Proposed in the web layout PR, confirm with owner |
+| Web: watchlist storage | Watchlist (with `###` section rows), charts and theme are in `localStorage` as the device last showed them; the watchlist and the charts are synced with the server |
 | Web: range buttons | `1D`→1m, `5D`→5m, `1M`→1h, `3M`/`6M`→4h, `YTD`/`1Y`→D, `5Y`/`All`→W; the chart shows that period from now (UTC), `All` fits everything loaded. Every range fits one history request (≤ 2000 bars). Provisional, confirm with owner |
 | Web: chart engine loading | `pnpm wasm` builds `candela-wasm` into the git-ignored `apps/web/src/wasm-pkg/`; the app finds it through `import.meta.glob`, so CI and `pnpm build` work without Rust and the chart shows a hint when the engine is missing. Release builds must run `pnpm wasm` first. Proposed in the web layout PR, confirm with owner |
 | Chart: indicator panes | Non-overlay indicators get their own pane below the price pane, default height weight 0.3 (price pane 1.0), minimum 32 px, separators draggable; `location.abovebar/belowbar` in a sub-pane draws at the pane's top/bottom. Provisional (overnight), confirm with owner |

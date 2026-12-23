@@ -15,7 +15,7 @@
 |---|---|---|---|
 | Server | `ghcr.io/lofismusk/candela-server:{version,latest,edge}` + Linux/macOS/Windows binaries | — | `docker compose pull && docker compose up -d` |
 | Android | `candela-<ver>.apk` (universal + per-ABI) | Release key in GitHub secrets (self-generated, free) | In-app updater checks GitHub Releases; also works with Obtainium. F-Droid repo possible later. |
-| Windows | MSIX + App Installer file, or installer (open decision #6) | Unsigned → SmartScreen warning | App Installer auto-update or built-in updater from GitHub Releases |
+| Windows | Installer made with [Velopack](https://velopack.io) (owner, Dec 2026) | Unsigned for now → SmartScreen warning | Velopack's updater, from GitHub Releases |
 | macOS | `.dmg` (universal) | **Unsigned / ad-hoc** (no Apple Developer account) → first launch: right-click → Open, or `xattr -dr com.apple.quarantine Candela.app` | Sparkle 2 with an EdDSA key (works without an Apple account); appcast hosted on GitHub Releases/Pages |
 | iOS | `.ipa` (unsigned) | None | No OTA without a paid account. Install with Xcode (free account, 7-day signing), AltStore or SideStore |
 | Linux | AppImage + Flatpak bundle (Flathub later) | — | AppImageUpdate (zsync) / Flatpak |
