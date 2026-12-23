@@ -48,6 +48,7 @@ impl Fixture {
         let settings = LogoSettings {
             cache_bytes: 1 << 20,
             logo_dev_secret_key: key.map(Into::into),
+            elbstream: true,
             web3icons_url: url(&self.icons).join("svgs/").unwrap(),
             logo_dev_url: url(&self.api),
             logo_dev_images_url: url(&self.images),
@@ -241,6 +242,7 @@ async fn neither_the_key_nor_a_signed_address_is_logged() {
     let settings = LogoSettings {
         cache_bytes: 1 << 20,
         logo_dev_secret_key: Some(KEY.into()),
+        elbstream: true,
         web3icons_url: Url::parse(&f.icons.uri()).unwrap(),
         logo_dev_url: Url::parse(&f.api.uri()).unwrap(),
         logo_dev_images_url: Url::parse("http://127.0.0.1:9").unwrap(),
@@ -354,6 +356,36 @@ async fn a_failing_service_is_left_alone() {
     assert_eq!(hits(&f.api).await.len(), 1);
 }
 
+fn elsewhere(path: &str) -> Reply {
+    Reply::Elsewhere(ExternalLogo {
+        url: format!("https://api.elbstream.com/logos/{path}&format=webp&size=128"),
+        source: LogoSource::Elbstream,
+    })
+}
+
+#[tokio::test]
+async fn elbstream_is_only_for_logos_that_are_not_here() {
+    let f = Fixture::new().await;
+    let find = async |logos: &Logos, symbol: &str, spend: bool| {
+        logos.find(&symbol.parse().unwrap(), None, spend).await
+    };
+    let aapl = || elsewhere("symbol/AAPL?exchange=NASDAQ");
+    let logos = f.logos(None);
+    assert_eq!(find(&logos, "NASDAQ:AAPL", true).await, aapl());
+    assert_eq!(find(&logos, "NASDAQ:AAPL", false).await, aapl());
+    assert_eq!(find(&logos, "CME:NQ1!", true).await, Reply::Missing);
+
+    // With a key logo.dev is asked first, and what it may still have is not
+    // taken from elsewhere.
+    let logos = f.logos(Some(KEY));
+    assert_eq!(find(&logos, "NASDAQ:AAPL", false).await, Reply::FreeMissing);
+    Mock::given(path("/v2/brands/logo"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&f.api)
+        .await;
+    assert_eq!(find(&logos, "NASDAQ:AAPL", true).await, aapl());
+}
+
 #[tokio::test]
 async fn without_a_network_the_answer_is_quick() {
     let f = Fixture::new().await;
@@ -361,6 +393,7 @@ async fn without_a_network_the_answer_is_quick() {
     let mut settings = LogoSettings {
         cache_bytes: 1 << 20,
         logo_dev_secret_key: None,
+        elbstream: true,
         // Nothing listens on the discard port.
         web3icons_url: Url::parse("http://127.0.0.1:9/").unwrap(),
         logo_dev_url: Url::parse("http://127.0.0.1:9/").unwrap(),

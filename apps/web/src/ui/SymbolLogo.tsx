@@ -1,6 +1,17 @@
-import { Show, createEffect, createSignal, on, onCleanup } from "solid-js";
+import {
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  untrack,
+} from "solid-js";
 import { api } from "../api";
 import { splitSymbol } from "../market/format";
+import { quotes } from "../market/quotes";
+import { ImageCheck, externalLogo, isExternal, logoQuery } from "./externalLogo";
+import { useLogoArea } from "./LogoArea";
 import { LogoLoader } from "./logoLoader";
 import "./symbol-logo.css";
 
@@ -8,12 +19,15 @@ const IMAGE_TYPES = ["image/png", "image/jpeg"];
 
 /**
  * From the user's own server, with the access token (`<img src>` cannot send
- * it). A data URL, so nothing has to be revoked when it is dropped.
+ * it). A data URL, so nothing has to be revoked when it is dropped; or the
+ * address of a picture at Elbstream, which is not loaded yet.
  */
-async function loadLogo(symbol: string, freeOnly: boolean): Promise<string | undefined> {
-  const params = new URLSearchParams({ symbol });
-  if (freeOnly) params.set("free_only", "true");
-  const blob = await api.blob(`/api/v1/logos?${params}`);
+async function loadLogo(query: string, freeOnly: boolean): Promise<string | undefined> {
+  const blob = await api.blob(
+    `/api/v1/logos?${query}${freeOnly ? "&free_only=true" : ""}`,
+  );
+  if (blob.type === "application/json")
+    return externalLogo(JSON.parse(await blob.text()));
   if (blob.size === 0 || !IMAGE_TYPES.includes(blob.type)) return undefined; // 204
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -29,6 +43,15 @@ async function loadLogo(symbol: string, freeOnly: boolean): Promise<string | und
 }
 
 const logos = new LogoLoader(loadLogo);
+
+/** Only the browser's own cache keeps these pictures. */
+const external = new ImageCheck((url) => {
+  const image = new Image();
+  image.referrerPolicy = "no-referrer";
+  image.src = url;
+  return image.decode();
+});
+
 api.onSession((user) => {
   if (!user) logos.clear();
 });
@@ -54,29 +77,59 @@ function observe(el: Element, callback: (visible: boolean) => void): () => void 
 /**
  * The logo of a symbol's coin or company in a round badge; its first letter
  * until the logo is there, and whenever there is none. `class` gives the size.
+ *
+ * Logos from Elbstream show only inside a `LogoArea`, which credits them.
  */
 export default function SymbolLogo(props: {
   symbol: string;
+  /** Where it is listed, if the quotes do not know the symbol. */
+  exchange?: string;
   class: string;
   /** The user has not picked this symbol: do not spend the server's logo credits. */
   freeOnly?: boolean;
 }) {
   let el!: HTMLSpanElement;
-  const [src, setSrc] = createSignal(logos.peek(props.symbol));
+  const area = useLogoArea();
+  const query = createMemo(() =>
+    logoQuery(props.symbol, props.exchange ?? quotes[props.symbol]?.exchange),
+  );
+  const loaded = () => {
+    const url = logos.peek(query());
+    return url && (!isExternal(url) || (area && external.ready(url))) ? url : undefined;
+  };
+  const [src, setSrc] = createSignal(untrack(loaded));
+  const show = (url: string) => {
+    if (isExternal(url)) area?.use();
+    setSrc(url);
+  };
   createEffect(
-    on([() => props.symbol, () => props.freeOnly ?? false], ([symbol, freeOnly]) => {
-      setSrc(logos.peek(symbol));
-      if (src() !== undefined) return;
-      let stop: (() => void) | undefined;
-      const unobserve = observe(el, (visible) => {
-        stop?.();
-        stop = visible ? logos.watch(symbol, freeOnly, setSrc) : undefined;
-      });
-      onCleanup(() => {
-        unobserve();
-        stop?.();
-      });
-    }),
+    on(
+      [() => props.symbol, query, () => props.freeOnly ?? false],
+      ([symbol, query, freeOnly], before) => {
+        const url = loaded();
+        if (url) show(url);
+        // The same symbol, only its exchange became known: a logo stays.
+        else if (symbol !== before?.[0]) setSrc(undefined);
+        if (src() !== undefined) return;
+        let current = true;
+        let stop: (() => void) | undefined;
+        const found = async (url: string) => {
+          if (isExternal(url) && !(area && (await external.check(url)))) return;
+          if (current) show(url);
+        };
+        const unobserve = observe(el, (visible) => {
+          stop?.();
+          stop = visible
+            ? logos.watch(query, freeOnly, (url) => void found(url))
+            : undefined;
+        });
+        onCleanup(() => {
+          current = false;
+          unobserve();
+          stop?.();
+        });
+      },
+    ),
   );
   return (
     <span
@@ -86,7 +139,15 @@ export default function SymbolLogo(props: {
       aria-hidden="true"
     >
       <Show when={src()} fallback={splitSymbol(props.symbol).ticker.slice(0, 1)}>
-        {(url) => <img src={url()} alt="" draggable={false} />}
+        {(url) => (
+          <img
+            src={url()}
+            alt=""
+            draggable={false}
+            referrerpolicy="no-referrer"
+            onError={() => setSrc(undefined)}
+          />
+        )}
       </Show>
     </span>
   );

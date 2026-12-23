@@ -60,6 +60,7 @@ import {
   timeframe,
   type ThemePref,
 } from "../state/workspace";
+import { LogoArea, LogoCredit } from "../ui/LogoArea";
 import Icon, { type IconName } from "../ui/Icon";
 import Screen from "../ui/Screen";
 import SymbolSearch from "../ui/SymbolSearch";
@@ -265,9 +266,12 @@ export default function MobileShell() {
               {editing() ? "Done" : "Edit"}
             </button>
           </header>
-          <main class="ms-scroll">
-            <WatchlistList editing={editing()} onOpen={openChart} />
-          </main>
+          <LogoArea>
+            <main class="ms-scroll">
+              <WatchlistList editing={editing()} onOpen={openChart} />
+            </main>
+            <LogoCredit />
+          </LogoArea>
         </Match>
 
         <Match when={tab() === "trade"}>

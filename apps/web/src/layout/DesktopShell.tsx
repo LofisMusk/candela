@@ -78,6 +78,7 @@ import { layoutInfo } from "../state/layout";
 import Icon, { type IconName } from "../ui/Icon";
 import ContextMenu from "../ui/ContextMenu";
 import { Confirm } from "../ui/Modal";
+import { LogoArea, LogoCredit } from "../ui/LogoArea";
 import SymbolLogo from "../ui/SymbolLogo";
 import SymbolSearch from "../ui/SymbolSearch";
 import { useClock } from "../ui/useClock";
@@ -757,10 +758,13 @@ export default function DesktopShell() {
                   onClick={() => setSearch({ query: "", add: true })}
                 />
               </div>
-              <div class="ds-panel-body">
-                <WatchlistTable onTrade={openTicket} />
-              </div>
-              <Details />
+              <LogoArea>
+                <div class="ds-panel-body">
+                  <WatchlistTable onTrade={openTicket} />
+                </div>
+                <LogoCredit />
+                <Details />
+              </LogoArea>
             </aside>
           </Show>
         }

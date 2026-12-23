@@ -6,6 +6,7 @@ import { searchSymbols } from "../market/api";
 import { providerSectionStart, splitSymbol, symbolSource } from "../market/format";
 import { addToWatchlist, watchlist } from "../state/workspace";
 import Icon from "./Icon";
+import { LogoArea, LogoCredit } from "./LogoArea";
 import SymbolLogo from "./SymbolLogo";
 import "./symbol-search.css";
 
@@ -155,79 +156,85 @@ export default function SymbolSearch(props: SymbolSearchProps) {
               </button>
             </Show>
           </div>
-          <ul class="ss-results" id="ss-results" role="listbox">
-            <For each={results()}>
-              {(r, i) => {
-                const { ticker } = splitSymbol(r.symbol);
-                const source = symbolSource(r.symbol);
-                const inList = () => watchlist().includes(r.symbol);
-                return (
-                  <>
-                    <Show when={i() === providersFrom()}>
-                      <li class="ss-section" role="presentation">
-                        By data source
-                      </li>
-                    </Show>
-                    <li
-                      class="ss-row"
-                      classList={{ active: i() === active() }}
-                      role="option"
-                      aria-selected={i() === active()}
-                      onPointerMove={() => setActive(i())}
-                      onClick={() => pick(i())}
-                    >
-                      <SymbolLogo
-                        symbol={r.symbol}
-                        class="ss-badge"
-                        freeOnly={ticker !== settled()}
-                      />
-                      <span class="ss-ticker">
-                        {ticker}
-                        <Show when={source}>
-                          <span class="ss-source" title={`${source} data only`}>
-                            {source}
-                          </span>
-                        </Show>
-                      </span>
-                      <span class="ss-name">{r.name}</span>
-                      <span class="ss-meta">
-                        {r.kind} · {r.exchange}
-                      </span>
-                      <button
-                        type="button"
-                        class="ss-icon-btn ss-add"
-                        disabled={inList()}
-                        aria-label={
-                          inList() ? "In watchlist" : `Add ${ticker} to watchlist`
-                        }
-                        title={inList() ? "In watchlist" : "Add to watchlist"}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addToWatchlist(r.symbol);
-                        }}
+          <LogoArea>
+            <ul class="ss-results" id="ss-results" role="listbox">
+              <For each={results()}>
+                {(r, i) => {
+                  const { ticker } = splitSymbol(r.symbol);
+                  const source = symbolSource(r.symbol);
+                  const inList = () => watchlist().includes(r.symbol);
+                  return (
+                    <>
+                      <Show when={i() === providersFrom()}>
+                        <li class="ss-section" role="presentation">
+                          By data source
+                        </li>
+                      </Show>
+                      <li
+                        class="ss-row"
+                        classList={{ active: i() === active() }}
+                        role="option"
+                        aria-selected={i() === active()}
+                        onPointerMove={() => setActive(i())}
+                        onClick={() => pick(i())}
                       >
-                        <Icon name={inList() ? "list" : "plus"} />
-                      </button>
-                    </li>
-                  </>
-                );
-              }}
-            </For>
-          </ul>
-          <Show when={error()}>
-            <p class="ss-empty">{error()}</p>
-          </Show>
-          <Show
-            when={!error() && !busy() && query().trim() !== "" && results().length === 0}
-          >
-            <p class="ss-empty">No symbols match “{query().trim()}”.</p>
-          </Show>
-          <Show when={query().trim() === ""}>
-            <p class="ss-empty">
-              Type a ticker or a name. Futures are continuous contracts: NQ1! is the front
-              month, NQ2! the next.
-            </p>
-          </Show>
+                        <SymbolLogo
+                          symbol={r.symbol}
+                          exchange={r.exchange}
+                          class="ss-badge"
+                          freeOnly={ticker !== settled()}
+                        />
+                        <span class="ss-ticker">
+                          {ticker}
+                          <Show when={source}>
+                            <span class="ss-source" title={`${source} data only`}>
+                              {source}
+                            </span>
+                          </Show>
+                        </span>
+                        <span class="ss-name">{r.name}</span>
+                        <span class="ss-meta">
+                          {r.kind} · {r.exchange}
+                        </span>
+                        <button
+                          type="button"
+                          class="ss-icon-btn ss-add"
+                          disabled={inList()}
+                          aria-label={
+                            inList() ? "In watchlist" : `Add ${ticker} to watchlist`
+                          }
+                          title={inList() ? "In watchlist" : "Add to watchlist"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addToWatchlist(r.symbol);
+                          }}
+                        >
+                          <Icon name={inList() ? "list" : "plus"} />
+                        </button>
+                      </li>
+                    </>
+                  );
+                }}
+              </For>
+            </ul>
+            <Show when={error()}>
+              <p class="ss-empty">{error()}</p>
+            </Show>
+            <Show
+              when={
+                !error() && !busy() && query().trim() !== "" && results().length === 0
+              }
+            >
+              <p class="ss-empty">No symbols match “{query().trim()}”.</p>
+            </Show>
+            <Show when={query().trim() === ""}>
+              <p class="ss-empty">
+                Type a ticker or a name. Futures are continuous contracts: NQ1! is the
+                front month, NQ2! the next.
+              </p>
+            </Show>
+            <LogoCredit />
+          </LogoArea>
         </div>
       </div>
     </Portal>

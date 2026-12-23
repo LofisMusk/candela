@@ -1,6 +1,7 @@
-// Logos of symbols: which to ask for, when, and what to keep. The images come
-// from the user's own Candela server (docs/api-market.md#logos), never from a
-// third party. No DOM and no network here, so it can be tested.
+// Logos of symbols: which to ask for, when, and what to keep. The answers come
+// from the user's own Candela server (docs/api-market.md#logos): an image, or the
+// address of one at Elbstream (externalLogo.ts). No DOM and no network here, so it
+// can be tested.
 
 /** Fetches a logo as a URL an `<img>` can show; undefined when there is none (now). */
 export type LoadLogo = (symbol: string, freeOnly: boolean) => Promise<string | undefined>;

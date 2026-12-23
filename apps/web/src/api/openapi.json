@@ -3328,7 +3328,7 @@
       "get": {
         "tags": ["market"],
         "summary": "The logo of the coin or company behind a symbol.",
-        "description": "Always a small raster image (PNG or JPEG), shared by all symbols of the same\ncoin or company. `204` when there is none, when it is not loaded yet, or when\nlogos are switched off on this server: show a letter instead. `Cache-Control`\nsays how long the answer holds, so asking again is cheap.",
+        "description": "A small raster image (PNG or JPEG), shared by all symbols of the same coin or\ncompany; or JSON with the address of a logo this server may not pass on, which\nthe client loads itself and credits (see `LogoSource`). `204` when there is none, when it is not loaded yet, or when\nlogos are switched off on this server: show a letter instead. `Cache-Control`\nsays how long the answer holds, so asking again is cheap.",
         "operationId": "get_logo",
         "parameters": [
           {
@@ -3344,12 +3344,25 @@
             "description": "Answer only from the server's cache and the free source, without\nspending the server's metered logo credits. For lists of symbols the\nuser has not picked, such as search results.",
             "required": false,
             "schema": { "type": "boolean" }
+          },
+          {
+            "name": "exchange",
+            "in": "query",
+            "description": "`instrument.exchange` of the symbol, when known. Only US stocks of a data\nprovider (`YAHOO:AAPL`) need it: a bare ticker can be another company\nabroad.",
+            "required": false,
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
           "200": {
-            "description": "The logo",
-            "content": { "image/png": {}, "image/jpeg": {} }
+            "description": "The logo, or where to load it",
+            "content": {
+              "image/png": {},
+              "image/jpeg": {},
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ExternalLogo" }
+              }
+            }
           },
           "204": { "description": "No logo (now)" },
           "304": { "description": "Not modified (`If-None-Match`)" },
@@ -6262,6 +6275,19 @@
         }
       },
       "EventKind": { "type": "string", "enum": ["release", "policy", "speech"] },
+      "ExternalLogo": {
+        "type": "object",
+        "description": "A logo the client loads from another service itself.",
+        "required": ["url", "source"],
+        "properties": {
+          "source": { "$ref": "#/components/schemas/LogoSource" },
+          "url": {
+            "type": "string",
+            "description": "Address for an `<img>`. `404` there means there is no logo.",
+            "example": "https://api.elbstream.com/logos/symbol/AAPL?exchange=NASDAQ&format=webp&size=128"
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid request field.",
@@ -6829,6 +6855,11 @@
           },
           "password": { "type": "string" }
         }
+      },
+      "LogoSource": {
+        "type": "string",
+        "description": "Whose logo it is, and whom a client has to credit.",
+        "enum": ["elbstream"]
       },
       "NativePasskeyLoginRequest": {
         "type": "object",

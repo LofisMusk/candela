@@ -57,15 +57,26 @@ Instrument JSON:
 
 ## Logos
 
-`GET /logos?symbol=BINANCE:BTCUSDT[&free_only=true]`: the logo of the coin or company behind a symbol, as a small PNG or JPEG (128 px, square; show it round, on a white plate). Where the images come from: [data-providers.md](data-providers.md#logos).
+`GET /logos?symbol=BINANCE:BTCUSDT[&free_only=true][&exchange=NYSE]`: the logo of the coin or company behind a symbol, as a small PNG or JPEG (128 px, square; show it round, on a white plate), or the address of one that the client loads itself. Where the images come from: [data-providers.md](data-providers.md#logos).
 
-- The server maps the symbol to a coin (the base of a pair) or a listed company, so `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` and `COINBASE:BTC-USD` share one image, as do `NASDAQ:AAPL` and `YAHOO:AAPL`. Futures, indices and currencies have no logo.
-- `200` with `ETag` (`If-None-Match` → `304`) and `Cache-Control: private, max-age=604800`.
+- The server maps the symbol to a coin (the base of a pair) or a listed company, so `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` and `COINBASE:BTC-USD` share one image, as do `NASDAQ:AAPL` and `YAHOO:AAPL`. Index futures and indices have no logo.
+- `200` with an image, `ETag` (`If-None-Match` → `304`) and `Cache-Control: private, max-age=604800`.
+- `200` with `application/json`: `{ "url": "https://api.elbstream.com/logos/…", "source": "elbstream" }`, for stocks, ETFs, currency pairs and futures on one commodity or currency the server has no image for. See [Logos at Elbstream](#logos-at-elbstream). A client that only knows images treats it like `204`.
+- `exchange`: the symbol's `instrument.exchange`, when known. Only US stocks of a data provider (`YAHOO:SAN`) use it, and without it they get no Elbstream address, because a bare ticker can be another company abroad (`SAN` is Santander in New York, Sanofi in Paris). `NYSE:SAN` and `YAHOO:SAN.PA` say it themselves.
 - `204` when there is no logo: show the first letter of the ticker. It is the answer for every reason (no such logo, still loading, service down, switched off on this server); `Cache-Control` says how long it holds: 6 hours for a settled answer, 1 minute with `free_only`, `no-store` while the server is still finding out. So a client may simply ask again later while the symbol is on screen. The server waits at most about 4 s for a new logo.
 - `free_only=true`: answer from the server's cache or the free source and spend none of the operator's logo credits. Use it for symbols the user did not pick, such as rows of search results.
 - `401 unauthorized` without an access token, `422 validation_failed` for a malformed symbol.
 
 **Loading it in a browser.** The endpoint needs the access token, which `<img src>` cannot send: fetch the bytes and show them as a `data:` or `blob:` URL (`api.blob()` in the web app; the server's CSP allows both). It is not public on purpose: anyone could otherwise spend the operator's logo credits and use the server as a logo service, which the terms of logo.dev forbid. It is no open proxy either: a request names a symbol, never an address, and an answer says nothing about users.
+
+### Logos at Elbstream
+
+Their free plan lets browsers load the pictures, on conditions that every client must keep:
+
+- **Credit:** wherever such a logo is on screen, a clearly visible link `<a href="https://elbstream.com/logos">Logos by Elbstream</a>` is on screen too, at least 12 pt (16 CSS px), never hidden, cut or folded away. Where there is no room for it, show the letter.
+- **No copies:** load `url` straight from Elbstream and leave caching to the HTTP cache. Do not store the picture, do not send it through a server, do not load logos that nobody looks at.
+- Use the address as it is: size, format and exchange are part of it. `404` there means there is no logo. It answers without CORS headers, so only an `<img>` can load it; send no referrer (`referrerpolicy="no-referrer"`).
+- Accept only addresses on `https://api.elbstream.com`. The server's CSP allows that origin in `img-src`, and only while the operator has not switched Elbstream off (`CANDELA_ELBSTREAM_LOGOS`, `CANDELA_LOGOS`). A client needs no setting of its own: switched off, the answer is `204`.
 
 ## Exchange symbols
 
