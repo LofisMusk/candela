@@ -277,6 +277,7 @@ The first poll builds and deploys the newest green commit, because the updater d
 Good to know:
 
 - `deployed` is a tag that exists only on your machine. A plain `docker compose up -d` keeps the version that runs. `docker compose pull` finds no such tag in the registry and reports an error for `server`; pull the others by name (`docker compose pull db caddy`), or put `pull_policy: never` for `server` into your `docker-compose.override.yml`.
+- One stack per Docker daemon: a second stack with an updater would share the `deployed` tag. Give it another image name in its override file if you need one.
 - An override file, another project name (`COMPOSE_PROJECT_NAME` in `.env` or `-p`) and extra `-f` files are honoured. Variables must be in `.env`: the updater does not see the environment of your shell. A deploy uses the `.env` and compose files as they are at that moment, so an edit you have not applied yet takes effect with it.
 - The updater follows `CANDELA_UPDATER_REPO` and `CANDELA_UPDATER_BRANCH`, so a fork works too, if its CI has the checks in `CANDELA_UPDATER_CHECKS`.
 
