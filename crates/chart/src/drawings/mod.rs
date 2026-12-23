@@ -1,5 +1,6 @@
-//! Drawing tools: trend lines, rays, horizontal/vertical lines, Fibonacci retracements,
-//! rectangles, text notes and the measure tool.
+//! Drawing tools: lines, channels and pitchforks, Fibonacci and Gann tools, positions,
+//! shapes and brushes, notes and ranges, patterns, and the measure and zoom tools. The
+//! kinds and their defaults are in `kinds.rs`.
 //!
 //! Drawings live on the price pane and are stored as `(time, price)` points
 //! ([`DrawingPoint`]), never pixels, so they survive zooming, scrolling, resizing and
@@ -9,7 +10,10 @@
 //! Interaction (see `interact.rs`):
 //! - **Create:** pick a tool ([`Chart::set_drawing_tool`]), then click/tap each point, or
 //!   press on the first point and drag to the second. One-point kinds finish on the first
-//!   click. `Shift` constrains lines and fibs to 45° steps; the magnet
+//!   click; positions too, with a default size. Paths and polylines end with a click on
+//!   their last point ([`Chart::finish_drawing`]); a click on the first one closes a
+//!   polyline. Brushes follow the pointer until it is released, without snapping.
+//!   `Shift` constrains lines and fibs to 45° steps; the magnet
 //!   ([`Chart::set_magnet`]) snaps to the bar's open/high/low/close, and holding `Mod`
 //!   (⌘/Ctrl) toggles it while drawing. The tool returns to the cursor after one drawing
 //!   unless "stay in drawing mode" is on. `Esc` cancels.
@@ -20,14 +24,25 @@
 //!   drags directly, an unselected one after a long press. Handles have a 44 px target.
 //! - **Measure:** the measure tool or `Shift`+click: price, percent, bar and time deltas
 //!   ([`Chart::measurement`]); transient, never saved, cleared by the next click or `Esc`.
+//! - **Zoom:** drag a box to fill the pane with it; [`Chart::zoom_back`] undoes it.
 //!
 //! Changes made by the user (not by API calls) are reported through
 //! [`Chart::take_drawing_changes`] so the host can persist them.
 
+mod fib;
 pub(crate) mod geom;
+mod handles;
 mod interact;
+mod kinds;
+mod lines;
 pub mod model;
+mod notes;
 pub(crate) mod paint;
+mod patterns;
+mod position;
+mod shapes;
+mod stroke;
+mod zoom;
 
 use std::collections::BTreeMap;
 
@@ -35,10 +50,12 @@ pub use geom::{
     HANDLE_HIT_MOUSE, HANDLE_HIT_TOUCH, LINE_HIT_MOUSE, LINE_HIT_TOUCH, MAGNET_WEAK_DISTANCE,
     fib_price,
 };
+pub use kinds::{DrawingKind, DrawingOption, MAX_POINTS, ToolKind};
 pub use model::{
-    DEFAULT_FIB_LEVELS, DRAWING_FORMAT_VERSION, Drawing, DrawingFormatError, DrawingKind,
-    DrawingPoint, DrawingStyle, FibLevel, LineDash, MagnetMode, ToolKind,
+    DEFAULT_FIB_LEVELS, DRAWING_FORMAT_VERSION, Drawing, DrawingFormatError, DrawingPoint,
+    DrawingStyle, FibLevel, LineDash, MAX_LEVELS, MagnetMode, PositionSettings, RiskUnit,
 };
+pub use position::{PositionStats, position_stats};
 
 use crate::chart::Chart;
 
@@ -57,6 +74,8 @@ pub struct DrawingChanges {
     pub selection: bool,
     /// "Hide all drawings" was toggled with the keyboard.
     pub hidden: bool,
+    /// [`Chart::drawing_progress`] changed.
+    pub progress: bool,
 }
 
 impl DrawingChanges {
@@ -68,6 +87,7 @@ impl DrawingChanges {
             && !self.tool
             && !self.selection
             && !self.hidden
+            && !self.progress
     }
 }
 
@@ -131,6 +151,21 @@ impl ChangeLog {
     }
 }
 
+/// How far the drawing being created is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrawingProgress {
+    /// What is being created.
+    pub tool: ToolKind,
+    /// Points placed so far (at least 1).
+    pub placed: usize,
+    /// Fewest clicks that finish it.
+    pub min: usize,
+    /// Most clicks; more than `min` when the user decides (paths and polylines).
+    pub max: usize,
+    /// Whether [`Chart::finish_drawing`] would finish it now.
+    pub can_finish: bool,
+}
+
 /// The result of the measure tool.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Measurement {
@@ -175,7 +210,7 @@ enum Op {
     Drag {
         id: String,
         handle: Option<usize>,
-        orig: Drawing,
+        orig: Box<Drawing>,
         start: (f64, f64),
         moved: bool,
     },
@@ -199,6 +234,10 @@ pub(crate) struct DrawingState {
     /// Touch down on an unselected drawing: becomes a drag after a long press.
     touch_pending: Option<(String, geom::HitPart)>,
     changes: ChangeLog,
+    /// The progress last reported in [`Chart::take_drawing_changes`].
+    reported_progress: Option<DrawingProgress>,
+    /// Views to go back to after zooming to a box.
+    views: Vec<zoom::View>,
     id_prefix: String,
     next_id: u64,
 }
@@ -217,6 +256,8 @@ impl Default for DrawingState {
             measure: None,
             touch_pending: None,
             changes: ChangeLog::default(),
+            reported_progress: None,
+            views: Vec::new(),
             id_prefix: "d".to_owned(),
             next_id: 0,
         }
@@ -448,7 +489,31 @@ impl Chart {
     /// Changes made by the user since the last call (take semantics; cheap to poll every
     /// frame).
     pub fn take_drawing_changes(&mut self) -> DrawingChanges {
-        self.drawings.changes.take()
+        let mut out = self.drawings.changes.take();
+        let progress = self.drawing_progress();
+        if self.drawings.reported_progress != progress {
+            self.drawings.reported_progress = progress;
+            out.progress = true;
+        }
+        out
+    }
+
+    /// How far the drawing being created is (`None` before its first point).
+    pub fn drawing_progress(&self) -> Option<DrawingProgress> {
+        let Op::Create { tool, points, .. } = &self.drawings.op else {
+            return None;
+        };
+        if points.is_empty() || tool.is_free() {
+            return None;
+        }
+        let (min, max) = tool.click_range();
+        Some(DrawingProgress {
+            tool: *tool,
+            placed: points.len(),
+            min,
+            max,
+            can_finish: min < max && points.len() >= min,
+        })
     }
 
     /// Id of the topmost drawing at (x, y) for a mouse pointer (e.g. for a context menu).
@@ -495,7 +560,6 @@ impl Chart {
         })
     }
 
-    /// A keyboard shortcut picked a tool (reported, unlike API calls).
     /// Whether drawings take a press before trading lines: a tool is active, a drawing is
     /// being created or dragged, or `Shift` (measure) is held.
     pub(crate) fn drawing_engaged(&self, shift: bool) -> bool {
@@ -504,6 +568,7 @@ impl Chart {
             || matches!(self.drawings.op, Op::Create { .. } | Op::Drag { .. })
     }
 
+    /// A keyboard shortcut picked a tool (reported, unlike API calls).
     pub(crate) fn select_tool_by_key(&mut self, tool: ToolKind) {
         self.set_drawing_tool(Some(tool));
         self.drawings.changes.tool = true;
@@ -527,7 +592,7 @@ impl Chart {
             }
             Op::Drag { orig, .. } => {
                 if let Some(i) = st.index_of(&orig.id) {
-                    st.list[i] = orig;
+                    st.list[i] = *orig;
                 }
                 st.op = Op::Swallow;
                 return true;
@@ -551,3 +616,5 @@ impl Chart {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tool_tests;

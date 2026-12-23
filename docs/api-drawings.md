@@ -40,9 +40,28 @@ Every successful `PUT` or `DELETE` increases the version by exactly one (a `DELE
 
 Error codes added for these endpoints: `version_conflict` (412) and `precondition_required` (428).
 
+## Drawing kinds
+
+The kinds the engine and this server know (format version 1). The engine's table is `crates/chart/src/drawings/kinds.rs`, the server's is `KINDS` in `server/src/drawings.rs`; a test in `candela-wasm` fails when they, or the web app's list, differ.
+
+| Points | Kinds |
+|---|---|
+| 1 | `horizontal_line`, `horizontal_ray`, `vertical_line`, `cross_line`, `text`, `price_label`, `note`, `arrow_up`, `arrow_down` |
+| 2 | `trend_line`, `ray`, `extended_line`, `arrow_line`, `info_line`, `trend_angle`, `regression_trend` (a time range), `fib_retracement`, `fib_time_zones`, `fib_fan`, `fib_circles`, `gann_box`, `gann_fan`, `rectangle`, `ellipse` (box corners), `circle` (centre, point on it), `callout` (target, box), `date_range`, `price_range`, `date_price_range` |
+| 3 | `parallel_channel`, `flat_channel`, `pitchfork`, `schiff_pitchfork`, `modified_schiff_pitchfork`, `inside_pitchfork`, `fib_extension`, `fib_channel`, `triangle`, `rotated_rectangle`, `arc`, `curve` (both: start, end, point it goes through), `long_position`, `short_position` (entry at the left, target and stop at the right end) |
+| 4 | `abcd`, `triangle_pattern`, `elliott_correction` |
+| 5 | `xabcd` |
+| 6 | `elliott_impulse` |
+| 7 | `head_shoulders`, `three_drives` |
+| 2 to 64 | `path`, `polyline`, `brush`, `highlighter` |
+
+No kind has more than 64 points: a server from before a kind existed stores up to 64 points of an unknown kind, so apps can be newer than the server. New kinds must keep this limit.
+
+`long_position` and `short_position` also have `position: { accountSize, risk, riskUnit: "percent" | "amount" }` (absent = 10 000, 1, `"percent"`). It only sizes the drawing; nothing reads it to place an order. The server keeps it without checking it.
+
 ## Validation and limits
 
-Each drawing must be a JSON object with a string `id` (1–128 characters, no control characters, unique within the symbol) and, if present, a positive integer `version`. For format version 1 (or no `version`) it also needs a string `kind`; for the nine known kinds `points` must have the kind's number of points (2, or 1 for `horizontal_line`, `horizontal_ray`, `vertical_line` and `text`), each with an integer `time` (UTC ms) and a numeric `price`; `style` must be an object and `locked`/`visible` booleans when present. Other fields are kept.
+Each drawing must be a JSON object with a string `id` (1–128 characters, no control characters, unique within the symbol) and, if present, a positive integer `version`. For format version 1 (or no `version`) it also needs a string `kind`; for the known kinds ([list](#drawing-kinds)) `points` must have the kind's number of points, each with an integer `time` (UTC ms) and a numeric `price`; `style` must be an object and `locked`/`visible` booleans when present. Other fields are kept.
 
 **Forward compatibility:** drawings with a newer `version`, and version-1 drawings of a kind this server does not know (at most 64 points), are stored after the `id` check only, so an older server never loses what a newer app wrote. The engine's `setDrawings` skips such entries; keep their raw JSON and send them back unchanged.
 
