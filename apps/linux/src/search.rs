@@ -1,5 +1,8 @@
 //! The symbol search.
 
+use std::cell::{Cell, RefCell};
+use std::future::Future;
+use std::pin::Pin;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -7,8 +10,13 @@ use candela_model::{Instrument, Symbol};
 use gtk::glib;
 use gtk::{gdk, pango};
 
+use crate::task::Task;
+
+/// What a search finds, or what to tell the user.
+pub type Found = Result<Vec<Instrument>, String>;
+
 /// Finds instruments for a query.
-pub type Find = Rc<dyn Fn(&str) -> Vec<Instrument>>;
+pub type Find = Box<dyn Fn(String) -> Pin<Box<dyn Future<Output = Found>>>>;
 
 /// The instruments whose ticker or name contains `query`; tickers that start with it first.
 pub fn matching(all: Vec<Instrument>, query: &str) -> Vec<Instrument> {
@@ -49,6 +57,66 @@ fn row(instrument: &Instrument) -> gtk::ListBoxRow {
         .build()
 }
 
+struct Search {
+    find: Find,
+    list: gtk::ListBox,
+    /// In place of the list while it is empty.
+    message: gtk::Label,
+    query: RefCell<Option<String>>,
+    task: RefCell<Option<Task>>,
+    /// Enter came before the results.
+    pick_first: Cell<bool>,
+}
+
+impl Search {
+    /// Empties the list, so that Enter cannot pick a result of the query before.
+    fn clear(&self, message: &str) {
+        self.task.take();
+        self.query.take();
+        self.pick_first.set(false);
+        // Not `remove_all`, which takes the placeholder too.
+        while let Some(row) = self.list.row_at_index(0) {
+            self.list.remove(&row);
+        }
+        self.message.set_label(message);
+    }
+
+    fn run(self: &Rc<Self>, query: String) {
+        if self.query.borrow().as_ref() == Some(&query) {
+            return;
+        }
+        self.query.replace(Some(query.clone()));
+        let results = (self.find)(query);
+        let search = Rc::downgrade(self);
+        let task = Task::spawn(async move {
+            let found = results.await;
+            if let Some(search) = search.upgrade() {
+                search.show(found);
+            }
+        });
+        self.task.replace(Some(task));
+    }
+
+    fn show(&self, found: Found) {
+        match found {
+            Ok(found) => {
+                self.message.set_label("Nothing found");
+                for instrument in &found {
+                    self.list.append(&row(instrument));
+                }
+            }
+            Err(message) => self.message.set_label(&message),
+        }
+        let first = self.list.row_at_index(0);
+        self.list.select_row(first.as_ref());
+        if self.pick_first.take()
+            && let Some(first) = first
+        {
+            first.activate();
+        }
+    }
+}
+
 /// Opens the search with `query` typed in; `pick` gets the chosen symbol.
 pub fn open(
     parent: &impl IsA<gtk::Widget>,
@@ -65,12 +133,12 @@ pub fn open(
         .css_classes(["search-results"])
         .selection_mode(gtk::SelectionMode::Browse)
         .build();
-    let nothing = gtk::Label::builder()
-        .label("Nothing found")
+    let message = gtk::Label::builder()
+        .wrap(true)
         .css_classes(["secondary"])
         .margin_top(24)
         .build();
-    list.set_placeholder(Some(&nothing));
+    list.set_placeholder(Some(&message));
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
@@ -95,22 +163,21 @@ pub fn open(
         .focus_widget(&entry)
         .build();
 
-    let fill = {
-        let list = list.clone();
-        move |query: &str| {
-            // Not `remove_all`, which takes the placeholder too.
-            while let Some(row) = list.row_at_index(0) {
-                list.remove(&row);
-            }
-            for instrument in find(query) {
-                list.append(&row(&instrument));
-            }
-            list.select_row(list.row_at_index(0).as_ref());
-        }
-    };
+    let search = Rc::new(Search {
+        find,
+        list: list.clone(),
+        message,
+        query: RefCell::default(),
+        task: RefCell::default(),
+        pick_first: Cell::default(),
+    });
     entry.set_text(query);
-    fill(query);
-    entry.connect_search_changed(move |entry| fill(&entry.text()));
+    search.run(query.to_owned());
+    let typing = search.clone();
+    entry.connect_changed(move |_| typing.clear("Searching…"));
+    // A moment after the last key.
+    let typed = search.clone();
+    entry.connect_search_changed(move |entry| typed.run(entry.text().into()));
 
     // The entry keeps the focus; the arrows move through the list.
     let keys = gtk::EventControllerKey::new();
@@ -137,10 +204,11 @@ pub fn open(
     });
     entry.add_controller(keys);
     let results = list.clone();
-    entry.connect_activate(move |_| {
-        if let Some(row) = results.selected_row() {
+    entry.connect_activate(move |_| match results.selected_row() {
+        Some(row) => {
             row.activate();
         }
+        None => search.pick_first.set(true),
     });
     let closing = dialog.downgrade();
     entry.connect_stop_search(move |_| {

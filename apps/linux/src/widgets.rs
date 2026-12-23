@@ -87,13 +87,14 @@ impl Menu {
     }
 
     /// Text above a group of items.
-    pub fn heading(&self, text: &str) {
+    pub fn heading(&self, text: &str) -> gtk::Label {
         let label = gtk::Label::builder()
             .label(text)
             .xalign(0.0)
             .css_classes(["menu-heading"])
             .build();
         self.list.append(&label);
+        label
     }
 
     pub fn separator(&self) {

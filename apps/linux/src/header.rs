@@ -18,6 +18,8 @@ pub struct Header {
     pub interval_menu: gtk::MenuButton,
     chart_type: Icon,
     chart_type_menu: gtk::MenuButton,
+    /// Who is signed in, in the main menu.
+    user: gtk::Label,
 }
 
 impl Header {
@@ -89,6 +91,9 @@ impl Header {
         menu.item("", "Fullscreen", "Shift+F", "win.fullscreen", None);
         menu.item("", "Keyboard shortcuts", "Mod+?", "win.shortcuts", None);
         menu.item("", "About Candela", "", "win.about", None);
+        menu.separator();
+        let user = menu.heading("");
+        menu.item("", "Sign out", "", "win.sign-out", None);
         let main_menu = gtk::MenuButton::builder()
             .popover(&menu.popover)
             .css_classes(["tool-menu"])
@@ -104,7 +109,12 @@ impl Header {
             interval_menu,
             chart_type,
             chart_type_menu,
+            user,
         }
+    }
+
+    pub fn show_user(&self, text: &str) {
+        self.user.set_label(text);
     }
 
     pub fn show_symbol(&self, ticker: &str) {
