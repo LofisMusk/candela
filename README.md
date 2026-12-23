@@ -8,7 +8,7 @@ Candela is a hobby project for a small group of friends: a charting workstation 
 
 ## How to start?
 
-Just go on https://candelatrade.online and make an account, that's it, you're using out infrastructure. If you'd like to host it yourself see Self-hosting below.
+Just go on https://candelatrade.online and make an account, that's it, you're using our infrastructure. If you'd like to host it yourself see Self-hosting below.
 ## Self-hosting
 
 Quick start with Docker:
