@@ -150,6 +150,16 @@ wait_for() { # <seconds> <text in status>
     sleep 1
   done
 }
+# Killed as if the machine went down. Docker may still list the container as
+# running for a moment, and "up" would then leave it stopped.
+kill_updater() {
+  local end=$((SECONDS + 20))
+  dc kill updater
+  while [ -n "$(dc ps -q --status running updater)" ]; do
+    [ "$SECONDS" -lt "$end" ] || die "the updater does not stop"
+    sleep 0.2
+  done
+}
 
 step "setup: an image without a commit label runs, then the updater starts"
 publish success
@@ -222,11 +232,11 @@ sed -i 's/^RUN .*/RUN sleep 5/' "$UP/server/Dockerfile"
 publish success
 updater check >"$T/check" 2>&1 &
 wait_for 20 "deploy of ${HEAD:0:12}, step: prepare"
-dc kill updater
+kill_updater
 wait || true
 dc up -d updater
 wait_for 90 "step: switch"
-dc kill updater
+kill_updater
 dc up -d updater
 wait_for 60 "Newest on main     ${HEAD:0:12} (running)"
 runs "$HEAD"
