@@ -210,6 +210,8 @@ t_no_valid_dump_no_deploy() {
     runs "$C1"; live_tag "$C1"; notified "${c2:0:12}: no valid database dump"
     rm "$W/fail/$f"
   done
+  notified "pg_dump failed"; notified "pg_dump wrote an empty file"
+  notified "pg_restore --list cannot read the dump"; notified "the dump is damaged or incomplete"
   is "$(dumps)" 0; times 0 'up -d --no-deps --no-build'
 }
 
@@ -284,6 +286,15 @@ t_compose_failure_before_the_switch() {
 t_old_version_does_not_come_back_either() {
   local c2; c2=$(commit server/src/main.rs); ci "$c2" success; breaks "$c2"; breaks "$C1"
   go check; not_ok; paused; notified "[urgent] Candela is down"; live_tag "$C1"
+}
+
+t_broken_before_and_after() {
+  # The version that ran was broken already: no point in going back to it.
+  local c2 c3; c2=$(commit server/src/main.rs); ci "$c2" success; breaks "$c2"
+  echo "container0 sha256:$C1 restarting 9 start0" >"$W/server"
+  go check; not_ok; runs "$c2"; paused; notified "There is no working earlier version"; is "$(state .previous.commit)" ""
+  c3=$(commit server/src/main.rs); ci "$c3" success
+  go deploy main; ok; runs "$c3"; is "$(state .previous.commit)" ""
 }
 
 t_rollback() {
@@ -496,6 +507,7 @@ t_ntfy() {
 t_clean_checkout() {
   local c2; c2=$(commit server/src/main.rs); ci "$c2" success; go check
   touch "$W/state/src/server/stray.rs"; echo x >>"$W/state/src/server/src/main.rs"; touch -d 2001-01-01 "$W/state/src/README.md"
+  git -C "$W/state/src" update-index -q --refresh
   c2=$(commit crates/a.rs); ci "$c2" success; go check; runs "$c2"
   [ ! -e "$W/state/src/server/stray.rs" ] || fail "stray file in the build"
   is "$(git -C "$W/state/src" status --porcelain)" ""
