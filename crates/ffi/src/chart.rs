@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use candela_chart::{
-    BracketKind, Chart, ChartSurface, IndicatorId, Key, Modifiers, PointerButton, PointerEvent,
-    PointerKind, PriceScaleMode, SymInfo, ThemeKind, ToolKind, TradingLine, TradingLineEvent,
+    BracketKind, Chart, ChartSurface, ChartType, IndicatorId, Key, Modifiers, PointerButton,
+    PointerEvent, PointerKind, PriceScaleMode, SymInfo, ThemeKind, ToolKind, TradingLine,
+    TradingLineEvent,
 };
 use candela_client::{BarsRequest, Client, MarketEvent, StreamStatus};
 use candela_model::{Instrument, InstrumentKind, Symbol, Timeframe};
@@ -167,6 +168,21 @@ pub enum TradeLineAction {
         /// Price.
         price: f64,
     },
+}
+
+/// A chart type by its JSON `type`, with that type's default settings.
+fn chart_type_named(kind: &str) -> FfiResult<ChartType> {
+    serde_json::from_value::<ChartType>(serde_json::json!({ "type": kind }))
+        .map(ChartType::sanitized)
+        .map_err(|_| FfiError::invalid(format!("no chart type “{kind}”")))
+}
+
+/// The JSON `type` of a chart type.
+fn chart_type_name(chart_type: ChartType) -> String {
+    serde_json::to_value(chart_type)
+        .ok()
+        .and_then(|v| v.get("type").and_then(|t| t.as_str()).map(str::to_owned))
+        .unwrap_or_else(|| "candles".into())
 }
 
 /// The built-in indicators and example strategies.
@@ -614,6 +630,50 @@ impl ChartView {
         !(c.created.is_empty() && c.updated.is_empty() && c.removed.is_empty())
     }
 
+    /// Removes one drawing by its id; `false` = no such drawing.
+    pub fn remove_drawing(&self, id: String) -> bool {
+        lock(&self.state).chart.remove_drawing(&id)
+    }
+
+    /// The selected drawing's id.
+    pub fn selected_drawing(&self) -> Option<String> {
+        lock(&self.state)
+            .chart
+            .selected_drawing()
+            .map(str::to_owned)
+    }
+
+    /// Selects a drawing (`None`: none).
+    pub fn select_drawing(&self, id: Option<String>) {
+        lock(&self.state).chart.select_drawing(id.as_deref());
+    }
+
+    /// Hides or shows every drawing.
+    pub fn set_drawings_hidden(&self, hidden: bool) {
+        lock(&self.state).chart.set_drawings_hidden(hidden);
+    }
+
+    /// Whether the drawings are hidden.
+    pub fn drawings_hidden(&self) -> bool {
+        lock(&self.state).chart.drawings_hidden()
+    }
+
+    // ----- chart type ---------------------------------------------------------------
+
+    /// How the bars are drawn, by the `type` of `ChartTypeJson` (`candles`,
+    /// `hollowCandles`, `bars`, `line`, `area`, `baseline`, `heikinAshi`, `renko`, …),
+    /// with that type's default settings.
+    pub fn set_chart_type(&self, kind: String) -> FfiResult<()> {
+        let chart_type = chart_type_named(&kind)?;
+        lock(&self.state).chart.set_chart_type(chart_type);
+        Ok(())
+    }
+
+    /// The `type` of the current chart type.
+    pub fn chart_type(&self) -> String {
+        chart_type_name(lock(&self.state).chart.chart_type())
+    }
+
     // ----- trading lines ------------------------------------------------------------
 
     /// Shows `account`'s position and orders in the chart's symbol as trading
@@ -984,6 +1044,26 @@ mod tests {
         assert_eq!(p.kind, PointerKind::Mouse);
         let t = pointer(2, PointerSource::Touch, 1.0, 2.0, 3.0, KeyMods::default());
         assert_eq!(t.kind, PointerKind::Touch);
+    }
+
+    #[test]
+    fn chart_types_go_by_their_json_names() {
+        for name in [
+            "candles",
+            "hollowCandles",
+            "bars",
+            "line",
+            "area",
+            "heikinAshi",
+            "renko",
+        ] {
+            assert_eq!(chart_type_name(chart_type_named(name).unwrap()), name);
+        }
+        assert!(matches!(
+            chart_type_named("renko").unwrap(),
+            ChartType::Renko { .. }
+        ));
+        assert!(chart_type_named("pie").is_err());
     }
 
     #[test]

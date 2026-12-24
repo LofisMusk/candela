@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use candela_client::{BarsRequest, MarketEvent, MarketSubscription};
+use candela_client::{BarsRequest, Logo, LogoRequest, MarketEvent, MarketSubscription};
 
 use crate::types::{parse_symbol, parse_timeframe};
 use crate::{BarData, CandelaCore, FfiResult, InstrumentInfo, SymbolDetails};
@@ -36,6 +36,47 @@ pub enum QuoteUpdate {
         /// Text to show.
         message: String,
     },
+}
+
+/// The logo of a symbol (`GET /logos`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SymbolLogo {
+    /// The picture itself: PNG or JPEG, 128 px, square. Show it round on white.
+    Image {
+        /// The file.
+        bytes: Vec<u8>,
+        /// How long it may be kept, in seconds.
+        max_age_secs: u32,
+    },
+    /// A picture the app loads from Elbstream itself, only where a visible link
+    /// "Logos by Elbstream" (<https://elbstream.com/logos>, at least 12 pt) is on
+    /// screen too; never stored. Without room for the link, show the letter.
+    Elbstream {
+        /// Address on `https://api.elbstream.com`, to be used as it is.
+        url: String,
+    },
+    /// None: show the ticker's first letter.
+    Missing {
+        /// How long that holds, in seconds. 0: the server is still looking.
+        max_age_secs: u32,
+    },
+}
+
+impl From<Logo> for SymbolLogo {
+    fn from(logo: Logo) -> Self {
+        match logo {
+            Logo::Image {
+                bytes,
+                max_age_secs,
+                ..
+            } => Self::Image {
+                bytes,
+                max_age_secs,
+            },
+            Logo::External { url } => Self::Elbstream { url },
+            Logo::Missing { max_age_secs } => Self::Missing { max_age_secs },
+        }
+    }
 }
 
 /// Live updates of one symbol; dropping it unsubscribes.
@@ -92,6 +133,25 @@ impl CandelaCore {
             .into())
     }
 
+    /// The logo of `symbol`. `free_only` for symbols the user did not pick
+    /// (search results); `exchange` is the instrument's exchange, when known.
+    pub async fn logo(
+        &self,
+        symbol: String,
+        free_only: bool,
+        exchange: Option<String>,
+    ) -> FfiResult<SymbolLogo> {
+        Ok(self
+            .client()
+            .logo(LogoRequest {
+                symbol: parse_symbol(&symbol)?,
+                free_only,
+                exchange: exchange.filter(|e| !e.is_empty()),
+            })
+            .await?
+            .into())
+    }
+
     /// The latest `limit` bars of `symbol` in `timeframe` (Pine notation: `1`,
     /// `60`, `1D`), oldest first; with `before`, the bars that open before it.
     pub async fn bars(
@@ -122,5 +182,35 @@ impl CandelaCore {
         Ok(Arc::new(QuoteStream {
             inner: self.client().stream().subscribe(symbol, Some(timeframe)),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logos_keep_what_the_app_needs() {
+        let image = Logo::Image {
+            content_type: "image/png".into(),
+            bytes: vec![1, 2],
+            max_age_secs: 60,
+        };
+        assert_eq!(
+            SymbolLogo::from(image),
+            SymbolLogo::Image {
+                bytes: vec![1, 2],
+                max_age_secs: 60
+            }
+        );
+        let url = "https://api.elbstream.com/logos/symbol/AAPL".to_owned();
+        assert_eq!(
+            SymbolLogo::from(Logo::External { url: url.clone() }),
+            SymbolLogo::Elbstream { url }
+        );
+        assert_eq!(
+            SymbolLogo::from(Logo::Missing { max_age_secs: 0 }),
+            SymbolLogo::Missing { max_age_secs: 0 }
+        );
     }
 }

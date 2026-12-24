@@ -87,8 +87,8 @@ Only this crate defines `#[uniffi::export]` items; other crates stay FFI-agnosti
 | Module | What Swift gets |
 |---|---|
 | `core.rs` | `checkServer`; `CandelaCore(server, dataDir, secrets)` with the session (`resume`, `signIn`, `signOut`, `register`, `forgotPassword`, `resendVerification`, `nextSessionChange`, `nextLinkState`, `wake`, `shutDown`) and the watchlist (`watchlist`, `setWatchlist`, `watchlistState`, `nextWatchlistChange`). The app implements the foreign trait `SecretStore` (Keychain). |
-| `market.rs` | `searchSymbols`, `resolveSymbol`, `bars`, `watchQuote` → `QuoteStream` |
-| `chart.rs` | `ChartView.newMetal(layer, …)` draws into a `CAMetalLayer`: `frame`, `resize`, pointer, wheel, pinch and key input, `show(core, symbol, timeframe)` (loads bars and follows the live stream itself), scales, indicators (`addBuiltin`, `addScript`), drawing tools, `drawingsJson`/`setDrawingsJson`, trading lines (`setAccountLines`, `takeTradeLineActions`) |
+| `market.rs` | `searchSymbols`, `resolveSymbol`, `bars`, `logo` (`SymbolLogo`: the image, an Elbstream address or none), `watchQuote` → `QuoteStream` |
+| `chart.rs` | `ChartView.newMetal(layer, …)` draws into a `CAMetalLayer`: `frame`, `resize`, pointer, wheel, pinch and key input, `show(core, symbol, timeframe)` (loads bars and follows the live stream itself), scales, indicators (`addBuiltin`, `addScript`), drawing tools, `drawingsJson`/`setDrawingsJson`, `removeDrawing`, `selectDrawing`, `setDrawingsHidden`, chart type (`setChartType` by its JSON `type`), trading lines (`setAccountLines`, `takeTradeLineActions`) |
 | `paper.rs` | accounts, orders, fills, `watchAccount` → `AccountStream`; `lineRequest(account, action)` turns what the user did to a trading line into a request, `applyLineRequest` carries it out (the same rules as `apps/web/src/paper/lines.ts`) |
 | `alerts.rs` | alerts (price conditions; script alerts are listed but made on the web), the log, `watchAlerts` → `AlertStream`, notification settings (ntfy), `testNotification` |
 
