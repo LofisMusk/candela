@@ -5,7 +5,7 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 ## Stack
 
 - Swift 6 (strict concurrency), SwiftUI, Observation (`@Observable`). Minimum: iOS 26 / macOS 26, for current APIs without fallbacks (confirm with the owner if older OS support is wanted).
-- One Xcode project with two app targets (iOS, macOS) and a shared Swift package `CandelaKit` (view models, services, design tokens).
+- One Xcode project with two app targets. iOS (`App/iOS`) uses the shared Swift package `CandelaKit` (view models, services, design tokens). macOS (`App/macOS`) is a shell around the server's web app in `WKWebView`, AppKit and WebKit only, without `CandelaKit` or the Rust core ([architecture.md](../../docs/architecture.md#desktop-apps)).
 - Rust core via the UniFFI-generated Swift package `CandelaCore`, built from `crates/ffi` as an XCFramework (`crates/ffi/scripts/build-xcframework.sh`).
 - Chart: a `CAMetalLayer`-backed `UIView`/`NSView` wrapped in a representable, driven by `candela-chart`.
 
@@ -18,7 +18,11 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 - Drawings: the drawing bar (`DrawingBar`: Select, the tools, keep drawing, hide all; magnet and 45° snapping fixed on the right, both kept in `UserDefaults`). A selected drawing gets `DrawingStyleBar` over the chart (colour, line, extend right where the kind has it, settings, lock, delete) and `DrawingSettingsSheet` (everything `DrawingSettings.options` lists: style, background and opacity, extend left/right, text, levels, labels, lock, hide, clone, reset). Edits go through `ChartModel.updateSelectedStyle` as a merge patch.
 - Logos (`LogoStore`, `SymbolLogoView`): the server's pictures are kept on disk for their max age (`LogoDiskCache`, in the caches folder, per server) and shown at once on the next start; "still looking" answers are asked again after 3, 10 and 30 s. Elbstream's pictures only under `.environment(\.elbstreamCredit, true)` with `ElbstreamCredit()` on screen; left to the HTTP cache (`URLCache`), never written to disk by the app. Index and rate markets (`CME:NQ1!`, `YAHOO:^GSPC`, `CBOT:ZN1!`) get a drawn badge at once and the server is not asked (`Design/MarketBadge.swift`, a copy of the web's `marketBadge.ts`; `MarketBadgeTests` reads that file and fails when the two differ). Rows in lists put `.alignmentGuide(.listRowSeparatorLeading)` on their text column, so the line between rows starts there whether a logo, a badge or the letter shows.
 - iPad: `NavigationSplitView` (sidebar: watchlist/alerts, detail: chart), keyboard shortcuts via `.keyboardShortcut` and the shared keymap.
-- macOS: the web app in a `WKWebView` inside a thin AppKit shell (owner, Dec 2026; [architecture.md](../../docs/architecture.md#desktop-apps)): windows (⌘N), the menu bar with the keymap's shortcuts, the server picked once, Sparkle. Tabs are the web app's. The SwiftUI screens of `CandelaKit` are for iPhone and iPad and are not built further for the Mac.
+- macOS: the web app in a `WKWebView` inside a thin AppKit shell (owner, Dec 2026; [architecture.md](../../docs/architecture.md#desktop-apps)). Tabs are the web app's, so the system's window tabs are off. The SwiftUI screens of `CandelaKit` are for iPhone and iPad and are not built further for the Mac.
+  - `AppDelegate` (windows, the server), `ConnectWindowController` (asks for the server on the first start and from Candela → Change Server…, checks `/healthz`), `BrowserWindowController` (one window: navigation, `window.open`, file panels, `alert`/`confirm`/`prompt`, downloads with a save panel, the "Can't reach" view), `Bridge` (`window.candelaShell`, messages `{ v: 1, type }`; today `openWindow` with a `path` on the server), `Menus` (app, File: New Window ⌘N, Edit, View: reload, page zoom, full screen; Window, Help), `ServerAddress` (what people type → the server's URL; tested in `App/macOSTests`).
+  - Every window uses the default website data store and one `WKUserContentController`, so the windows share the session like tabs of a browser. Pages of the server stay in the app, other sites open in the default browser. Keys reach the page first, as in Safari; the menus hold only app commands and editing.
+  - `Info.plist` has `NSLocalNetworkUsageDescription`: a server at home (or a domain that resolves to a local address) is blocked until the user allows Candela under Privacy & Security → Local Network, and until then `URLSession` and WebKit report "offline". The connect window says so.
+  - Not yet: Sparkle, native notifications for alerts, passkeys (the web view cannot use them for a self-hosted domain), reopening the windows of the last run.
 - Use SF Symbols where they fit; where SF Symbols has nothing (a magnet), take the Lucide icon the web uses (`apps/web/src/ui/lucide.ts`) into `LucideGlyph` in `Design/LucideIcon.swift`, which draws the same path data. Custom icons follow design.md.
 - No chrome that imitates another OS (Android or Windows look on an Apple device).
 
@@ -39,7 +43,8 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 crates/ffi/scripts/build-xcframework.sh --debug --sim   # the core (simulator + macOS); no flags for a release with every slice
 cd apps/apple && xcodegen                               # Candela.xcodeproj from project.yml (git-ignored)
 xcodebuild -project Candela.xcodeproj -scheme Candela-iOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath build/dd build
-xcodebuild -project Candela.xcodeproj -scheme Candela-macOS -destination 'platform=macOS' -derivedDataPath build/dd build
+xcodebuild -project Candela.xcodeproj -scheme Candela-macOS -destination 'platform=macOS' -derivedDataPath build/dd build   # no core needed
+xcodebuild -project Candela.xcodeproj -scheme Candela-macOS -destination 'platform=macOS' -derivedDataPath build/dd test    # the shell's tests
 cd CandelaKit && swift test                             # formatting and text helpers
 swift apps/apple/scripts/generate-tokens.swift          # after docs/design-tokens.json changes
 ```
