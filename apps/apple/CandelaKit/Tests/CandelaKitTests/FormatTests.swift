@@ -34,4 +34,14 @@ import Testing
         #expect(Format.timeframe("240") == "4h")
         #expect(Format.timeframe("1D") == "1D")
     }
+
+    @Test func timeframesInWords() {
+        #expect(Format.timeframeName("1") == "1 minute")
+        #expect(Format.timeframeName("15") == "15 minutes")
+        #expect(Format.timeframeName("60") == "1 hour")
+        #expect(Format.timeframeName("240") == "4 hours")
+        #expect(Format.timeframeName("1D") == "1 day")
+        #expect(Format.timeframeName("1W") == "1 week")
+        #expect(Format.timeframeName("1M") == "1 month")
+    }
 }

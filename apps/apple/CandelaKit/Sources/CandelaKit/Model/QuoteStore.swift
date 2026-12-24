@@ -31,6 +31,8 @@ public final class QuoteStore {
     public private(set) var decimals: [String: Int] = [:]
     /// Names per symbol, once resolved.
     public private(set) var names: [String: String] = [:]
+    /// Exchanges per symbol, once resolved (for logos).
+    public private(set) var exchanges: [String: String] = [:]
 
     @ObservationIgnored private var core: CandelaCore?
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
@@ -88,6 +90,7 @@ public final class QuoteStore {
                 let (info, bars) = try await (details, daily)
                 decimals[symbol] = Int(info.instrument.priceDecimals)
                 names[symbol] = info.instrument.name
+                exchanges[symbol] = info.instrument.exchange
                 var quote = Quote()
                 quote.last = bars.last?.close
                 quote.previousClose = bars.count >= 2 ? bars[bars.count - 2].close : bars.last?.open

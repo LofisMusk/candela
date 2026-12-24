@@ -70,6 +70,23 @@ public enum Format {
     }
 
     /// A short label for a timeframe in Pine notation (`60` → `1h`, `1D` → `1D`).
+    /// A timeframe in words, for people: "1 minute", "4 hours", "1 day".
+    public static func timeframeName(_ tf: String) -> String {
+        if let minutes = Int(tf) {
+            if minutes % 60 == 0 {
+                let h = minutes / 60
+                return h == 1 ? String(localized: "1 hour") : String(localized: "\(h) hours")
+            }
+            return minutes == 1 ? String(localized: "1 minute") : String(localized: "\(minutes) minutes")
+        }
+        switch tf {
+        case "1D", "D": return String(localized: "1 day")
+        case "1W", "W": return String(localized: "1 week")
+        case "1M", "M": return String(localized: "1 month")
+        default: return tf
+        }
+    }
+
     public static func timeframe(_ tf: String) -> String {
         if let minutes = Int(tf) {
             if minutes % 60 == 0 { return "\(minutes / 60)h" }

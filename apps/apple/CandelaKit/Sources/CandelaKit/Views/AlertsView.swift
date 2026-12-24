@@ -15,17 +15,18 @@ struct AlertsView: View {
             if let error = model.error {
                 Text(error).foregroundStyle(Color.Candela.down).font(.footnote)
             }
-            Picker("Show", selection: $tab) {
-                Text("Alerts").tag(Tab.alerts)
-                Text("Log").tag(Tab.log)
-            }
-            .pickerStyle(.segmented)
-            .listRowBackground(Color.clear)
+            CandelaSegments(items: [(Tab.alerts, String(localized: "My Alerts")),
+                                    (Tab.log, String(localized: "History"))],
+                            selection: $tab)
+            .listRowBackground(Color.Candela.bgPanel)
+            .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
+            Group {
             switch tab {
             case .alerts:
                 if model.alerts.isEmpty {
-                    Text("No alerts. Add one with the plus button or from the chart.").foregroundStyle(.secondary)
+                    Text("No alerts yet. Tap + to be told when a price is reached.")
+                        .foregroundStyle(Color.Candela.textSecondary)
                 }
                 ForEach(model.alerts) { alert in
                     AlertRow(alert: alert)
@@ -77,10 +78,15 @@ struct AlertsView: View {
                     Button("Load Older") { Task { await model.loadOlderLog() } }
                 }
             }
+            }
+            .listRowBackground(Color.Candela.bgPanel)
+            .listRowSeparatorTint(Color.Candela.border)
         }
         .listStyle(.plain)
+        .candelaList()
         .refreshable { await model.reload() }
         .navigationTitle("Alerts")
+        .candelaScreen()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Alert", systemImage: "plus") {
@@ -88,6 +94,7 @@ struct AlertsView: View {
                                         price: app.quotes.quotes[app.symbol]?.last)
                 }
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: $editor) { draft in AlertEditorView(draft: draft) }
     }

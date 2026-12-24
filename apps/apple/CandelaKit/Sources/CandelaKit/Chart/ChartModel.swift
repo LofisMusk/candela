@@ -10,6 +10,10 @@ public final class ChartModel {
     public private(set) var scale = ScaleState(mode: .normal, inverted: false, autoScale: true)
     public private(set) var indicators: [ChartIndicator] = []
     public private(set) var drawingTool: String?
+    /// How the bars are drawn (`candles`, `line`, …).
+    public private(set) var chartType = "candles"
+    /// Every drawing is hidden.
+    public private(set) var drawingsHidden = false
     /// The view could not start (no Metal device, …).
     public private(set) var failure: String?
 
@@ -138,7 +142,80 @@ public final class ChartModel {
         _ = view?.deleteSelectedDrawing()
     }
 
+    public func setChartType(_ kind: String) {
+        try? view?.setChartType(kind: kind)
+        chartType = view?.chartType() ?? kind
+    }
+
+    public func setDrawingsHidden(_ hidden: Bool) {
+        view?.setDrawingsHidden(hidden: hidden)
+        drawingsHidden = view?.drawingsHidden() ?? hidden
+    }
+
+    /// The drawings on the chart, for the object tree.
+    public func drawingList() -> [DrawingItem] {
+        guard let json = view?.drawingsJson(), let data = json.data(using: .utf8),
+              let list = try? JSONDecoder().decode([DrawingItem].self, from: data)
+        else { return [] }
+        return list
+    }
+
+    public func removeDrawing(_ id: String) {
+        _ = view?.removeDrawing(id: id)
+    }
+
+    public func selectDrawing(_ id: String?) {
+        view?.selectDrawing(id: id)
+    }
+
     public func setTradingLines(json: String) {
         try? view?.setTradingLinesJson(json: json)
     }
 }
+
+/// One drawing as the object tree lists it (the rest of its JSON is not needed here).
+public struct DrawingItem: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let kind: String
+    public let locked: Bool
+    public let visible: Bool
+
+    /// The kind in words.
+    public var title: String {
+        drawingTools.first { $0.id == kind }?.title
+            ?? kind.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    enum CodingKeys: String, CodingKey { case id, kind, locked, visible }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        kind = try c.decode(String.self, forKey: .kind)
+        locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
+        visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
+    }
+}
+
+/// A drawing tool on the drawing bar.
+public struct DrawingTool: Identifiable, Sendable {
+    /// Wire name (`trend_line`, …).
+    public let id: String
+    public let title: String
+    public let icon: String
+}
+
+/// The tools on the phone's drawing bar, most used first.
+public let drawingTools: [DrawingTool] = [
+    DrawingTool(id: "trend_line", title: String(localized: "Trend"), icon: "line.diagonal"),
+    DrawingTool(id: "horizontal_line", title: String(localized: "Horizontal"), icon: "minus"),
+    DrawingTool(id: "ray", title: String(localized: "Ray"), icon: "arrow.up.right"),
+    DrawingTool(id: "vertical_line", title: String(localized: "Vertical"), icon: "line.3.vertical"),
+    DrawingTool(id: "rectangle", title: String(localized: "Box"), icon: "rectangle"),
+    DrawingTool(id: "fib_retracement", title: String(localized: "Fib"), icon: "line.3.horizontal.decrease"),
+    DrawingTool(id: "text", title: String(localized: "Text"), icon: "textformat"),
+    DrawingTool(id: "brush", title: String(localized: "Brush"), icon: "scribble"),
+    DrawingTool(id: "long_position", title: String(localized: "Long"), icon: "arrow.up.square"),
+    DrawingTool(id: "short_position", title: String(localized: "Short"), icon: "arrow.down.square"),
+    DrawingTool(id: "measure", title: String(localized: "Measure"), icon: "ruler"),
+]

@@ -20,42 +20,45 @@ struct TradeView: View {
                 Text(error).foregroundStyle(Color.Candela.down).font(.footnote)
             }
             if let account = trade.account {
-                Section { SummaryGrid(account: account) }
-                Section {
-                    Picker("Show", selection: $tab) {
-                        Text("Positions \(account.positions.count)").tag(Tab.positions)
-                        Text("Orders \(account.orders.count)").tag(Tab.orders)
-                        Text("History").tag(Tab.history)
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                SummaryGrid(account: account)
+                    .listRowBackground(Color.Candela.bgPanel)
+                    .listRowSeparator(.hidden)
+                CandelaSegments(items: [
+                    (Tab.positions, String(localized: "Positions \(account.positions.count)")),
+                    (Tab.orders, String(localized: "Orders \(account.orders.count)")),
+                    (Tab.history, String(localized: "History")),
+                ], selection: $tab)
+                .listRowBackground(Color.Candela.bgPanel)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                Group {
                     switch tab {
                     case .positions: positions(account)
                     case .orders: orders(account)
                     case .history: history()
                     }
                 }
+                .listRowBackground(Color.Candela.bgPanel)
+                .listRowSeparatorTint(Color.Candela.border)
             }
         }
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        #else
-        .listStyle(.inset)
-        #endif
+        .listStyle(.plain)
+        .candelaList()
         .overlay {
             if trade.accounts.isEmpty && !trade.loading && trade.error == nil {
                 ContentUnavailableView {
-                    Label("No Paper Account", systemImage: "briefcase")
+                    Label("Practise trading", systemImage: "briefcase")
                 } description: {
-                    Text("Paper accounts trade with play money at live prices.")
+                    Text("Trade with play money at real prices. Nothing you do here costs real money.")
                 } actions: {
-                    Button("Open Account") { newAccount = true }.buttonStyle(.borderedProminent)
+                    Button("Open Practice Account") { newAccount = true }
+                        .buttonStyle(CandelaButtonStyle(.primary, fullWidth: false))
                 }
             }
         }
         .refreshable { await trade.reload() }
         .navigationTitle(trade.account?.name ?? String(localized: "Trade"))
+        .candelaScreen()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Order", systemImage: "plus") {
@@ -63,7 +66,8 @@ struct TradeView: View {
                 }
                 .disabled(trade.account == nil)
             }
-            ToolbarItem(placement: .secondaryAction) {
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .primaryAction) {
                 Menu("Account", systemImage: "person.crop.circle") {
                     if trade.accounts.count > 1 {
                         Picker("Account", selection: Binding(get: { trade.account?.id ?? "" },
@@ -78,6 +82,7 @@ struct TradeView: View {
                     }
                 }
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .safeAreaInset(edge: .bottom) { NoticeStack(notices: trade.notices) }
         .sheet(item: $ticket) { draft in OrderTicketView(draft: draft) }

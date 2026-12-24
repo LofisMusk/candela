@@ -4,18 +4,27 @@ import CandelaCore
 /// Timeframes offered in the interval menu (Pine notation).
 public let chartTimeframes: [String] = ["1", "5", "15", "30", "60", "240", "1D", "1W", "1M"]
 
-/// The full-bleed chart with a compact top bar.
+/// The full-bleed chart. On iOS: an arrow on top to minimize it, one bar at the
+/// bottom (symbol, interval, drawing, buy, sell, everything else); on the Mac a
+/// dense toolbar row above it.
 public struct ChartScreen: View {
     @Environment(AppModel.self) private var app
     @Bindable var chart: ChartModel
+    /// Minimizes the chart (phone); `nil` where it cannot be minimized.
+    let onMinimize: (() -> Void)?
     @State private var searching = false
     @State private var indicators = false
     @State private var tools = false
+    @State private var drawing = false
+    @State private var menu = false
+    @State private var timeframes = false
+    @State private var afterMenu: ChartMenuAction?
     @State private var alertDraft: AlertDraft?
     @State private var ticket: OrderTicketDraft?
 
-    public init(chart: ChartModel) {
+    public init(chart: ChartModel, onMinimize: (() -> Void)? = nil) {
         self.chart = chart
+        self.onMinimize = onMinimize
     }
 
     public var body: some View {
@@ -24,6 +33,10 @@ public struct ChartScreen: View {
             ChartToolbarRow(chart: chart, searching: $searching, indicators: $indicators, tools: $tools,
                             order: order, alert: alert)
             Divider()
+            #else
+            if let onMinimize {
+                ChartTopBar(chart: chart, minimize: onMinimize)
+            }
             #endif
             ZStack {
                 Color.Candela.bgChart
@@ -32,11 +45,34 @@ public struct ChartScreen: View {
                 overlay
             }
             .overlay(alignment: .bottom) { NoticeStack(notices: app.trade.notices) }
+            #if os(iOS)
+            if drawing {
+                DrawingBar(chart: chart)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            ChartBottomBar(chart: chart, drawing: $drawing,
+                           search: { searching = true },
+                           timeframes: { timeframes = true },
+                           order: order,
+                           more: { menu = true })
+            #endif
         }
         #if os(iOS)
-        .toolbar { iosToolbar }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: drawing) { _, on in
+            if !on { chart.setDrawingTool(nil) }
+        }
+        .sheet(isPresented: $timeframes) {
+            TimeframeSheet { timeframes = false }
+                .presentationDetents([.height(300)])
+        }
+        .sheet(isPresented: $menu, onDismiss: runAfterMenu) {
+            ChartMenuSheet(chart: chart) { action in
+                afterMenu = action
+                menu = false
+            }
+            .presentationDetents([.medium, .large])
+        }
         #endif
         .sheet(isPresented: $searching) {
             SymbolSearchView { symbol in
@@ -62,6 +98,15 @@ public struct ChartScreen: View {
         alertDraft = AlertDraft(symbol: app.symbol, timeframe: app.timeframe, price: chart.status?.lastPrice)
     }
 
+    private func runAfterMenu() {
+        guard let action = afterMenu else { return }
+        afterMenu = nil
+        switch action {
+        case .indicators: indicators = true
+        case .alert: alert()
+        }
+    }
+
     @ViewBuilder private var overlay: some View {
         if let failure = chart.failure {
             ContentUnavailableView("Chart Unavailable", systemImage: "exclamationmark.triangle", description: Text(failure))
@@ -73,48 +118,241 @@ public struct ChartScreen: View {
                     Text(error)
                 } actions: {
                     Button("Try Again") { chart.reload() }
+                        .buttonStyle(CandelaButtonStyle(.secondary, fullWidth: false))
                 }
             } else if status.loading && status.lastPrice == nil {
                 ProgressView()
             }
         }
     }
+}
 
-    #if os(iOS)
-    @ToolbarContentBuilder private var iosToolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            Button { searching = true } label: {
-                VStack(spacing: 0) {
-                    Text(Format.ticker(app.symbol)).font(.headline)
-                    if let status = chart.status, let price = status.lastPrice {
-                        let decimals = Int(status.priceDecimals)
-                        Text("\(Format.price(price, decimals: decimals))  \(Format.change(status.change, decimals: decimals))")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle((status.change ?? 0) < 0 ? Color.Candela.down : Color.Candela.up)
-                    }
+/// What the "…" menu opens once it has closed.
+enum ChartMenuAction {
+    case indicators, alert
+}
+
+#if os(iOS)
+/// The arrow that minimizes the chart, and the state of the data on the right.
+struct ChartTopBar: View {
+    @Environment(AppModel.self) private var app
+    let chart: ChartModel
+    let minimize: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: minimize) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.Candela.textPrimary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Minimize chart")
+            Spacer()
+            if let status = chart.status {
+                if let delay = status.delayMinutes, delay > 0 {
+                    Text("Delayed \(delay) min")
+                        .font(.caption)
+                        .foregroundStyle(Color.Candela.textSecondary)
+                } else if app.link == .connecting || app.link == .offline {
+                    Text("Reconnecting…")
+                        .font(.caption)
+                        .foregroundStyle(Color.Candela.textSecondary)
                 }
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.trailing, 8)
+        .frame(height: 44)
+        .background(Color.Candela.bgChart)
+    }
+}
+
+/// The one bar under the chart: symbol and price, interval, drawing, buy, sell, more.
+struct ChartBottomBar: View {
+    @Environment(AppModel.self) private var app
+    let chart: ChartModel
+    @Binding var drawing: Bool
+    let search: () -> Void
+    let timeframes: () -> Void
+    let order: (TradeSide) -> Void
+    let more: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Button(action: search) {
+                HStack(spacing: 6) {
+                    SymbolLogoView(symbol: app.symbol, size: 26)
+                    Text(Format.ticker(app.symbol))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.Candela.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Symbol \(Format.ticker(app.symbol)). Change symbol")
-        }
-        ToolbarItem(placement: .topBarLeading) {
-            IntervalMenu()
-        }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("Indicators", systemImage: "function") { indicators = true }
-            Menu("More", systemImage: "ellipsis") {
-                Section {
-                    Button("Buy…", systemImage: "arrow.up.circle") { order(.buy) }
-                    Button("Sell…", systemImage: "arrow.down.circle") { order(.sell) }
-                    Button("Add Alert…", systemImage: "bell") { alert() }
-                }
-                Button("Drawing Tools", systemImage: "pencil.and.ruler") { tools = true }
-                ScaleMenuItems(chart: chart)
+
+            BarButton(action: timeframes) {
+                Text(Format.timeframe(app.timeframe))
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
             }
+            .accessibilityLabel("Interval, \(Format.timeframeName(app.timeframe))")
+
+            BarButton(active: drawing, action: {
+                withAnimation(.easeOut(duration: 0.15)) { drawing.toggle() }
+            }) {
+                Image(systemName: "pencil")
+                    .font(.system(size: 18, weight: .medium))
+            }
+            .accessibilityLabel(drawing ? "Close drawing tools" : "Draw")
+
+            Button("Buy") { order(.buy) }
+                .buttonStyle(CandelaButtonStyle(.buy, height: 36, fullWidth: false, padding: 10))
+                .fixedSize()
+            Button("Sell") { order(.sell) }
+                .buttonStyle(CandelaButtonStyle(.sell, height: 36, fullWidth: false, padding: 10))
+                .fixedSize()
+
+            BarButton(action: more) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 18, weight: .semibold))
+            }
+            .accessibilityLabel("More")
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 58)
+        .background(Color.Candela.bgToolbar.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Hairline() }
+    }
+}
+
+/// A square button of the chart's bars; `active` fills it in the accent.
+struct BarButton<Label: View>: View {
+    var active = false
+    let action: () -> Void
+    @ViewBuilder var label: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .foregroundStyle(active ? Color.white : Color.Candela.textPrimary)
+                .frame(minWidth: 38, minHeight: 36)
+                .padding(.horizontal, 1)
+                .background(active ? Color.Candela.accent : Color.Candela.bgHover,
+                            in: RoundedRectangle(cornerRadius: candelaRadius))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// The drawing tools in one row over the bottom bar, with hide all and delete.
+struct DrawingBar: View {
+    let chart: ChartModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    tool(id: nil, title: String(localized: "Cursor"), icon: "hand.point.up.left")
+                    ForEach(drawingTools) { t in
+                        tool(id: t.id, title: t.title, icon: t.icon)
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            Rectangle().fill(Color.Candela.border).frame(width: 1, height: 36)
+            HStack(spacing: 4) {
+                ToolButton(title: chart.drawingsHidden ? String(localized: "Show") : String(localized: "Hide"),
+                           icon: chart.drawingsHidden ? "eye.slash" : "eye",
+                           active: chart.drawingsHidden) {
+                    chart.setDrawingsHidden(!chart.drawingsHidden)
+                }
+                ToolButton(title: String(localized: "Delete"), icon: "trash", active: false) {
+                    chart.deleteSelectedDrawing()
+                }
+            }
+            .padding(.horizontal, 6)
+        }
+        .frame(height: 60)
+        .background(Color.Candela.bgToolbar)
+        .overlay(alignment: .top) { Hairline() }
+    }
+
+    private func tool(id: String?, title: String, icon: String) -> some View {
+        ToolButton(title: title, icon: icon, active: chart.drawingTool == id) {
+            chart.setDrawingTool(id)
         }
     }
-    #endif
 }
+
+/// One tool: an icon with a short name under it.
+struct ToolButton: View {
+    let title: String
+    let icon: String
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 18)).frame(height: 22)
+                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1)
+            }
+            .foregroundStyle(active ? Color.Candela.accent : Color.Candela.textPrimary)
+            .frame(width: 58, height: 50)
+            .background(active ? Color.Candela.accent.opacity(0.14) : .clear,
+                        in: RoundedRectangle(cornerRadius: candelaRadius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// Intervals as buttons, with their names.
+struct TimeframeSheet: View {
+    @Environment(AppModel.self) private var app
+    let done: () -> Void
+    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 8)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Interval")
+                .font(.headline)
+                .foregroundStyle(Color.Candela.textPrimary)
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(chartTimeframes, id: \.self) { tf in
+                    Button {
+                        app.timeframe = tf
+                        done()
+                    } label: {
+                        Text(Format.timeframeName(tf))
+                            .font(.subheadline.weight(app.timeframe == tf ? .semibold : .regular))
+                            .foregroundStyle(app.timeframe == tf ? Color.white : Color.Candela.textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(app.timeframe == tf ? Color.Candela.accent : Color.Candela.bgHover,
+                                        in: RoundedRectangle(cornerRadius: candelaRadius))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.Candela.bgPanel)
+    }
+}
+#endif
 
 /// The interval picker.
 struct IntervalMenu: View {

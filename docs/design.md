@@ -70,13 +70,20 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 
 ## Mobile layout (iOS / Android)
 
-Native navigation with a bottom tab bar (iOS: Liquid Glass tab bar; Android: Material 3 navigation bar). Phone tabs:
+Native navigation with a bottom tab bar (Android: Material 3 navigation bar; the iPhone has its own, see below). Phone tabs:
 
 1. **Watchlist**: lists, quotes, sparkline, swipe actions. Tap opens the chart, hold and drag moves a row or a section.
 2. **Chart**: full-bleed chart. A compact top bar (symbol, interval, chart type, indicators). Drawing tools in a bottom sheet or floating toolbar. Landscape gives a full-screen chart.
 3. **Trade**: paper accounts, positions, orders, order ticket (as a sheet).
 4. **Alerts**: list, create/edit (sheet), history.
 5. **More**: journal, Pine scripts library, account, settings, server connection.
+
+**iPhone app (owner, Dec 2026): Candela's own look, not Apple's.** Flat surfaces in the tokens, 6 px corners, 1 px borders, our own bottom bar and in-screen tabs (an accent underline), no Liquid Glass bars or system grouped lists. System pieces stay where people expect them to behave as everywhere: keyboard, menus, sheets, alerts. Simple words for people who are new to trading. The theme follows the system.
+
+- Bottom bar: Watchlist, Trade, Alerts, More. The chart is no tab: it opens over everything at full screen (from a watchlist row, or the bar of the open chart above the tabs: logo, symbol, interval, price, change) and hides the tab bar. An arrow in its top left corner minimizes it.
+- Under the chart, one bar: logo and symbol (opens the search), interval (opens a grid of intervals by name: "1 hour", "1 day"), **Draw** (a row of drawing tools over the bar, with hide all and delete), **Buy**, **Sell**, and "…": indicators, alert, chart type, objects on the chart, price scale. Later: compare, replay, chart split, chart settings, Pine editor.
+- Logos: a round logo on a white plate before the symbol, the first letter where there is none. Elbstream's pictures only where their credit link is on screen (watchlist and search show it at the bottom then); on the chart bar the letter stands in for them.
+- Sign-in: the name with its two-candle mark, the fields, one button; the server is candelatrade.online unless changed in a small line at the bottom.
 
 The **mobile web app (PWA, M1)** uses this same tab structure and screen split, built with our own flat tokens instead of platform materials.
 

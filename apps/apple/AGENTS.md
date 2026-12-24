@@ -4,18 +4,20 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 
 ## Stack
 
-- Swift 6 (strict concurrency), SwiftUI, Observation (`@Observable`). Minimum: iOS 26 / macOS 26, to use Liquid Glass and current APIs without fallbacks (confirm with the owner if older OS support is wanted).
+- Swift 6 (strict concurrency), SwiftUI, Observation (`@Observable`). Minimum: iOS 26 / macOS 26, for current APIs without fallbacks (confirm with the owner if older OS support is wanted).
 - One Xcode project with two app targets (iOS, macOS) and a shared Swift package `CandelaKit` (view models, services, design tokens).
 - Rust core via the UniFFI-generated Swift package `CandelaCore`, built from `crates/ffi` as an XCFramework (`crates/ffi/scripts/build-xcframework.sh`).
 - Chart: a `CAMetalLayer`-backed `UIView`/`NSView` wrapped in a representable, driven by `candela-chart`.
 
 ## UI rules
 
-- iOS: `TabView` with the tabs from design.md (Watchlist, Chart, Trade, Alerts, More), using system **Liquid Glass** materials for the bars, toolbars and sheets. Order ticket, indicator search and alert editor are sheets. Settings are a standard grouped `Form`.
+- iPhone: **Candela's own look, not Apple's** (owner, Dec 2026; [design.md](../../docs/design.md#mobile-layout-ios--android) "iPhone app"). Build screens from `Design/Components.swift` (`candelaScreen`, `candelaList`, `CandelaButtonStyle`, `CandelaField`, `CandelaSegments`, `CandelaTabBar`) and the tokens; no `TabView`, segmented pickers, grouped forms on main screens or glass capsules around toolbar buttons (`.sharedBackgroundVisibility(.hidden)`). System sheets, menus, alerts and the keyboard stay. Order ticket, indicator search and alert editor are sheets.
+- The chart opens over the tabs at full screen and is minimized with the arrow in its top left corner; its bar (`ChartBottomBar`) holds symbol, interval, Draw, Buy, Sell and "…" (`ChartMenuSheet`).
+- Logos (`LogoStore`, `SymbolLogoView`): Elbstream's pictures only under `.environment(\.elbstreamCredit, true)` with `ElbstreamCredit()` on screen; never written to disk.
 - iPad: `NavigationSplitView` (sidebar: watchlist/alerts, detail: chart), keyboard shortcuts via `.keyboardShortcut` and the shared keymap.
 - macOS: a real document-style window, `NavigationSplitView`, menu bar commands (`CommandMenu`) carrying all shortcuts, a Settings scene, multiple windows/tabs.
 - Use SF Symbols where they fit; custom icons follow design.md.
-- No custom chrome that imitates another OS; let the system provide materials.
+- No chrome that imitates another OS (Android or Windows look on an Apple device).
 
 ## Platform integration
 
@@ -53,13 +55,14 @@ Run the core build again after any change in `crates/`. New files in `CandelaKit
 
 ## Layout
 
-- `CandelaKit/Model`: `AppModel` (server, session, symbol and timeframe, owns the others), `QuoteStore` (prices and day change for lists), `WatchlistModel`, `TradeModel` (paper accounts, the selected one live, trading-line requests), `AlertsModel`. All `@MainActor @Observable`; each listens to one stream object of the core in a task and is reset on sign-out.
+- `CandelaKit/Model`: `AppModel` (server, by default candelatrade.online; session, symbol and timeframe; owns the others), `QuoteStore` (prices, day change and exchange for lists), `LogoStore` (logos in memory), `WatchlistModel`, `TradeModel` (paper accounts, the selected one live, trading-line requests), `AlertsModel`. All `@MainActor @Observable`; each listens to one stream object of the core in a task and is reset on sign-out.
 - `CandelaKit/Chart`: `ChartModel` (state the toolbar shows, commands) and `ChartHost` (the Metal view: display link, touch / mouse / keys to the core).
-- `CandelaKit/Views`: one file per screen or sheet. `MainView` is the `TabView` on iPhone and a `NavigationSplitView` on iPad and macOS.
+- `CandelaKit/Design`: tokens (generated), `Format`, `Components` (Candela's controls).
+- `CandelaKit/Views`: one file per screen or sheet. `MainView` is Candela's tab bar with the full-screen chart on iPhone and a `NavigationSplitView` on iPad and macOS.
 - Numbers are formatted like the chart, not by locale (`Format`): thin-space thousands, `.` decimals, `−` minus, so lists and chart agree. Text fields accept `,` too.
 
 ## Status
 
-Started in M4 (Dec 2026). Tried in the iOS Simulator against a local server: server field, registration, sign-in, session kept in the Keychain; watchlist with sections and live prices; chart (candles, volume, live price, pan, pinch, intervals); paper trading (new account, market order with take profit, positions, orders, cancel, trading lines on the chart: dragging the position created a take profit); a price alert; ntfy settings and a test notification. Built but not tried by hand: password reset and verification emails, symbol search, watchlist editing, indicators and pasted scripts, drawing tools, limit and stop orders, order changes, alert editing, iPad layout. macOS builds and shows the sign-in and server screens; the main window was not tried yet.
+Started in M4 (Dec 2026). Tried in the iOS Simulator against a local server: server field, registration, sign-in, session kept in the Keychain; watchlist with sections and live prices; chart (candles, volume, live price, pan, pinch, intervals); paper trading (new account, market order with take profit, positions, orders, cancel, trading lines on the chart: dragging the position created a take profit); a price alert; ntfy settings and a test notification. After the redesign (own look, full-screen chart): sign-in screen, server change, chart bar, drawing bar (trend line), "…" menu and object tree, minimizing, watchlist with server logos. Built but not tried by hand: Elbstream logos and their credit (the local server had none), chart types, password reset and verification emails, symbol search, watchlist editing, indicators and pasted scripts, drawing tools, limit and stop orders, order changes, alert editing, iPad layout. macOS builds and shows the sign-in and server screens; the main window was not tried yet.
 
-Not yet: drawings, scripts and layout synced with the server (drawings are lost when the symbol changes), Pine editor, journal, passkeys, provider keys, local notifications on macOS, Sparkle, multiple windows with their own symbol, an app icon.
+Not yet: compare, replay, chart split, chart settings and the Pine editor in the "…" menu (they need more of the core); drawings, scripts and layout synced with the server (drawings are lost when the symbol changes), Pine editor, journal, passkeys, provider keys, local notifications on macOS, Sparkle, multiple windows with their own symbol, an app icon.

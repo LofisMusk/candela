@@ -14,6 +14,12 @@ public struct WatchlistView: View {
         self.onOpen = onOpen
     }
 
+    private var symbols: [String] {
+        app.watchlist.items.compactMap { if case let .symbol(s) = $0 { s } else { nil } }
+    }
+
+    private var showsCredit: Bool { app.logos.anyElbstream(symbols) }
+
     public var body: some View {
         List {
             if let error = app.watchlist.error {
@@ -24,13 +30,18 @@ public struct WatchlistView: View {
                 case let .section(title):
                     Text(title.uppercased())
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .listRowBackground(Color.clear)
+                        .foregroundStyle(Color.Candela.textSecondary)
+                        .padding(.top, 8)
+                        .listRowBackground(Color.Candela.bgPanel)
+                        .listRowSeparator(.hidden)
                 case let .symbol(symbol):
                     Button { onOpen(symbol) } label: {
                         QuoteRow(symbol: symbol, selected: symbol == app.symbol)
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(Color.Candela.bgPanel)
+                    .listRowSeparatorTint(Color.Candela.border)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     .contextMenu {
                         Button("Open Chart", systemImage: "chart.xyaxis.line") { onOpen(symbol) }
                         Button("Remove", systemImage: "trash", role: .destructive) { app.watchlist.remove(symbol) }
@@ -41,24 +52,38 @@ public struct WatchlistView: View {
             .onMove { app.watchlist.move(from: $0, to: $1) }
         }
         .listStyle(.plain)
+        .candelaList()
+        .environment(\.elbstreamCredit, showsCredit)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if showsCredit { ElbstreamCredit() }
+        }
         .overlay {
             if app.watchlist.items.isEmpty, app.watchlist.error == nil {
-                ContentUnavailableView("No Symbols", systemImage: "list.bullet",
-                                       description: Text("Add symbols with the search button."))
+                ContentUnavailableView {
+                    Label("Your list is empty", systemImage: "list.bullet")
+                } description: {
+                    Text("Add the stocks and coins you follow.")
+                } actions: {
+                    Button("Add Symbol") { searching = true }
+                        .buttonStyle(CandelaButtonStyle(.primary, fullWidth: false))
+                }
             }
         }
         .refreshable { await app.watchlist.reload() }
         .navigationTitle("Watchlist")
+        .candelaScreen()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Add Symbol", systemImage: "plus") { searching = true }
-                    .keyboardShortcut("k", modifiers: .command)
+                Menu("Add", systemImage: "plus") {
+                    Button("Add Symbol", systemImage: "magnifyingglass") { searching = true }
+                    Button("Add Section", systemImage: "text.badge.plus") { newSection = true }
+                }
+                .tint(Color.Candela.accent)
             }
-            ToolbarItem(placement: .secondaryAction) {
-                Button("Add Section", systemImage: "text.badge.plus") { newSection = true }
-            }
+            .sharedBackgroundVisibility(.hidden)
             #if os(iOS)
-            ToolbarItem(placement: .topBarLeading) { EditButton() }
+            ToolbarItem(placement: .topBarLeading) { EditButton().tint(Color.Candela.accent) }
+                .sharedBackgroundVisibility(.hidden)
             #endif
         }
         .sheet(isPresented: $searching) {
@@ -79,7 +104,7 @@ public struct WatchlistView: View {
     }
 }
 
-/// One symbol with its last price and change.
+/// One symbol with its logo, name, last price and the day's change.
 struct QuoteRow: View {
     @Environment(AppModel.self) private var app
     let symbol: String
@@ -88,35 +113,46 @@ struct QuoteRow: View {
     var body: some View {
         let quote = app.quotes.quotes[symbol]
         let decimals = app.quotes.decimals[symbol] ?? 2
-        HStack(alignment: .firstTextBaseline) {
+        HStack(spacing: 12) {
+            SymbolLogoView(symbol: symbol, size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Format.ticker(symbol))
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(selected ? Color.Candela.accent : .primary)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(selected ? Color.Candela.accent : Color.Candela.textPrimary)
                 Text(app.quotes.names[symbol] ?? Format.prefix(symbol))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.Candela.textSecondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: 4) {
                 Text(Format.price(quote?.last, decimals: decimals))
-                    .font(.body.monospacedDigit())
-                if let error = quote?.error {
-                    Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.body.weight(.medium).monospacedDigit())
+                    .foregroundStyle(Color.Candela.textPrimary)
+                if let error = quote?.error, quote?.last == nil {
+                    Text(error).font(.caption).foregroundStyle(Color.Candela.textSecondary).lineLimit(1)
                 } else {
-                    Text("\(Format.change(quote?.change, decimals: decimals))  \(Format.percent(quote?.changePercent))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(color(quote?.change))
+                    ChangeTag(percent: quote?.changePercent)
                 }
             }
         }
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func color(_ change: Double?) -> Color {
-        guard let change else { return .secondary }
-        return change < 0 ? Color.Candela.down : Color.Candela.up
+/// The day's change as a small filled tag: green up, red down.
+struct ChangeTag: View {
+    let percent: Double?
+
+    var body: some View {
+        Text(Format.percent(percent))
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(percent == nil ? Color.Candela.textSecondary : .white)
+            .padding(.horizontal, 6)
+            .frame(minWidth: 64, minHeight: 22)
+            .background(percent == nil ? Color.Candela.bgHover : changeColor(percent),
+                        in: RoundedRectangle(cornerRadius: 4))
     }
 }

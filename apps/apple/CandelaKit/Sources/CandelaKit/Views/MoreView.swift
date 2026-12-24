@@ -4,22 +4,64 @@ import CandelaCore
 /// Account, notifications and the rest.
 struct MoreView: View {
     @Environment(AppModel.self) private var app
+    @State private var confirmSignOut = false
 
     var body: some View {
-        Form {
-            AccountSection()
-            Section {
-                NavigationLink {
-                    NotificationsView()
-                } label: {
-                    Label("Notifications", systemImage: "bell.badge")
+        ScrollView {
+            VStack(spacing: 0) {
+                if case let .signedIn(user) = app.phase {
+                    HStack(spacing: 12) {
+                        Text(String(user.username.prefix(1)).uppercased())
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Color.Candela.accent, in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(user.username)
+                                .font(.headline)
+                                .foregroundStyle(Color.Candela.textPrimary)
+                            Text(user.email)
+                                .font(.subheadline)
+                                .foregroundStyle(Color.Candela.textSecondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(16)
+                    Hairline()
                 }
-            }
-            Section {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                MenuLink(title: "Notifications", icon: "bell.badge", detail: nil) { NotificationsView() }
+                MenuHeader(title: "About")
+                MenuRowLabel(title: "Server", icon: "server.rack", detail: serverHost)
+                MenuRowLabel(title: "Connection", icon: "dot.radiowaves.left.and.right", detail: linkText)
+                MenuRowLabel(title: "Version", icon: "info.circle",
+                             detail: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                Button { confirmSignOut = true } label: { Text("Sign Out") }
+                    .buttonStyle(CandelaButtonStyle(.secondary))
+                    .foregroundStyle(Color.Candela.down)
+                    .padding(16)
+                    .padding(.top, 16)
             }
         }
+        .background(Color.Candela.bgPanel)
         .navigationTitle("More")
+        .candelaScreen()
+        .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign Out", role: .destructive) { Task { await app.signOut() } }
+        }
+    }
+
+    private var serverHost: String {
+        guard let server = app.server else { return "—" }
+        return URL(string: server)?.host ?? server
+    }
+
+    private var linkText: String {
+        switch app.link {
+        case .live: String(localized: "Live")
+        case .connecting: String(localized: "Connecting…")
+        case .offline: String(localized: "Offline")
+        case .idle: String(localized: "Idle")
+        }
     }
 }
 

@@ -43,6 +43,11 @@ public final class AppModel {
     public let trade = TradeModel()
     /// Alerts.
     public let alerts = AlertsModel()
+    /// Logos of symbols.
+    public let logos = LogoStore()
+
+    /// The server the app uses until the user picks another one.
+    public static let defaultServer = "https://candelatrade.online"
 
     /// The symbol on the chart.
     public var symbol: String {
@@ -72,10 +77,7 @@ public final class AppModel {
 
     /// At launch: resume the stored session of the stored server.
     public func start() async {
-        guard let server else {
-            phase = .needsServer
-            return
-        }
+        let server = server ?? Self.defaultServer
         do {
             try open(server: server)
         } catch {
@@ -192,6 +194,7 @@ public final class AppModel {
         phase = .signedIn(user)
         guard let core else { return }
         quotes.attach(core)
+        logos.attach(core)
         watchlist.attach(core, quotes: quotes)
         trade.attach(core, scope: "\(server ?? "")|\(user.id)")
         alerts.attach(core)
@@ -203,6 +206,7 @@ public final class AppModel {
             if expired { notice = String(localized: "Your session ended. Sign in again.") }
         }
         quotes.reset()
+        logos.reset()
         watchlist.reset()
         trade.reset()
         alerts.reset()
