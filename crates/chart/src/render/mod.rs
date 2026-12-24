@@ -746,6 +746,8 @@ mod tests {
                 pnl: (kind == L::Position).then_some(-31.5),
                 draggable: true,
                 cancellable: true,
+                preview: false,
+                pnl_from: None,
             };
             c.set_trading_lines(vec![
                 tl("pos", L::Position, S::Buy, 100.0),

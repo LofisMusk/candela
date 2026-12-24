@@ -6,6 +6,8 @@ use crate::layout::{Rect, text_width};
 use crate::theme::Color;
 use crate::ticks::format_fixed;
 
+/// Opacity of preview lines (the order ticket's draft lines).
+pub const PREVIEW_ALPHA: f32 = 0.6;
 /// Height of a line's label block (logical px).
 pub const LABEL_HEIGHT: f64 = 20.0;
 /// Distance of the label block from the pane's left edge.
@@ -217,7 +219,10 @@ impl Chart {
         let mut out = Vec::new();
         for (i, l) in self.trading.lines.iter().enumerate() {
             let (price, dragging) = self.shown_price(l);
-            let color = self.line_color(l.kind, l.side);
+            let mut color = self.line_color(l.kind, l.side);
+            if l.preview {
+                color = color.with_alpha(PREVIEW_ALPHA);
+            }
             let type_text = l.label.clone().unwrap_or_else(|| {
                 match (l.kind, l.side) {
                     (TradingLineKind::Position, TradeSide::Buy) => "LONG",
@@ -229,7 +234,7 @@ impl Chart {
                 }
                 .to_owned()
             });
-            let pnl = l.pnl.filter(|p| p.is_finite()).map(|p| {
+            let pnl = l.pnl_at(price).filter(|p| p.is_finite()).map(|p| {
                 let sign = if p > 0.0 { "+" } else { "" };
                 let c = if p >= 0.0 { theme.up } else { theme.down };
                 (format!("{sign}{}", format_fixed(p, 2)), c, false)

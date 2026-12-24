@@ -64,6 +64,8 @@ Fifth session done (Pine drawing objects, `src/pine_objects/`):
 
 Known gaps (Pine objects): one font (no bold/italic/monospace; `text_outline` is plain text); objects do not extend the auto-scale; objects of all indicators are drawn above all plots; ear clipping falls back to a fan for polygons over 1024 points or self-intersecting ones.
 
+Preview lines: `TradingLine::preview` draws a line at `PREVIEW_ALPHA` (0.6) opacity; `pnl_from` makes the label show `pnl_at(price)` (the P&L from that entry price at the shown price, also mid-drag). The web order ticket and the iPhone's Trade panel (through `candela-ffi`'s `draft.rs`) use both for their draft lines.
+
 Known gaps (trading): label blocks of lines at nearby prices overlap (no stacking); lines outside the visible price range are not drawn (no edge marker) and never extend the auto-scale; P&L is shown with 2 decimals and no currency symbol (put it in `label` if needed); no keyboard way to move or cancel lines; markers only on the price pane and only for bars that are loaded; marker labels use one font size.
 
 Known gaps (drawings): drawings only on the price pane; no copy/paste (`Mod+C/V`), undo, z-order commands, or drawing price labels on the axis; fib levels use a linear price scale even in log mode; text is single-font and not edited in place (the host edits `style.text`); future points drift across session gaps; on charts without time (Renko, Kagi, …) points between the last brick and the latest source bar share one x; fills have no anti-aliasing beyond their outline; labels of close levels overlap; text is drawn above all boxes of the layer, so the text of a drawing underneath shows through a label box.

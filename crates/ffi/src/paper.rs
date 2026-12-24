@@ -701,6 +701,8 @@ pub(crate) fn account_lines(
             pnl: Some(number(&p.unrealized_pnl)),
             draggable: true,
             cancellable: true,
+            preview: false,
+            pnl_from: None,
         });
     }
     for o in &account.orders {
@@ -736,6 +738,8 @@ pub(crate) fn account_lines(
             pnl: None,
             draggable: true,
             cancellable: true,
+            preview: false,
+            pnl_from: None,
         });
     }
     lines

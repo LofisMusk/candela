@@ -40,7 +40,7 @@ use serde::{Deserialize, Serialize};
 
 pub use geom::{
     CANCEL_HIT_TOUCH, LABEL_HEIGHT, LINE_HIT_MOUSE, LINE_HIT_TOUCH, MARKER_TEXT_MIN_SPACING,
-    MarkerGeom, TradingHit, TradingLineGeom, snap_to_tick,
+    MarkerGeom, PREVIEW_ALPHA, TradingHit, TradingLineGeom, snap_to_tick,
 };
 
 use crate::chart::Chart;
@@ -114,6 +114,31 @@ pub struct TradingLine {
     /// The label shows a "×" (cancel an order, close a position).
     #[serde(default)]
     pub cancellable: bool,
+    /// A line the host has not placed yet (e.g. the order ticket's draft entry, take
+    /// profit and stop loss): drawn fainter, otherwise it behaves like any other line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preview: bool,
+    /// Reference (entry) price for a P&L computed by the chart from the line's shown
+    /// price, also while it is dragged: `(price - pnl_from) * qty`, negated for a buy
+    /// line (a buy closes a short). Ignored when `pnl` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pnl_from: Option<f64>,
+}
+
+impl TradingLine {
+    /// The P&L shown in the label when the line is drawn at `price`: `pnl` if set, else
+    /// the one computed from `pnl_from`.
+    pub fn pnl_at(&self, price: f64) -> Option<f64> {
+        if let Some(p) = self.pnl {
+            return Some(p);
+        }
+        let from = self.pnl_from?;
+        let dir = match self.side {
+            TradeSide::Sell => 1.0,
+            TradeSide::Buy => -1.0,
+        };
+        Some((price - from) * self.qty * dir)
+    }
 }
 
 /// A user action on a trading line, for the host to carry out.

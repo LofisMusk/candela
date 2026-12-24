@@ -51,6 +51,8 @@ fn line(id: &str, kind: TradingLineKind, side: TradeSide, price: f64) -> Trading
         pnl: None,
         draggable: true,
         cancellable: true,
+        preview: false,
+        pnl_from: None,
     }
 }
 
@@ -636,4 +638,86 @@ fn connecting_lines_follow_the_toggle_and_profit() {
     c.set_trade_marker_connectors(true);
     c.set_trade_markers(vec![entry, exit]);
     assert!(!c.marker_connectors()[0].2, "loss");
+}
+
+#[test]
+fn preview_lines_are_fainter_and_pnl_from_follows_the_drag() {
+    let (mut c, price) = with_order();
+    // A draft take profit of a buy entry at `price - 10`: the exit side is sell.
+    let mut tp = line("tp", TradingLineKind::TakeProfit, TradeSide::Sell, price);
+    tp.preview = true;
+    tp.qty = 2.0;
+    tp.pnl_from = Some(price - 10.0);
+    c.set_trading_lines(vec![tp]);
+    let g = geom(&c, "tp");
+    assert_eq!(
+        g.color,
+        c.line_color(TradingLineKind::TakeProfit, TradeSide::Sell)
+            .with_alpha(PREVIEW_ALPHA)
+    );
+    // (price - (price - 10)) * 2 = +20.00, computed by the chart.
+    assert!(texts(&g).contains(&"+20.00"), "{:?}", texts(&g));
+
+    // Dragging it 2.5 up shows the P&L at the dragged price.
+    let up = c.d_y(price + 2.5);
+    drag(&mut c, mouse(400.0, g.y), mouse(400.0, up));
+    let moved = geom(&c, "tp");
+    assert!(texts(&moved).contains(&"+25.00"), "{:?}", texts(&moved));
+    assert_eq!(
+        c.take_trading_line_events(),
+        vec![TradingLineEvent::Move {
+            id: "tp".into(),
+            price: price + 2.5
+        }]
+    );
+}
+
+#[test]
+fn pnl_at_signs_and_precedence() {
+    let mut sl = line("sl", TradingLineKind::StopLoss, TradeSide::Buy, 0.0);
+    sl.qty = 3.0;
+    sl.pnl_from = Some(100.0);
+    // A buy closes a short: a stop above the entry loses.
+    assert_eq!(sl.pnl_at(102.0), Some(-6.0));
+    assert_eq!(sl.pnl_at(99.0), Some(3.0));
+    sl.pnl = Some(1.5);
+    assert_eq!(sl.pnl_at(102.0), Some(1.5), "pnl wins over pnl_from");
+    sl.pnl = None;
+    sl.pnl_from = None;
+    assert_eq!(sl.pnl_at(102.0), None);
+}
+
+#[test]
+fn touch_drag_out_of_a_preview_position_survives_price_ticks() {
+    let mut c = chart(300);
+    c.set_tick_size(Some(0.25));
+    let price = snap_to_tick(c.y_to_price(300.0), 0.25);
+    let mut entry = line(
+        "draft:entry",
+        TradingLineKind::Position,
+        TradeSide::Buy,
+        price,
+    );
+    entry.preview = true;
+    entry.cancellable = false;
+    c.set_trading_lines(vec![entry.clone()]);
+    let label = geom(&c, "draft:entry").label;
+    let (x, y) = (label.x + 10.0, label.y + label.h / 2.0);
+    c.pointer_down(touch(x, y, 0.0));
+    c.pointer_move(touch(x, y - 10.0, 50.0));
+    // a tick moves the entry while the finger is down
+    entry.price = price + 0.25;
+    c.set_trading_lines(vec![entry.clone()]);
+    c.pointer_move(touch(x, y - 60.0, 100.0));
+    c.pointer_up(touch(x, y - 60.0, 150.0));
+    assert!(
+        matches!(
+            c.take_trading_line_events()[..],
+            [TradingLineEvent::CreateBracket {
+                kind: BracketKind::TakeProfit,
+                ..
+            }]
+        ),
+        "up from a long entry is a take profit"
+    );
 }

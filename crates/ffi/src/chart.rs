@@ -352,6 +352,9 @@ struct State {
     timeframe: Option<Timeframe>,
     client: Option<Client>,
     history: Option<JoinHandle<()>>,
+    /// The account's lines and the open ticket's (drawn together).
+    account_lines: Vec<TradingLine>,
+    ticket: Option<crate::TicketDraft>,
 }
 
 impl State {
@@ -361,6 +364,15 @@ impl State {
         if self.status != before {
             self.status.revision = before.revision + 1;
         }
+    }
+
+    /// Sets the account's lines and the ticket's draft on the chart.
+    fn apply_trading_lines(&mut self) {
+        let mut lines = self.account_lines.clone();
+        if let (Some(ticket), Some(symbol)) = (&self.ticket, &self.symbol) {
+            lines.extend(crate::draft::draft_lines(ticket, &symbol.to_string()));
+        }
+        self.chart.set_trading_lines(lines);
     }
 
     fn refresh_price(&mut self) {
@@ -482,6 +494,8 @@ impl ChartView {
                 timeframe: None,
                 client: None,
                 history: None,
+                account_lines: Vec::new(),
+                ticket: None,
             })),
             feed: Mutex::new(None),
         }))
@@ -909,13 +923,24 @@ impl ChartView {
     /// lines (none: no lines). Call again with every new state.
     pub fn set_account_lines(&self, account: Option<crate::PaperAccountInfo>) {
         let mut state = lock(&self.state);
-        let lines = match (&account, &state.symbol) {
+        state.account_lines = match (&account, &state.symbol) {
             (Some(account), Some(symbol)) => {
                 crate::paper::account_lines(account, &symbol.to_string())
             }
             _ => Vec::new(),
         };
-        state.chart.set_trading_lines(lines);
+        state.apply_trading_lines();
+    }
+
+    /// Shows the open order ticket's draft as preview lines (`None`: the ticket
+    /// closed). Call again whenever its fields or the last price change; route
+    /// actions on its lines (`isDraftLine`) through `draftEdit` back to the ticket.
+    pub fn set_ticket_draft(&self, draft: Option<crate::TicketDraft>) {
+        let mut state = lock(&self.state);
+        if state.ticket != draft {
+            state.ticket = draft;
+            state.apply_trading_lines();
+        }
     }
 
     /// Replaces the trading lines (`TradingLineJson[]`, see `crates/AGENTS.md`).
@@ -961,6 +986,7 @@ impl ChartView {
                 history.abort();
             }
             state.symbol = Some(parsed_symbol.clone());
+            state.apply_trading_lines(); // the ticket's lines follow the symbol
             state.timeframe = Some(parsed_timeframe);
             state.client = Some(client.clone());
             state.set_status(|s| {
