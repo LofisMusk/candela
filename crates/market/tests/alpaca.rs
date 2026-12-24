@@ -152,3 +152,31 @@ async fn bad_key_is_unauthorized_and_unknown_is_not_found() {
         Err(Error::NotFound(_))
     ));
 }
+
+#[tokio::test]
+async fn the_symbol_list_survives_a_caller_that_gives_up() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v2/assets"))
+        .and(header("APCA-API-KEY-ID", "test-key"))
+        .respond_with(json("assets.json").set_delay(Duration::from_millis(300)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let alpaca = Alpaca::with_config(
+        AlpacaCredentials {
+            key_id: "test-key".into(),
+            secret_key: "test-secret".into(),
+        },
+        AlpacaConfig {
+            trading_rest: server.uri(),
+            ..AlpacaConfig::default()
+        },
+    );
+    let gave_up = tokio::time::timeout(Duration::from_millis(50), alpaca.search("AAPL")).await;
+    assert!(gave_up.is_err());
+    assert_eq!(
+        alpaca.search("AAPL").await.unwrap()[0].symbol.ticker(),
+        "AAPL"
+    );
+}

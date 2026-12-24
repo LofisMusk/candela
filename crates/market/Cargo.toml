@@ -14,16 +14,16 @@ candela-model.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 futures-util.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["gzip"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time", "sync"] }
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
 tokio-tungstenite.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["io-util", "test-util"] }
 wiremock.workspace = true
 
 [lints]

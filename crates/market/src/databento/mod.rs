@@ -21,7 +21,8 @@ use chrono::{DateTime, NaiveDate};
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Deserialize;
 
-use crate::{Error, RateLimit, Result, RetryPolicy, TokenBucket, http::USER_AGENT};
+use crate::http::{CONNECT_TIMEOUT, USER_AGENT};
+use crate::{Error, RateLimit, Result, RetryPolicy, TokenBucket};
 
 pub use catalog::{CME_DATASET, DATABENTO, DEFAULT_EQUITY_DATASET, SType, Ticker};
 
@@ -148,7 +149,10 @@ impl Databento {
     pub fn with_config(key: ApiKey, config: DatabentoConfig) -> Self {
         let client = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .connect_timeout(CONNECT_TIMEOUT)
             .timeout(Duration::from_secs(30))
+            // Bars come uncompressed anyway (they are billed that way).
+            .no_gzip()
             .build()
             .unwrap_or_default();
         Self {
@@ -291,7 +295,8 @@ impl Databento {
             let resp = match build(req).send().await {
                 Ok(r) => r,
                 // Nothing reached the server: safe to retry, nothing billed.
-                Err(e) if attempt < retry.max_retries && e.is_connect() => {
+                // Once is enough: somebody waits for the chart.
+                Err(e) if attempt == 0 && retry.max_retries > 0 && e.is_connect() => {
                     tokio::time::sleep(retry.delay(attempt)).await;
                     attempt += 1;
                     continue;

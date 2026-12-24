@@ -99,6 +99,7 @@ impl Sources {
             .https_only(https_only)
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(8))
+            .no_gzip()
             .build()?;
         Ok(Self {
             http,

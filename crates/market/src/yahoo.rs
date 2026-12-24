@@ -6,7 +6,7 @@
 //! Real-time is emulated by polling the chart endpoint.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -17,7 +17,7 @@ use futures_util::StreamExt;
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
 
-use crate::http::Http;
+use crate::http::{BACKGROUND, Http, INTERACTIVE, Patience};
 use crate::resample::history_with;
 use crate::ws::now_ms;
 use crate::{
@@ -30,6 +30,13 @@ pub const ID: &str = "YAHOO";
 
 const DAY_MS: i64 = 86_400_000;
 const SEARCH_COUNT: u32 = 20;
+/// How long an instrument's metadata is kept.
+const METADATA_AGE_MS: i64 = 3_600_000;
+/// The same when its session is the one Yahoo reports for the current day,
+/// which can be a shortened one.
+const DAY_SESSION_AGE_MS: i64 = 600_000;
+/// Instruments kept.
+const METADATA_ENTRIES: usize = 2000;
 
 /// Endpoints and limits. `Default` = production Yahoo.
 #[derive(Debug, Clone)]
@@ -76,6 +83,53 @@ pub struct Yahoo {
 struct Inner {
     config: YahooConfig,
     http: Http,
+    metadata: Metadata,
+}
+
+/// Instruments by the ticker they were asked for. Names, currencies, time
+/// zones and sessions only: prices never come from here.
+#[derive(Debug, Default)]
+struct Metadata(Mutex<HashMap<String, Known>>);
+
+#[derive(Debug)]
+struct Known {
+    instrument: Instrument,
+    /// UTC ms by the wall clock, which goes on while the machine sleeps.
+    stored: TimestampMs,
+    expires: TimestampMs,
+}
+
+impl Metadata {
+    fn get(&self, ticker: &str, now: TimestampMs) -> Option<Instrument> {
+        let entries = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        entries
+            .get(ticker)
+            .filter(|k| (k.stored..k.expires).contains(&now))
+            .map(|k| k.instrument.clone())
+    }
+
+    fn put(&self, ticker: &str, instrument: Instrument, expires: TimestampMs, now: TimestampMs) {
+        let mut entries = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if entries.len() >= METADATA_ENTRIES && !entries.contains_key(ticker) {
+            entries.retain(|_, k| (k.stored..k.expires).contains(&now));
+            if entries.len() >= METADATA_ENTRIES
+                && let Some(oldest) = entries
+                    .iter()
+                    .min_by_key(|(_, k)| k.stored)
+                    .map(|(t, _)| t.clone())
+            {
+                entries.remove(&oldest);
+            }
+        }
+        entries.insert(
+            ticker.to_owned(),
+            Known {
+                instrument,
+                stored: now,
+                expires,
+            },
+        );
+    }
 }
 
 impl Yahoo {
@@ -88,11 +142,20 @@ impl Yahoo {
     pub fn with_config(config: YahooConfig) -> Self {
         let http = Http::new(config.rate_limit, config.retry, &config.user_agent);
         Self {
-            inner: Arc::new(Inner { config, http }),
+            inner: Arc::new(Inner {
+                config,
+                http,
+                metadata: Metadata::default(),
+            }),
         }
     }
 
-    async fn chart(&self, ticker: &str, query: &[(&str, String)]) -> Result<ChartResult> {
+    async fn chart(
+        &self,
+        ticker: &str,
+        query: &[(&str, String)],
+        patience: Patience,
+    ) -> Result<ChartResult> {
         let url = format!(
             "{}/v8/finance/chart/{}",
             self.inner.config.base,
@@ -101,7 +164,7 @@ impl Yahoo {
         let envelope: ChartEnvelope = self
             .inner
             .http
-            .get_json(&url, query, HeaderMap::new(), 1.0)
+            .get_json(&url, query, HeaderMap::new(), 1.0, patience)
             .await
             .map_err(|e| match e {
                 Error::Http { status: 404, .. } => Error::NotFound(ticker.to_owned()),
@@ -125,12 +188,43 @@ impl Yahoo {
             .ok_or_else(|| Error::NotFound(ticker.to_owned()))
     }
 
+    /// Metadata, from memory if it was asked for lately.
+    async fn metadata(&self, ticker: &str, patience: Patience) -> Result<Instrument> {
+        if let Some(known) = self.inner.metadata.get(ticker, now_ms()) {
+            return Ok(known);
+        }
+        let query = [("interval", "1d".to_owned()), ("range", "5d".to_owned())];
+        let meta = self.chart(ticker, &query, patience).await?.meta;
+        let instrument = meta
+            .to_instrument()
+            .ok_or_else(|| Error::NotFound(ticker.to_owned()))?;
+        let now = now_ms();
+        self.inner.metadata.put(
+            ticker,
+            instrument.clone(),
+            meta.expires(&instrument, now),
+            now,
+        );
+        Ok(instrument)
+    }
+
+    async fn history_within(&self, req: HistoryRequest, patience: Patience) -> Result<Vec<Bar>> {
+        let instrument = self.metadata(&req.ticker, patience).await?;
+        let natives: Vec<Timeframe> = NATIVE.iter().map(|(tf, ..)| *tf).collect();
+        let ticker = instrument.symbol.ticker().to_owned();
+        history_with(&req, &natives, &instrument, |tf, from, to| {
+            self.bars(&ticker, tf, from, to, patience)
+        })
+        .await
+    }
+
     async fn bars(
         &self,
         ticker: &str,
         tf: Timeframe,
         from: TimestampMs,
         to: TimestampMs,
+        patience: Patience,
     ) -> Result<Vec<Bar>> {
         let (interval, max_age_days, chunk_days) =
             interval(tf).ok_or_else(|| Error::Unsupported(format!("timeframe {tf} on Yahoo")))?;
@@ -150,7 +244,7 @@ impl Yahoo {
                 ("period2", end.div_euclid(1000).to_string()),
                 ("includePrePost", "false".to_owned()),
             ];
-            out.extend(self.chart(ticker, &query).await?.bars());
+            out.extend(self.chart(ticker, &query, patience).await?.bars());
             start = end;
         }
         out.retain(|b| b.time >= from && b.time < to);
@@ -170,7 +264,7 @@ impl Yahoo {
         };
         if req.trades {
             let query = [("interval", "1d".to_owned()), ("range", "1d".to_owned())];
-            match self.chart(ticker, &query).await {
+            match self.chart(ticker, &query, BACKGROUND).await {
                 Ok(chart) => {
                     if let (Some(price), Some(time)) = (
                         chart.meta.regular_market_price,
@@ -201,7 +295,7 @@ impl Yahoo {
                 from: now - span,
                 to: now + timeframe.nominal_ms(),
             };
-            match self.history(history).await {
+            match self.history_within(history, BACKGROUND).await {
                 Ok(bars) => {
                     let n = bars.len();
                     for (i, bar) in bars.into_iter().enumerate().skip(n.saturating_sub(2)) {
@@ -273,7 +367,7 @@ impl Provider for Yahoo {
         let resp: SearchResponse = self
             .inner
             .http
-            .get_json(&url, &params, HeaderMap::new(), 1.0)
+            .get_json(&url, &params, HeaderMap::new(), 1.0, INTERACTIVE)
             .await?;
         Ok(resp
             .quotes
@@ -283,22 +377,11 @@ impl Provider for Yahoo {
     }
 
     async fn instrument(&self, ticker: &str) -> Result<Instrument> {
-        let query = [("interval", "1d".to_owned()), ("range", "5d".to_owned())];
-        let chart = self.chart(ticker, &query).await?;
-        chart
-            .meta
-            .to_instrument()
-            .ok_or_else(|| Error::NotFound(ticker.to_owned()))
+        self.metadata(ticker, INTERACTIVE).await
     }
 
     async fn history(&self, req: HistoryRequest) -> Result<Vec<Bar>> {
-        let instrument = self.instrument(&req.ticker).await?;
-        let natives: Vec<Timeframe> = NATIVE.iter().map(|(tf, ..)| *tf).collect();
-        let ticker = instrument.symbol.ticker().to_owned();
-        history_with(&req, &natives, &instrument, |tf, from, to| {
-            self.bars(&ticker, tf, from, to)
-        })
-        .await
+        self.history_within(req, INTERACTIVE).await
     }
 
     async fn subscribe(&self, req: StreamRequest) -> Result<EventStream> {
@@ -377,15 +460,9 @@ fn kind_of(quote_type: &str) -> InstrumentKind {
     }
 }
 
-/// Timezone and session for an instrument. Known markets use fixed
-/// calendars; others use Yahoo's regular period (`regular_minutes` as local
-/// minutes after midnight) or fall back to a full weekday session.
-fn calendar(
-    kind: InstrumentKind,
-    exchange: &str,
-    tz_hint: Option<&str>,
-    regular_minutes: Option<(i64, i64)>,
-) -> Option<(Timezone, Session)> {
+/// Timezone and session of the markets we know. They do not depend on what
+/// Yahoo reports for the day.
+fn fixed_calendar(kind: InstrumentKind, exchange: &str) -> Option<(Timezone, Session)> {
     let fixed = |tz: &str, s: &str| Some((tz.parse().ok()?, s.parse().ok()?));
     match kind {
         InstrumentKind::Crypto => return Some((Timezone::UTC, Session::always())),
@@ -399,6 +476,21 @@ fn calendar(
     }
     if US_EQUITY.contains(&exchange) || (kind == InstrumentKind::Index && exchange == "SNP") {
         return fixed("America/New_York", "0930-1600:23456");
+    }
+    None
+}
+
+/// Timezone and session for an instrument. Known markets use fixed
+/// calendars; others use Yahoo's regular period (`regular_minutes` as local
+/// minutes after midnight) or fall back to a full weekday session.
+fn calendar(
+    kind: InstrumentKind,
+    exchange: &str,
+    tz_hint: Option<&str>,
+    regular_minutes: Option<(i64, i64)>,
+) -> Option<(Timezone, Session)> {
+    if let Some(fixed) = fixed_calendar(kind, exchange) {
+        return Some(fixed);
     }
     let tz: Timezone = tz_hint
         .and_then(|t| t.parse().ok())
@@ -519,6 +611,18 @@ struct Period {
 }
 
 impl Meta {
+    /// Until when `instrument`, made from this answer at `now`, may be kept.
+    /// A session that Yahoo reported ends with the day at the exchange.
+    fn expires(&self, instrument: &Instrument, now: TimestampMs) -> TimestampMs {
+        let exchange = self.exchange_name.as_deref().unwrap_or_default();
+        if fixed_calendar(instrument.kind, exchange).is_some() {
+            return now + METADATA_AGE_MS;
+        }
+        let local = now + instrument.timezone.utc_offset_ms(now);
+        let midnight = now + DAY_MS - local.rem_euclid(DAY_MS);
+        midnight.min(now + DAY_SESSION_AGE_MS)
+    }
+
     fn to_instrument(&self) -> Option<Instrument> {
         let kind = kind_of(self.instrument_type.as_deref().unwrap_or_default());
         let exchange = self.exchange_name.clone().unwrap_or_default();
@@ -665,6 +769,59 @@ mod tests {
         );
         assert_eq!(caps.history_start(Timeframe::Days(1), &es, now), None);
         assert_eq!(caps.history_start(Timeframe::Weeks(1), &es, now), None);
+    }
+
+    fn meta(json: serde_json::Value) -> Meta {
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn metadata_expires_and_is_bounded() {
+        let aapl = crate::databento::Ticker::parse("AAPL")
+            .unwrap()
+            .instrument();
+        let m = Metadata::default();
+        m.put("AAPL", aapl.clone(), 100, 10);
+        assert_eq!(m.get("AAPL", 99), Some(aapl.clone()));
+        assert_eq!(m.get("AAPL", 100), None);
+        // The clock was set back.
+        assert_eq!(m.get("AAPL", 9), None);
+        assert_eq!(m.get("aapl", 50), None);
+
+        let max = i64::try_from(METADATA_ENTRIES).unwrap();
+        for i in 0..max + 5 {
+            m.put(&format!("T{i}"), aapl.clone(), i64::MAX, 1000 + i);
+        }
+        assert_eq!(m.0.lock().unwrap().len(), METADATA_ENTRIES);
+        let now = 1000 + max + 5;
+        // The expired one went first, then the oldest.
+        assert_eq!(m.get("T4", now), None);
+        assert!(m.get("T5", now).is_some());
+        assert!(m.get(&format!("T{}", max + 4), now).is_some());
+    }
+
+    #[test]
+    fn a_reported_session_is_not_kept_past_midnight() {
+        let warsaw = meta(serde_json::json!({
+            "symbol": "PKO.WA", "exchangeName": "WSE", "instrumentType": "EQUITY",
+            "exchangeTimezoneName": "Europe/Warsaw",
+            "currentTradingPeriod": { "regular": { "start": 1_798_099_200, "end": 1_798_117_200 } },
+        }));
+        let pko = warsaw.to_instrument().unwrap();
+        // 2026-12-24, a short day: 09:00 to 14:00.
+        assert_eq!(pko.session.to_string(), "0900-1400:23456");
+        let noon = 1_798_110_000_000;
+        assert_eq!(warsaw.expires(&pko, noon), noon + DAY_SESSION_AGE_MS);
+        // 23:55 in Warsaw: five minutes left.
+        let late = 1_798_152_900_000;
+        assert_eq!(warsaw.expires(&pko, late), late + 300_000);
+
+        let nasdaq = meta(serde_json::json!({
+            "symbol": "AAPL", "exchangeName": "NMS", "instrumentType": "EQUITY",
+            "exchangeTimezoneName": "America/New_York",
+        }));
+        let aapl = nasdaq.to_instrument().unwrap();
+        assert_eq!(nasdaq.expires(&aapl, late), late + METADATA_AGE_MS);
     }
 
     #[test]
