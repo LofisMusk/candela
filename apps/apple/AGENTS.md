@@ -17,7 +17,7 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 - Logos (`LogoStore`, `SymbolLogoView`): the server's pictures are kept on disk for their max age (`LogoDiskCache`, in the caches folder, per server) and shown at once on the next start; "still looking" answers are asked again after 3, 10 and 30 s. Elbstream's pictures only under `.environment(\.elbstreamCredit, true)` with `ElbstreamCredit()` on screen; left to the HTTP cache (`URLCache`), never written to disk by the app.
 - iPad: `NavigationSplitView` (sidebar: watchlist/alerts, detail: chart), keyboard shortcuts via `.keyboardShortcut` and the shared keymap.
 - macOS: a real document-style window, `NavigationSplitView`, menu bar commands (`CommandMenu`) carrying all shortcuts, a Settings scene, multiple windows/tabs.
-- Use SF Symbols where they fit; custom icons follow design.md.
+- Use SF Symbols where they fit; where SF Symbols has nothing (a magnet), take the Lucide icon the web uses (`apps/web/src/ui/lucide.ts`) into `LucideGlyph` in `Design/LucideIcon.swift`, which draws the same path data. Custom icons follow design.md.
 - No chrome that imitates another OS (Android or Windows look on an Apple device).
 
 ## Platform integration

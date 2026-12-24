@@ -460,8 +460,7 @@ struct DrawingBar: View {
             }
             Rectangle().fill(Color.Candela.line).frame(width: 1, height: 34)
             HStack(spacing: 2) {
-                ToolButton(title: magnetTitle, icon: chart.magnet == "off" ? "scope" : "dot.scope",
-                           active: chart.magnet != "off") {
+                ToolButton(title: magnetTitle, icon: "", glyph: .magnet, active: chart.magnet != "off") {
                     chart.cycleMagnet()
                 }
                 .accessibilityLabel(chart.magnet == "off" ? "Magnet off" : "Magnet, \(magnetTitle)")
@@ -498,13 +497,22 @@ struct DrawingBar: View {
 struct ToolButton: View {
     let title: String
     let icon: String
+    /// Drawn instead of the SF Symbol `icon` where SF Symbols has nothing that fits.
+    var glyph: LucideGlyph?
     let active: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 18)).frame(height: 22)
+                Group {
+                    if let glyph {
+                        LucideIcon(glyph: glyph, size: 20)
+                    } else {
+                        Image(systemName: icon).font(.system(size: 18))
+                    }
+                }
+                .frame(height: 22)
                 Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1)
             }
             .foregroundStyle(active ? Color.Candela.accent : Color.Candela.textPrimary)
