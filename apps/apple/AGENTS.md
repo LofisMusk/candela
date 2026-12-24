@@ -47,7 +47,7 @@ cd apps/apple && CANDELA_TEAM=<team id> CANDELA_BUNDLE_SUFFIX=.<anything> xcodeg
 open Candela.xcodeproj                                   # scheme Candela-iOS, the iPhone as destination, Run
 ```
 
-The team id is in Xcode → Settings → Accounts, or `security find-identity -v -p codesigning`. `app.candela.Candela` is taken at Apple, so a personal team needs the suffix. Both variables stay out of the repo; without them the project builds unsigned as in CI. On the phone: Settings → Privacy & Security → Developer Mode on, then General → VPN & Device Management → trust the developer. A free team's app runs for 7 days, then Run again. The phone cannot reach a server on the Mac's `localhost`: use an `https` server.
+The team id is in Xcode → Settings → Accounts, or `security find-identity -v -p codesigning`. `app.candela.Candela` is taken at Apple, so a personal team needs the suffix. Both variables stay out of the repo; without them the project builds unsigned as in CI. On the phone: Settings → Privacy & Security → Developer Mode on, then General → VPN & Device Management → trust the developer. A free team's app runs for 7 days, then Run again. Close the project in Xcode before running `xcodegen`: regenerated under an open window, Xcode reports `CandelaKit` as "already opened from another project" (close it, then File → Packages → Reset Package Caches). The phone cannot reach a server on the Mac's `localhost`: use an `https` server.
 
 Run the core build again after any change in `crates/`. New files in `CandelaKit` need no `xcodegen`; new files in `App/` do. CI: `.github/workflows/apple.yml` (path-filtered, not a required check); releases: the `apple` job in `release.yml` (`.dmg` signed ad hoc, unsigned `.ipa`).
 
