@@ -138,10 +138,9 @@ export const OWN = {
   "d-wave3": path("m3 3 6 12 5-7 7 13"),
 
   // ---- positions and ranges ----
-  /** The target above the entry line. */
-  "d-long": FRAME + path("M3 15h18M12 12V6M9.5 8.5 12 6l2.5 2.5"),
-  /** The target below the entry line. */
-  "d-short": FRAME + path("M3 9h18M12 12v6M9.5 15.5 12 18l2.5-2.5"),
+  /** Which way the price should go, the large zone of the profit and the small one of the loss. */
+  "d-long": box(9, 3, 12, 10) + box(9, 17, 12, 4) + path("M4 21V4M2 6l2-2 2 2"),
+  "d-short": box(9, 11, 12, 10) + box(9, 3, 12, 4) + path("M4 3v17M2 18l2 2 2-2"),
   "d-daterange": path("M3 3v18M21 3v18M7 12h10M14 9l3 3-3 3"),
   "d-pricerange": path("M3 3h18M3 21h18M12 17V7M9 10l3-3 3 3"),
   "d-dprange": FRAME + path("M16 16H8V8M5.5 10.5 8 8l2.5 2.5M13.5 13.5 16 16l-2.5 2.5"),
