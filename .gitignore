@@ -32,6 +32,7 @@ apps/android/**/build/
 # Windows / .NET
 bin/
 obj/
+!crates/**/src/bin/
 *.user
 .vs/
 
