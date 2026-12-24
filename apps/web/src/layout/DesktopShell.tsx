@@ -30,6 +30,7 @@ import { hiddenByReplay, replay, toggleReplay, visibleQuote } from "../chart/rep
 import ScreenshotMenu from "../chart/ScreenshotMenu";
 import { canCapture, downloadScreenshot } from "../chart/screenshot";
 import DrawingToolbar from "../drawings/DrawingToolbar";
+import FavoritesBar from "../drawings/FavoritesBar";
 import StyleBar from "../drawings/StyleBar";
 import TextEditor from "../drawings/TextEditor";
 import { drawingKey, selectDrawing, textEditId } from "../drawings/store";
@@ -681,6 +682,7 @@ export default function DesktopShell() {
               </>
             )}
           />
+          <FavoritesBar />
         </div>
         <ReplayBar />
         <div class="ds-range">
