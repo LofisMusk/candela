@@ -11,10 +11,10 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use candela_market::alpaca::{Alpaca, AlpacaCredentials};
-use candela_market::binance::Binance;
+use candela_market::binance::{Binance, BinanceConfig};
 use candela_market::exchange::ExchangeSymbol;
 use candela_market::popular::popular;
-use candela_market::yahoo::Yahoo;
+use candela_market::yahoo::{Yahoo, YahooConfig};
 use candela_market::{HistoryRequest, Provider, StreamEvent, StreamRequest};
 use candela_model::Timeframe;
 use futures_util::StreamExt;
@@ -207,4 +207,65 @@ async fn popular_symbols_are_found_by_the_search() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Prints how long searches on a new Binance adapter take: the first one loads
+/// the symbol lists, the second one has them.
+#[tokio::test]
+#[ignore = "network"]
+async fn binance_search_times() {
+    if !enabled() {
+        return;
+    }
+    let binance = Binance::new();
+    for (n, query) in ["btcusdt", "eth", "btcusdt.p"].into_iter().enumerate() {
+        let start = std::time::Instant::now();
+        let hits = binance.search(query).await.unwrap();
+        println!(
+            "search {} ({query}): {} hits in {:?}",
+            n + 1,
+            hits.len(),
+            start.elapsed()
+        );
+        assert!(!hits.is_empty());
+    }
+}
+
+/// Prints what callers of an unreachable provider wait: the address belongs to
+/// a private network that is not there, so nothing answers.
+#[tokio::test]
+#[ignore = "network"]
+async fn unreachable_provider_times() {
+    if !enabled() {
+        return;
+    }
+    let binance = Binance::with_config(BinanceConfig {
+        spot_rest: "http://10.255.255.1".into(),
+        futures_rest: "http://10.255.255.1:81".into(),
+        ..BinanceConfig::default()
+    });
+    let yahoo = Yahoo::with_config(YahooConfig {
+        base: "http://10.255.255.1".into(),
+        ..YahooConfig::default()
+    });
+    for (name, provider) in [
+        ("binance", &binance as &dyn Provider),
+        ("yahoo", &yahoo as &dyn Provider),
+    ] {
+        for n in 1..=3 {
+            let start = std::time::Instant::now();
+            let err = provider
+                .history(HistoryRequest {
+                    ticker: "BTCUSDT".into(),
+                    timeframe: Timeframe::Minutes(60),
+                    from: now() - DAY,
+                    to: now(),
+                })
+                .await
+                .unwrap_err();
+            let took = start.elapsed();
+            println!("{name} {n}: {took:?} ({err})");
+            assert!(took < Duration::from_secs(10));
+        }
+    }
 }

@@ -26,7 +26,7 @@ pub mod search;
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use axum::{
@@ -41,6 +41,7 @@ use candela_market::{
 };
 use candela_model::{Bar, BarAligner, Instrument, Symbol, Timeframe, TimestampMs};
 use sqlx::PgPool;
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 pub use handlers::*;
@@ -105,14 +106,37 @@ pub struct Merge {
     pub older: Option<Resolved>,
 }
 
-type KeyedCache = HashMap<(Uuid, &'static str), Option<Arc<dyn Provider>>>;
+/// Per-user instances of keyed providers.
+#[derive(Default)]
+struct Keyed {
+    /// `None`: the user has no key.
+    instances: HashMap<(Uuid, &'static str), Option<Arc<dyn Provider>>>,
+    /// Counts key changes, so that an instance made from keys read before one
+    /// is not kept.
+    changes: u64,
+}
+
+impl Keyed {
+    /// Whether `resolved` still uses the user's present keys. The provider of
+    /// a user's route is the instance kept here, never a wrapper around it:
+    /// that would count as outdated for ever.
+    fn is_current(&self, resolved: &Resolved) -> bool {
+        match resolved.owner {
+            Owner::Shared => true,
+            Owner::User(user) => self
+                .instances
+                .get(&(user, resolved.provider.id()))
+                .and_then(Option::as_ref)
+                .is_some_and(|current| Arc::ptr_eq(current, &resolved.provider)),
+        }
+    }
+}
 
 /// Provider instances, credentials and the real-time hub.
 pub struct Gateway {
     providers: Arc<dyn ProviderFactory>,
     secrets: SecretBox,
-    /// Per-user instances of keyed providers (`None`: the user has no key).
-    keyed: Mutex<KeyedCache>,
+    keyed: Mutex<Keyed>,
     pub hub: Hub,
     /// Databento history (`CANDELA_DATABENTO_API_KEY`), if configured.
     pub databento: Option<Arc<Databento>>,
@@ -146,14 +170,41 @@ impl Gateway {
         &self.secrets
     }
 
+    fn lock_keyed(&self) -> MutexGuard<'_, Keyed> {
+        self.keyed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Forgets a user's cached instance and ends their streams after their
     /// keys changed.
     pub fn invalidate(&self, user: Uuid, provider: &'static str) {
-        self.keyed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&(user, provider));
+        {
+            let mut keyed = self.lock_keyed();
+            keyed.changes += 1;
+            keyed.instances.remove(&(user, provider));
+        }
         self.hub.close_user(user, provider);
+    }
+
+    /// Whether `resolved` still uses the user's present keys.
+    pub fn is_current(&self, resolved: &Resolved) -> bool {
+        self.lock_keyed().is_current(resolved)
+    }
+
+    /// Joins the hub channel of a symbol resolved a while ago. `None` if the
+    /// user's keys changed since: resolve it again.
+    pub fn join(
+        &self,
+        resolved: &Resolved,
+        instrument: Instrument,
+    ) -> Option<(hub::Subscription, broadcast::Receiver<hub::HubEvent>)> {
+        // `invalidate` takes this lock before it closes the user's channels,
+        // so a channel joined with old keys is either refused here or closed
+        // there.
+        let keyed = self.lock_keyed();
+        keyed.is_current(resolved).then(|| {
+            self.hub
+                .subscribe(resolved.owner, resolved.provider.clone(), instrument)
+        })
     }
 
     /// The user's own instance of a keyed provider, if they stored keys.
@@ -163,22 +214,25 @@ impl Gateway {
         user: Uuid,
         provider: &'static str,
     ) -> ApiResult<Option<Arc<dyn Provider>>> {
-        if let Some(hit) = self
-            .keyed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&(user, provider))
-        {
-            return Ok(hit.clone());
+        loop {
+            let changes = {
+                let keyed = self.lock_keyed();
+                if let Some(hit) = keyed.instances.get(&(user, provider)) {
+                    return Ok(hit.clone());
+                }
+                keyed.changes
+            };
+            let instance = credentials::load(db, &self.secrets, user, provider)
+                .await?
+                .and_then(|(creds, env)| self.providers.keyed(provider, &creds, env));
+            let mut keyed = self.lock_keyed();
+            if keyed.changes != changes {
+                continue; // perhaps the keys just read
+            }
+            // One instance per user, also when several requests made one.
+            let kept = keyed.instances.entry((user, provider)).or_insert(instance);
+            return Ok(kept.clone());
         }
-        let instance = credentials::load(db, &self.secrets, user, provider)
-            .await?
-            .and_then(|(creds, env)| self.providers.keyed(provider, &creds, env));
-        self.keyed
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert((user, provider), instance.clone());
-        Ok(instance)
     }
 
     /// The shared instance of a keyless provider.
@@ -680,7 +734,7 @@ impl Gateway {
 
 impl Gateway {
     /// History that lets a new live aggregator start mid-bar (see [`live`]):
-    /// call after [`hub::Subscription::add_timeframe`] returned `true`.
+    /// for the [`hub::Seeder`] that [`hub::Subscription::add_timeframe`] gave.
     /// Failures give [`Seed::None`].
     pub async fn seed(
         &self,

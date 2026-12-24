@@ -346,12 +346,12 @@ async fn session(
         resolved.provider.clone(),
         instrument.clone(),
     );
-    if sub.add_timeframe(job.timeframe) {
+    if let Some(seeder) = sub.add_timeframe(job.timeframe) {
         let seed = alerts
             .market
             .seed(&alerts.db, &resolved, &instrument, job.timeframe)
             .await;
-        sub.seed(job.timeframe, seed);
+        seeder.seed(seed);
     }
 
     // Warm up (bounded concurrency).

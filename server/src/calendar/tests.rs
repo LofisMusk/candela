@@ -669,3 +669,19 @@ async fn live_sources() {
     }
     assert!(sources.iter().all(|s| s.state == SourceState::Ok));
 }
+
+/// `candela-market` switches compression on for the whole build.
+#[tokio::test]
+async fn sources_are_asked_for_plain_answers() {
+    let server = MockServer::start().await;
+    let settings = CalendarSettings {
+        fed_url: Url::parse(&server.uri()).unwrap(),
+        ..CalendarSettings::new(true).unwrap()
+    };
+    let client = http::client(&settings).unwrap();
+    http::get(&client, settings.fed_url.clone(), None)
+        .await
+        .unwrap();
+    let requests = server.received_requests().await.unwrap();
+    assert!(!requests[0].headers.contains_key("accept-encoding"));
+}

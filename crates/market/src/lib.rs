@@ -16,7 +16,9 @@ pub mod exchange;
 pub mod popular;
 pub mod yahoo;
 
+mod catalogue;
 mod error;
+mod health;
 mod http;
 mod rate_limit;
 mod resample;
@@ -36,15 +38,18 @@ pub use types::{Capabilities, HistoryLimit, HistoryRequest, Realtime, StreamEven
 /// Maximum results returned by catalog searches.
 const SEARCH_LIMIT: usize = 50;
 
-/// Ranks a cached instrument list against a query: exact ticker, ticker
-/// prefix, ticker substring, then name substring (case-insensitive).
-pub(crate) fn search_catalog(catalog: &[Instrument], query: &str) -> Vec<Instrument> {
+/// Ranks cached instruments against a query: exact ticker, ticker prefix,
+/// ticker substring, then name substring (case-insensitive).
+pub(crate) fn search_catalog<'a>(
+    catalog: impl IntoIterator<Item = &'a Instrument>,
+    query: &str,
+) -> Vec<Instrument> {
     let q = query.trim().to_ascii_uppercase();
     if q.is_empty() {
         return Vec::new();
     }
     let mut hits: Vec<(u8, &Instrument)> = catalog
-        .iter()
+        .into_iter()
         .filter_map(|i| {
             let t = i.symbol.ticker().to_ascii_uppercase();
             let rank = if t == q {

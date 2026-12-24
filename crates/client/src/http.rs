@@ -206,6 +206,9 @@ impl Http {
                 // Following a redirect could hand a password or a refresh token
                 // (in the body of a 307) to another host.
                 .redirect(reqwest::redirect::Policy::none())
+                // Another crate in the build may switch compression on, and a
+                // proxy that compresses changes the `ETag`s we send back.
+                .no_gzip()
         };
         Ok(Self {
             client: builder().build()?,

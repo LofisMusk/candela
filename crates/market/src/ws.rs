@@ -1,18 +1,36 @@
 //! WebSocket helpers shared by the adapters.
 
+use std::time::Duration;
+
 use futures_util::{Stream, StreamExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use crate::Result;
+use crate::{Error, Result};
 
 pub(crate) type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+/// Longest wait for a connection, and for a provider's greeting on it.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Opens a WebSocket connection.
 pub(crate) async fn connect(url: &str) -> Result<Ws> {
-    let (ws, _resp) = tokio_tungstenite::connect_async(url).await?;
+    let (ws, _resp) = in_time(async { Ok(tokio_tungstenite::connect_async(url).await?) }).await?;
     Ok(ws)
+}
+
+/// Runs a step of opening a stream; without a limit an unreachable host takes
+/// minutes.
+pub(crate) async fn in_time<T>(step: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(OPEN_TIMEOUT, step)
+        .await
+        .unwrap_or_else(|_| {
+            Err(Error::Stream(format!(
+                "no answer within {} s",
+                OPEN_TIMEOUT.as_secs()
+            )))
+        })
 }
 
 /// Turns a socket into a stream of text payloads. Ping/pong is handled by
