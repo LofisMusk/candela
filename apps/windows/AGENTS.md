@@ -18,7 +18,8 @@ Read first: [docs/architecture.md](../../docs/architecture.md#desktop-apps) (wha
 | `Directory.Build.props` | Version (the repo's one version), nullable, language version |
 | `src/Candela.Shell.Core/` | Plain `net10.0`, no Windows: `ServerAddress` (parsing, origin check, `/healthz` probe), `Bridge` (the injected script, message validation), `ShellSettings`/`SettingsStore` (JSON file) |
 | `tests/Candela.Shell.Core.Tests/` | xunit tests of the core; run on any OS. `ServerAddressTests` carries the cases of the Swift `ServerAddressTests` |
-| `src/Candela.Desktop/` | The WinUI app (`Candela.exe`): `App` (windows, server, one WebView2 environment), `BrowserWindow`, `ConnectWindow`, `RuntimeMissingWindow`, `WindowSizing` |
+| `src/Candela.Desktop/` | The WinUI app (`Candela.exe`): `App` (windows, server, one WebView2 environment), `BrowserWindow`, `ConnectWindow`, `RuntimeMissingWindow`, `WindowSizing`, `SmokeLog` |
+| `smoke/` | Pages for CI's smoke run |
 
 ## What the shell does
 
@@ -43,7 +44,8 @@ The core tests also run on macOS and Linux with the .NET SDK.
 
 ## CI
 
-- `.github/workflows/windows.yml`, on pushes to `main` and pull requests that touch `apps/windows/**`: the core tests on ubuntu, and on `windows-latest` the tests plus `dotnet build -c Release` for x64 and ARM64. Not a required check (it is path-filtered).
+- `.github/workflows/windows.yml`, on pushes to `main` and pull requests that touch `apps/windows/**`: the core tests on ubuntu, and on `windows-latest` the tests, `dotnet build -c Release` for x64 and ARM64, and a smoke run. Not a required check (it is path-filtered).
+- The smoke run starts the x64 `Candela.exe` with a saved server `http://127.0.0.1:8080/` (Python's `http.server` serving `smoke/`) and `CANDELA_SMOKE_LOG` set, which makes the app write what its windows do to that file. The page asks for windows through the bridge's `openWindow`, `window.open` and a synthetic Ctrl+N keydown; the step passes when all of them loaded and `window.candelaShell.platform` is `"windows"`. Without the variable the app writes nothing.
 - Release: add the job at the `# >>> windows` marker in `release.yml` when packaging is built.
 
 ## Not done yet
@@ -55,4 +57,6 @@ The core tests also run on macOS and Linux with the .NET SDK.
 
 ## Status
 
-Built: everything under "What the shell does". It builds and its core tests pass in CI, but **it has never run on a real Windows machine**: the windows, title bar, keys, new-window requests, bridge, failure view and full screen are untested. Check those first on Windows 11 (and Windows 10 for the runtime message).
+Built: everything under "What the shell does". It builds for x64 and ARM64 and its core tests pass in CI. The CI smoke run (Windows Server 2025, x64) shows the app starting, a window loading a page in WebView2, the bridge script, and new windows from `openWindow`, `window.open` and the Ctrl+N script path, with one shared `localStorage`.
+
+**It has never run on a real Windows machine or been looked at.** Untested: how the title bar, Mica, the menu and the caption buttons look (light and dark), real keyboard input (does WinUI also fire its accelerators while the web view has focus; the code steps aside if so), full screen, the "Can't reach" view, Change Server, the saved window frame, arm64, Windows 10 and the missing-runtime window, and the real web app on candelatrade.online. Check those first.
