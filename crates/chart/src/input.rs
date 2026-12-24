@@ -14,10 +14,11 @@
 //!   auto-scale), dragging its price axis or scrolling over it turns that pane's auto-scale
 //!   off. A double click (double tap) on the price axis turns it back on. Two-finger pinches
 //!   move prices only while auto-scale is already off. With
-//!   [`Chart::set_free_touch_scroll`] (phones) a finger or a pinch turns auto-scale off as
-//!   soon as it moves, keeping the range on screen, and then moves prices with the
-//!   fingers like a map: no held-back vertical movement and no price range changing
-//!   under a sideways drag.
+//!   [`Chart::set_free_touch_scroll`] (phones) a finger turns auto-scale off as soon as it
+//!   moves, keeping the range on screen, and then moves prices with the finger like a
+//!   map: no held-back vertical movement and no price range changing under a sideways
+//!   drag. A pinch there only zooms time around the fingers: it neither pans nor touches
+//!   prices.
 //!
 //! - **Drawings and trading lines:** on the price pane, a press goes to the drawing tools
 //!   (see [`crate::drawings`]) when a tool is active, a drawing is being created or `Shift`
@@ -367,12 +368,13 @@ impl Chart {
                 let old_mid = ((pa.x + pb.x) / 2.0, (pa.y + pb.y) / 2.0);
                 let new_mid = ((ca.x + cb.x) / 2.0, (ca.y + cb.y) / 2.0);
                 let before = self.time.clone();
-                self.time.pan(new_mid.0 - old_mid.0);
-                if self.input.free_touch && self.price.auto_scale() {
-                    self.price.set_auto_scale(false);
-                }
-                if !self.price.auto_scale() {
-                    self.price.pan(new_mid.1 - old_mid.1);
+                // Phones: a pinch only zooms, around the fingers; moving the chart is
+                // a one-finger drag.
+                if !self.input.free_touch {
+                    self.time.pan(new_mid.0 - old_mid.0);
+                    if !self.price.auto_scale() {
+                        self.price.pan(new_mid.1 - old_mid.1);
+                    }
                 }
                 if old_d > 1.0 && new_d > 1.0 {
                     self.time.zoom(new_mid.0, new_d / old_d);
@@ -596,10 +598,11 @@ impl Chart {
     }
 
     /// Fingers move the chart freely in time and price (for phones): the first move of a
-    /// one-finger drag or a pinch turns auto-scale off where the range is, instead of
+    /// one-finger drag turns auto-scale off where the range is, instead of
     /// holding vertical moves back and refitting prices while the chart is dragged
     /// sideways. Fit, reset, new bars and a double tap on the price axis still turn
-    /// auto-scale on; the next drag releases it again.
+    /// auto-scale on; the next drag releases it again. A pinch only zooms time around
+    /// the fingers (no pan, prices untouched).
     pub fn set_free_touch_scroll(&mut self, on: bool) {
         self.input.free_touch = on;
     }
@@ -828,16 +831,16 @@ mod tests {
         c.pointer_up(touch(1, 600.0, 310.0, 64.0));
         let (lo2, hi2) = c.price_scale().price_range();
         assert!(lo2 > lo && hi2 > hi);
-        // fit turns auto-scale on again; a pinch moves prices with the fingers
+        // fit turns auto-scale on again; a pinch leaves it on (it only zooms)
         c.fit();
         assert!(c.price_scale().auto_scale());
-        let (lo, _) = c.price_scale().price_range();
         c.pointer_down(touch(3, 300.0, 300.0, 100.0));
         c.pointer_down(touch(4, 400.0, 300.0, 110.0));
-        c.pointer_move(touch(3, 300.0, 360.0, 120.0));
-        c.pointer_move(touch(4, 400.0, 360.0, 121.0));
-        assert!(!c.price_scale().auto_scale());
-        assert!(c.price_scale().price_range().0 > lo);
+        c.pointer_move(touch(3, 360.0, 360.0, 120.0));
+        c.pointer_move(touch(4, 460.0, 360.0, 121.0));
+        assert!(c.price_scale().auto_scale());
+        c.pointer_up(touch(3, 360.0, 360.0, 130.0));
+        c.pointer_up(touch(4, 460.0, 360.0, 131.0));
         // a mouse drag still holds vertical moves back
         c.fit();
         c.pointer_down(mouse(300.0, 300.0));
@@ -946,6 +949,26 @@ mod tests {
         let ro = c.time_scale().right_offset();
         c.pointer_move(touch(2, 524.0, 300.0, 40.0));
         assert!((c.time_scale().right_offset() - (ro - 2.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn free_touch_pinch_only_zooms_around_the_fingers() {
+        let mut c = chart(500);
+        c.set_free_touch_scroll(true);
+        c.pointer_down(touch(1, 300.0, 300.0, 0.0));
+        c.pointer_down(touch(2, 400.0, 300.0, 10.0));
+        // the fingers spread and drift up and to the right
+        let under = c.time_scale().x_to_index(400.0);
+        c.pointer_move(touch(2, 500.0, 340.0, 20.0)); // distance 100 -> ~208, midpoint x 350 -> 400
+        assert!(c.time_scale().bar_spacing() > 6.0, "zoomed in");
+        assert!(
+            (c.time_scale().x_to_index(400.0) - under).abs() < 1e-6,
+            "the bar under the new midpoint stays there: no pan"
+        );
+        assert!(
+            c.price_scale().auto_scale(),
+            "prices still follow the bars on screen: the vertical drift moved nothing"
+        );
     }
 
     #[test]
