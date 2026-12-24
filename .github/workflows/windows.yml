@@ -50,3 +50,26 @@ jobs:
         run: dotnet build src/Candela.Desktop -c Release -p:Platform=x64
       - name: Build arm64
         run: dotnet build src/Candela.Desktop -c Release -p:Platform=ARM64
+      # Starts the x64 app against a local page and checks, through the app's smoke log,
+      # that a window loads it, the bridge is there and its openWindow opens a second one.
+      - name: Smoke run (x64)
+        timeout-minutes: 5
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "candela-smoke.log"
+          $data = Join-Path $env:LOCALAPPDATA "Candela"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          Set-Content (Join-Path $data "settings.json") '{"server":"http://127.0.0.1:8080/"}'
+          $site = Start-Process python -ArgumentList "-m", "http.server", "8080", "--bind", "127.0.0.1", "--directory", "smoke" -PassThru -NoNewWindow
+          $env:CANDELA_SMOKE_LOG = $log
+          $app = Start-Process "src/Candela.Desktop/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Candela.exe" -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          $ok = $false
+          while ((Get-Date) -lt $deadline -and -not $app.HasExited) {
+            if ((Test-Path $log) -and (Select-String -Path $log -SimpleMatch "navigated http://127.0.0.1:8080/second.html True" -Quiet)) { $ok = $true; break }
+            Start-Sleep -Seconds 1
+          }
+          if (Test-Path $log) { Get-Content $log } else { "no smoke log" }
+          if ($app.HasExited) { "the app exited with $($app.ExitCode)" } else { Stop-Process -Id $app.Id -Force }
+          Stop-Process -Id $site.Id -Force
+          if (-not $ok) { "no second window"; exit 1 }
+          if (-not (Select-String -Path $log -SimpleMatch 'shell "windows"' -Quiet)) { "no window.candelaShell"; exit 1 }

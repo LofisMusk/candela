@@ -39,6 +39,7 @@ public partial class App : Application
         {
             // A failed event handler should not take every window with it.
             Debug.WriteLine($"Candela: {e.Exception}");
+            SmokeLog.Write($"unhandled {e.Exception}");
             e.Handled = true;
         };
     }
@@ -50,10 +51,12 @@ public partial class App : Application
     {
         if (!WebViewRuntimeInstalled())
         {
+            SmokeLog.Write("no WebView2 runtime");
             new RuntimeMissingWindow().Activate();
             return;
         }
         Server = settings.ServerUrl;
+        SmokeLog.Write($"launched {Version} server {Server}");
         if (Server is null)
         {
             ChangeServer();

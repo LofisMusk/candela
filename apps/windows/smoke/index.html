@@ -1,0 +1,13 @@
+<!doctype html>
+<!-- CI's smoke run (.github/workflows/windows.yml): the first window asks the shell
+     for a second one through the bridge. -->
+<meta charset="utf-8">
+<title>Smoke one</title>
+<p>Candela smoke run</p>
+<script>
+  addEventListener("load", () => {
+    if (window.candelaShell) {
+      window.candelaShell.post({ v: 1, type: "openWindow", path: "/second.html" });
+    }
+  });
+</script>

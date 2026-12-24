@@ -154,7 +154,7 @@ public sealed class BrowserWindow : Window
             return;
         }
         await view.EnsureCoreWebView2Async(await App.Current.EnvironmentAsync());
-        var core = view.CoreWebView2;
+        var core = view.CoreWebView2 ?? throw new InvalidOperationException("WebView2 did not start.");
         var settings = core.Settings;
         settings.UserAgent = $"{settings.UserAgent} CandelaDesktop/{App.Version}";
         settings.IsStatusBarEnabled = false;
@@ -220,6 +220,10 @@ public sealed class BrowserWindow : Window
 
     private void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e)
     {
+        if (SmokeLog.Enabled)
+        {
+            LogForSmokeRun(sender, e.IsSuccess);
+        }
         if (e.IsSuccess)
         {
             failure.Visibility = Visibility.Collapsed;
@@ -273,7 +277,9 @@ public sealed class BrowserWindow : Window
 
     private void OnWebMessageReceived(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        switch (Bridge.Read(e.Source, e.WebMessageAsJson, server))
+        var request = Bridge.Read(e.Source, e.WebMessageAsJson, server);
+        SmokeLog.Write($"message {request?.ToString() ?? "ignored"}");
+        switch (request)
         {
             case OpenWindow open:
                 App.Current.OpenWindow(open.Url);
@@ -303,6 +309,20 @@ public sealed class BrowserWindow : Window
                 App.Current.ForgetEnvironment(sender.Environment);
                 ReplaceWebView();
                 break;
+        }
+    }
+
+    private async void LogForSmokeRun(CoreWebView2 core, bool success)
+    {
+        SmokeLog.Write($"navigated {core.Source} {success}");
+        try
+        {
+            var platform = await core.ExecuteScriptAsync("window.candelaShell && window.candelaShell.platform");
+            SmokeLog.Write($"shell {platform} title {Title}");
+        }
+        catch (Exception error)
+        {
+            SmokeLog.Write($"shell error {error.Message}");
         }
     }
 
