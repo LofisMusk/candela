@@ -52,6 +52,29 @@ pub struct InstrumentSchema {
     pub session: String,
 }
 
+/// A symbol to suggest before the search has answered.
+#[derive(Serialize, ToSchema)]
+#[schema(as = PopularSymbol)]
+pub struct PopularSymbolSchema {
+    /// As the symbol search returns it.
+    #[schema(example = "CME:NQ1!")]
+    pub symbol: String,
+    #[schema(example = "E-mini Nasdaq-100 Futures")]
+    pub name: String,
+    /// As in `Instrument`.
+    #[schema(example = "futures")]
+    pub kind: String,
+    #[schema(example = "CME")]
+    pub exchange: String,
+    /// What people call it when they type it in full, in capitals: `NQ`,
+    /// `NVDA`, `BTC`, `EURUSD`. A query equal to it means this symbol.
+    #[schema(example = "NQ")]
+    pub code: String,
+    /// Further words that find it and are not in its name, in capitals.
+    #[schema(example = json!(["US100", "NAS100"]))]
+    pub keywords: Vec<String>,
+}
+
 /// How fresh real-time data is: `{"type":"live"}` or
 /// `{"type":"delayed","minutes":15}`.
 #[derive(Serialize, ToSchema)]
@@ -126,6 +149,9 @@ mod tests {
             volume: 1.0,
         };
         assert_eq!(schema_props::<BarSchema>(), json_keys(bar));
+
+        let popular = &candela_market::popular::popular()[0];
+        assert_eq!(schema_props::<PopularSymbolSchema>(), json_keys(popular));
 
         let instrument = Instrument {
             symbol: "BINANCE:BTCUSDT".parse().unwrap(),

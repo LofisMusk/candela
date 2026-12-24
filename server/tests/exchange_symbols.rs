@@ -356,3 +356,23 @@ async fn search_lists_exchange_symbols_first(pool: PgPool) {
         .await;
     assert!(symbols(&hits).iter().all(|s| s.starts_with("YAHOO:")));
 }
+
+#[sqlx::test]
+async fn popular_symbols(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let path = "/api/v1/symbols/popular";
+    let (status, _) = app.call("GET", path, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (_, token) = app.user("alice").await;
+    let (status, list) = app.get(path, &token).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list[0]["symbol"], "CME:NQ1!");
+    assert_eq!(list[0]["name"], "E-mini Nasdaq-100 Futures");
+    assert_eq!(list[0]["code"], "NQ");
+    // Futures are written exactly like the search writes them.
+    let (_, hits) = app.get("/api/v1/symbols?q=NQ1!", &token).await;
+    for key in ["symbol", "name", "kind", "exchange"] {
+        assert_eq!(list[0][key], hits[0][key], "{key}");
+    }
+}

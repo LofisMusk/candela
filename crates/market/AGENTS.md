@@ -45,6 +45,8 @@ Done (Databento): `databento` module, **not** a `Provider` (every billable call 
 
 Done (exchange symbols): `exchange::ExchangeSymbol` names one market across providers (`CME:NQ1!`, `NASDAQ:AAPL`): parsing, the Databento/Yahoo/Alpaca tickers behind it, catalog metadata, mapping providers' search hits back (`of_instrument`, `canonical_exchange` for Yahoo's and Alpaca's exchange names), futures search. `Capabilities::history_start` gives the earliest instant a provider has bars of a timeframe (from `history_limits`), which the server uses as the switch to Databento.
 
+Done (popular symbols): `popular::popular()`, the hand-made list behind `GET /symbols/popular` (rules for an entry in the module's docs; futures take their names from the catalog). After changing it, and now and then since companies change exchanges, run `CANDELA_LIVE_TESTS=1 cargo test -p candela-market --test live popular -- --ignored` (about 80 s).
+
 Next: wire into the server gateway (bar cache, WS fan-out, reconnect with backoff), Coinbase, per-user key storage.
 
 ## Gotchas

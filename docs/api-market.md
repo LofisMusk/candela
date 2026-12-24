@@ -13,6 +13,14 @@ Symbols are `EXCHANGE:TICKER` for [exchange symbols](#exchange-symbols) (`CME:NQ
 
 Market error codes, in addition to the auth ones: `not_found` (404), `unknown_symbol` (404), `unsupported` (422, the provider cannot serve this timeframe or range; see `detail`), `provider_unauthorized` (403, the provider rejected the user's key: ask them to check it in Settings), `provider_error` (502, see `detail`), `provider_rate_limited` (503, with `Retry-After`).
 
+## Popular symbols
+
+`GET /symbols/popular` → `200 [{ symbol, name, kind, exchange, code, keywords }]`: symbols to suggest before a search has answered. A fixed list of about 90, best known first; the first dozen mixes futures, stocks, coins, currencies and funds, for an empty search field.
+
+- Every `symbol` is spelled as `GET /symbols` returns it and opens without the user's own keys.
+- `code` is what people type for it in full (`NQ`, `NVDA`, `BTC`, `EURUSD`): a query equal to it means this symbol. `keywords` are further words that find it and are not in its name (`US100`). Both are in capitals.
+- Read it once per visit and keep a copy on the device, so the first keystroke does not wait. Ranking and what `Enter` picks: [design.md](design.md#symbol-search).
+
 ## Provider keys (Settings → Data providers)
 
 | Request | Success |

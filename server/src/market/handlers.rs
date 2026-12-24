@@ -3,7 +3,11 @@
 use std::time::Duration;
 
 use axum::{Json, extract::State};
-use candela_market::{Provider, Realtime, exchange::ExchangeSymbol};
+use candela_market::{
+    Provider, Realtime,
+    exchange::ExchangeSymbol,
+    popular::{self, PopularSymbol},
+};
 use candela_model::{Bar, Instrument, Symbol, Timeframe, TimestampMs};
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
@@ -12,7 +16,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::{
     cache::Span,
     providers::{self, PROVIDERS},
-    schema::{BarSchema, InstrumentSchema, RealtimeSchema},
+    schema::{BarSchema, InstrumentSchema, PopularSymbolSchema, RealtimeSchema},
 };
 use crate::{
     AppState,
@@ -306,6 +310,21 @@ pub async fn search(
     out.extend(hits);
     out.truncate(SEARCH_LIMIT);
     Ok(Json(out))
+}
+
+/// Popular symbols, to suggest before a search has answered.
+///
+/// A fixed list, best known first; the first dozen mixes futures, stocks,
+/// coins, currencies and funds. Every symbol is one that the search returns
+/// and that opens without the user's own keys. Read it once and keep it.
+#[utoipa::path(get, path = "/api/v1/symbols/popular", tag = "market", operation_id = "list_popular_symbols",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Popular symbols, best known first", body = [PopularSymbolSchema]),
+        (status = 401, description = "`unauthorized`", body = Problem, content_type = "application/problem+json"),
+    ))]
+pub async fn popular(_user: AuthUser) -> Json<&'static [PopularSymbol]> {
+    Json(popular::popular())
 }
 
 /// One exchange symbol per market found by the query or the providers' hits,
