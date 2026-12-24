@@ -66,14 +66,26 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  padding: var(--space-4);
+  /* Clear of the price axis, also on a phone. */
+  padding: var(--space-4) 72px;
   color: var(--c-text-secondary);
   text-align: center;
   pointer-events: none;
 }
 
+/* The background keeps grid lines out of the text. */
 .chart-load p {
   margin: 0;
+  background: var(--c-bg-chart);
+}
+
+.chart-load-retry {
+  background: var(--c-bg-chart);
+}
+
+.chart-load.corner p,
+.chart-load.corner .chart-load-retry {
+  background: none;
 }
 
 .chart-load-text {
