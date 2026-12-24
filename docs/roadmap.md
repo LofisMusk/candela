@@ -129,6 +129,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Hosting | The owner's server at https://candelatrade.online is the main one, with web app and API on one origin. The GitHub Pages copy of the web app is a fallback that talks to it (owner, Dec 2026). Details: [self-hosting.md](self-hosting.md#web-app-on-github-pages) |
 | Registry | GHCR (`ghcr.io/lofismusk/candela-server`) |
 | Apple signing | None for now (no paid developer account); unsigned builds |
+| Apple apps | iOS 26 / macOS 26 minimum (Liquid Glass without fallbacks); iOS and macOS targets built together from the start on a shared `CandelaKit`; the server is typed on the sign-in screen (checked with `/healthz`, kept on the device), no address built in (owner, 24 Dec 2026) |
 | Pine scripts storage | Per user on the server, synced like drawings (versions, `If-Match`, tombstones, client-chosen ids); the web app moves `candela.pine.v1` scripts there on first sign-in ([api-scripts.md](api-scripts.md)) |
 | Pine libraries | Versioned: publishing makes `<user>/<Lib>/<n+1>`, old versions stay importable and never change. The library name is the `library()` title. Importable: own libraries plus libraries another user of the server marked **published** (one flag per library, all versions) |
 | Pine alerts with imports | Library sources are resolved when the alert is saved and stored with it; unpublishing later does not break the alert |
