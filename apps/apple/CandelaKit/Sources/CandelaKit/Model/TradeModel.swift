@@ -113,7 +113,16 @@ public final class TradeModel {
         guard let core, let id = account?.id else {
             throw FfiError.Failed(code: "no_account", message: String(localized: "Open a paper account first."), fields: [])
         }
-        _ = try await core.placeOrder(account: id, ticket: ticket)
+        let order = try await core.placeOrder(account: id, ticket: ticket)
+        guard order.orderType == .market else { return }
+        // A market order fills at the next trade: while the market is closed it waits,
+        // drawn on the chart at the last price. Say so instead of leaving it unexplained.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.account?.id == id,
+                  self.account?.orders.contains(where: { $0.id == order.id }) == true else { return }
+            self.notify(String(localized: "No trades right now (market closed?). The order fills at the next trade."))
+        }
     }
 
     public func cancel(_ order: OrderInfo) async {
