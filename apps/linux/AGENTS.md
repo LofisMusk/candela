@@ -32,7 +32,7 @@ Why it is done this way, with measurements: [docs/architecture.md](../../docs/ar
 
 ## The window (`src/shell.rs`)
 
-- Everything a button, menu or key does is a window action (`win.…`), and buttons show the action's state; `widgets.rs` makes them. The chart owns what it can change itself (tool, hidden drawings, price scale): `Shell::follow_chart` copies it after input and after each frame.
+- Everything a button, menu or key does is a window action (`win.…`), and buttons show the action's state; `widgets.rs` makes them. The chart owns what it can change itself (tool, hidden drawings, price scale): `Shell::follow_chart` copies it after input and after each frame, and saves what the user drew.
 - Drawing tools, chart types, timeframes and icons are the web app's: `src/generated.rs` is made by `node scripts/generate.mjs` from `apps/web/src`. Run it after changing them there; CI checks it. Icons are drawn as paths (`icon.rs`), because symbolic icons of GTK 4.14 cannot have lines.
 - Colours are the design tokens put over libadwaita's names (`style.rs`), shapes are in `style.css`. Don't name a CSS class like a GTK node or style class (`.down` also colours the arrows of menu buttons).
 - Keys: the window gets what the focused widget did not want and asks the interval input, then the chart's keymap, then opens the symbol search. The list in `shortcuts.rs` is tested against the keymap.
@@ -55,7 +55,10 @@ The private bus is needed because there is one Candela per session bus. Don't le
 - `account.rs` is the sign-in page and keeps the one `Client`; `Shell::enter` and `Shell::leave` switch between it and the chart. "Offline" is not "signed out": it waits and tries again.
 - Closing the window waits up to 3 seconds for the client and the keyring, also during a sign-in or while connecting: the server may have replaced the stored token already.
 - `documents.rs` has the watchlist and the layout ([docs/api-workspace.md](../../docs/api-workspace.md)). The chart opens only when both are known, so nobody takes the defaults for their own. The app shows the first chart on the screen of the layout and writes only what the user changed about it: change `ChartContent` through `Shell::edit_content`, never the chart alone. What the app cannot show yet (more charts, indicators, comparisons) stays in the document.
-- Changes made elsewhere wait while the user is busy (`Shell::is_busy`): 3 seconds without input for the chart, half a second for the watchlist, no menu, dialog or unfinished drawing.
+- The drawings are one document per symbol ([docs/api-drawings.md](../../docs/api-drawings.md)). `drawings.rs` stands between it and the chart: it writes only what the user changed into the stored JSON, so kinds, formats and fields this version does not know stay as they are, and a drawing nobody touched never counts as a change. "Remove all" takes the unknown ones too, as in the web app, and its question says how many. Locking and hiding all drawings belongs to the window and is not saved.
+- The chart reports only what the user did in it (`take_drawing_changes`). Code that changes a drawing itself (`update_drawing`, `set_drawings`) must call `Shell::save_drawings` after it.
+- A symbol that leaves the chart with unsent drawings is kept open in `documents.rs` until the server has them, and the line below the chart names it.
+- Changes made elsewhere wait while the user is busy (`Shell::is_busy`): 3 seconds without input for the chart and its drawings (those of a symbol just opened appear at once), half a second for the watchlist, no menu, dialog or unfinished drawing.
 - An unsent change is never dropped silently: the line below the chart says that it stays on this computer, signing out asks, and closing the window first gives the server 2 seconds. The offline copies are in `~/.local/share/candela`, per server and user.
 - `keyring.rs` stores the refresh token through `oo7`. Only one process may use it, so a second start hands its arguments to the first one (`main.rs`) and ends. That is also how a passkey sign-in comes back: the browser opens `candela://auth?…`, and `data/*.desktop` registers the scheme. Packages must install that file; `cargo run` alone cannot receive the redirect.
 - `live.rs` has the chart's feed and the quotes. It subscribes first and loads then, so updates wait in the subscription's queue; after `Lagged` it loads again and keeps the place. A `Task` stops its work when it is dropped.
@@ -76,6 +79,6 @@ CI: `.github/workflows/linux.yml`, on Ubuntu 24.04 because it has the oldest GTK
 
 ## Status
 
-Sign-in (password, passkey through the browser), bars and live prices from the server, history paging, symbol search, intervals, chart types, all drawing tools, watchlist (with the sections made in the web app) and chart layout from the account, price scale buttons, light and dark, narrow windows. Drawings are kept until the app closes.
+Sign-in (password, passkey through the browser), bars and live prices from the server, history paging, symbol search, intervals, chart types, all drawing tools, watchlist (with the sections made in the web app), chart layout and drawings from the account, price scale buttons, light and dark, narrow windows.
 
-Not yet: synced drawings, editing sections and the order of the watchlist, provider keys, registration in the app (the web app does it), indicators, a style bar for drawings, context menus, date ranges, undo, several charts, paper trading, alerts, settings dialog, packaging.
+Not yet: editing sections and the order of the watchlist, provider keys, registration in the app (the web app does it), indicators, a style bar for drawings, context menus, date ranges, undo, several charts, paper trading, alerts, settings dialog, packaging.

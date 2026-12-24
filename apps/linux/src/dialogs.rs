@@ -2,12 +2,21 @@
 
 use adw::prelude::*;
 
-/// Asks before removing all drawings; there is no undo yet.
-pub fn confirm_removal(parent: &impl IsA<gtk::Widget>, count: usize, remove: impl Fn() + 'static) {
-    let body = match count {
+/// Asks before removing all drawings; there is no undo yet. `unknown`: how many of them this
+/// version cannot show.
+pub fn confirm_removal(
+    parent: &impl IsA<gtk::Widget>,
+    count: usize,
+    unknown: usize,
+    remove: impl Fn() + 'static,
+) {
+    let mut body = match count {
         1 => "The drawing on this symbol will be removed.".to_owned(),
         n => format!("The {n} drawings on this symbol will be removed."),
     };
+    if unknown > 0 {
+        body += &format!(" {unknown} of them cannot be shown by this version of Candela.");
+    }
     let dialog = adw::AlertDialog::new(Some("Remove all drawings?"), Some(&body));
     dialog.add_responses(&[("cancel", "Cancel"), ("remove", "Remove")]);
     dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
@@ -19,8 +28,8 @@ pub fn confirm_removal(parent: &impl IsA<gtk::Widget>, count: usize, remove: imp
 
 /// Asks before signing out with changes the server does not have.
 pub async fn confirm_sign_out(parent: &impl IsA<gtk::Widget>) -> bool {
-    let body = "The server does not have your last changes to the watchlist or the chart. They \
-                stay on this computer and are sent when you sign in here again.";
+    let body = "The server does not have your last changes to the watchlist, the chart or the \
+                drawings. They stay on this computer and are sent when you sign in here again.";
     let dialog = adw::AlertDialog::new(Some("Sign out with unsent changes?"), Some(body));
     dialog.add_responses(&[("cancel", "Cancel"), ("sign-out", "Sign Out")]);
     dialog.set_default_response(Some("cancel"));

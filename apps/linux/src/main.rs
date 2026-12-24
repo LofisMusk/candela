@@ -6,6 +6,7 @@ mod chart_view;
 mod dialogs;
 mod documents;
 mod drawing_bar;
+mod drawings;
 mod format;
 mod generated;
 mod header;

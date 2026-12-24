@@ -11,11 +11,11 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use adw::prelude::*;
-use candela_chart::drawings::{Drawing, MagnetMode};
+use candela_chart::drawings::{Drawing, DrawingChanges, MagnetMode};
 use candela_chart::{Chart, Key, Modifiers, PriceScaleMode, SymInfo, ToolKind};
 use candela_client::{
     Client, ConnectionState, DocumentEvent, Realtime, SessionEvent, SessionEvents, SymbolInfo,
-    User, WatchlistEntry,
+    SyncStatus, User, WatchlistEntry,
 };
 use candela_model::{Instrument, InstrumentKind, Symbol, Timeframe};
 use gtk::glib::variant::{ToVariant, Variant};
@@ -44,6 +44,9 @@ const SIGN_OUT: Duration = Duration::from_secs(5);
 /// Changes made elsewhere show once the user left the app alone for this long, as in the web app.
 const CHART_QUIET: Duration = Duration::from_secs(3);
 const WATCHLIST_QUIET: Duration = Duration::from_millis(500);
+/// How long the drawings of a symbol may take to arrive after it was opened. They do not wait
+/// for a quiet user: nothing changes under their hands, it was not there yet.
+const ARRIVING: Duration = Duration::from_secs(5);
 /// How often it is checked whether the user has stopped.
 const POLL: Duration = Duration::from_millis(300);
 /// Below this width the timeframes are in a menu and the panel is above the chart.
@@ -95,8 +98,11 @@ pub struct Shell {
     /// What is on the chart.
     content: RefCell<ChartContent>,
     user: UserActivity,
-    /// Drawings of the symbols that are not on the chart.
+    /// Without an account: the drawings of the symbols that are not on the chart.
     drawings: RefCell<HashMap<Symbol, Vec<Drawing>>>,
+    /// Follows the drawings on the chart.
+    drawings_task: RefCell<Option<Task>>,
+    this: Weak<Self>,
     narrow: Cell<bool>,
 }
 
@@ -202,7 +208,11 @@ impl Shell {
             .width_request(360)
             .height_request(294)
             .build();
-        let chart = Rc::new(RefCell::new(Chart::new(800.0, 600.0, 1.0)));
+        let mut chart = Chart::new(800.0, 600.0, 1.0);
+        // The ids of new drawings must not be those of another device.
+        let random = glib::uuid_string_random();
+        chart.set_drawing_id_prefix(format!("{}-", random.get(..8).unwrap_or(&random)));
+        let chart = Rc::new(RefCell::new(chart));
         let view = ChartView::new(chart.clone());
         let typing = gtk::Label::builder()
             .css_classes(["interval-input"])
@@ -281,6 +291,8 @@ impl Shell {
                 content: RefCell::new(first),
                 user: UserActivity::default(),
                 drawings: RefCell::default(),
+                drawings_task: RefCell::default(),
+                this: this.clone(),
                 narrow: Cell::new(false),
             }
         });
@@ -413,8 +425,15 @@ impl Shell {
             while let (Some(event), Some(shell)) = (events.next().await, this.upgrade()) {
                 match event {
                     SessionEvent::SignedOut { expired } => {
+                        let sent = match shell.documents() {
+                            Some(documents) => {
+                                let flush = documents.flush();
+                                glib::future_with_timeout(LAST_CHANGES, flush).await == Ok(true)
+                            }
+                            None => true,
+                        };
                         // Not from inside of the task this ends.
-                        glib::idle_add_local_once(move || shell.leave(expired));
+                        glib::idle_add_local_once(move || shell.leave(expired, !sent));
                         return;
                     }
                     SessionEvent::NotSaved { message } => {
@@ -474,14 +493,14 @@ impl Shell {
         let (changed, shown) = (documents.clone(), documents.clone());
         let layout = Task::spawn(follow_document(
             Rc::downgrade(self),
-            CHART_QUIET,
+            || CHART_QUIET,
             async move || changed.layout.next().await,
             move |shell| shell.show_content(shown.chart(), false),
         ));
         let (changed, shown) = (documents.clone(), documents.clone());
         let list = Task::spawn(follow_document(
             Rc::downgrade(self),
-            WATCHLIST_QUIET,
+            || WATCHLIST_QUIET,
             async move || changed.watchlist.next().await,
             move |shell| {
                 shell.entries.replace(shown.watchlist.entries());
@@ -502,13 +521,13 @@ impl Shell {
     }
 
     /// The session is over: nothing of the user stays on the screen.
-    fn leave(&self, expired: bool) {
-        let unsent = self.documents().is_some_and(|d| d.has_unsent());
+    /// `unsent`: the server does not have all changes.
+    fn leave(&self, expired: bool, unsent: bool) {
+        self.drawings_task.take();
         self.data.replace(Data::None);
         if let Some(dialog) = self.window.visible_dialog() {
             dialog.force_close();
         }
-        self.drawings.take();
         let mut chart = self.chart.borrow_mut();
         chart.set_drawings(Vec::new());
         chart.set_bars(Vec::new());
@@ -623,12 +642,10 @@ impl Shell {
     /// Puts `new` on the chart: what differs from now, or `all` of it.
     fn show_content(&self, new: ChartContent, all: bool) {
         let old = self.content.replace(new.clone());
-        let mut chart = self.chart.borrow_mut();
-        if new.symbol != old.symbol {
-            let mut kept = self.drawings.borrow_mut();
-            kept.insert(old.symbol.clone(), chart.drawings().to_vec());
-            chart.set_drawings(kept.remove(&new.symbol).unwrap_or_default());
+        if all || new.symbol != old.symbol {
+            self.switch_drawings(&old.symbol, &new.symbol);
         }
+        let mut chart = self.chart.borrow_mut();
         if all || new.chart_type() != old.chart_type() {
             chart.set_chart_type(new.chart_type());
         }
@@ -655,6 +672,76 @@ impl Shell {
         } else {
             self.show_title();
             self.view.update();
+        }
+    }
+
+    /// Puts the drawings of another symbol on the chart.
+    fn switch_drawings(&self, old: &Symbol, new: &Symbol) {
+        let Some(documents) = self.documents() else {
+            let mut chart = self.chart.borrow_mut();
+            let mut kept = self.drawings.borrow_mut();
+            kept.insert(old.clone(), chart.drawings().to_vec());
+            chart.set_drawings(kept.remove(new).unwrap_or_default());
+            return;
+        };
+        // What was drawn a moment ago still belongs to the last symbol.
+        let changes = self.chart.borrow_mut().take_drawing_changes();
+        self.save_changed_drawings(&changes);
+        let shell = self.this.clone();
+        let document = documents.open_drawings(new.clone(), |left| {
+            Task::spawn(async move {
+                while left.status() != SyncStatus::Saved && left.next().await.is_some() {
+                    let Some(shell) = shell.upgrade() else { return };
+                    shell.show_status();
+                }
+            })
+        });
+        let drawings = documents.read_drawings();
+        self.chart.borrow_mut().set_drawings(drawings);
+        let opened = Instant::now();
+        self.drawings_task.replace(Some(Task::spawn(follow_document(
+            self.this.clone(),
+            move || {
+                if opened.elapsed() < ARRIVING {
+                    Duration::ZERO
+                } else {
+                    CHART_QUIET
+                }
+            },
+            async move || document.next().await,
+            Self::show_drawings,
+        ))));
+        self.show_status();
+    }
+
+    /// Shows the drawings as they are now, after a change made elsewhere.
+    fn show_drawings(&self) {
+        let Some(documents) = self.documents() else {
+            return;
+        };
+        let new = documents.read_drawings();
+        let mut chart = self.chart.borrow_mut();
+        // Often only the server's way to write what the user drew here.
+        if new == chart.drawings() {
+            return;
+        }
+        let selected = chart.selected_drawing().map(str::to_owned);
+        chart.set_drawings(new);
+        chart.select_drawing(selected.as_deref());
+        drop(chart);
+        self.view.update();
+    }
+
+    fn save_drawings(&self) {
+        if let Some(documents) = self.documents() {
+            documents.save_drawings(self.chart.borrow().drawings());
+        }
+    }
+
+    fn save_changed_drawings(&self, changes: &DrawingChanges) {
+        let lists = [&changes.created, &changes.updated, &changes.removed];
+        if lists.iter().any(|ids| !ids.is_empty()) {
+            self.save_drawings();
         }
     }
 
@@ -825,6 +912,7 @@ impl Shell {
         });
         drop(chart);
 
+        self.save_changed_drawings(&changes);
         self.drawing_bar.zoom_out.set_visible(zoomed);
         if changes.tool {
             self.show_tool(tool);
@@ -858,6 +946,7 @@ impl Shell {
             }
         }
         drop(chart);
+        self.save_drawings();
         self.view.update();
     }
 
@@ -995,14 +1084,18 @@ impl Shell {
             shell.view.update();
         });
         self.on("remove-drawings", |shell| {
-            let count = shell.chart.borrow().drawings().len();
+            let unknown = shell.documents().map_or(0, |d| d.unknown_drawings());
+            let count = shell.chart.borrow().drawings().len() + unknown;
             if count == 0 {
                 return;
             }
             let this = Rc::downgrade(shell);
-            dialogs::confirm_removal(&shell.window, count, move || {
+            dialogs::confirm_removal(&shell.window, count, unknown, move || {
                 if let Some(shell) = this.upgrade() {
                     shell.chart.borrow_mut().set_drawings(Vec::new());
+                    if let Some(documents) = shell.documents() {
+                        documents.remove_drawings();
+                    }
                     shell.view.update();
                 }
             });
@@ -1321,11 +1414,11 @@ fn symbol_of(entry: &WatchlistEntry) -> Option<&Symbol> {
     }
 }
 
-/// Calls `show` after changes made elsewhere, once the user has been quiet for long enough.
+/// Calls `show` after changes made elsewhere, once the user has been `quiet` for long enough.
 /// What the user does before that is merged with them.
 async fn follow_document(
     shell: Weak<Shell>,
-    quiet: Duration,
+    quiet: impl Fn() -> Duration,
     next: impl AsyncFn() -> Option<DocumentEvent>,
     show: impl Fn(&Shell),
 ) {
@@ -1344,7 +1437,7 @@ async fn follow_document(
             Some(Some(DocumentEvent::Status)) => shell.show_status(),
             None => {}
         }
-        if waiting && !shell.is_busy(quiet) {
+        if waiting && !shell.is_busy(quiet()) {
             waiting = false;
             show(&shell);
         }
