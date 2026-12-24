@@ -487,7 +487,7 @@ impl Chart {
     }
 
     /// The drawing's colour (the theme accent unless set; arrows follow their direction).
-    pub(crate) fn drawing_color(&self, d: &Drawing) -> Color {
+    pub fn drawing_color(&self, d: &Drawing) -> Color {
         d.style.color.unwrap_or(match d.kind {
             DrawingKind::ArrowUp => self.theme.up,
             DrawingKind::ArrowDown => self.theme.down,
