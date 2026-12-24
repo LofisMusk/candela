@@ -9,7 +9,10 @@ pub mod authenticator;
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -57,16 +60,25 @@ pub struct MockProvider {
     limits: Mutex<Vec<HistoryLimit>>,
     /// What `search` returns, whatever the query.
     hits: Mutex<Vec<Instrument>>,
+    /// How long `search` takes; `None` fails at once.
+    search_takes: Mutex<Option<Duration>>,
+    /// What `search` was asked for.
+    searched: Mutex<Vec<String>>,
+    /// `history` fails instead of answering.
+    history_fails: AtomicBool,
 }
 
 impl MockProvider {
-    fn new(id: &'static str) -> Arc<Self> {
+    pub fn new(id: &'static str) -> Arc<Self> {
         Arc::new(Self {
             id,
             streams: Mutex::default(),
             history: Mutex::default(),
             limits: Mutex::default(),
             hits: Mutex::default(),
+            search_takes: Mutex::new(Some(Duration::ZERO)),
+            searched: Mutex::default(),
+            history_fails: AtomicBool::new(false),
         })
     }
 
@@ -92,6 +104,21 @@ impl MockProvider {
     /// Search results returned for every query.
     pub fn set_search(&self, hits: Vec<Instrument>) {
         *self.hits.lock().unwrap() = hits;
+    }
+
+    /// How long the next searches take; `None`: they fail at once.
+    pub fn set_search_takes(&self, time: Option<Duration>) {
+        *self.search_takes.lock().unwrap() = time;
+    }
+
+    /// The queries `search` was called with.
+    pub fn searched(&self) -> Vec<String> {
+        self.searched.lock().unwrap().clone()
+    }
+
+    /// Whether `history` fails with a transport error.
+    pub fn set_history_fails(&self, fails: bool) {
+        self.history_fails.store(fails, Ordering::SeqCst);
     }
 
     /// Sends a 1-minute bar (forming until a newer minute arrives) on every
@@ -152,7 +179,13 @@ impl Provider for MockProvider {
         }
     }
 
-    async fn search(&self, _query: &str) -> candela_market::Result<Vec<Instrument>> {
+    async fn search(&self, query: &str) -> candela_market::Result<Vec<Instrument>> {
+        self.searched.lock().unwrap().push(query.to_owned());
+        let takes = *self.search_takes.lock().unwrap();
+        match takes {
+            Some(time) => tokio::time::sleep(time).await,
+            None => return Err(candela_market::Error::Transport("down".into())),
+        }
         Ok(self.hits.lock().unwrap().clone())
     }
 
@@ -174,6 +207,9 @@ impl Provider for MockProvider {
     }
 
     async fn history(&self, req: HistoryRequest) -> candela_market::Result<Vec<Bar>> {
+        if self.history_fails.load(Ordering::SeqCst) {
+            return Err(candela_market::Error::Transport("timed out".into()));
+        }
         Ok(self
             .history
             .lock()
@@ -201,6 +237,8 @@ impl Provider for MockProvider {
 pub struct MockFactory {
     pub binance: Arc<MockProvider>,
     pub yahoo: Arc<MockProvider>,
+    /// Alpaca as the holder of a key id sees it; other keys have no provider.
+    pub alpaca: Mutex<HashMap<String, Arc<MockProvider>>>,
 }
 
 impl ProviderFactory for MockFactory {
@@ -214,11 +252,13 @@ impl ProviderFactory for MockFactory {
 
     fn keyed(
         &self,
-        _id: &str,
-        _credentials: &Credentials,
+        id: &str,
+        credentials: &Credentials,
         _environment: KeyEnvironment,
     ) -> Option<Arc<dyn Provider>> {
-        None
+        let alpaca = self.alpaca.lock().unwrap();
+        let provider = alpaca.get(&credentials.key_id).filter(|_| id == "ALPACA")?;
+        Some(provider.clone())
     }
 }
 
@@ -318,6 +358,7 @@ impl TestApp {
         let mocks = Arc::new(MockFactory {
             binance: MockProvider::new("BINANCE"),
             yahoo: MockProvider::new("YAHOO"),
+            alpaca: Mutex::default(),
         });
         let hub = HubConfig {
             channel_capacity: 64,

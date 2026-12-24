@@ -11,7 +11,7 @@ Symbols are `EXCHANGE:TICKER` for [exchange symbols](#exchange-symbols) (`CME:NQ
 - `DATABENTO:` symbols (CME futures, US stocks) exist when the server has a Databento key; see [Databento](#databento).
 - `COINBASE:` symbols are rejected (`validation_failed`) until the adapter lands; keys can already be stored.
 
-Market error codes, in addition to the auth ones: `not_found` (404), `unknown_symbol` (404), `unsupported` (422, the provider cannot serve this timeframe or range; see `detail`), `provider_unauthorized` (403, the provider rejected the user's key: ask them to check it in Settings), `provider_error` (502, see `detail`), `provider_rate_limited` (503, with `Retry-After`).
+Market error codes, in addition to the auth ones: `not_found` (404), `unknown_symbol` (404), `unsupported` (422, the provider cannot serve this timeframe or range; see `detail`), `provider_unauthorized` (403, the provider rejected the user's key: ask them to check it in Settings), `provider_error` (502, see `detail`), `provider_rate_limited` (503, with `Retry-After`). The three `provider_…` errors of `GET /bars` and `GET /symbols/resolve` also carry `provider`, the id of the source that failed (`"YAHOO"`), when the server knows it: for exchange symbols the symbol does not say it.
 
 ## Popular symbols
 
@@ -53,7 +53,9 @@ Bars are oldest first; the last one may still be forming. Closed bars are cached
 
 ## Symbols
 
-- `GET /symbols?q=apple[&provider=YAHOO]`: up to 50 instruments. [Exchange symbols](#exchange-symbols) first (exact matches first), then the providers' own symbols from Binance, Alpaca (with keys), Yahoo and Databento (when configured), exact ticker matches first. With `provider`, only that provider's own symbols. Providers that fail or time out (8 s) are skipped; only if all fail is the answer `502`.
+- `GET /symbols?q=apple[&provider=YAHOO]`: up to 50 instruments. [Exchange symbols](#exchange-symbols) first (exact matches first), then the providers' own symbols from Binance, Alpaca (with keys), Yahoo and Databento (when configured), exact ticker matches first. With `provider`, only that provider's own symbols. Providers that fail are skipped; `502` only when nothing was found and every provider failed.
+  - **Timing:** all sources are asked at once. As soon as there are results the others get 1 s more; without any the search waits up to 8 s. The answer does not say that a source is missing. One that comes too late (within 15 s) is there for the next search with the same text, so asking again can return more.
+  - Complete answers of Yahoo, and whether a stock exists at Databento, are kept for 5 minutes, per user where the user's keys were involved.
 - `GET /symbols/resolve?symbol=ALPACA:AAPL`: `{ symbol, source, realtime, instrument }`. `realtime` is `{ "type": "live" }` or `{ "type": "delayed", "minutes": 15 }`; `instrument` holds name, kind, exchange, currency, tick size, timezone and session of the source.
 
 Instrument JSON:

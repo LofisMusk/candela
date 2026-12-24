@@ -22,6 +22,7 @@ pub mod hub;
 pub mod live;
 pub mod providers;
 pub mod schema;
+pub mod search;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -115,6 +116,8 @@ pub struct Gateway {
     pub hub: Hub,
     /// Databento history (`CANDELA_DATABENTO_API_KEY`), if configured.
     pub databento: Option<Arc<Databento>>,
+    /// Symbol lookups under way and recent answers.
+    pub searches: search::Searches,
 }
 
 impl Gateway {
@@ -129,6 +132,7 @@ impl Gateway {
             keyed: Mutex::default(),
             hub: Hub::new(hub_config),
             databento: None,
+            searches: search::Searches::default(),
         }
     }
 
@@ -251,7 +255,10 @@ impl Gateway {
         })?;
         let ticker = Ticker::parse(symbol.ticker())?;
         if let Some(t) = ticker.equity()
-            && !svc.equity_exists(t, now_ms()).await?
+            && !svc
+                .equity_exists(t, now_ms())
+                .await
+                .map_err(|err| err.from_provider(DATABENTO))?
         {
             return Err(ApiError::UnknownSymbol);
         }
@@ -364,7 +371,8 @@ impl Gateway {
         let instrument = resolved
             .provider
             .instrument(resolved.source.ticker())
-            .await?;
+            .await
+            .map_err(|err| ApiError::from(err).from_provider(resolved.provider.id()))?;
         Ok(match &resolved.merged {
             Some(merge) => merge.symbol.adopt(instrument),
             None => instrument,
@@ -454,7 +462,10 @@ impl Gateway {
     /// symbology, so an unknown one simply has no older bars.
     async fn older_exists(&self, route: &Route, now: TimestampMs) -> ApiResult<bool> {
         match (route.ticker.equity(), &self.databento) {
-            (Some(t), Some(svc)) => Ok(svc.equity_exists(t, now).await?),
+            (Some(t), Some(svc)) => svc
+                .equity_exists(t, now)
+                .await
+                .map_err(|err| err.from_provider(DATABENTO)),
             (Some(_), None) => Ok(false),
             (None, _) => Ok(true),
         }
@@ -513,7 +524,10 @@ impl Gateway {
         if let Some(range) = range
             && !bought.is_empty()
         {
-            minutes = svc.minutes(db, route, bought, range, boundary).await?;
+            minutes = svc
+                .minutes(db, route, bought, range, boundary)
+                .await
+                .map_err(|err| err.from_provider(DATABENTO))?;
         }
         let tail = Span::new(from.max(boundary), span.to.min(now + 1));
         if let Some(companion) = &route.companion
@@ -568,7 +582,8 @@ impl Gateway {
                     from: gap.from,
                     to: gap.to,
                 })
-                .await?;
+                .await
+                .map_err(|err| ApiError::from(err).from_provider(resolved.provider.id()))?;
             let closed_end = gap.to.min(horizon);
             if gap.from < closed_end {
                 let closed: Vec<Bar> = bars

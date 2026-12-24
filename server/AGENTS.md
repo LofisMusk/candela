@@ -98,6 +98,8 @@ server/migrations/ NNNN_description.sql (forward-only)
 - `market::Gateway` owns the provider factory, the per-user instance cache (invalidated on key changes) and the `hub`. Keyed instances are cached per user; decrypt failures (changed `CANDELA_SECRET_KEY`) count as "no keys" and are logged.
 - `market::cache` keeps pure range logic (`missing`, `merge`, `cacheable_end`) separate from SQL; writes of one series are serialised with `pg_advisory_xact_lock`.
 - `market::hub`: never `.await` while holding its `std` mutex. Channels have generation ids so a stale `Subscription` drop never decrements a newer channel.
+- `market::search` (`Gateway::searches`): `GET /symbols` starts one lookup per source and `gather` decides how long to wait (`GRACE`, `PATIENCE`). A lookup is a task of its own that outlives the request (`LOOKUP_LIMIT`), is shared by equal searches, and at most `MAX_UNATTENDED` per source and user go on with nobody waiting (the oldest is stopped). Only the complete answer of **one source** is kept, never the merged list, and only for sources that need a round trip per query (`Source::keep`). The key holds the user for keyed instances and the provider instance itself, so a new key never sees answers of the old one. Tests: unit tests with paused time, `tests/search.rs`.
+- Errors that are a provider's fault get its id with `ApiError::from_provider` (field `provider` of the problem document); a new path to a provider needs that call.
 
 ## Databento notes
 
