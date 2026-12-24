@@ -12,6 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use candela_market::alpaca::{Alpaca, AlpacaCredentials};
 use candela_market::binance::Binance;
+use candela_market::exchange::ExchangeSymbol;
+use candela_market::popular::popular;
 use candela_market::yahoo::Yahoo;
 use candela_market::{HistoryRequest, Provider, StreamEvent, StreamRequest};
 use candela_model::Timeframe;
@@ -154,4 +156,55 @@ async fn alpaca_live() {
         .unwrap();
     assert!(bars.len() > 10);
     assert!(bars.iter().all(|b| aapl.is_open_at(b.time)));
+}
+
+/// Every popular symbol opens without a key, and the symbol search finds it
+/// under the same kind and exchange (companies move between exchanges).
+/// Takes about 80 s: Yahoo's request budget sets the pace.
+#[tokio::test]
+#[ignore = "network"]
+async fn popular_symbols_are_found_by_the_search() {
+    if !enabled() {
+        return;
+    }
+    let (binance, yahoo) = (Binance::new(), Yahoo::new());
+    let mut wrong = Vec::new();
+    for p in popular() {
+        let provider: &dyn Provider = if p.symbol.provider() == "BINANCE" {
+            &binance
+        } else {
+            &yahoo
+        };
+        let market = ExchangeSymbol::parse(&p.symbol).ok();
+        let ticker = match &market {
+            Some(m) => m.yahoo_ticker().unwrap(),
+            None => p.symbol.ticker().to_owned(),
+        };
+        if let Err(err) = provider.instrument(&ticker).await {
+            wrong.push(format!("{}: does not open: {err}", p.symbol));
+        }
+        // The search finds futures in our own catalog, not at the provider.
+        if matches!(market, Some(ExchangeSymbol::Future { .. })) {
+            continue;
+        }
+        // Yahoo wants its own spelling of `BRK.B` and the `^` of an index; the
+        // rest is found by what people type.
+        let query = if market.is_some() || ticker.starts_with('^') {
+            &ticker
+        } else {
+            p.code
+        };
+        let hits = provider.search(query).await.unwrap();
+        let hit = hits.iter().find(|h| {
+            h.symbol == p.symbol || (market.is_some() && ExchangeSymbol::of_instrument(h) == market)
+        });
+        match hit {
+            None => wrong.push(format!("{}: not found by {query}", p.symbol)),
+            Some(h) if h.kind != p.kind || (market.is_none() && h.exchange != p.exchange) => {
+                wrong.push(format!("{}: is {:?} at {}", p.symbol, h.kind, h.exchange));
+            }
+            Some(h) => println!("{}: {} | {}", p.symbol, p.name, h.name),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -75,6 +75,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/bars", get(handlers::bars))
         .route("/symbols", get(handlers::search))
+        .route("/symbols/popular", get(handlers::popular))
         .route("/symbols/resolve", get(handlers::resolve))
         .route("/admin/databento", get(handlers::databento_usage))
 }

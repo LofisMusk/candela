@@ -50,6 +50,7 @@ use crate::{
         market::credentials::delete,
         market::bars,
         market::search,
+        market::popular,
         market::resolve,
         market::databento_usage,
         logos::get_logo,
