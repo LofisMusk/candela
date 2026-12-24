@@ -5,6 +5,7 @@
 // watched symbol loads its last two daily bars once, then follows the `1D` bar
 // stream (which also carries trades).
 import { createStore, produce } from "solid-js/store";
+import { keepTrying } from "../api/retry";
 import type { Bar } from "../api/types";
 import { getBars, resolveSymbol } from "./api";
 import { decimalsForTick } from "./format";
@@ -87,7 +88,8 @@ export function watchQuote(symbol: string): () => void {
     setQuotes(produce((all) => fn(all[symbol]!)));
 
   const abort = new AbortController();
-  resolveSymbol(symbol, abort.signal)
+  // A provider may be busy for a moment, e.g. when a long watchlist opens.
+  keepTrying(() => resolveSymbol(symbol, abort.signal), abort.signal)
     .then((info) =>
       update((q) => {
         q.name = info.instrument.name;
@@ -107,11 +109,24 @@ export function watchQuote(symbol: string): () => void {
       }),
     )
     .catch(() => undefined);
-  getBars({ symbol, timeframe: "1D", limit: 2, signal: abort.signal })
-    .then((res) => update((q) => seedFromBars(q, res.bars)))
-    .catch((err: unknown) => {
-      if (!abort.signal.aborted) update((q) => (q.error = errorText(err)));
-    });
+  let failure: string | undefined;
+  const failed = (err: unknown) => {
+    if (abort.signal.aborted) return;
+    failure = errorText(err);
+    update((q) => (q.error = failure));
+  };
+  keepTrying(
+    () => getBars({ symbol, timeframe: "1D", limit: 2, signal: abort.signal }),
+    abort.signal,
+    failed,
+  )
+    .then((res) =>
+      update((q) => {
+        if (q.error === failure) q.error = undefined;
+        seedFromBars(q, res.bars);
+      }),
+    )
+    .catch(failed);
 
   const onEvent = (e: StreamEvent) => {
     if (e.type === "bar" && e.timeframe === "1D") update((q) => applyDailyBar(q, e.bar));
