@@ -39,6 +39,16 @@ cd CandelaKit && swift test                             # formatting and text he
 swift apps/apple/scripts/generate-tokens.swift          # after docs/design-tokens.json changes
 ```
 
+On a real iPhone (a free Apple ID is enough: Xcode → Settings → Accounts):
+
+```bash
+crates/ffi/scripts/build-xcframework.sh --debug          # every slice; --sim has no device slice
+cd apps/apple && CANDELA_TEAM=<team id> CANDELA_BUNDLE_SUFFIX=.<anything> xcodegen
+open Candela.xcodeproj                                   # scheme Candela-iOS, the iPhone as destination, Run
+```
+
+The team id is in Xcode → Settings → Accounts, or `security find-identity -v -p codesigning`. `app.candela.Candela` is taken at Apple, so a personal team needs the suffix. Both variables stay out of the repo; without them the project builds unsigned as in CI. On the phone: Settings → Privacy & Security → Developer Mode on, then General → VPN & Device Management → trust the developer. A free team's app runs for 7 days, then Run again. The phone cannot reach a server on the Mac's `localhost`: use an `https` server.
+
 Run the core build again after any change in `crates/`. New files in `CandelaKit` need no `xcodegen`; new files in `App/` do. CI: `.github/workflows/apple.yml` (path-filtered, not a required check); releases: the `apple` job in `release.yml` (`.dmg` signed ad hoc, unsigned `.ipa`).
 
 ## Layout

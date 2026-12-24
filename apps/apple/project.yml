@@ -1,6 +1,8 @@
 # Xcode project for the iOS and macOS apps. Generate Candela.xcodeproj with
 #   cd apps/apple && xcodegen
 # after building the core (crates/ffi/scripts/build-xcframework.sh).
+# For a real iPhone give your team and a suffix that makes the bundle id unique:
+#   CANDELA_TEAM=<team id> CANDELA_BUNDLE_SUFFIX=.<anything> xcodegen
 name: Candela
 options:
   bundleIdPrefix: app.candela
@@ -15,7 +17,7 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: ${CANDELA_TEAM}
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     DEAD_CODE_STRIPPING: YES
@@ -34,11 +36,11 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Candela
-        PRODUCT_BUNDLE_IDENTIFIER: app.candela.Candela
+        PRODUCT_BUNDLE_IDENTIFIER: app.candela.Candela${CANDELA_BUNDLE_SUFFIX}
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_FILE: App/iOS/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_IDENTITY: "-"
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
   Candela-macOS:
     type: application
     platform: macOS
