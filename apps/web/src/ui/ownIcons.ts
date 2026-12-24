@@ -107,8 +107,8 @@ export const OWN = {
   "d-fork-inside": node(4, 20) + path(PRONGS + "M12 12l9-9"),
 
   // ---- Fibonacci and Gann ----
-  /** A price move with its retracement levels. */
-  fib: path("M3 21 10 3h11M7.28 10H21M5.72 14H21M3 21h18"),
+  /** The levels 0, 38.2, 61.8 and 100 % between the two points of the move. */
+  fib: node(5, 20) + node(19, 4) + path("M3 4h14M3 10h18M3 14h18M7 20h14"),
   /** A move, its pullback and the levels beyond. */
   "d-fibext": path("m3 21 5-11 4 6h9M12 9h9M12 3h9"),
   "d-fibch": path("M3 10l7-7M3 15 15 3M5 21 21 5M13 21l8-8"),
