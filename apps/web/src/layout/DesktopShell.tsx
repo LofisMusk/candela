@@ -16,6 +16,8 @@ import { useNavigate } from "@solidjs/router";
 import { currentUser } from "../auth/session";
 import { signOut } from "../auth/signOut";
 import { canInstall, promptInstall } from "../pwa";
+import { desktopShell } from "../shell";
+import TabStrip from "./TabStrip";
 import type { ChartTarget } from "../chart/ChartView";
 import ChartSettings from "../chart/ChartSettings";
 import ChartTypeMenu from "../chart/ChartTypeMenu";
@@ -474,6 +476,7 @@ export default function DesktopShell() {
         "--right-w": `${rightWidth()}px`,
       }}
     >
+      <TabStrip />
       <header class="ds-top" aria-label="Top toolbar">
         <div class="ds-user">
           <button
@@ -499,7 +502,7 @@ export default function DesktopShell() {
                 <Icon name={theme() === "dark" ? "sun" : "moon"} />
                 {theme() === "dark" ? "Light theme" : "Dark theme"}
               </button>
-              <Show when={canInstall()}>
+              <Show when={canInstall() && !desktopShell()}>
                 <button
                   type="button"
                   role="menuitem"

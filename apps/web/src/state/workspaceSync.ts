@@ -15,6 +15,8 @@ import { restoreIndicators, trackedChartIndicators } from "../pine/store";
 import type { DocHttp, DocProblem } from "../sync/docSync";
 import { pageBusy, whenIdle } from "../sync/idle";
 import {
+  cacheKey,
+  serializeEntry,
   startSynced,
   type Synced,
   type SyncedDeps,
@@ -29,6 +31,8 @@ import {
   writeLayout,
   type LayoutContent,
 } from "./layoutDoc";
+import { DEFAULT_LAYOUT_ID } from "./tabs";
+import { activeLayout, forgetTabs, loadTabs, refreshLayoutsSoon } from "./tabsStore";
 import type { WatchItem } from "./watchlist";
 import {
   DEFAULT_WATCHLIST,
@@ -39,7 +43,7 @@ import {
 import { chartList, setWatchlist, watchlist } from "./workspace";
 
 type Name = "watchlist" | "layout";
-/** The document every app shows; more of them can have other ids. */
+/** The watchlist every app shows; the layout is the one of the tab in front (tabsStore.ts). */
 const SHOWN = "default";
 /** A chart does not change until its user has left it alone for this long. */
 const LAYOUT_QUIET_MS = 3_000;
@@ -172,7 +176,8 @@ const watchlistState: SyncedState<WatchItem[]> = {
   meet: (browser, account) => joinWatchlists(account, browser),
 };
 
-const liveLayout = (): LayoutContent => ({
+/** What the charts of this window are, as a layout. */
+export const liveLayout = (): LayoutContent => ({
   kind: chartList.kind(),
   shown: chartList.shown().map((c) => c.id),
   sync: chartList.sync(),
@@ -189,7 +194,11 @@ function applyLayout(next: LayoutContent): void {
   chartList.restore(next);
 }
 
-const layoutState = (): SyncedState<LayoutContent> => ({
+/**
+ * Only the default layout meets what this browser showed before it signed in; another one
+ * was opened in a tab, and what it holds is what the tab shows.
+ */
+const layoutState = (id: string): SyncedState<LayoutContent> => ({
   name: "layout",
   initial: DEFAULT_CONTENT,
   live: liveLayout,
@@ -197,7 +206,10 @@ const layoutState = (): SyncedState<LayoutContent> => ({
   read: readLayout,
   write: writeLayout,
   readable: layoutReadable,
-  meet: meetLayouts(askLayout, keepLayout),
+  meet:
+    id === DEFAULT_LAYOUT_ID
+      ? meetLayouts(askLayout, keepLayout)
+      : (_, account) => account,
 });
 
 const chartBusy = () =>
@@ -209,7 +221,9 @@ const chartBusy = () =>
 
 // ---- the session ----
 
-let running: { user: string; docs: Record<Name, Synced>; stop: () => void } | undefined;
+let running:
+  | { user: string; layout: string; docs: Record<Name, Synced>; stop: () => void }
+  | undefined;
 
 /** Resolves when the network is back or the page is looked at again, or after a while. */
 const retry = (attempt: number) =>
@@ -225,10 +239,12 @@ const retry = (attempt: number) =>
 
 function start(user: string): void {
   stop();
-  const deps = (name: Name, busy: () => boolean): SyncedDeps => ({
+  loadTabs(serverKey(user));
+  const deps = (name: Name, busy: () => boolean, id = SHOWN): SyncedDeps => ({
     user: serverKey(user),
+    doc: id,
     storage,
-    http: docHttp(name, SHOWN),
+    http: docHttp(name, id),
     lock: webLock,
     ready: () => whenIdle(busy),
     problem: (p) => setProblems((all) => ({ ...all, [name]: p })),
@@ -239,20 +255,47 @@ function start(user: string): void {
       watchlistState,
       deps("watchlist", () => pageBusy(WATCHLIST_QUIET_MS)),
     ),
-    layout: startSynced(layoutState(), deps("layout", chartBusy)),
+    layout: startSynced(
+      layoutState(activeLayout()),
+      deps("layout", chartBusy, activeLayout()),
+    ),
   };
-  const all = Object.values(docs);
   const unsubscribe = marketStream.subscribeWorkspace((m) => {
     if (m.type === "workspace_changed") {
-      if (m.id === SHOWN) docs[m.kind].changed(m.version);
-    } else if (m.type !== "workspace_unsubscribed") all.forEach((d) => d.resync());
+      const shown = m.kind === "layout" ? running?.layout : SHOWN;
+      if (m.id === shown) docs[m.kind].changed(m.version);
+      // A rename or a delete elsewhere.
+      if (m.kind === "layout") refreshLayoutsSoon();
+    } else if (m.type !== "workspace_unsubscribed")
+      Object.values(docs).forEach((d) => d.resync());
+  });
+  // Another tab came to the front: its layout is shown and synced from now on.
+  const unfollow = createRoot((dispose) => {
+    createEffect(
+      on(
+        activeLayout,
+        (id) => {
+          if (!running || id === running.layout) return;
+          docs.layout.leave();
+          dropLayoutChoice();
+          // A replay belongs to the charts it was started on.
+          if (replay.time() !== undefined || replay.picking()) replay.leave();
+          running.layout = id;
+          docs.layout = startSynced(layoutState(id), deps("layout", chartBusy, id));
+        },
+        { defer: true },
+      ),
+    );
+    return dispose;
   });
   running = {
     user,
+    layout: activeLayout(),
     docs,
     stop: () => {
+      unfollow();
       unsubscribe();
-      all.forEach((d) => d.stop());
+      Object.values(docs).forEach((d) => d.stop());
     },
   };
 }
@@ -261,6 +304,36 @@ function stop(): void {
   running?.stop();
   running = undefined;
   dropLayoutChoice();
+  forgetTabs();
+}
+
+/**
+ * Creates a layout in the account and keeps it on this device, so that a tab can show it
+ * at once. Refused without a session or by the server (50 layouts at most).
+ */
+export async function createLayout(
+  id: string,
+  name: string,
+  content: LayoutContent,
+): Promise<void> {
+  const user = running?.user;
+  if (!user) throw new Error("not signed in");
+  const res = await api.exchange<StoredLayout>(
+    "put",
+    `${PATHS.layout}/${id}`,
+    { name, layout: writeLayout(content, undefined) },
+    { headers: { "If-Match": '"0"' } },
+  );
+  if (!res.body) throw new Error("empty response");
+  const { version, layout } = res.body;
+  try {
+    storage?.setItem(
+      cacheKey("layout", serverKey(user), id),
+      serializeEntry({ version, base: layout, local: layout }),
+    );
+  } catch {
+    // Full storage: the tab reads it from the server.
+  }
 }
 
 const resync = () => Object.values(running?.docs ?? {}).forEach((d) => d.resync());
