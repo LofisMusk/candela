@@ -17,11 +17,10 @@ use futures_util::{SinkExt, StreamExt};
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::Mutex;
-use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::http::{Http, USER_AGENT};
+use crate::catalogue::{Catalogue, List};
+use crate::http::{BACKGROUND, Http, INTERACTIVE, Patience, USER_AGENT};
 use crate::resample::{aggregate_stream, history_with};
 use crate::{
     Capabilities, Error, EventStream, HistoryRequest, Provider, RateLimit, Realtime, Result,
@@ -107,7 +106,7 @@ struct Inner {
     config: AlpacaConfig,
     credentials: AlpacaCredentials,
     http: Http,
-    catalog: Mutex<Option<(Instant, Arc<Vec<Instrument>>)>>,
+    catalogue: Catalogue,
 }
 
 impl Alpaca {
@@ -124,7 +123,7 @@ impl Alpaca {
                 config,
                 credentials,
                 http,
-                catalog: Mutex::new(None),
+                catalogue: Catalogue::new(CATALOG_TTL),
             }),
         }
     }
@@ -142,33 +141,31 @@ impl Alpaca {
         Ok(h)
     }
 
-    async fn get<T: serde::de::DeserializeOwned>(
+    async fn get<T: serde::de::DeserializeOwned + Send + 'static>(
         &self,
         url: &str,
         query: &[(&str, String)],
+        patience: Patience,
     ) -> Result<T> {
         self.inner
             .http
-            .get_json(url, query, self.headers()?, 1.0)
+            .get_json(url, query, self.headers()?, 1.0, patience)
             .await
     }
 
-    async fn catalog(&self) -> Result<Arc<Vec<Instrument>>> {
-        let mut cache = self.inner.catalog.lock().await;
-        if let Some((at, list)) = cache.as_ref()
-            && at.elapsed() < CATALOG_TTL
-        {
-            return Ok(list.clone());
-        }
+    /// All active US stocks and ETFs, cached for a day.
+    async fn list(&self) -> Result<List> {
+        self.inner.catalogue.get(|| self.clone().load()).await
+    }
+
+    async fn load(self) -> Result<Vec<Instrument>> {
         let url = format!("{}/v2/assets", self.inner.config.trading_rest);
         let query = [
             ("status", "active".to_owned()),
             ("asset_class", "us_equity".to_owned()),
         ];
-        let assets: Vec<Asset> = self.get(&url, &query).await?;
-        let list = Arc::new(assets.iter().filter_map(Asset::to_instrument).collect());
-        *cache = Some((Instant::now(), Arc::clone(&list)));
-        Ok(list)
+        let assets: Vec<Asset> = self.get(&url, &query, BACKGROUND).await?;
+        Ok(assets.iter().filter_map(Asset::to_instrument).collect())
     }
 
     async fn bars(
@@ -198,7 +195,7 @@ impl Alpaca {
             if let Some(t) = page_token.take() {
                 query.push(("page_token", t));
             }
-            let page: BarsPage = self.get(&url, &query).await?;
+            let page: BarsPage = self.get(&url, &query, INTERACTIVE).await?;
             if let Some(bars) = page.bars.and_then(|mut m| m.remove(ticker)) {
                 for b in bars {
                     out.push(b.to_bar()?);
@@ -248,8 +245,8 @@ impl Provider for Alpaca {
     }
 
     async fn search(&self, query: &str) -> Result<Vec<Instrument>> {
-        let catalog = self.catalog().await?;
-        Ok(search_catalog(&catalog, query))
+        let list = self.list().await?;
+        Ok(search_catalog(list.iter(), query))
     }
 
     async fn instrument(&self, ticker: &str) -> Result<Instrument> {
@@ -262,7 +259,7 @@ impl Provider for Alpaca {
             return Err(Error::NotFound(ticker));
         }
         let url = format!("{}/v2/assets/{ticker}", self.inner.config.trading_rest);
-        let asset: Asset = match self.get(&url, &[]).await {
+        let asset: Asset = match self.get(&url, &[], INTERACTIVE).await {
             Err(Error::Http {
                 status: 404 | 422, ..
             }) => return Err(Error::NotFound(ticker)),
@@ -310,10 +307,13 @@ impl Provider for Alpaca {
         });
 
         let mut socket = ws::connect(&self.inner.config.stream_url).await?;
-        Self::expect_success(&mut socket, "connected").await?;
-        socket.send(Message::text(auth.to_string())).await?;
-        Self::expect_success(&mut socket, "authenticated").await?;
-        socket.send(Message::text(subscribe.to_string())).await?;
+        ws::in_time(async {
+            Self::expect_success(&mut socket, "connected").await?;
+            socket.send(Message::text(auth.to_string())).await?;
+            Self::expect_success(&mut socket, "authenticated").await?;
+            Ok(socket.send(Message::text(subscribe.to_string())).await?)
+        })
+        .await?;
 
         let events = ws::texts(socket)
             .flat_map(|msg| {

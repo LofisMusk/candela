@@ -2,7 +2,7 @@
 
 /// Errors returned by providers. Messages never contain credentials or
 /// signed URLs.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
     /// The provider does not know this ticker.
     #[error("unknown ticker `{0}`")]

@@ -2,9 +2,17 @@
 
 #![forbid(unsafe_code)]
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
-use candela_server::{AppState, config::Config, db, email::Mailer, rate_limit::AuthQuotas, router};
+use candela_server::{
+    AppState,
+    config::Config,
+    db,
+    email::Mailer,
+    market::{hub::HubConfig, providers::LiveProviders},
+    rate_limit::AuthQuotas,
+    router,
+};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -20,7 +28,14 @@ async fn main() -> anyhow::Result<()> {
     let mailer = Mailer::from_config(config.smtp.as_ref())?;
     let bind = config.bind;
     let commit = config.commit.clone().unwrap_or_else(|| "unknown".into());
-    let state = AppState::new(config, pool, mailer, AuthQuotas::default())?;
+    let state = AppState::with_providers(
+        config,
+        pool,
+        mailer,
+        AuthQuotas::default(),
+        Arc::new(LiveProviders::warmed_up()),
+        HubConfig::default(),
+    )?;
     state.attachments.start_sweeper(state.db.clone());
     if let Some(web) = &state.web {
         tracing::info!(dir = %web.dir().display(), "serving the web app at /");
