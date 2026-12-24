@@ -34,6 +34,8 @@ public struct SymbolSearchView: View {
                                 .foregroundStyle(Color.Candela.textSecondary)
                                 .lineLimit(1)
                         }
+                        // The line between rows starts under the text, logo or letter.
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                         Spacer()
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(item.exchange).font(.caption).foregroundStyle(Color.Candela.textPrimary)

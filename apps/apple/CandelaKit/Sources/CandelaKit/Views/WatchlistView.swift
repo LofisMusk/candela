@@ -122,6 +122,8 @@ struct QuoteRow: View {
                     .foregroundStyle(Color.Candela.textSecondary)
                     .lineLimit(1)
             }
+            // The line between rows starts under the text, logo or letter.
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
                 Text(Format.price(quote?.last, decimals: decimals))

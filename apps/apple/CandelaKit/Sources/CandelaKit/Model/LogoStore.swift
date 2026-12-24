@@ -233,6 +233,15 @@ struct SymbolLogoView: View {
     var freeOnly = false
 
     var body: some View {
+        if let badge = MarketBadge.of(symbol) {
+            // Ours, at once; the server is not asked.
+            MarketBadgeView(badge: badge, size: size)
+        } else {
+            logo
+        }
+    }
+
+    private var logo: some View {
         Group {
             switch app.logos.logos[symbol] {
             case let .image(image):
