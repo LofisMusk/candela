@@ -55,11 +55,9 @@ pub fn tool(kind: ToolKind) -> Option<&'static Tool> {
 }
 
 /// The chart type with this id, candles for an unknown one.
-pub fn chart_type(id: &str) -> (&'static ChartTypeInfo, candela_chart::ChartType) {
-    let all = || CHART_TYPES.iter().copied().flatten();
-    let info = all().find(|t| t.id == id).unwrap_or(&CHART_TYPES[0][0]);
-    let json = serde_json::json!({ "type": info.id });
-    (info, serde_json::from_value(json).unwrap_or_default())
+pub fn chart_type(id: &str) -> &'static ChartTypeInfo {
+    let mut all = CHART_TYPES.iter().copied().flatten();
+    all.find(|t| t.id == id).unwrap_or(&CHART_TYPES[0][0])
 }
 
 #[cfg(test)]
@@ -75,11 +73,11 @@ mod tests {
             assert_eq!(tool(kind), Some(t));
         }
         for t in CHART_TYPES.iter().copied().flatten() {
-            let (info, parsed) = chart_type(t.id);
-            assert_eq!(info, t);
-            let json = serde_json::to_value(parsed).unwrap();
-            assert_eq!(json["type"], t.id);
+            assert_eq!(chart_type(t.id), t);
+            let json = serde_json::json!({ "type": t.id });
+            let parsed: candela_chart::ChartType = serde_json::from_value(json).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap()["type"], t.id);
         }
-        assert_eq!(chart_type("nonsense").0.id, "candles");
+        assert_eq!(chart_type("nonsense").id, "candles");
     }
 }

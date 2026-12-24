@@ -1,25 +1,12 @@
 //! What the app remembers on this computer, in `~/.config/candela/settings.json`. Never
-//! secrets: those belong into the keyring.
+//! secrets: those belong into the keyring. What belongs to the user on every device (watchlist,
+//! symbol, interval, …) is in `documents.rs`.
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use candela_model::Symbol;
 use gtk::glib;
 use serde::{Deserialize, Serialize};
-
-/// What a new user starts with, as in the web app.
-const WATCHLIST: [&str; 9] = [
-    "BINANCE:BTCUSDT",
-    "BINANCE:ETHUSDT",
-    "BINANCE:SOLUSDT",
-    "BINANCE:XRPUSDT",
-    "ALPACA:AAPL",
-    "ALPACA:NVDA",
-    "ALPACA:MSFT",
-    "ALPACA:TSLA",
-    "ALPACA:SPY",
-];
 
 /// Everything in the file. What is missing or unreadable is at its default, so that older and
 /// newer versions can read it.
@@ -30,11 +17,6 @@ pub struct Settings {
     pub theme: String,
     /// The address of the user's server; empty before the first sign-in.
     pub server: String,
-    pub symbol: String,
-    /// Here until the app uses the server's watchlist.
-    pub watchlist: Vec<String>,
-    pub timeframe: String,
-    pub chart_type: String,
     /// The open panel on the right; empty when closed.
     pub panel: String,
     pub panel_width: f64,
@@ -51,10 +33,6 @@ impl Default for Settings {
         Self {
             theme: "system".into(),
             server: String::new(),
-            symbol: WATCHLIST[0].into(),
-            watchlist: WATCHLIST.map(str::to_owned).to_vec(),
-            timeframe: "60".into(),
-            chart_type: "candles".into(),
             panel: "watchlist".into(),
             panel_width: 330.0,
             width: 1360,
@@ -72,13 +50,6 @@ pub fn file() -> PathBuf {
 }
 
 impl Settings {
-    /// The symbol of the last time.
-    #[allow(clippy::expect_used)]
-    pub fn symbol_or_default(&self) -> Symbol {
-        let symbol = self.symbol.parse();
-        symbol.unwrap_or_else(|_| WATCHLIST[0].parse().expect("a constant that is a symbol"))
-    }
-
     /// Reads the file. One that cannot be read is put aside, not overwritten.
     pub fn load(path: &Path) -> Self {
         let text = match fs::read_to_string(path) {
@@ -126,7 +97,7 @@ mod tests {
         assert_eq!(Settings::load(&path), Settings::default());
 
         let changed = Settings {
-            chart_type: "renko".into(),
+            magnet: "weak".into(),
             panel: String::new(),
             ..Settings::default()
         };

@@ -198,9 +198,8 @@ impl Parts {
                 }
             }
             failures = 0;
-            if let Some(realtime) = realtime {
-                (self.status)(Status::Live(realtime));
-            }
+            // Without an answer from the stream an error of before is over all the same.
+            (self.status)(realtime.map_or(Status::Loading, Status::Live));
             loop {
                 match live.next().await {
                     None => return,

@@ -4,6 +4,7 @@ mod account;
 mod bench;
 mod chart_view;
 mod dialogs;
+mod documents;
 mod drawing_bar;
 mod format;
 mod generated;
