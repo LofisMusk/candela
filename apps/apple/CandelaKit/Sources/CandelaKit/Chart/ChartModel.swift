@@ -31,6 +31,8 @@ public final class ChartModel {
     @ObservationIgnored private var account: PaperAccountInfo?
     /// Called with what the user did to trading lines (the Trade tab handles them).
     @ObservationIgnored public var onTradeLineActions: (([TradeLineAction]) -> Void)?
+    /// The open order ticket: changes asked for by its draft lines on the chart.
+    @ObservationIgnored var onDraftEdit: ((DraftEdit) -> Void)?
 
     public init() {}
 
@@ -91,8 +93,16 @@ public final class ChartModel {
         if changes.selection || (changes.drawings && selectedDrawing != nil) {
             readSelection()
         }
-        let actions = view.takeTradeLineActions()
-        if !actions.isEmpty { onTradeLineActions?(actions) }
+        var actions = view.takeTradeLineActions()
+        if !actions.isEmpty {
+            // The ticket's draft lines change the ticket, the others the account.
+            actions.removeAll { action in
+                guard isDraftLine(id: action.lineId) else { return false }
+                if let edit = draftEdit(action: action) { onDraftEdit?(edit) }
+                return true
+            }
+            if !actions.isEmpty { onTradeLineActions?(actions) }
+        }
     }
 
     func refresh() {
@@ -102,6 +112,11 @@ public final class ChartModel {
     }
 
     // MARK: - commands
+
+    /// Shows the open order ticket's draft as preview lines (`nil`: closed).
+    func setTicketDraft(_ draft: TicketDraft?) {
+        view?.setTicketDraft(draft: draft)
+    }
 
     public func setScaleMode(_ mode: ScaleMode) {
         view?.setScaleMode(mode: scale.mode == mode ? .normal : mode)
@@ -296,3 +311,12 @@ public let drawingTools: [DrawingTool] = [
     DrawingTool(id: "short_position", title: String(localized: "Short"), icon: "arrow.down.square"),
     DrawingTool(id: "measure", title: String(localized: "Measure"), icon: "ruler"),
 ]
+
+extension TradeLineAction {
+    /// The line the action is on.
+    var lineId: String {
+        switch self {
+        case .move(let id, _), .cancel(let id), .createBracket(let id, _, _): id
+        }
+    }
+}

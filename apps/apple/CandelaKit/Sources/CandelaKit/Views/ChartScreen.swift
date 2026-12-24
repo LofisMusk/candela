@@ -62,14 +62,21 @@ public struct ChartScreen: View {
                 DrawingBar(chart: chart)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            ChartBottomBar(chart: chart, drawing: $drawing,
-                           search: { searching = true },
-                           timeframes: { timeframes = true },
-                           trade: { order(.buy) },
-                           more: { menu = true })
+            if let draft = ticket {
+                TradePanel(draft: draft, chart: chart) { ticket = nil }
+                    .id(draft.id)
+                    .transition(.move(edge: .bottom))
+            } else {
+                ChartBottomBar(chart: chart, drawing: $drawing,
+                               search: { searching = true },
+                               timeframes: { timeframes = true },
+                               trade: { drawing = false; order(.buy) },
+                               more: { menu = true })
+            }
             #endif
         }
         #if os(iOS)
+        .animation(.snappy(duration: 0.25), value: ticket?.id)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: drawing) { _, on in
             if !on { chart.setDrawingTool(nil) }
@@ -98,7 +105,9 @@ public struct ChartScreen: View {
         }
         .sheet(isPresented: $indicators) { IndicatorsSheet(chart: chart) }
         .sheet(isPresented: $tools) { DrawingToolsSheet(chart: chart) }
+        #if os(macOS)
         .sheet(item: $ticket) { OrderTicketView(draft: $0) }
+        #endif
         .sheet(item: $alertDraft) { AlertEditorView(draft: $0) }
         .task(id: "\(app.symbol)|\(app.timeframe)|\(app.core.map { ObjectIdentifier($0).hashValue } ?? 0)") {
             guard let core = app.core else { return }
