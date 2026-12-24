@@ -843,6 +843,12 @@ impl ChartView {
         lock(&self.state).chart.angle_snap()
     }
 
+    /// Fingers move the chart freely in time and price, like a map (phones): the first
+    /// drag or pinch turns auto-scale off where the range is.
+    pub fn set_free_touch_scroll(&self, on: bool) {
+        lock(&self.state).chart.set_free_touch_scroll(on);
+    }
+
     /// Keeps the tool after a drawing instead of going back to selecting.
     pub fn set_stay_in_drawing_mode(&self, stay: bool) {
         lock(&self.state).chart.set_stay_in_drawing_mode(stay);

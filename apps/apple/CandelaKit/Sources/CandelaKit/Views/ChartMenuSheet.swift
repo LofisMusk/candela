@@ -21,13 +21,15 @@ struct ChartMenuSheet: View {
                         ObjectTreeView(chart: chart)
                     }
                     MenuHeader(title: "Price Scale")
+                    #if os(macOS)
                     MenuToggle(title: "Auto Scale", icon: "arrow.up.and.down",
                                isOn: chart.scale.autoScale) { chart.toggleAutoScale() }
+                    #endif
                     MenuToggle(title: "Logarithmic", icon: "chart.line.uptrend.xyaxis",
                                isOn: chart.scale.mode == .log) { chart.setScaleMode(.log) }
                     MenuToggle(title: "Percent", icon: "percent",
                                isOn: chart.scale.mode == .percent) { chart.setScaleMode(.percent) }
-                    MenuRow(title: "Reset View", icon: "arrow.counterclockwise") { chart.resetView() }
+                    MenuRow(title: "Fit Chart", icon: "arrow.counterclockwise") { chart.resetView() }
                 }
             }
             .background(Color.Candela.surface)

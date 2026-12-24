@@ -43,6 +43,10 @@ public final class ChartModel {
         try? view.setMagnet(mode: magnet)
         view.setAngleSnap(on: angleSnap)
         view.setStayInDrawingMode(stay: keepDrawing)
+        #if os(iOS)
+        // A finger moves the chart like a map; no auto mode refitting prices under it.
+        view.setFreeTouchScroll(on: true)
+        #endif
         refresh()
     }
 
