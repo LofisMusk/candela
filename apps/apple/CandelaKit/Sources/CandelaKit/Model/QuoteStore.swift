@@ -120,6 +120,8 @@ public final class QuoteStore {
                 return
             } catch {
                 failures += 1
+                // Tried again below; say why while there is no price to show.
+                if quotes[symbol]?.last == nil { quotes[symbol, default: Quote()].error = errorText(error) }
             }
             try? await Task.sleep(for: .seconds(min(30, 1 << min(failures, 5))))
         }

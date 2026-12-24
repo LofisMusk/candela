@@ -11,8 +11,8 @@ public struct ChartScreen: View {
     @State private var searching = false
     @State private var indicators = false
     @State private var tools = false
-    @State private var newAlert = false
-    @State private var ticket = false
+    @State private var alertDraft: AlertDraft?
+    @State private var ticket: OrderTicketDraft?
 
     public init(chart: ChartModel) {
         self.chart = chart
@@ -21,7 +21,8 @@ public struct ChartScreen: View {
     public var body: some View {
         VStack(spacing: 0) {
             #if os(macOS)
-            ChartToolbarRow(chart: chart, searching: $searching, indicators: $indicators, tools: $tools)
+            ChartToolbarRow(chart: chart, searching: $searching, indicators: $indicators, tools: $tools,
+                            order: order, alert: alert)
             Divider()
             #endif
             ZStack {
@@ -30,6 +31,7 @@ public struct ChartScreen: View {
                     .ignoresSafeArea(edges: .horizontal)
                 overlay
             }
+            .overlay(alignment: .bottom) { NoticeStack(notices: app.trade.notices) }
         }
         #if os(iOS)
         .toolbar { iosToolbar }
@@ -44,10 +46,20 @@ public struct ChartScreen: View {
         }
         .sheet(isPresented: $indicators) { IndicatorsSheet(chart: chart) }
         .sheet(isPresented: $tools) { DrawingToolsSheet(chart: chart) }
+        .sheet(item: $ticket) { OrderTicketView(draft: $0) }
+        .sheet(item: $alertDraft) { AlertEditorView(draft: $0) }
         .task(id: "\(app.symbol)|\(app.timeframe)|\(app.core.map { ObjectIdentifier($0).hashValue } ?? 0)") {
             guard let core = app.core else { return }
             chart.show(core: core, symbol: app.symbol, timeframe: app.timeframe)
         }
+    }
+
+    private func order(_ side: TradeSide) {
+        ticket = OrderTicketDraft(symbol: app.symbol, side: side)
+    }
+
+    private func alert() {
+        alertDraft = AlertDraft(symbol: app.symbol, timeframe: app.timeframe, price: chart.status?.lastPrice)
     }
 
     @ViewBuilder private var overlay: some View {
@@ -91,6 +103,11 @@ public struct ChartScreen: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button("Indicators", systemImage: "function") { indicators = true }
             Menu("More", systemImage: "ellipsis") {
+                Section {
+                    Button("Buy…", systemImage: "arrow.up.circle") { order(.buy) }
+                    Button("Sell…", systemImage: "arrow.down.circle") { order(.sell) }
+                    Button("Add Alert…", systemImage: "bell") { alert() }
+                }
                 Button("Drawing Tools", systemImage: "pencil.and.ruler") { tools = true }
                 ScaleMenuItems(chart: chart)
             }
@@ -142,6 +159,8 @@ struct ChartToolbarRow: View {
     @Binding var searching: Bool
     @Binding var indicators: Bool
     @Binding var tools: Bool
+    let order: (TradeSide) -> Void
+    let alert: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -167,6 +186,9 @@ struct ChartToolbarRow: View {
                 .keyboardShortcut("/", modifiers: [])
             Button("Drawing Tools", systemImage: "pencil.and.ruler") { tools = true }
                 .buttonStyle(.borderless)
+            Button("Alert", systemImage: "bell") { alert() }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("a", modifiers: .option)
             Spacer()
             if let status = chart.status {
                 if let delay = status.delayMinutes, delay > 0 {
@@ -180,6 +202,12 @@ struct ChartToolbarRow: View {
                         .foregroundStyle((status.change ?? 0) < 0 ? Color.Candela.down : Color.Candela.up)
                 }
             }
+            Button("Buy") { order(.buy) }
+                .buttonStyle(.borderedProminent).tint(Color.Candela.accent).controlSize(.small)
+                .keyboardShortcut("b", modifiers: .shift)
+            Button("Sell") { order(.sell) }
+                .buttonStyle(.borderedProminent).tint(Color.Candela.down).controlSize(.small)
+                .keyboardShortcut("s", modifiers: .shift)
             Toggle("auto", isOn: Binding(get: { chart.scale.autoScale }, set: { _ in chart.toggleAutoScale() }))
                 .toggleStyle(.button).controlSize(.small)
             Toggle("log", isOn: Binding(get: { chart.scale.mode == .log }, set: { _ in chart.setScaleMode(.log) }))

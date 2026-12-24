@@ -25,6 +25,12 @@ public struct MainView: View {
             #endif
         }
         .environment(chart)
+        .onAppear {
+            let trade = app.trade
+            trade.onAccount = { [weak chart] in chart?.setAccount($0) }
+            chart.onTradeLineActions = { [weak trade] in trade?.handle($0) }
+            chart.setAccount(trade.account)
+        }
     }
 
     private var tabs: some View {

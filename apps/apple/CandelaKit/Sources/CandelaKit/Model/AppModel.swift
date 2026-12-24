@@ -39,6 +39,10 @@ public final class AppModel {
     public let quotes = QuoteStore()
     /// The watchlist.
     public let watchlist = WatchlistModel()
+    /// Paper trading.
+    public let trade = TradeModel()
+    /// Alerts.
+    public let alerts = AlertsModel()
 
     /// The symbol on the chart.
     public var symbol: String {
@@ -189,6 +193,8 @@ public final class AppModel {
         guard let core else { return }
         quotes.attach(core)
         watchlist.attach(core, quotes: quotes)
+        trade.attach(core, scope: "\(server ?? "")|\(user.id)")
+        alerts.attach(core)
     }
 
     private func signedOut(expired: Bool) {
@@ -198,6 +204,8 @@ public final class AppModel {
         }
         quotes.reset()
         watchlist.reset()
+        trade.reset()
+        alerts.reset()
     }
 
     private static var userAgent: String {

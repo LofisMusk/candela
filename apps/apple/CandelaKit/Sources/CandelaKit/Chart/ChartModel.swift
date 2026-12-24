@@ -16,6 +16,7 @@ public final class ChartModel {
     @ObservationIgnored public private(set) var view: ChartView?
     @ObservationIgnored private var shown: (core: CandelaCore, symbol: String, timeframe: String)?
     @ObservationIgnored private var revision: UInt64 = .max
+    @ObservationIgnored private var account: PaperAccountInfo?
     /// Called with what the user did to trading lines (the Trade tab handles them).
     @ObservationIgnored public var onTradeLineActions: (([TradeLineAction]) -> Void)?
 
@@ -26,6 +27,7 @@ public final class ChartModel {
         self.view = view
         failure = nil
         if let shown { try? view.show(core: shown.core, symbol: shown.symbol, timeframe: shown.timeframe) }
+        view.setAccountLines(account: account)
         refresh()
     }
 
@@ -38,6 +40,13 @@ public final class ChartModel {
         if let shown, shown.core === core, shown.symbol == symbol, shown.timeframe == timeframe { return }
         shown = (core, symbol, timeframe)
         try? view?.show(core: core, symbol: symbol, timeframe: timeframe)
+        view?.setAccountLines(account: account)
+    }
+
+    /// Shows `account`'s position and orders in the chart's symbol (none: hides them).
+    public func setAccount(_ account: PaperAccountInfo?) {
+        self.account = account
+        view?.setAccountLines(account: account)
     }
 
     /// Loads the latest bars again.

@@ -8,11 +8,18 @@ public struct SignInView: View {
 
     public var body: some View {
         NavigationStack {
-            if app.phase == .needsServer || app.server == nil {
-                ServerForm()
-            } else {
-                AccountForm()
+            Group {
+                if app.phase == .needsServer || app.server == nil {
+                    ServerForm()
+                } else {
+                    AccountForm()
+                }
             }
+            #if os(macOS)
+            .formStyle(.grouped)
+            .frame(maxWidth: 460)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #endif
         }
     }
 }
@@ -27,7 +34,7 @@ struct ServerForm: View {
     var body: some View {
         Form {
             Section {
-                TextField("candela.example.org", text: $address)
+                TextField("Address", text: $address, prompt: Text(verbatim: "candela.example.org"))
                     .textContentType(.URL)
                     .autocorrectionDisabled()
                     #if os(iOS)

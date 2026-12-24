@@ -28,5 +28,8 @@ struct CandelaApp: App {
         RootView { MainView() }
             .environment(app)
             .tint(Color.Candela.accent)
+            #if os(macOS)
+            .formStyle(.grouped)
+            #endif
     }
 }

@@ -47,6 +47,13 @@ public enum Format {
         return price(value, decimals: decimals)
     }
 
+    /// Decimals a typed level needs to show as typed (2 to 8).
+    public static func decimalsFor(_ value: Double) -> Int {
+        var d = 2
+        while d < 8, abs(value * pow(10, Double(d)) - (value * pow(10, Double(d))).rounded()) > 1e-6 { d += 1 }
+        return d
+    }
+
     /// Decimals for prices with this tick size (the core's rule).
     public static func decimals(tickSize: Double) -> Int {
         Int(priceDecimals(tickSize: tickSize))
