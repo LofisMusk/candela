@@ -48,6 +48,8 @@ public final class ChartModel {
         #if os(iOS)
         // A finger moves the chart like a map; no auto mode refitting prices under it.
         view.setFreeTouchScroll(on: true)
+        // A moved order, TP or SL is sent only after its ✓, so a slip changes nothing.
+        view.setConfirmLineMoves(on: true)
         #endif
         refresh()
     }
