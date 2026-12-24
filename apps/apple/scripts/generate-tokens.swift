@@ -3,8 +3,26 @@
 // Colours only: spacing and radii are few and live next to the views.
 import Foundation
 
-let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let root = here.appendingPathComponent("../../..").standardized
+/// The repository: the first folder above this script, or above the working directory, that
+/// has docs/design-tokens.json. (`#filePath` is not absolute in every Swift version.)
+func repositoryRoot() -> URL {
+    let fm = FileManager.default
+    let starts = [
+        URL(fileURLWithPath: #filePath).absoluteURL.deletingLastPathComponent(),
+        URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true),
+    ]
+    for start in starts {
+        var dir = start.standardized
+        for _ in 0..<8 {
+            if fm.fileExists(atPath: dir.appendingPathComponent("docs/design-tokens.json").path) {
+                return dir
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+    }
+    fatalError("docs/design-tokens.json not found above \(starts.map(\.path))")
+}
+let root = repositoryRoot()
 let json = try Data(contentsOf: root.appendingPathComponent("docs/design-tokens.json"))
 guard let doc = try JSONSerialization.jsonObject(with: json) as? [String: Any],
       let colors = doc["color"] as? [String: [String: String]] else {

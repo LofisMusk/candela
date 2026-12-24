@@ -63,3 +63,7 @@ jobs:
           xcodebuild -project Candela.xcodeproj -scheme Candela-macOS
           -destination 'generic/platform=macOS' -derivedDataPath build/dd
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: macOS shell tests
+        run: >
+          xcodebuild -project Candela.xcodeproj -scheme Candela-macOS
+          -destination 'platform=macOS,arch=arm64' -derivedDataPath build/dd test
