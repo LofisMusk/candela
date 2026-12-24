@@ -48,7 +48,7 @@ Symbols: `DATABENTO:ES.c.0` (front month, calendar roll), `DATABENTO:ES.v.0` (vo
 
 ## Logos
 
-Coins and companies get their logo in the watchlist and the symbol search. Decided by the owner (Dec 2026): the **server** fetches logos and caches them, and browsers contact no third party, **with one exception: Elbstream** (decided later the same month, after seeing the trade-offs below); without a logo the letter stays. No TradingView logos. API: [api-market.md](api-market.md#logos); operator settings: [self-hosting.md](self-hosting.md#logos).
+Coins and companies get their logo in the watchlist and the symbol search. Decided by the owner (Dec 2026): the **server** fetches logos and caches them, and browsers contact no third party, **with one exception: Elbstream** (decided later the same month, after seeing the trade-offs below); without a logo the letter stays. Indices and US Treasuries get [badges drawn by us](#drawn-badges). No TradingView logos. API: [api-market.md](api-market.md#logos); operator settings: [self-hosting.md](self-hosting.md#logos).
 
 | Source | For | Key | Terms (read 2026-12-22) |
 |---|---|---|---|
@@ -57,11 +57,32 @@ Coins and companies get their logo in the watchlist and the symbol search. Decid
 | [Elbstream](https://elbstream.com/logos), free plan | US and foreign stocks, ETFs, currency pairs, futures on one commodity or currency | No | Loaded by the **browser**, straight from `api.elbstream.com`: the free plan allows no proxy and no copies. A visible link "Logos by Elbstream" of at least 12 pt on every page with such a logo. Read 2026-12-23: [docs](https://elbstream.com/docs); open points [below](#elbstream). |
 
 - Order: web3icons for coins, then logo.dev if the operator set its key, then Elbstream. While logo.dev may still have a logo, Elbstream is not used.
-- Index futures, rate and grain futures and indices have no logo. Tokenised stocks and many new coins have none in web3icons.
+- CME futures on a coin (`CME:BTC1!`, `CME:MBT1!`, `CME:ETH1!`, Yahoo's `BTC=F`, `MET=F`, …) show the coin's logo.
+- Index and rate futures and most indices have a [drawn badge](#drawn-badges). Grain futures and the other indices have no logo. Tokenised stocks and many new coins have none in web3icons.
 - Logos stay trademarks of their owners; Candela only uses them to tell symbols apart.
 - **Credits:** logo.dev's free plan has 500 API credits a month, a logo costs 2, so about 250 new logos a month for the whole server; unknown tickers are free, and an empty account answers `402`, never a bill. A logo is bought once per company and kept for 90 days. Search results cost nothing unless a ticker typed in full stays for a second.
 - **What web3icons and logo.dev see:** the server's address, `candela-server/<version>` and the ticker of a coin or company. Nothing about users.
 - **Updating web3icons:** change the version in `WEB3ICONS_URL` (`server/src/config.rs`) and check a few coins; files are JavaScript modules with one SVG string, which the server cuts out as text. The GitHub repository is not used: it is larger than jsDelivr accepts, so some files answer `403`.
+
+### Drawn badges
+
+White digits on a coloured disc, drawn for this project (no font, nothing traced). They need no request and no credit. All contracts, micros and the index itself look the same.
+
+| Badge | Market | Futures | Yahoo |
+|---|---|---|---|
+| 500, red | S&P 500 | `ES`, `MES` | `^GSPC`, `^SPX` |
+| 100, blue | Nasdaq-100 | `NQ`, `MNQ` | `^NDX` |
+| 30, teal | Dow Jones Industrial Average | `YM`, `MYM` | `^DJI` |
+| 2K, purple | Russell 2000 (four digits do not fit) | `RTY`, `M2K` | `^RUT` |
+| 225, magenta | Nikkei 225 | `NKD` (Yahoo only) | `^N225` |
+| 40, ochre | DAX | | `^GDAXI` |
+| 50, indigo | Euro Stoxx 50 | | `^STOXX50E` |
+| 200, green | S&P/ASX 200 | | `^AXJO` |
+| 2Y, 5Y, 10Y, 30Y, slate | US Treasuries, by the years of the bond | `ZT`; `ZF`; `ZN`, `TN`; `ZB`, `UB` | `^FVX`, `^TNX`, `^TYX` (yields) |
+
+- **One number, one index.** The FTSE 100, CAC 40, Nifty 50 and Sensex 30 keep the letter, because their number already means another index here. `^IXIC` is the Nasdaq Composite, not the 100, and keeps it too.
+- **Grains** (`ZC`, `ZS`, `ZW`, `ZL`, `ZM`) keep the letter: they have no number, and pictures of them are not told apart at 18 px.
+- **Where it is decided:** `apps/web/src/ui/marketBadge.ts`, not the server: an answer from there would come after the letter, and only while the server can be reached. Nor in a crate for now: the web app has its Rust engine only once the chart has loaded. The file has no imports, so a native app can generate its tables and drawings from it, as `apps/linux/scripts/generate.mjs` does for the icons; the rules for spellings are the four patterns in `CONTRACT`, and `marketBadge.test.ts` lists symbols to check them with.
 
 ### Elbstream
 

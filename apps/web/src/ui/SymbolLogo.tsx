@@ -1,5 +1,6 @@
 import {
-  Show,
+  Match,
+  Switch,
   createEffect,
   createMemo,
   createSignal,
@@ -13,6 +14,7 @@ import { quotes } from "../market/quotes";
 import { ImageCheck, externalLogo, isExternal, logoQuery } from "./externalLogo";
 import { useLogoArea } from "./LogoArea";
 import { LogoLoader } from "./logoLoader";
+import { BADGE_BOX, badgeMarkup, marketBadge } from "./marketBadge";
 import "./symbol-logo.css";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg"];
@@ -76,7 +78,8 @@ function observe(el: Element, callback: (visible: boolean) => void): () => void 
 
 /**
  * The logo of a symbol's coin or company in a round badge; its first letter
- * until the logo is there, and whenever there is none. `class` gives the size.
+ * until the logo is there, and whenever there is none. Index and rate markets have
+ * a badge of ours instead, at once (`marketBadge.ts`). `class` gives the size.
  *
  * Logos from Elbstream show only inside a `LogoArea`, which credits them.
  */
@@ -90,6 +93,7 @@ export default function SymbolLogo(props: {
 }) {
   let el!: HTMLSpanElement;
   const area = useLogoArea();
+  const badge = createMemo(() => marketBadge(props.symbol));
   const query = createMemo(() =>
     logoQuery(props.symbol, props.exchange ?? quotes[props.symbol]?.exchange),
   );
@@ -106,6 +110,8 @@ export default function SymbolLogo(props: {
     on(
       [() => props.symbol, query, () => props.freeOnly ?? false],
       ([symbol, query, freeOnly], before) => {
+        // Drawn here: nothing to ask for.
+        if (badge()) return void setSrc(undefined);
         const url = loaded();
         if (url) show(url);
         // The same symbol, only its exchange became known: a logo stays.
@@ -135,20 +141,32 @@ export default function SymbolLogo(props: {
     <span
       ref={el}
       class={`symbol-logo ${props.class}`}
-      classList={{ loaded: src() !== undefined }}
+      classList={{ loaded: !badge() && src() !== undefined, drawn: !!badge() }}
+      style={{ background: badge()?.color }}
       aria-hidden="true"
     >
-      <Show when={src()} fallback={splitSymbol(props.symbol).ticker.slice(0, 1)}>
-        {(url) => (
-          <img
-            src={url()}
-            alt=""
-            draggable={false}
-            referrerpolicy="no-referrer"
-            onError={() => setSrc(undefined)}
-          />
-        )}
-      </Show>
+      <Switch fallback={splitSymbol(props.symbol).ticker.slice(0, 1)}>
+        <Match when={badge()}>
+          {(drawn) => (
+            <svg
+              viewBox={`0 0 ${BADGE_BOX} ${BADGE_BOX}`}
+              // Built from the constants in marketBadge.ts, never from user input.
+              innerHTML={badgeMarkup(drawn().text)}
+            />
+          )}
+        </Match>
+        <Match when={src()}>
+          {(url) => (
+            <img
+              src={url()}
+              alt=""
+              draggable={false}
+              referrerpolicy="no-referrer"
+              onError={() => setSrc(undefined)}
+            />
+          )}
+        </Match>
+      </Switch>
     </span>
   );
 }

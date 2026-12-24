@@ -3,14 +3,12 @@
 //! Pure string rules, no provider calls: a logo must never cost a market-data
 //! request. Many symbols name one [`Asset`] (`BINANCE:BTCUSDT`,
 //! `BINANCE:BTCUSDT.P`, `COINBASE:BTC-USD` are all Bitcoin), and logos are
-//! fetched and cached per asset. Whatever has no company or coin behind it
-//! (futures, indices, currencies) is `None`. [`super::elbstream`] knows logos
-//! of some of those.
+//! fetched and cached per asset. A future on a coin (`CME:BTC1!`) is that coin.
+//! Whatever has no company or coin behind it (other futures, indices,
+//! currencies) is `None`: [`super::elbstream`] knows logos of some of those, and
+//! the web app draws badges for others (`apps/web/src/ui/marketBadge.ts`).
 
-use candela_market::{
-    databento::catalog::Ticker,
-    exchange::{ExchangeSymbol, STOCK_EXCHANGES},
-};
+use candela_market::{databento::catalog::Ticker, exchange::ExchangeSymbol};
 use candela_model::Symbol;
 
 /// Longest coin or stock ticker looked up.
@@ -45,6 +43,15 @@ const FOREIGN_SUFFIXES: &[&str] = &[
     "JO",
 ];
 
+/// CME futures on one coin, by root. Micro contracts have roots of their own;
+/// Yahoo has some (`MET=F`) that the Databento catalog does not list.
+const COIN_FUTURES: &[(&str, &str)] = &[
+    ("BTC", "BTC"),
+    ("MBT", "BTC"),
+    ("ETH", "ETH"),
+    ("MET", "ETH"),
+];
+
 /// What a logo belongs to. The code is upper-case `A-Z0-9`, plus `.` and `-`
 /// in stock tickers, so it is safe in a file name and a URL.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -71,15 +78,12 @@ impl Asset {
             },
             "DATABENTO" => match Ticker::parse(ticker).ok()? {
                 Ticker::Equity(t) => us_stock(&t),
-                Ticker::Future { .. } => None,
+                Ticker::Future { product, .. } => coin_future(product.root),
             },
-            exchange if STOCK_EXCHANGES.contains(&exchange) => {
-                match ExchangeSymbol::parse(symbol).ok()? {
-                    ExchangeSymbol::Stock { ticker, .. } => us_stock(&ticker),
-                    ExchangeSymbol::Future { .. } => None,
-                }
-            }
-            _ => None,
+            _ => match ExchangeSymbol::parse(symbol).ok()? {
+                ExchangeSymbol::Stock { ticker, .. } => us_stock(&ticker),
+                ExchangeSymbol::Future { product, .. } => coin_future(product.root),
+            },
         }
     }
 
@@ -127,6 +131,23 @@ fn binance_base(ticker: &str) -> Option<&str> {
         .filter(|base| !base.is_empty())
 }
 
+fn coin_future(root: &str) -> Option<Asset> {
+    let (_, coin) = COIN_FUTURES.iter().find(|(r, _)| *r == root)?;
+    Some(Asset::Crypto((*coin).to_owned()))
+}
+
+/// The root of a Yahoo future: `BTC=F` (front month) or one contract with the
+/// year in two digits (`BTCZ26.CME`).
+fn yahoo_future(ticker: &str) -> Option<&str> {
+    if let Some(root) = ticker.strip_suffix("=F") {
+        return Some(root);
+    }
+    let contract = ticker.strip_suffix(".CME")?;
+    let (rest, year) = contract.split_at_checked(contract.len().checked_sub(2)?)?;
+    let root = rest.strip_suffix(|c| "FGHJKMNQUVXZ".contains(c))?;
+    year.bytes().all(|b| b.is_ascii_digit()).then_some(root)
+}
+
 /// A US ticker: letters, optionally a share class (`BRK.B`).
 fn us_stock(ticker: &str) -> Option<Asset> {
     let letters = |s: &str, max: usize| {
@@ -142,6 +163,9 @@ fn us_stock(ticker: &str) -> Option<Asset> {
 /// Yahoo marks other markets in the ticker: `^GSPC`, `NQ=F`, `EURUSD=X`,
 /// `BTC-USD`, `SAP.DE`, `BRK-B`.
 fn yahoo(ticker: &str) -> Option<Asset> {
+    if let Some(root) = yahoo_future(ticker) {
+        return coin_future(root);
+    }
     if ticker.contains(['^', '=']) {
         return None;
     }
@@ -194,6 +218,50 @@ mod tests {
             "ALPACA:BTC/USD",
         ] {
             assert_eq!(key(symbol).as_deref(), Some("crypto-BTC"), "{symbol}");
+        }
+    }
+
+    #[test]
+    fn coin_futures_share_the_coin() {
+        for (symbol, coin) in [
+            ("CME:BTC1!", "BTC"),
+            ("CME:BTC2!", "BTC"),
+            ("CME:MBT1!", "BTC"),
+            ("CME:ETH1!", "ETH"),
+            ("DATABENTO:BTC.c.0", "BTC"),
+            ("DATABENTO:MBT.v.1", "BTC"),
+            ("DATABENTO:ETHZ6", "ETH"),
+            ("YAHOO:BTC=F", "BTC"),
+            ("YAHOO:MBT=F", "BTC"),
+            ("YAHOO:ETH=F", "ETH"),
+            ("YAHOO:MET=F", "ETH"),
+            ("YAHOO:BTCZ26.CME", "BTC"),
+            ("YAHOO:MBTF27.CME", "BTC"),
+        ] {
+            assert_eq!(key(symbol), Some(format!("crypto-{coin}")), "{symbol}");
+        }
+        // Stocks and funds of the same letters stay what they are.
+        for (symbol, stock) in [
+            ("YAHOO:MET", "MET"),
+            ("NYSE:MET", "MET"),
+            ("ARCA:BTC", "BTC"),
+            ("ARCA:ETH", "ETH"),
+            ("DATABENTO:MBT", "MBT"),
+        ] {
+            assert_eq!(key(symbol), Some(format!("stock-{stock}")), "{symbol}");
+        }
+        for symbol in [
+            "COMEX:BTC1!",
+            "CME:BTC",
+            "YAHOO:BTCA26.CME",
+            "YAHOO:BTCZ26.CBT",
+            "YAHOO:BTCZ6.CME",
+            "YAHOO:Z26.CME",
+            "YAHOO:26.CME",
+            "YAHOO:\u{20ac}.CME",
+            "YAHOO:=F",
+        ] {
+            assert_eq!(key(symbol), None, "{symbol}");
         }
     }
 

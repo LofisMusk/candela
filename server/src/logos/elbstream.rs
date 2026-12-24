@@ -24,7 +24,8 @@ const FORMAT: &str = "format=webp&size=128";
 
 /// Futures whose underlying is one commodity or currency, by root. Micro
 /// contracts have roots of their own. Yahoo writes the root of ICE and NYMEX
-/// softs the same way. Not here, so with a letter: indices, rates, grains.
+/// softs the same way. Not here: coins ([`Asset`]), indices and rates (the web
+/// app draws their badges), and grains, which keep the letter.
 const FUTURES: &[(&str, &str)] = &[
     ("GC", "commodity/gold"),
     ("MGC", "commodity/gold"),
@@ -227,7 +228,7 @@ mod tests {
             "BINANCE:BTCUSDT",
             "YAHOO:BTC-USD",
             "COINBASE:EUR-USD",
-            // Index, rate, grain and coin futures, indices.
+            // Index, rate, grain and coin futures, indices: not from Elbstream.
             "CME:ES1!",
             "CME:NQ1!",
             "CBOT:ZN1!",
