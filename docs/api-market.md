@@ -59,7 +59,7 @@ Instrument JSON:
 
 `GET /logos?symbol=BINANCE:BTCUSDT[&free_only=true][&exchange=NYSE]`: the logo of the coin or company behind a symbol, as a small PNG or JPEG (128 px, square; show it round, on a white plate), or the address of one that the client loads itself. Where the images come from: [data-providers.md](data-providers.md#logos).
 
-- The server maps the symbol to a coin (the base of a pair) or a listed company, so `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` and `COINBASE:BTC-USD` share one image, as do `NASDAQ:AAPL` and `YAHOO:AAPL`. Index futures and indices have no logo.
+- The server maps the symbol to a coin (the base of a pair) or a listed company, so `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P`, `COINBASE:BTC-USD` and the CME futures `CME:BTC1!` and `CME:MBT1!` share one image, as do `NASDAQ:AAPL` and `YAHOO:AAPL`. Indices and futures on indices, rates and grains have no logo here (`204`). For most of the first three the client draws a badge itself, without asking: [data-providers.md](data-providers.md#drawn-badges).
 - `200` with an image, `ETag` (`If-None-Match` → `304`) and `Cache-Control: private, max-age=604800`.
 - `200` with `application/json`: `{ "url": "https://api.elbstream.com/logos/…", "source": "elbstream" }`, for stocks, ETFs, currency pairs and futures on one commodity or currency the server has no image for. See [Logos at Elbstream](#logos-at-elbstream). A client that only knows images treats it like `204`.
 - `exchange`: the symbol's `instrument.exchange`, when known. Only US stocks of a data provider (`YAHOO:SAN`) use it, and without it they get no Elbstream address, because a bare ticker can be another company abroad (`SAN` is Santander in New York, Sanofi in Paris). `NYSE:SAN` and `YAHOO:SAN.PA` say it themselves.
