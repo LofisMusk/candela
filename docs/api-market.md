@@ -11,7 +11,15 @@ Symbols are `EXCHANGE:TICKER` for [exchange symbols](#exchange-symbols) (`CME:NQ
 - `DATABENTO:` symbols (CME futures, US stocks) exist when the server has a Databento key; see [Databento](#databento).
 - `COINBASE:` symbols are rejected (`validation_failed`) until the adapter lands; keys can already be stored.
 
-Market error codes, in addition to the auth ones: `not_found` (404), `unknown_symbol` (404), `unsupported` (422, the provider cannot serve this timeframe or range; see `detail`), `provider_unauthorized` (403, the provider rejected the user's key: ask them to check it in Settings), `provider_error` (502, see `detail`), `provider_rate_limited` (503, with `Retry-After`).
+Market error codes, in addition to the auth ones: `not_found` (404), `unknown_symbol` (404), `unsupported` (422, the provider cannot serve this timeframe or range; see `detail`), `provider_unauthorized` (403, the provider rejected the user's key: ask them to check it in Settings), `provider_error` (502, see `detail`), `provider_rate_limited` (503, with `Retry-After`). The three `provider_…` errors of `GET /bars` and `GET /symbols/resolve` also carry `provider`, the id of the source that failed (`"YAHOO"`), when the server knows it: for exchange symbols the symbol does not say it.
+
+## Popular symbols
+
+`GET /symbols/popular` → `200 [{ symbol, name, kind, exchange, code, keywords }]`: symbols to suggest before a search has answered. A fixed list of about 90, best known first; the first dozen mixes futures, stocks, coins, currencies and funds, for an empty search field.
+
+- Every `symbol` is spelled as `GET /symbols` returns it and opens without the user's own keys.
+- `code` is what people type for it in full (`NQ`, `NVDA`, `BTC`, `EURUSD`): a query equal to it means this symbol. `keywords` are further words that find it and are not in its name (`US100`). Both are in capitals.
+- Read it once per visit and keep a copy on the device, so the first keystroke does not wait. Ranking and what `Enter` picks: [design.md](design.md#symbol-search).
 
 ## Provider keys (Settings → Data providers)
 
@@ -45,7 +53,9 @@ Bars are oldest first; the last one may still be forming. Closed bars are cached
 
 ## Symbols
 
-- `GET /symbols?q=apple[&provider=YAHOO]`: up to 50 instruments. [Exchange symbols](#exchange-symbols) first (exact matches first), then the providers' own symbols from Binance, Alpaca (with keys), Yahoo and Databento (when configured), exact ticker matches first. With `provider`, only that provider's own symbols. Providers that fail or time out (8 s) are skipped; only if all fail is the answer `502`.
+- `GET /symbols?q=apple[&provider=YAHOO]`: up to 50 instruments. [Exchange symbols](#exchange-symbols) first (exact matches first), then the providers' own symbols from Binance, Alpaca (with keys), Yahoo and Databento (when configured), exact ticker matches first. With `provider`, only that provider's own symbols. Providers that fail are skipped; `502` only when nothing was found and every provider failed.
+  - **Timing:** all sources are asked at once. As soon as there are results the others get 1 s more; without any the search waits up to 8 s. The answer does not say that a source is missing. One that comes too late (within 15 s) is there for the next search with the same text, so asking again can return more.
+  - Complete answers of Yahoo, and whether a stock exists at Databento, are kept for 5 minutes, per user where the user's keys were involved.
 - `GET /symbols/resolve?symbol=ALPACA:AAPL`: `{ symbol, source, realtime, instrument }`. `realtime` is `{ "type": "live" }` or `{ "type": "delayed", "minutes": 15 }`; `instrument` holds name, kind, exchange, currency, tick size, timezone and session of the source.
 
 Instrument JSON:
@@ -59,7 +69,7 @@ Instrument JSON:
 
 `GET /logos?symbol=BINANCE:BTCUSDT[&free_only=true][&exchange=NYSE]`: the logo of the coin or company behind a symbol, as a small PNG or JPEG (128 px, square; show it round, on a white plate), or the address of one that the client loads itself. Where the images come from: [data-providers.md](data-providers.md#logos).
 
-- The server maps the symbol to a coin (the base of a pair) or a listed company, so `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P` and `COINBASE:BTC-USD` share one image, as do `NASDAQ:AAPL` and `YAHOO:AAPL`. Index futures and indices have no logo.
+- The server maps the symbol to a coin (the base of a pair) or a listed company, so `BINANCE:BTCUSDT`, `BINANCE:BTCUSDT.P`, `COINBASE:BTC-USD` and the CME futures `CME:BTC1!` and `CME:MBT1!` share one image, as do `NASDAQ:AAPL` and `YAHOO:AAPL`. Indices and futures on indices, rates and grains have no logo here (`204`). For most of the first three the client draws a badge itself, without asking: [data-providers.md](data-providers.md#drawn-badges).
 - `200` with an image, `ETag` (`If-None-Match` → `304`) and `Cache-Control: private, max-age=604800`.
 - `200` with `application/json`: `{ "url": "https://api.elbstream.com/logos/…", "source": "elbstream" }`, for stocks, ETFs, currency pairs and futures on one commodity or currency the server has no image for. See [Logos at Elbstream](#logos-at-elbstream). A client that only knows images treats it like `204`.
 - `exchange`: the symbol's `instrument.exchange`, when known. Only US stocks of a data provider (`YAHOO:SAN`) use it, and without it they get no Elbstream address, because a bare ticker can be another company abroad (`SAN` is Santander in New York, Sanofi in Paris). `NYSE:SAN` and `YAHOO:SAN.PA` say it themselves.
@@ -121,7 +131,15 @@ Access tokens expire after 15 minutes. Send `auth` again with the refreshed toke
 | `{"op":"unsubscribe","symbol":"BINANCE:BTCUSDT"}` | Stop everything for the symbol. |
 | `{"op":"ping","id":3}` | Answered with `{"type":"pong","id":3}`. |
 
-At most 100 symbols per connection. The server also sends WebSocket pings every 30 s. The same socket carries paper account updates (`account_subscribe`, `account_unsubscribe`): see [api-paper.md](api-paper.md#real-time-updates-websocket). Drawing change notifications (`drawings_subscribe`, `drawings_unsubscribe`): see [api-drawings.md](api-drawings.md#real-time-websocket). Pine script change notifications (`scripts_subscribe`, `scripts_unsubscribe`): see [api-scripts.md](api-scripts.md#real-time). Watchlist and layout change notifications (`workspace_subscribe`, `workspace_unsubscribe`): see [api-workspace.md](api-workspace.md#real-time). Alert notices (`alerts_subscribe`, `alerts_unsubscribe`): see [api-alerts.md](api-alerts.md#real-time-websocket).
+At most 100 symbols per connection; those still being opened count. The server also sends WebSocket pings every 30 s. The same socket carries paper account updates (`account_subscribe`, `account_unsubscribe`): see [api-paper.md](api-paper.md#real-time-updates-websocket). Drawing change notifications (`drawings_subscribe`, `drawings_unsubscribe`): see [api-drawings.md](api-drawings.md#real-time-websocket). Pine script change notifications (`scripts_subscribe`, `scripts_unsubscribe`): see [api-scripts.md](api-scripts.md#real-time). Watchlist and layout change notifications (`workspace_subscribe`, `workspace_unsubscribe`): see [api-workspace.md](api-workspace.md#real-time). Alert notices (`alerts_subscribe`, `alerts_unsubscribe`): see [api-alerts.md](api-alerts.md#real-time-websocket).
+
+**Order of the replies.** Every request gets exactly one reply. The server asks a data provider before it answers a `subscribe`, and a slow provider holds up only its own symbols:
+
+- Requests about the same symbol are answered in their order. Replies about different symbols may come in another order than the requests, so match them by `id` or `symbol`. Everything else on the socket (prices, `ping`, `auth`, the other subscriptions) goes on meanwhile. Malformed requests are refused at once.
+- No `trade`, `quote`, `bar` or `status` of a symbol comes before its `subscribed`. Bars of a timeframe may start later than the prices: they wait for the history the server builds them from.
+- An `unsubscribe` of the whole symbol does not wait for a `subscribe` that is still pending: it ends it. The requests it overtakes are answered with `unsubscribed` and their own `id`, before the reply to the `unsubscribe` itself. A later `subscribe` starts afresh.
+- When a symbol cannot be opened, every `subscribe` that waited for it gets the error.
+- At most 1000 requests per connection may wait for symbols to open; more are refused with `too_many_subscriptions`.
 
 ### Server → client
 

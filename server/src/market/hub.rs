@@ -13,13 +13,17 @@
 //! - When the last subscriber of a channel leaves, its ticker is removed from
 //!   the group; when a group has no tickers left, its task ends and the
 //!   upstream connection is dropped.
+//! - The first subscriber of a timeframe gets a [`Seeder`] and with it the
+//!   duty to bring the history its bars start from; the others wait for the
+//!   same seed. A `Seeder` that is dropped instead starts the bars without
+//!   history, so nobody waits forever.
 //! - Upstream streams that end or fail are re-subscribed with exponential
 //!   backoff; subscribers see `status` events meanwhile.
 //!
 //! The hub's lock is a `std` mutex that is never held across an `.await`.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque, hash_map::Entry},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -29,7 +33,7 @@ use candela_model::{Bar, Instrument, Quote, Symbol, Tick, Timeframe};
 use futures_util::StreamExt;
 use serde::Serialize;
 use tokio::{
-    sync::{broadcast, mpsc},
+    sync::{broadcast, mpsc, oneshot},
     time::Instant,
 };
 use utoipa::ToSchema;
@@ -117,9 +121,24 @@ struct Channel {
     id: u64,
     tx: broadcast::Sender<HubEvent>,
     subscribers: usize,
-    timeframes: HashMap<Timeframe, usize>,
+    timeframes: HashMap<Timeframe, Bars>,
     group: GroupKey,
     ticker: String,
+}
+
+/// The bars of one timeframe of a channel.
+struct Bars {
+    subscribers: usize,
+    /// Set until the seed is there.
+    seeding: Option<Seeding>,
+}
+
+/// Which [`Seeder`] is to start the bars.
+struct Seeding {
+    /// Distinguishes it from the seeder of earlier bars of this timeframe.
+    id: u64,
+    /// Dropped, which the seeder notices, when the last subscriber leaves.
+    _wanted: oneshot::Sender<()>,
 }
 
 struct Group {
@@ -178,6 +197,12 @@ impl Hub {
         // The state stays consistent between statements, so a panic elsewhere
         // does not invalidate it.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn next_id(&self) -> u64 {
+        let mut state = self.lock();
+        state.next_id += 1;
+        state.next_id
     }
 
     /// Joins (or creates) the channel of `instrument` for `owner`, starting
@@ -274,9 +299,9 @@ impl Hub {
         };
         let group = groups.get_mut(&channel.group);
         for tf in timeframes {
-            if let Some(n) = channel.timeframes.get_mut(tf) {
-                *n -= 1;
-                if *n == 0 {
+            if let Some(bars) = channel.timeframes.get_mut(tf) {
+                bars.subscribers -= 1;
+                if bars.subscribers == 0 {
                     channel.timeframes.remove(tf);
                     if let Some(g) = &group {
                         let _ = g.cmd.send(Command::RemoveTimeframe {
@@ -349,35 +374,47 @@ impl Subscription {
         &self.timeframes
     }
 
-    /// Adds bar updates of `timeframe`. Returns `true` if the channel has no
-    /// aggregator for it yet: the caller must then call [`seed`](Self::seed)
-    /// (with [`Seed::None`] if history is unavailable).
-    pub fn add_timeframe(&mut self, timeframe: Timeframe) -> bool {
+    /// Adds bar updates of `timeframe`. Returns a [`Seeder`] if the channel
+    /// has no aggregator for it yet: the bars, everybody's, start with its
+    /// seed.
+    #[must_use = "dropping the seeder starts the bars without history"]
+    pub fn add_timeframe(&mut self, timeframe: Timeframe) -> Option<Seeder> {
         if !self.timeframes.insert(timeframe) {
-            return false;
+            return None;
         }
+        let id = self.hub.next_id();
+        let (wanted, unwanted) = oneshot::channel();
         let mut created = false;
         self.hub.with_channel(&self.key, self.id, |channel| {
-            let n = channel.timeframes.entry(timeframe).or_insert(0);
-            *n += 1;
-            created = *n == 1;
-            created.then(|| Command::AddTimeframe {
-                ticker: channel.ticker.clone(),
-                timeframe,
-            })
+            match channel.timeframes.entry(timeframe) {
+                Entry::Occupied(mut bars) => {
+                    bars.get_mut().subscribers += 1;
+                    None
+                }
+                Entry::Vacant(slot) => {
+                    slot.insert(Bars {
+                        subscribers: 1,
+                        seeding: Some(Seeding {
+                            id,
+                            _wanted: wanted,
+                        }),
+                    });
+                    created = true;
+                    Some(Command::AddTimeframe {
+                        ticker: channel.ticker.clone(),
+                        timeframe,
+                    })
+                }
+            }
         });
-        created
-    }
-
-    /// Starts the aggregator reserved by [`add_timeframe`](Self::add_timeframe).
-    pub fn seed(&self, timeframe: Timeframe, seed: Seed) {
-        self.hub.with_channel(&self.key, self.id, |channel| {
-            Some(Command::Seed {
-                ticker: channel.ticker.clone(),
-                timeframe,
-                seed,
-            })
-        });
+        created.then(|| Seeder {
+            hub: self.hub.clone(),
+            key: self.key.clone(),
+            channel: self.id,
+            timeframe,
+            id,
+            unwanted,
+        })
     }
 
     /// Stops bar updates of `timeframe` for this subscriber.
@@ -386,9 +423,9 @@ impl Subscription {
             return;
         }
         self.hub.with_channel(&self.key, self.id, |channel| {
-            let n = channel.timeframes.get_mut(&timeframe)?;
-            *n -= 1;
-            if *n > 0 {
+            let bars = channel.timeframes.get_mut(&timeframe)?;
+            bars.subscribers -= 1;
+            if bars.subscribers > 0 {
                 return None;
             }
             channel.timeframes.remove(&timeframe);
@@ -403,6 +440,60 @@ impl Subscription {
 impl Drop for Subscription {
     fn drop(&mut self) {
         self.hub.release(&self.key, self.id, &self.timeframes);
+    }
+}
+
+/// The duty to start the bars of one timeframe with history. It does not
+/// depend on the [`Subscription`] it came from: others may be waiting for the
+/// same bars. Dropping it starts them without history.
+pub struct Seeder {
+    hub: Hub,
+    key: ChannelKey,
+    /// Id of the channel.
+    channel: u64,
+    timeframe: Timeframe,
+    /// Id of the [`Seeding`] it answers.
+    id: u64,
+    unwanted: oneshot::Receiver<()>,
+}
+
+impl Seeder {
+    /// Starts the bars (with [`Seed::None`] if history is unavailable). Does
+    /// nothing if all who wanted them have left, even if others came since:
+    /// they have a seeder of their own.
+    pub fn seed(self, seed: Seed) {
+        self.start(seed);
+    }
+
+    /// Starts the bars with what `load` gives, or stops loading as soon as
+    /// nobody wants them any more.
+    pub async fn seed_with(mut self, load: impl Future<Output = Seed>) {
+        tokio::select! {
+            seed = load => self.start(seed),
+            _ = &mut self.unwanted => {}
+        }
+    }
+
+    fn start(&self, seed: Seed) {
+        self.hub.with_channel(&self.key, self.channel, |channel| {
+            let bars = channel.timeframes.get_mut(&self.timeframe)?;
+            if bars.seeding.as_ref()?.id != self.id {
+                return None;
+            }
+            bars.seeding = None;
+            Some(Command::Seed {
+                ticker: channel.ticker.clone(),
+                timeframe: self.timeframe,
+                seed,
+            })
+        });
+    }
+}
+
+impl Drop for Seeder {
+    fn drop(&mut self) {
+        // Nothing happens after a seed: the bars have started.
+        self.start(Seed::None);
     }
 }
 

@@ -23,6 +23,19 @@
   border-radius: 50%;
 }
 
+/* Our own badges: the disc is the element's background, the digits are white on it in
+   every theme, forced colours included. */
+.symbol-logo.drawn {
+  forced-color-adjust: none;
+}
+
+.symbol-logo.drawn svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 /* The credit is a condition for the logos: at least 12 pt, always in full view. */
 .logo-credit {
   flex: none;

@@ -5940,7 +5940,7 @@
       "get": {
         "tags": ["market"],
         "summary": "Find symbols across the providers available to the caller.",
-        "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,\nplus Databento's catalog (CME futures, US equities) when the server has a\nDatabento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one\nper market, merged from those providers), then each provider's own\nsymbols. Within both groups exact ticker matches come first, then\nproviders in this order: Binance, Alpaca, Yahoo, Databento. Providers that\nfail or time out are skipped. With `provider`, only that provider's own\nsymbols.",
+        "description": "Searches Binance and Yahoo, plus Alpaca when the user stored Alpaca keys,\nplus Databento's catalog (CME futures, US equities) when the server has a\nDatabento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one\nper market, merged from those providers), then each provider's own\nsymbols. Within both groups exact ticker matches come first, then\nproviders in this order: Binance, Alpaca, Yahoo, Databento. With\n`provider`, only that provider's own symbols.\n\nProviders that fail are skipped, and so are slow ones: once there are\nresults the others get one more second, without any the search waits up to\n8 s. An answer that came too late is in the next search for the same text.",
         "operationId": "search_symbols",
         "parameters": [
           {
@@ -5988,7 +5988,37 @@
             }
           },
           "502": {
-            "description": "`provider_error`: every provider failed",
+            "description": "`provider_error`: nothing found and every provider failed",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/symbols/popular": {
+      "get": {
+        "tags": ["market"],
+        "summary": "Popular symbols, to suggest before a search has answered.",
+        "description": "A fixed list, best known first; the first dozen mixes futures, stocks,\ncoins, currencies and funds. Every symbol is one that the search returns\nand that opens without the user's own keys. Read it once and keep it.",
+        "operationId": "list_popular_symbols",
+        "responses": {
+          "200": {
+            "description": "Popular symbols, best known first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PopularSymbol" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
             "content": {
               "application/problem+json": {
                 "schema": { "$ref": "#/components/schemas/Problem" }
@@ -8922,6 +8952,36 @@
         ],
         "description": "What a Pine alert listens to."
       },
+      "PopularSymbol": {
+        "type": "object",
+        "description": "A symbol to suggest before the search has answered.",
+        "required": ["symbol", "name", "kind", "exchange", "code", "keywords"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "What people call it when they type it in full, in capitals: `NQ`,\n`NVDA`, `BTC`, `EURUSD`. A query equal to it means this symbol.",
+            "example": "NQ"
+          },
+          "exchange": { "type": "string", "example": "CME" },
+          "keywords": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Further words that find it and are not in its name, in capitals.",
+            "example": ["US100", "NAS100"]
+          },
+          "kind": {
+            "type": "string",
+            "description": "As in `Instrument`.",
+            "example": "futures"
+          },
+          "name": { "type": "string", "example": "E-mini Nasdaq-100 Futures" },
+          "symbol": {
+            "type": "string",
+            "description": "As the symbol search returns it.",
+            "example": "CME:NQ1!"
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "Problem document returned for every non-2xx response.",
@@ -8939,6 +8999,10 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/FieldError" },
             "description": "Field-level details for `validation_failed`."
+          },
+          "provider": {
+            "type": ["string", "null"],
+            "description": "The data provider that failed (`YAHOO`), for the `provider_…` codes\nwhen the server knows which one it was."
           },
           "status": { "type": "integer", "format": "int32", "minimum": 0 },
           "title": { "type": "string" },

@@ -1,5 +1,6 @@
 //! Client-side rate limiting: a token bucket plus retry backoff.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::Mutex;
@@ -20,6 +21,8 @@ pub struct RateLimit {
 pub struct TokenBucket {
     limit: RateLimit,
     state: Mutex<BucketState>,
+    /// Callers waiting that do not yield ([`TokenBucket::acquire_by`]).
+    urgent: AtomicUsize,
 }
 
 #[derive(Debug)]
@@ -40,13 +43,26 @@ impl TokenBucket {
                 refilled_at: Instant::now(),
                 blocked_until: None,
             }),
+            urgent: AtomicUsize::new(0),
         }
     }
 
     /// Waits until `weight` tokens are available and takes them. Weights
     /// larger than the burst size are clamped to it.
     pub async fn acquire(&self, weight: f64) {
+        self.wait(weight, None, false).await;
+    }
+
+    /// Like [`TokenBucket::acquire`], but `false` as soon as it is clear that
+    /// the tokens will not be there by `deadline`. A caller that `yields`
+    /// leaves the tokens to those that do not.
+    pub(crate) async fn acquire_by(&self, weight: f64, deadline: Instant, yields: bool) -> bool {
+        self.wait(weight, Some(deadline), yields).await
+    }
+
+    async fn wait(&self, weight: f64, deadline: Option<Instant>, yields: bool) -> bool {
         let weight = weight.clamp(0.0, self.limit.burst);
+        let mut queued = None;
         loop {
             let wait = {
                 let mut s = self.state.lock().await;
@@ -59,14 +75,24 @@ impl TokenBucket {
                         s.tokens =
                             (s.tokens + elapsed * self.limit.per_second).min(self.limit.burst);
                         s.refilled_at = now;
-                        if s.tokens >= weight {
+                        let missing = if s.tokens < weight {
+                            weight - s.tokens
+                        } else if yields && self.urgent.load(Ordering::Relaxed) > 0 {
+                            1.0
+                        } else {
                             s.tokens -= weight;
-                            return;
-                        }
-                        Duration::from_secs_f64((weight - s.tokens) / self.limit.per_second)
+                            return true;
+                        };
+                        Duration::from_secs_f64(missing / self.limit.per_second)
                     }
                 }
             };
+            if deadline.is_some_and(|d| Instant::now() + wait > d) {
+                return false;
+            }
+            if !yields && queued.is_none() {
+                queued = Some(Queued::new(&self.urgent));
+            }
             tokio::time::sleep(wait).await;
         }
     }
@@ -81,6 +107,22 @@ impl TokenBucket {
         // Start refilling from empty only once the pause is over.
         s.tokens = 0.0;
         s.refilled_at = until;
+    }
+}
+
+/// Counts a waiting caller until it is served or gives up.
+struct Queued<'a>(&'a AtomicUsize);
+
+impl<'a> Queued<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
+    }
+}
+
+impl Drop for Queued<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -143,6 +185,51 @@ mod tests {
         bucket.pause(Duration::from_secs(3)).await;
         bucket.acquire(1.0).await;
         assert_eq!(Instant::now() - start, Duration::from_millis(3_100));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_deadline_is_refused_as_soon_as_it_cannot_be_met() {
+        let bucket = TokenBucket::new(RateLimit {
+            burst: 2.0,
+            per_second: 1.0,
+        });
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        assert!(bucket.acquire_by(2.0, at(0), false).await);
+        assert!(!bucket.acquire_by(2.0, at(1), false).await);
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert!(bucket.acquire_by(2.0, at(3), false).await);
+        assert_eq!(start.elapsed(), Duration::from_secs(2));
+        bucket.pause(Duration::from_secs(30)).await;
+        assert!(!bucket.acquire_by(1.0, at(20), false).await);
+        assert_eq!(start.elapsed(), Duration::from_secs(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn patient_callers_let_the_others_go_first() {
+        let bucket = TokenBucket::new(RateLimit {
+            burst: 1.0,
+            per_second: 1.0,
+        });
+        bucket.acquire(1.0).await;
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(60);
+        let order = std::sync::Mutex::new(Vec::new());
+        let call = |name, yields| {
+            let (bucket, order) = (&bucket, &order);
+            async move {
+                assert!(bucket.acquire_by(1.0, deadline, yields).await);
+                order.lock().unwrap().push(name);
+            }
+        };
+        futures_util::join!(
+            call("poll", true),
+            call("chart", false),
+            call("search", false)
+        );
+        let order = order.into_inner().unwrap();
+        assert_eq!(order[2], "poll", "{order:?}");
+        assert_eq!(bucket.urgent.load(Ordering::Relaxed), 0);
     }
 
     #[test]

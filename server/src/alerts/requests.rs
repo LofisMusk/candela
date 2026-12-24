@@ -265,12 +265,12 @@ async fn load(
         resolved.provider.clone(),
         instrument.clone(),
     );
-    if sub.add_timeframe(tf) {
+    if let Some(seeder) = sub.add_timeframe(tf) {
         let seed = inner
             .market
             .seed(&inner.db, &resolved, &instrument, tf)
             .await;
-        sub.seed(tf, seed);
+        seeder.seed(seed);
     }
     let now = now_ms();
     let limit = bars_to_load(r, tf, start, now);

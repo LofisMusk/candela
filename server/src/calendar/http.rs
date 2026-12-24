@@ -54,6 +54,7 @@ pub fn client(settings: &CalendarSettings) -> reqwest::Result<reqwest::Client> {
         .https_only(https_only)
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(30))
+        .no_gzip()
         .build()
 }
 

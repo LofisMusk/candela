@@ -48,7 +48,7 @@ Symbols: `DATABENTO:ES.c.0` (front month, calendar roll), `DATABENTO:ES.v.0` (vo
 
 ## Logos
 
-Coins and companies get their logo in the watchlist and the symbol search. Decided by the owner (Dec 2026): the **server** fetches logos and caches them, and browsers contact no third party, **with one exception: Elbstream** (decided later the same month, after seeing the trade-offs below); without a logo the letter stays. No TradingView logos. API: [api-market.md](api-market.md#logos); operator settings: [self-hosting.md](self-hosting.md#logos).
+Coins and companies get their logo in the watchlist and the symbol search. Decided by the owner (Dec 2026): the **server** fetches logos and caches them, and browsers contact no third party, **with one exception: Elbstream** (decided later the same month, after seeing the trade-offs below); without a logo the letter stays. Indices and US Treasuries get [badges drawn by us](#drawn-badges). No TradingView logos. API: [api-market.md](api-market.md#logos); operator settings: [self-hosting.md](self-hosting.md#logos).
 
 | Source | For | Key | Terms (read 2026-12-22) |
 |---|---|---|---|
@@ -57,11 +57,32 @@ Coins and companies get their logo in the watchlist and the symbol search. Decid
 | [Elbstream](https://elbstream.com/logos), free plan | US and foreign stocks, ETFs, currency pairs, futures on one commodity or currency | No | Loaded by the **browser**, straight from `api.elbstream.com`: the free plan allows no proxy and no copies. A visible link "Logos by Elbstream" of at least 12 pt on every page with such a logo. Read 2026-12-23: [docs](https://elbstream.com/docs); open points [below](#elbstream). |
 
 - Order: web3icons for coins, then logo.dev if the operator set its key, then Elbstream. While logo.dev may still have a logo, Elbstream is not used.
-- Index futures, rate and grain futures and indices have no logo. Tokenised stocks and many new coins have none in web3icons.
+- CME futures on a coin (`CME:BTC1!`, `CME:MBT1!`, `CME:ETH1!`, Yahoo's `BTC=F`, `MET=F`, …) show the coin's logo.
+- Index and rate futures and most indices have a [drawn badge](#drawn-badges). Grain futures and the other indices have no logo. Tokenised stocks and many new coins have none in web3icons.
 - Logos stay trademarks of their owners; Candela only uses them to tell symbols apart.
 - **Credits:** logo.dev's free plan has 500 API credits a month, a logo costs 2, so about 250 new logos a month for the whole server; unknown tickers are free, and an empty account answers `402`, never a bill. A logo is bought once per company and kept for 90 days. Search results cost nothing unless a ticker typed in full stays for a second.
 - **What web3icons and logo.dev see:** the server's address, `candela-server/<version>` and the ticker of a coin or company. Nothing about users.
 - **Updating web3icons:** change the version in `WEB3ICONS_URL` (`server/src/config.rs`) and check a few coins; files are JavaScript modules with one SVG string, which the server cuts out as text. The GitHub repository is not used: it is larger than jsDelivr accepts, so some files answer `403`.
+
+### Drawn badges
+
+White digits on a coloured disc, drawn for this project (no font, nothing traced). They need no request and no credit. All contracts, micros and the index itself look the same.
+
+| Badge | Market | Futures | Yahoo |
+|---|---|---|---|
+| 500, red | S&P 500 | `ES`, `MES` | `^GSPC`, `^SPX` |
+| 100, blue | Nasdaq-100 | `NQ`, `MNQ` | `^NDX` |
+| 30, teal | Dow Jones Industrial Average | `YM`, `MYM` | `^DJI` |
+| 2K, purple | Russell 2000 (four digits do not fit) | `RTY`, `M2K` | `^RUT` |
+| 225, magenta | Nikkei 225 | `NKD` (Yahoo only) | `^N225` |
+| 40, ochre | DAX | | `^GDAXI` |
+| 50, indigo | Euro Stoxx 50 | | `^STOXX50E` |
+| 200, green | S&P/ASX 200 | | `^AXJO` |
+| 2Y, 5Y, 10Y, 30Y, slate | US Treasuries, by the years of the bond | `ZT`; `ZF`; `ZN`, `TN`; `ZB`, `UB` | `^FVX`, `^TNX`, `^TYX` (yields) |
+
+- **One number, one index.** The FTSE 100, CAC 40, Nifty 50 and Sensex 30 keep the letter, because their number already means another index here. `^IXIC` is the Nasdaq Composite, not the 100, and keeps it too.
+- **Grains** (`ZC`, `ZS`, `ZW`, `ZL`, `ZM`) keep the letter: they have no number, and pictures of them are not told apart at 18 px.
+- **Where it is decided:** `apps/web/src/ui/marketBadge.ts`, not the server: an answer from there would come after the letter, and only while the server can be reached. Nor in a crate for now: the web app has its Rust engine only once the chart has loaded. The file has no imports, so a native app can generate its tables and drawings from it, as `apps/linux/scripts/generate.mjs` does for the icons; the rules for spellings are the four patterns in `CONTRACT`, and `marketBadge.test.ts` lists symbols to check them with.
 
 ### Elbstream
 
@@ -141,6 +162,8 @@ Not allowed or not chosen: ForexFactory (its terms forbid copying the calendar),
 Client contract: [api-market.md](api-market.md).
 
 - **Which instance serves a symbol.** Binance and Yahoo: one shared instance per server. Alpaca: one instance per user key pair. A user without Alpaca keys asking for `ALPACA:X` is served `YAHOO:X` (share classes `BRK.B` → `BRK-B`), and responses name that `source`.
+- **Providers that do not answer.** A request fails after at most about 9 s, waiting for the rate limit and retries included. After two attempts without an answer the server stops asking that host for 5 s to 60 s and tells callers at once, then tries again with one request. Binance's spot and futures APIs are separate hosts, so one works while the other is down. Limits and reasons: [crates/market/AGENTS.md](../crates/market/AGENTS.md#slow-and-dead-providers).
+- **Symbol lists** of Binance and Alpaca are kept in memory and refreshed in the background; the server loads Binance's when it starts. New listings appear within an hour on Binance and a day on Alpaca.
 - **Bar cache.** Closed bars are stored in PostgreSQL per *source* symbol and timeframe, with the time ranges known to be complete, and shared between users. A bar counts as closed once its maximum length (exact for intraday, end of the trading date for daily, generous for multi-day, 31 days per month) plus 2 minutes, plus the feed delay for delayed providers, has passed. Newer bars always come from the provider. Users who fall back to Yahoo never read Alpaca bars that someone else fetched with their key.
 - **Real time.** One upstream subscription per symbol (trades, quotes, 1-minute bars), shared by all subscribers; every timeframe is built on the server from it. Second timeframes are built from trades. Alpaca's minute bars arrive after the minute closed, so trades newer than the last minute bar keep the forming bar live in between. A new timeframe is seeded from history (the current bucket's minute bars, or for daily and longer the forming bar; the latter misses at most one minute of volume). Upstream streams that end are re-subscribed with backoff (1 s doubling to 60 s); when the last subscriber leaves, the upstream subscription ends.
 

@@ -8,13 +8,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
-use candela_chart::drawings::{Drawing, MagnetMode};
+use candela_chart::drawings::{Drawing, DrawingChanges, MagnetMode};
 use candela_chart::{Chart, Key, Modifiers, PriceScaleMode, SymInfo, ToolKind};
 use candela_client::{
-    Client, ConnectionState, Realtime, SessionEvent, SessionEvents, SymbolInfo, User,
+    Client, ConnectionState, DocumentEvent, Realtime, SessionEvent, SessionEvents, SymbolInfo,
+    SyncStatus, User, WatchlistEntry,
 };
 use candela_model::{Instrument, InstrumentKind, Symbol, Timeframe};
 use gtk::glib::variant::{ToVariant, Variant};
@@ -22,6 +23,7 @@ use gtk::{gdk, gio, glib};
 
 use crate::account::Account;
 use crate::chart_view::{ChartView, SharedChart};
+use crate::documents::{ChartContent, Documents, Volume};
 use crate::drawing_bar::DrawingBar;
 use crate::header::Header;
 use crate::live::{ChartFeed, Market, Quotes, Status};
@@ -35,6 +37,18 @@ use crate::{dialogs, format, input, keyring, sample, search, shortcuts, style, t
 const BARS: usize = 5_000;
 /// The longest wait for the client when the window closes.
 const QUIT: Duration = Duration::from_secs(3);
+/// The longest wait for the server to take the last changes, when the window closes and before
+/// signing out. What it did not take stays on this computer.
+const LAST_CHANGES: Duration = Duration::from_secs(2);
+const SIGN_OUT: Duration = Duration::from_secs(5);
+/// Changes made elsewhere show once the user left the app alone for this long, as in the web app.
+const CHART_QUIET: Duration = Duration::from_secs(3);
+const WATCHLIST_QUIET: Duration = Duration::from_millis(500);
+/// How long the drawings of a symbol may take to arrive after it was opened. They do not wait
+/// for a quiet user: nothing changes under their hands, it was not there yet.
+const ARRIVING: Duration = Duration::from_secs(5);
+/// How often it is checked whether the user has stopped.
+const POLL: Duration = Duration::from_millis(300);
 /// Below this width the timeframes are in a menu and the panel is above the chart.
 const NARROW: f64 = 860.0;
 /// More frames than a change of the layout takes.
@@ -53,8 +67,9 @@ struct Server {
     market: Market,
     chart: ChartFeed,
     quotes: Quotes,
-    /// Follow the session and the connection.
-    _tasks: [Task; 2],
+    documents: Rc<Documents>,
+    /// Follow the session, the connection and the documents.
+    _tasks: [Task; 4],
 }
 
 pub struct Shell {
@@ -79,12 +94,24 @@ pub struct Shell {
     status: RefCell<Status>,
     offline: Cell<bool>,
     data: RefCell<Data>,
-    symbols: RefCell<Vec<Symbol>>,
-    symbol: RefCell<Symbol>,
-    timeframe: Cell<Timeframe>,
-    /// Drawings of the symbols that are not on the chart.
+    entries: RefCell<Vec<WatchlistEntry>>,
+    /// What is on the chart.
+    content: RefCell<ChartContent>,
+    user: UserActivity,
+    /// Without an account: the drawings of the symbols that are not on the chart.
     drawings: RefCell<HashMap<Symbol, Vec<Drawing>>>,
+    /// Follows the drawings on the chart.
+    drawings_task: RefCell<Option<Task>>,
+    this: Weak<Self>,
     narrow: Cell<bool>,
+}
+
+/// Whether the user is in the middle of something.
+#[derive(Default)]
+struct UserActivity {
+    /// Of the mouse, the keyboard or a finger.
+    last: Cell<Option<Instant>>,
+    pressed: Cell<bool>,
 }
 
 fn on_off(on: bool) -> Variant {
@@ -163,14 +190,14 @@ impl Shell {
         } else {
             Data::None
         };
-        let symbols: Vec<Symbol> = match &data {
-            Data::Sample(all) => all.iter().map(|i| i.symbol.clone()).collect(),
-            _ => settings.watchlist.iter().flat_map(|s| s.parse()).collect(),
-        };
-        let symbol = match &data {
-            Data::Sample(all) => all[0].symbol.clone(),
-            _ => settings.symbol_or_default(),
-        };
+        let mut entries = Vec::new();
+        let mut first = ChartContent::default();
+        if let Data::Sample(all) = &data {
+            entries.extend(all.iter().map(|i| WatchlistEntry::Symbol {
+                symbol: i.symbol.clone(),
+            }));
+            first.symbol = all[0].symbol.clone();
+        }
 
         let window = adw::ApplicationWindow::builder()
             .application(app)
@@ -181,7 +208,11 @@ impl Shell {
             .width_request(360)
             .height_request(294)
             .build();
-        let chart = Rc::new(RefCell::new(Chart::new(800.0, 600.0, 1.0)));
+        let mut chart = Chart::new(800.0, 600.0, 1.0);
+        // The ids of new drawings must not be those of another device.
+        let random = glib::uuid_string_random();
+        chart.set_drawing_id_prefix(format!("{}-", random.get(..8).unwrap_or(&random)));
+        let chart = Rc::new(RefCell::new(chart));
         let view = ChartView::new(chart.clone());
         let typing = gtk::Label::builder()
             .css_classes(["interval-input"])
@@ -207,7 +238,6 @@ impl Shell {
         content.append(&drawing_bar.root);
         content.append(&column);
 
-        let timeframe = settings.timeframe.parse().unwrap_or(Timeframe::Minutes(60));
         let shell = Rc::new_cyclic(|this: &Weak<Self>| {
             let (open, remove, resize) = (this.clone(), this.clone(), this.clone());
             let watchlist = Watchlist::new(
@@ -218,7 +248,7 @@ impl Shell {
                 },
                 move |symbol| {
                     if let Some(shell) = remove.upgrade() {
-                        shell.edit_watchlist(|all| all.retain(|s| *s != symbol));
+                        shell.edit_watchlist(|all| all.retain(|e| symbol_of(e) != Some(&symbol)));
                     }
                 },
             );
@@ -233,9 +263,9 @@ impl Shell {
                 },
             );
             let ready = this.clone();
-            let account = Account::new(move |client, user, events| {
+            let account = Account::new(move |client, user, events, documents| {
                 if let Some(shell) = ready.upgrade() {
-                    shell.enter(client, &user, events);
+                    shell.enter(client, &user, events, documents);
                 }
             });
             Self {
@@ -257,10 +287,12 @@ impl Shell {
                 typed: RefCell::default(),
                 settings: RefCell::new(settings),
                 file,
-                symbol: RefCell::new(symbol),
-                symbols: RefCell::new(symbols),
-                timeframe: Cell::new(timeframe),
+                entries: RefCell::new(entries),
+                content: RefCell::new(first),
+                user: UserActivity::default(),
                 drawings: RefCell::default(),
+                drawings_task: RefCell::default(),
+                this: this.clone(),
                 narrow: Cell::new(false),
             }
         });
@@ -287,11 +319,7 @@ impl Shell {
         });
         shell.close_cleanly();
         shell.wake_on_return();
-
-        shell.header.show_symbol(shell.symbol.borrow().ticker());
-        shell
-            .header
-            .show_timeframe(shell.timeframe.get(), shell.narrow.get());
+        shell.follow_user();
         if demo {
             shell.header.show_user("Generated data, no server");
             shell.show_chart();
@@ -326,7 +354,12 @@ impl Shell {
             }
             window.set_visible(false);
             let window = window.clone();
+            let documents = shell.documents().filter(|_| !shell.offline.get());
             glib::spawn_future_local(async move {
+                // So that other devices have them now, not after the next start here.
+                if let Some(documents) = documents {
+                    let _ = glib::future_with_timeout(LAST_CHANGES, documents.flush()).await;
+                }
                 let finish = async {
                     client.shut_down().await;
                     // A token that is just being stored must not be lost.
@@ -367,8 +400,21 @@ impl Shell {
         }
     }
 
+    fn documents(&self) -> Option<Rc<Documents>> {
+        match &*self.data.borrow() {
+            Data::Server(server) => Some(server.documents.clone()),
+            _ => None,
+        }
+    }
+
     /// Someone signed in.
-    fn enter(self: &Rc<Self>, client: Client, user: &User, events: SessionEvents) {
+    fn enter(
+        self: &Rc<Self>,
+        client: Client,
+        user: &User,
+        events: SessionEvents,
+        documents: Documents,
+    ) {
         self.remember(|s| s.server = client.server().as_str().to_owned());
         self.header
             .show_user(&format!("{} on {}", user.username, client.server().label()));
@@ -379,8 +425,15 @@ impl Shell {
             while let (Some(event), Some(shell)) = (events.next().await, this.upgrade()) {
                 match event {
                     SessionEvent::SignedOut { expired } => {
+                        let sent = match shell.documents() {
+                            Some(documents) => {
+                                let flush = documents.flush();
+                                glib::future_with_timeout(LAST_CHANGES, flush).await == Ok(true)
+                            }
+                            None => true,
+                        };
                         // Not from inside of the task this ends.
-                        glib::idle_add_local_once(move || shell.leave(expired));
+                        glib::idle_add_local_once(move || shell.leave(expired, !sent));
                         return;
                     }
                     SessionEvent::NotSaved { message } => {
@@ -436,35 +489,62 @@ impl Shell {
                 shell.watchlist.set_quote(symbol, quote);
             }
         });
+        let documents = Rc::new(documents);
+        let (changed, shown) = (documents.clone(), documents.clone());
+        let layout = Task::spawn(follow_document(
+            Rc::downgrade(self),
+            || CHART_QUIET,
+            async move || changed.layout.next().await,
+            move |shell| shell.show_content(shown.chart(), false),
+        ));
+        let (changed, shown) = (documents.clone(), documents.clone());
+        let list = Task::spawn(follow_document(
+            Rc::downgrade(self),
+            || WATCHLIST_QUIET,
+            async move || changed.watchlist.next().await,
+            move |shell| {
+                shell.entries.replace(shown.watchlist.entries());
+                shell.show_watchlist();
+            },
+        ));
         self.offline.set(false);
+        self.entries.replace(documents.watchlist.entries());
+        self.content.replace(documents.chart());
         self.data.replace(Data::Server(Box::new(Server {
             market,
             chart,
             quotes,
-            _tasks: [session, connection],
+            documents,
+            _tasks: [session, connection, layout, list],
         })));
         self.show_chart();
     }
 
     /// The session is over: nothing of the user stays on the screen.
-    fn leave(&self, expired: bool) {
+    /// `unsent`: the server does not have all changes.
+    fn leave(&self, expired: bool, unsent: bool) {
+        self.drawings_task.take();
         self.data.replace(Data::None);
         if let Some(dialog) = self.window.visible_dialog() {
             dialog.force_close();
         }
-        self.drawings.take();
         let mut chart = self.chart.borrow_mut();
         chart.set_drawings(Vec::new());
         chart.set_bars(Vec::new());
         drop(chart);
-        self.watchlist.set_symbols(&[]);
+        self.entries.take();
+        self.content.take();
+        self.watchlist.set_entries(&[]);
         self.enable("sign-out", false);
         self.show_title();
         self.pages.set_visible_child_name("account");
-        self.account.show_form(if expired {
-            "Your session has ended. Sign in again."
-        } else {
-            ""
+        self.account.show_form(match (expired, unsent) {
+            (false, _) => "",
+            (true, false) => "Your session has ended. Sign in again.",
+            (true, true) => {
+                "Your session has ended. Your last changes are on this computer only; they are \
+                 sent when you sign in again."
+            }
         });
     }
 
@@ -472,13 +552,14 @@ impl Shell {
         self.pages.set_visible_child_name("chart");
         self.enable("sign-out", self.client().is_some());
         self.show_watchlist();
-        self.load();
+        let content = self.content.borrow().clone();
+        self.show_content(content, true);
         self.view.grab_focus();
     }
 
     /// Tells scripts and the price scale about the symbol, before its bars.
     fn describe(&self, info: &SymbolInfo) {
-        if info.symbol != *self.symbol.borrow() {
+        if info.symbol != self.symbol() {
             return;
         }
         self.set_instrument(&info.instrument);
@@ -489,7 +570,7 @@ impl Shell {
         let mut chart = self.chart.borrow_mut();
         let decimals = format::decimals_for_tick(instrument.tick_size);
         chart.set_price_precision(Some(decimals as u32));
-        chart.set_script_context(sym_info(instrument), self.timeframe.get().to_string());
+        chart.set_script_context(sym_info(instrument), self.timeframe().to_string());
     }
 
     fn show_status(&self) {
@@ -501,8 +582,16 @@ impl Shell {
             Status::Live(Realtime::Live) => "Live".to_owned(),
             Status::Live(Realtime::Delayed { minutes }) => format!("Delayed {minutes} min"),
         };
-        self.state.set_label(&text);
-        self.state.set_tooltip_text(Some(&text));
+        let Some(problem) = self.documents().and_then(|d| d.problem()) else {
+            self.state.set_label(&text);
+            self.state.set_tooltip_text(Some(&text));
+            return;
+        };
+        // First, since the line can be too short for both.
+        self.state.set_label(&format!("{} · {text}", problem.text));
+        let all = [problem.text, problem.reason, text];
+        let all: Vec<_> = all.into_iter().filter(|t| !t.is_empty()).collect();
+        self.state.set_tooltip_text(Some(&all.join("\n")));
     }
 
     /// Changes the settings and writes them.
@@ -523,29 +612,145 @@ impl Shell {
         }
     }
 
+    fn symbol(&self) -> Symbol {
+        self.content.borrow().symbol.clone()
+    }
+
+    fn timeframe(&self) -> Timeframe {
+        self.content.borrow().timeframe
+    }
+
     /// Shows another symbol.
     fn show(&self, symbol: Symbol) {
-        if *self.symbol.borrow() == symbol {
+        self.edit_content(|c| c.symbol = symbol);
+    }
+
+    /// The user changed something about the chart.
+    fn edit_content(&self, change: impl FnOnce(&mut ChartContent)) {
+        let before = self.content.borrow().clone();
+        let mut after = before.clone();
+        change(&mut after);
+        if after == before {
             return;
         }
-        let old = self.symbol.replace(symbol.clone());
-        let mut chart = self.chart.borrow_mut();
-        let mut kept = self.drawings.borrow_mut();
-        kept.insert(old, chart.drawings().to_vec());
-        chart.set_drawings(kept.remove(&symbol).unwrap_or_default());
-        drop((chart, kept));
-        if self.client().is_some() {
-            self.remember(|s| s.symbol = symbol.to_string());
+        if let Some(documents) = self.documents() {
+            documents.save_chart(&before, &after);
         }
-        self.load();
+        self.show_content(after, false);
+    }
+
+    /// Puts `new` on the chart: what differs from now, or `all` of it.
+    fn show_content(&self, new: ChartContent, all: bool) {
+        let old = self.content.replace(new.clone());
+        if all || new.symbol != old.symbol {
+            self.switch_drawings(&old.symbol, &new.symbol);
+        }
+        let mut chart = self.chart.borrow_mut();
+        if all || new.chart_type() != old.chart_type() {
+            chart.set_chart_type(new.chart_type());
+        }
+        if all || new.appearance != old.appearance {
+            chart.set_appearance(new.appearance);
+        }
+        if all || new.volume != old.volume {
+            chart.set_volume_listed(new.volume != Volume::Removed);
+            chart.set_volume_visible(new.volume == Volume::Shown);
+        }
+        // Only a change: the chart can be ahead by what the user did since the last frame.
+        if all || new.scale != old.scale {
+            chart.set_price_scale_mode(new.scale);
+        }
+        if all || new.inverted != old.inverted {
+            chart.set_inverted(new.inverted);
+        }
+        drop(chart);
+        self.set_state("timeframe", new.timeframe.to_string().to_variant());
+        self.set_state("chart-type", new.type_id.to_variant());
+        self.header.show_chart_type(tools::chart_type(new.type_id));
+        if all || new.symbol != old.symbol || new.timeframe != old.timeframe {
+            self.load();
+        } else {
+            self.show_title();
+            self.view.update();
+        }
+    }
+
+    /// Puts the drawings of another symbol on the chart.
+    fn switch_drawings(&self, old: &Symbol, new: &Symbol) {
+        let Some(documents) = self.documents() else {
+            let mut chart = self.chart.borrow_mut();
+            let mut kept = self.drawings.borrow_mut();
+            kept.insert(old.clone(), chart.drawings().to_vec());
+            chart.set_drawings(kept.remove(new).unwrap_or_default());
+            return;
+        };
+        // What was drawn a moment ago still belongs to the last symbol.
+        let changes = self.chart.borrow_mut().take_drawing_changes();
+        self.save_changed_drawings(&changes);
+        let shell = self.this.clone();
+        let document = documents.open_drawings(new.clone(), |left| {
+            Task::spawn(async move {
+                while left.status() != SyncStatus::Saved && left.next().await.is_some() {
+                    let Some(shell) = shell.upgrade() else { return };
+                    shell.show_status();
+                }
+            })
+        });
+        let drawings = documents.read_drawings();
+        self.chart.borrow_mut().set_drawings(drawings);
+        let opened = Instant::now();
+        self.drawings_task.replace(Some(Task::spawn(follow_document(
+            self.this.clone(),
+            move || {
+                if opened.elapsed() < ARRIVING {
+                    Duration::ZERO
+                } else {
+                    CHART_QUIET
+                }
+            },
+            async move || document.next().await,
+            Self::show_drawings,
+        ))));
+        self.show_status();
+    }
+
+    /// Shows the drawings as they are now, after a change made elsewhere.
+    fn show_drawings(&self) {
+        let Some(documents) = self.documents() else {
+            return;
+        };
+        let new = documents.read_drawings();
+        let mut chart = self.chart.borrow_mut();
+        // Often only the server's way to write what the user drew here.
+        if new == chart.drawings() {
+            return;
+        }
+        let selected = chart.selected_drawing().map(str::to_owned);
+        chart.set_drawings(new);
+        chart.select_drawing(selected.as_deref());
+        drop(chart);
+        self.view.update();
+    }
+
+    fn save_drawings(&self) {
+        if let Some(documents) = self.documents() {
+            documents.save_drawings(self.chart.borrow().drawings());
+        }
+    }
+
+    fn save_changed_drawings(&self, changes: &DrawingChanges) {
+        let lists = [&changes.created, &changes.updated, &changes.removed];
+        if lists.iter().any(|ids| !ids.is_empty()) {
+            self.save_drawings();
+        }
     }
 
     /// Shows the next symbol of the watchlist, or the one before.
     fn step_symbol(&self, back: bool) {
         let next = {
-            let (symbols, symbol) = (self.symbols.borrow(), self.symbol.borrow());
+            let (symbols, symbol) = (self.symbols(), self.symbol());
             let n = symbols.len();
-            let at = symbols.iter().position(|s| *s == *symbol);
+            let at = symbols.iter().position(|s| *s == symbol);
             let i = match (at, back) {
                 (_, _) if n == 0 => return,
                 (Some(i), false) => (i + 1) % n,
@@ -559,8 +764,7 @@ impl Shell {
 
     /// Puts the bars of the current symbol and timeframe on the chart.
     fn load(&self) {
-        let symbol = self.symbol.borrow().clone();
-        let tf = self.timeframe.get();
+        let (symbol, tf) = (self.symbol(), self.timeframe());
         if let Some(instrument) = self.instrument(&symbol) {
             self.set_instrument(&instrument);
         }
@@ -580,14 +784,15 @@ impl Shell {
     }
 
     fn show_title(&self) {
-        let symbol = self.symbol.borrow();
-        let (info, _) = tools::chart_type(&self.settings.borrow().chart_type);
-        let exchange = self.instrument(&symbol).map(|i| i.exchange);
+        let content = self.content.borrow();
+        let symbol = &content.symbol;
+        let info = tools::chart_type(content.type_id);
+        let exchange = self.instrument(symbol).map(|i| i.exchange);
         // Like the web app: candles go without saying.
         let chart_type = (info.id != "candles").then_some(info.label);
         let title = format::title(
-            &symbol,
-            self.timeframe.get(),
+            symbol,
+            content.timeframe,
             chart_type,
             &exchange.unwrap_or_default(),
         );
@@ -601,10 +806,16 @@ impl Shell {
         self.chart.borrow_mut().set_title(title);
     }
 
+    /// The symbols of the watchlist, in order.
+    fn symbols(&self) -> Vec<Symbol> {
+        let entries = self.entries.borrow();
+        entries.iter().filter_map(symbol_of).cloned().collect()
+    }
+
     fn show_watchlist(&self) {
-        let symbols = self.symbols.borrow();
-        self.watchlist.set_symbols(&symbols);
-        self.watchlist.select(&self.symbol.borrow());
+        let symbols = self.symbols();
+        self.watchlist.set_entries(&self.entries.borrow());
+        self.watchlist.select(&self.symbol());
         match &*self.data.borrow() {
             Data::None => {}
             Data::Sample(all) => {
@@ -620,31 +831,12 @@ impl Shell {
     }
 
     /// Adds a symbol to the watchlist or takes one off.
-    fn edit_watchlist(&self, change: impl FnOnce(&mut Vec<Symbol>)) {
-        change(&mut self.symbols.borrow_mut());
-        if self.client().is_some() {
-            let symbols = self.symbols.borrow();
-            self.remember(|s| s.watchlist = symbols.iter().map(Symbol::to_string).collect());
+    fn edit_watchlist(&self, change: impl FnOnce(&mut Vec<WatchlistEntry>)) {
+        change(&mut self.entries.borrow_mut());
+        if let Some(documents) = self.documents() {
+            documents.watchlist.edit(self.entries.borrow().clone());
         }
         self.show_watchlist();
-    }
-
-    fn set_timeframe(&self, tf: Timeframe) {
-        if self.timeframe.replace(tf) != tf {
-            self.load();
-        }
-        self.set_state("timeframe", tf.to_string().to_variant());
-        self.remember(|s| s.timeframe = tf.to_string());
-    }
-
-    fn set_chart_type(&self, id: &str) {
-        let (info, chart_type) = tools::chart_type(id);
-        self.chart.borrow_mut().set_chart_type(chart_type);
-        self.set_state("chart-type", info.id.to_variant());
-        self.header.show_chart_type(info);
-        self.remember(|s| s.chart_type = info.id.to_owned());
-        self.show_title();
-        self.view.update();
     }
 
     /// Opens the panel, or closes it with an empty name. In a narrow window it covers the
@@ -691,8 +883,8 @@ impl Shell {
                 return;
             }
             shell.edit_watchlist(|all| {
-                if !all.contains(&symbol) {
-                    all.push(symbol);
+                if !all.iter().any(|e| symbol_of(e) == Some(&symbol)) {
+                    all.push(WatchlistEntry::Symbol { symbol });
                 }
             });
         });
@@ -720,6 +912,7 @@ impl Shell {
         });
         drop(chart);
 
+        self.save_changed_drawings(&changes);
         self.drawing_bar.zoom_out.set_visible(zoomed);
         if changes.tool {
             self.show_tool(tool);
@@ -732,6 +925,7 @@ impl Shell {
             self.set_state("scale-percent", is(PriceScaleMode::Percentage));
             self.set_state("scale-log", is(PriceScaleMode::Logarithmic));
             self.set_state("scale-auto", on_off(scale.auto_scale));
+            self.edit_content(|c| (c.scale, c.inverted) = (scale.mode, scale.inverted));
         }
         if let Some((id, text)) = note {
             let this = Rc::downgrade(self);
@@ -752,6 +946,7 @@ impl Shell {
             }
         }
         drop(chart);
+        self.save_drawings();
         self.view.update();
     }
 
@@ -835,17 +1030,14 @@ impl Shell {
         });
         self.on("search", |shell| shell.search("", false));
         self.on("search-add", |shell| shell.search("", true));
-        self.on_choice(
-            "timeframe",
-            &self.timeframe.get().to_string(),
-            |shell, tf| {
-                if let Ok(tf) = tf.parse() {
-                    shell.set_timeframe(tf);
-                }
-            },
-        );
-        self.on_choice("chart-type", &s.chart_type, |shell, id| {
-            shell.set_chart_type(id)
+        self.on_choice("timeframe", &self.timeframe().to_string(), |shell, tf| {
+            if let Ok(tf) = tf.parse() {
+                shell.edit_content(|c| c.timeframe = tf);
+            }
+        });
+        let chart_type = self.content.borrow().type_id;
+        self.on_choice("chart-type", chart_type, |shell, id| {
+            shell.edit_content(|c| c.type_id = tools::chart_type(id).id);
         });
         self.on_choice("theme", &s.theme, |shell, theme| {
             shell.set_state("theme", theme.to_variant());
@@ -892,14 +1084,18 @@ impl Shell {
             shell.view.update();
         });
         self.on("remove-drawings", |shell| {
-            let count = shell.chart.borrow().drawings().len();
+            let unknown = shell.documents().map_or(0, |d| d.unknown_drawings());
+            let count = shell.chart.borrow().drawings().len() + unknown;
             if count == 0 {
                 return;
             }
             let this = Rc::downgrade(shell);
-            dialogs::confirm_removal(&shell.window, count, move || {
+            dialogs::confirm_removal(&shell.window, count, unknown, move || {
                 if let Some(shell) = this.upgrade() {
                     shell.chart.borrow_mut().set_drawings(Vec::new());
+                    if let Some(documents) = shell.documents() {
+                        documents.remove_drawings();
+                    }
                     shell.view.update();
                 }
             });
@@ -933,14 +1129,7 @@ impl Shell {
         self.on("shortcuts", |shell| shortcuts::show(&shell.window));
         self.on("about", |shell| dialogs::about(&shell.window));
         self.on("sign-out", |shell| {
-            if let Some(client) = shell.client() {
-                // The end of the session comes back as an event.
-                glib::spawn_future_local(async move {
-                    if let Err(e) = client.sign_out().await {
-                        eprintln!("sign out: {e}");
-                    }
-                });
-            }
+            glib::spawn_future_local(sign_out(shell.clone()));
         });
         self.on("close", |shell| shell.window.close());
         for (action, keys) in shortcuts::ACCELS {
@@ -948,7 +1137,6 @@ impl Shell {
         }
 
         // The settings of the last time.
-        self.set_chart_type(&s.chart_type);
         self.set_magnet(&s.magnet);
         self.chart
             .borrow_mut()
@@ -960,6 +1148,37 @@ impl Shell {
                 shell.set_state("panel", "".to_variant());
             }
         });
+    }
+
+    /// Notes when the user does something, whatever widget gets it.
+    fn follow_user(self: &Rc<Self>) {
+        let events = gtk::EventControllerLegacy::new();
+        events.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let this = Rc::downgrade(self);
+        events.connect_event(move |_, event| {
+            if let Some(shell) = this.upgrade() {
+                shell.user.saw(event);
+            }
+            glib::Propagation::Proceed
+        });
+        self.window.add_controller(events);
+        let this = Rc::downgrade(self);
+        self.window.connect_is_active_notify(move |_| {
+            if let Some(shell) = this.upgrade() {
+                shell.user.pressed.set(false);
+            }
+        });
+    }
+
+    /// Whether the user would notice the app changing under their hands.
+    fn is_busy(&self, quiet: Duration) -> bool {
+        let focus = gtk::prelude::GtkWindowExt::focus(&self.window);
+        let in_menu = focus.is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some());
+        in_menu
+            || self.window.visible_dialog().is_some()
+            || !self.typed.borrow().is_empty()
+            || self.chart.borrow().drawing_progress().is_some()
+            || self.user.is_busy(quiet)
     }
 
     fn add_breakpoint(self: &Rc<Self>) {
@@ -975,7 +1194,7 @@ impl Shell {
                 shell.keep_focus();
                 shell.narrow.set(on);
                 shell.panel.split.set_collapsed(on);
-                shell.header.show_timeframe(shell.timeframe.get(), on);
+                shell.header.show_timeframe(shell.timeframe(), on);
                 let panel = shell.settings.borrow().panel.clone();
                 shell.set_panel(if on { "" } else { &panel });
             };
@@ -1139,7 +1358,7 @@ impl Shell {
                 self.typing.set_visible(false);
                 drop(typed);
                 if let Some(tf) = tf {
-                    self.set_timeframe(tf);
+                    self.edit_content(|c| c.timeframe = tf);
                 }
                 return true;
             }
@@ -1159,6 +1378,86 @@ impl Shell {
         self.typing.set_label(&format!("{typed}   {meaning}"));
         self.typing.set_visible(!typed.is_empty());
         true
+    }
+}
+
+impl UserActivity {
+    fn saw(&self, event: &gdk::Event) {
+        use gdk::EventType::{
+            ButtonPress, ButtonRelease, KeyPress, MotionNotify, Scroll, TouchBegin, TouchCancel,
+            TouchEnd, TouchUpdate,
+        };
+        match event.event_type() {
+            ButtonPress | TouchBegin => self.pressed.set(true),
+            ButtonRelease | TouchEnd | TouchCancel => self.pressed.set(false),
+            // The window manager keeps the release when the window is moved.
+            MotionNotify => self.pressed.set(event.modifier_state().intersects(
+                gdk::ModifierType::BUTTON1_MASK
+                    | gdk::ModifierType::BUTTON2_MASK
+                    | gdk::ModifierType::BUTTON3_MASK,
+            )),
+            KeyPress | Scroll | TouchUpdate => {}
+            _ => return,
+        }
+        self.last.set(Some(Instant::now()));
+    }
+
+    fn is_busy(&self, quiet: Duration) -> bool {
+        self.pressed.get() || self.last.get().is_some_and(|last| last.elapsed() < quiet)
+    }
+}
+
+fn symbol_of(entry: &WatchlistEntry) -> Option<&Symbol> {
+    match entry {
+        WatchlistEntry::Symbol { symbol } => Some(symbol),
+        WatchlistEntry::Section { .. } => None,
+    }
+}
+
+/// Calls `show` after changes made elsewhere, once the user has been `quiet` for long enough.
+/// What the user does before that is merged with them.
+async fn follow_document(
+    shell: Weak<Shell>,
+    quiet: impl Fn() -> Duration,
+    next: impl AsyncFn() -> Option<DocumentEvent>,
+    show: impl Fn(&Shell),
+) {
+    let mut waiting = false;
+    loop {
+        let event = if waiting {
+            glib::future_with_timeout(POLL, next()).await.ok()
+        } else {
+            Some(next().await)
+        };
+        let Some(shell) = shell.upgrade() else { return };
+        match event {
+            // The session is over.
+            Some(None) => return,
+            Some(Some(DocumentEvent::Changed)) => waiting = true,
+            Some(Some(DocumentEvent::Status)) => shell.show_status(),
+            None => {}
+        }
+        if waiting && !shell.is_busy(quiet()) {
+            waiting = false;
+            show(&shell);
+        }
+    }
+}
+
+/// Sends the last changes first, and asks when the server does not take them.
+async fn sign_out(shell: Rc<Shell>) {
+    let (Some(client), Some(documents)) = (shell.client(), shell.documents()) else {
+        return;
+    };
+    shell.enable("sign-out", false);
+    let sent = glib::future_with_timeout(SIGN_OUT, documents.flush()).await;
+    if sent != Ok(true) && !dialogs::confirm_sign_out(&shell.window).await {
+        shell.enable("sign-out", shell.client().is_some());
+        return;
+    }
+    // The end of the session comes back as an event.
+    if let Err(e) = client.sign_out().await {
+        eprintln!("sign out: {e}");
     }
 }
 

@@ -12,13 +12,13 @@ use candela_model::{
     Bar, Instrument, InstrumentKind, Quote, Session, Symbol, Tick, Timeframe, TimestampMs, Timezone,
 };
 use futures_util::StreamExt;
+use futures_util::future::{Either, select};
 use reqwest::header::HeaderMap;
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::Mutex;
-use tokio::time::Instant;
 
-use crate::http::{Http, USER_AGENT};
+use crate::catalogue::{Catalogue, List};
+use crate::http::{BACKGROUND, Http, INTERACTIVE, Patience, USER_AGENT};
 use crate::resample::{aggregate_stream, history_with};
 use crate::{
     Capabilities, Error, EventStream, HistoryRequest, Provider, RateLimit, Realtime, Result,
@@ -31,6 +31,8 @@ pub const ID: &str = "BINANCE";
 const PERP_SUFFIX: &str = ".P";
 const PAGE: usize = 1000;
 const CATALOG_TTL: Duration = Duration::from_secs(3600);
+/// How long a search that has one symbol list waits for the other one.
+const OTHER_LIST_WAIT: Duration = Duration::from_secs(2);
 
 /// Endpoints and limits. `Default` points at production Binance.
 #[derive(Debug, Clone)]
@@ -83,11 +85,13 @@ pub struct Binance {
 struct Inner {
     config: BinanceConfig,
     http: Http,
-    catalog: Mutex<Option<(Instant, Arc<Vec<Instrument>>)>>,
+    /// Apart, because the two come from different hosts: one can fail alone.
+    spot: Catalogue,
+    futures: Catalogue,
 }
 
 impl Binance {
-    /// Creates an adapter for production Binance.
+    /// Creates an adapter for production Binance. Does no I/O.
     pub fn new() -> Self {
         Self::with_config(BinanceConfig::default())
     }
@@ -99,46 +103,84 @@ impl Binance {
             inner: Arc::new(Inner {
                 config,
                 http,
-                catalog: Mutex::new(None),
+                spot: Catalogue::new(CATALOG_TTL),
+                futures: Catalogue::new(CATALOG_TTL),
             }),
         }
     }
 
-    /// All trading spot and USDⓈ-M instruments, cached for an hour.
-    async fn catalog(&self) -> Result<Arc<Vec<Instrument>>> {
-        let mut cache = self.inner.catalog.lock().await;
-        if let Some((at, list)) = cache.as_ref()
-            && at.elapsed() < CATALOG_TTL
-        {
-            return Ok(list.clone());
+    /// Starts loading the symbol lists in the background, so that the first
+    /// search or chart finds them. Needs a Tokio runtime.
+    pub fn warm_up(&self) {
+        for market in [Market::Spot, Market::Futures] {
+            self.catalogue(market).refresh(|| self.clone().load(market));
         }
-        let cfg = &self.inner.config;
-        let spot: ExchangeInfo = self
-            .get(format!("{}/api/v3/exchangeInfo", cfg.spot_rest), &[], 20.0)
-            .await?;
-        let futures: ExchangeInfo = self
-            .get(
-                format!("{}/fapi/v1/exchangeInfo", cfg.futures_rest),
-                &[],
-                1.0,
-            )
-            .await?;
-        let mut list = parse_exchange_info(&spot, Market::Spot);
-        list.extend(parse_exchange_info(&futures, Market::Futures));
-        let list = Arc::new(list);
-        *cache = Some((Instant::now(), list.clone()));
-        Ok(list)
     }
 
-    async fn get<T: serde::de::DeserializeOwned>(
+    fn catalogue(&self, market: Market) -> &Catalogue {
+        match market {
+            Market::Spot => &self.inner.spot,
+            Market::Futures => &self.inner.futures,
+        }
+    }
+
+    /// All trading instruments of one market, cached for an hour.
+    async fn list(&self, market: Market) -> Result<List> {
+        self.catalogue(market)
+            .get(|| self.clone().load(market))
+            .await
+    }
+
+    async fn load(self, market: Market) -> Result<Vec<Instrument>> {
+        let cfg = &self.inner.config;
+        let (url, weight) = match market {
+            Market::Spot => (format!("{}/api/v3/exchangeInfo", cfg.spot_rest), 20.0),
+            Market::Futures => (format!("{}/fapi/v1/exchangeInfo", cfg.futures_rest), 1.0),
+        };
+        let info: ExchangeInfo = self.get(url, &[], weight, BACKGROUND).await?;
+        Ok(parse_exchange_info(&info, market))
+    }
+
+    /// Both lists. Once one is there, the other gets only a moment more: a
+    /// host that does not answer must not hold up what the other one has.
+    async fn lists(&self) -> [Result<List>; 2] {
+        async fn rest(
+            first: &Result<List>,
+            other: impl Future<Output = Result<List>>,
+        ) -> Result<List> {
+            if first.is_err() {
+                return other.await;
+            }
+            tokio::time::timeout(OTHER_LIST_WAIT, other)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(Error::Transport("the symbol list is still loading".into()))
+                })
+        }
+        let spot = std::pin::pin!(self.list(Market::Spot));
+        let futures = std::pin::pin!(self.list(Market::Futures));
+        match select(spot, futures).await {
+            Either::Left((spot, futures)) => {
+                let futures = rest(&spot, futures).await;
+                [spot, futures]
+            }
+            Either::Right((futures, spot)) => {
+                let spot = rest(&futures, spot).await;
+                [spot, futures]
+            }
+        }
+    }
+
+    async fn get<T: serde::de::DeserializeOwned + Send + 'static>(
         &self,
         url: String,
         query: &[(&str, String)],
         weight: f64,
+        patience: Patience,
     ) -> Result<T> {
         self.inner
             .http
-            .get_json(&url, query, HeaderMap::new(), weight)
+            .get_json(&url, query, HeaderMap::new(), weight, patience)
             .await
             .map_err(map_error)
     }
@@ -168,7 +210,7 @@ impl Binance {
                 ("endTime", (to - 1).to_string()),
                 ("limit", PAGE.to_string()),
             ];
-            let rows: Vec<Vec<Value>> = self.get(url.clone(), &query, weight).await?;
+            let rows: Vec<Vec<Value>> = self.get(url.clone(), &query, weight, INTERACTIVE).await?;
             let page = parse_klines(&rows)?;
             let Some(last) = page.last().map(|b| b.time) else {
                 break;
@@ -271,17 +313,27 @@ impl Provider for Binance {
     }
 
     async fn search(&self, query: &str) -> Result<Vec<Instrument>> {
-        let catalog = self.catalog().await?;
-        Ok(search_catalog(&catalog, query))
+        let lists = self.lists().await;
+        let found = lists.iter().flatten().flat_map(|list| list.iter());
+        let hits = search_catalog(found, query);
+        match lists.into_iter().find_map(Result::err) {
+            // "Nothing found" would be a guess with only one of the lists.
+            Some(err) if hits.is_empty() => Err(err),
+            Some(err) => {
+                tracing::warn!(error = %err, "Binance search with one of two symbol lists");
+                Ok(hits)
+            }
+            None => Ok(hits),
+        }
     }
 
     async fn instrument(&self, ticker: &str) -> Result<Instrument> {
-        let catalog = self.catalog().await?;
-        catalog
-            .iter()
-            .find(|i| i.symbol.ticker().eq_ignore_ascii_case(ticker))
+        let ticker = ticker.to_ascii_uppercase();
+        let list = self.list(split_ticker(&ticker).0).await?;
+        list.iter()
+            .find(|i| i.symbol.ticker().eq_ignore_ascii_case(&ticker))
             .cloned()
-            .ok_or_else(|| Error::NotFound(ticker.to_owned()))
+            .ok_or(Error::NotFound(ticker))
     }
 
     async fn history(&self, req: HistoryRequest) -> Result<Vec<Bar>> {

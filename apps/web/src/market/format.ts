@@ -76,13 +76,18 @@ const PROVIDER_NAMES: Record<string, string> = {
   COINBASE: "Coinbase",
 };
 
+/** A provider's display name: `YAHOO` → `Yahoo`. */
+export function providerName(id: string | undefined): string | undefined {
+  return id === undefined ? undefined : PROVIDER_NAMES[id];
+}
+
 /**
  * The data provider a symbol names, for display: `YAHOO:NQ=F` → `Yahoo`.
  * Undefined for exchange symbols (`CME:NQ1!`, `NASDAQ:AAPL`), which the
  * server merges from several providers (docs/data-providers.md).
  */
 export function symbolSource(symbol: string): string | undefined {
-  return PROVIDER_NAMES[splitSymbol(symbol).provider];
+  return providerName(splitSymbol(symbol).provider);
 }
 
 /**
@@ -107,16 +112,6 @@ export function symbolVenue(symbol: string, exchange?: string): string[] {
   return source && source.toLowerCase() !== shown.toLowerCase()
     ? [shown, source]
     : [shown];
-}
-
-/**
- * Index of the first provider symbol in search results that start with
- * exchange symbols (the server lists those first); -1 when the list has no
- * exchange symbols or no provider symbols, so no divider is needed.
- */
-export function providerSectionStart(symbols: readonly string[]): number {
-  const i = symbols.findIndex((s) => symbolSource(s) !== undefined);
-  return i > 0 ? i : -1;
 }
 
 /** Decimals needed to show prices at `tickSize` (0.01 → 2, 0.00001 → 5, 0.25 → 2). */

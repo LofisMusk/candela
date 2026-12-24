@@ -267,6 +267,13 @@ export function shortcutLabel(shortcut: string, apple: boolean): string {
     .replace("Shift+", "⇧");
 }
 
+/** A tool's tooltip: its name and shortcut. */
+export const withShortcut = (
+  label: string,
+  shortcut: string | undefined,
+  apple: boolean,
+) => (shortcut ? `${label} (${shortcutLabel(shortcut, apple)})` : label);
+
 /** Colours offered in the style bar (`null` = theme accent, follows the theme). */
 export const DRAWING_COLORS: (string | null)[] = [
   null,

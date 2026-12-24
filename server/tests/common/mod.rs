@@ -7,9 +7,12 @@
 pub mod authenticator;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -40,13 +43,44 @@ use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 pub const JWT_SECRET: &str = "integration-test-secret-0123456789";
 
 type Sender = mpsc::UnboundedSender<candela_market::Result<StreamEvent>>;
+
+/// Requests to a [`MockProvider`] that tests can hold up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Call {
+    Instrument,
+    History,
+}
+
+/// Every ticker, for [`MockProvider::hold`].
+pub const ANY: &str = "*";
+
+/// Counts a held request until it goes on or is given up.
+struct Waiting<'a> {
+    provider: &'a MockProvider,
+    call: Call,
+}
+
+impl<'a> Waiting<'a> {
+    fn new(provider: &'a MockProvider, call: Call) -> Self {
+        *provider.waiting.lock().unwrap().entry(call).or_default() += 1;
+        Self { provider, call }
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if let Some(n) = self.provider.waiting.lock().unwrap().get_mut(&self.call) {
+            *n -= 1;
+        }
+    }
+}
 
 pub struct MockProvider {
     id: &'static str,
@@ -57,17 +91,78 @@ pub struct MockProvider {
     limits: Mutex<Vec<HistoryLimit>>,
     /// What `search` returns, whatever the query.
     hits: Mutex<Vec<Instrument>>,
+    /// Requests that do not get an answer for now.
+    held: Mutex<HashMap<(Call, String), Arc<Semaphore>>>,
+    waiting: Mutex<HashMap<Call, usize>>,
+    /// Tickers whose metadata the provider refuses (a bad key).
+    refused: Mutex<HashSet<String>>,
+    /// How long `search` takes; `None` fails at once.
+    search_takes: Mutex<Option<Duration>>,
+    /// What `search` was asked for.
+    searched: Mutex<Vec<String>>,
+    /// `history` fails instead of answering.
+    history_fails: AtomicBool,
 }
 
 impl MockProvider {
-    fn new(id: &'static str) -> Arc<Self> {
+    pub fn new(id: &'static str) -> Arc<Self> {
         Arc::new(Self {
             id,
             streams: Mutex::default(),
             history: Mutex::default(),
             limits: Mutex::default(),
             hits: Mutex::default(),
+            held: Mutex::default(),
+            waiting: Mutex::default(),
+            refused: Mutex::default(),
+            search_takes: Mutex::new(Some(Duration::ZERO)),
+            searched: Mutex::default(),
+            history_fails: AtomicBool::new(false),
         })
+    }
+
+    /// From now on `call` for `ticker` (or [`ANY`]) hangs until
+    /// [`Self::release`].
+    pub fn hold(&self, call: Call, ticker: &str) {
+        self.held
+            .lock()
+            .unwrap()
+            .insert((call, ticker.to_owned()), Arc::new(Semaphore::new(0)));
+    }
+
+    /// Answers the held requests, and later ones at once.
+    pub fn release(&self, call: Call, ticker: &str) {
+        let gate = self.held.lock().unwrap().remove(&(call, ticker.to_owned()));
+        gate.expect("not held").close();
+    }
+
+    /// Requests that hang at the moment.
+    pub fn waiting(&self, call: Call) -> usize {
+        self.waiting
+            .lock()
+            .unwrap()
+            .get(&call)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Answers metadata requests for `ticker` with "unauthorized".
+    pub fn refuse(&self, ticker: &str) {
+        self.refused.lock().unwrap().insert(ticker.to_owned());
+    }
+
+    async fn pass(&self, call: Call, ticker: &str) {
+        let gate = {
+            let held = self.held.lock().unwrap();
+            held.get(&(call, ticker.to_owned()))
+                .or_else(|| held.get(&(call, ANY.to_owned())))
+                .cloned()
+        };
+        if let Some(gate) = gate {
+            let _waiting = Waiting::new(self, call);
+            // Fails when the gate is closed, which opens it.
+            let _ = gate.acquire().await;
+        }
     }
 
     /// Whether an upstream stream for `ticker` is open.
@@ -92,6 +187,21 @@ impl MockProvider {
     /// Search results returned for every query.
     pub fn set_search(&self, hits: Vec<Instrument>) {
         *self.hits.lock().unwrap() = hits;
+    }
+
+    /// How long the next searches take; `None`: they fail at once.
+    pub fn set_search_takes(&self, time: Option<Duration>) {
+        *self.search_takes.lock().unwrap() = time;
+    }
+
+    /// The queries `search` was called with.
+    pub fn searched(&self) -> Vec<String> {
+        self.searched.lock().unwrap().clone()
+    }
+
+    /// Whether `history` fails with a transport error.
+    pub fn set_history_fails(&self, fails: bool) {
+        self.history_fails.store(fails, Ordering::SeqCst);
     }
 
     /// Sends a 1-minute bar (forming until a newer minute arrives) on every
@@ -152,11 +262,22 @@ impl Provider for MockProvider {
         }
     }
 
-    async fn search(&self, _query: &str) -> candela_market::Result<Vec<Instrument>> {
+    async fn search(&self, query: &str) -> candela_market::Result<Vec<Instrument>> {
+        self.searched.lock().unwrap().push(query.to_owned());
+        let takes = *self.search_takes.lock().unwrap();
+        match takes {
+            Some(time) => tokio::time::sleep(time).await,
+            None => return Err(candela_market::Error::Transport("down".into())),
+        }
         Ok(self.hits.lock().unwrap().clone())
     }
 
     async fn instrument(&self, ticker: &str) -> candela_market::Result<Instrument> {
+        self.pass(Call::Instrument, ticker).await;
+        assert_ne!(ticker, "PANIC", "a bug in the provider");
+        if self.refused.lock().unwrap().contains(ticker) {
+            return Err(candela_market::Error::Unauthorized);
+        }
         if ticker == "MISSING" {
             return Err(candela_market::Error::NotFound(ticker.into()));
         }
@@ -174,6 +295,10 @@ impl Provider for MockProvider {
     }
 
     async fn history(&self, req: HistoryRequest) -> candela_market::Result<Vec<Bar>> {
+        self.pass(Call::History, &req.ticker).await;
+        if self.history_fails.load(Ordering::SeqCst) {
+            return Err(candela_market::Error::Transport("timed out".into()));
+        }
         Ok(self
             .history
             .lock()
@@ -201,6 +326,20 @@ impl Provider for MockProvider {
 pub struct MockFactory {
     pub binance: Arc<MockProvider>,
     pub yahoo: Arc<MockProvider>,
+    /// Instances for users with keys, by key id.
+    pub alpaca: Mutex<HashMap<String, Arc<MockProvider>>>,
+}
+
+impl MockFactory {
+    /// Makes Alpaca keys with this id work; the instance they get.
+    pub fn accept_alpaca_key(&self, key_id: &str) -> Arc<MockProvider> {
+        let provider = MockProvider::new("ALPACA");
+        self.alpaca
+            .lock()
+            .unwrap()
+            .insert(key_id.to_owned(), provider.clone());
+        provider
+    }
 }
 
 impl ProviderFactory for MockFactory {
@@ -214,11 +353,15 @@ impl ProviderFactory for MockFactory {
 
     fn keyed(
         &self,
-        _id: &str,
-        _credentials: &Credentials,
+        id: &str,
+        credentials: &Credentials,
         _environment: KeyEnvironment,
     ) -> Option<Arc<dyn Provider>> {
-        None
+        if id != "ALPACA" {
+            return None;
+        }
+        let known = self.alpaca.lock().unwrap();
+        Some(known.get(&credentials.key_id)?.clone())
     }
 }
 
@@ -318,6 +461,7 @@ impl TestApp {
         let mocks = Arc::new(MockFactory {
             binance: MockProvider::new("BINANCE"),
             yahoo: MockProvider::new("YAHOO"),
+            alpaca: Mutex::default(),
         });
         let hub = HubConfig {
             channel_capacity: 64,

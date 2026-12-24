@@ -3,8 +3,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use candela_market::yahoo::{Yahoo, YahooConfig};
-use candela_market::{Error, HistoryRequest, Provider, RateLimit};
+use candela_market::{Error, HistoryRequest, Provider, RateLimit, StreamEvent, StreamRequest};
 use candela_model::{InstrumentKind, Timeframe};
+use futures_util::StreamExt;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -129,4 +130,59 @@ async fn search_and_not_found() {
         yahoo.instrument("NOPE").await,
         Err(Error::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn metadata_is_asked_for_once() {
+    let (server, yahoo) = setup().await;
+    // The metadata request; bars name a period, live prices one day.
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/ES=F"))
+        .and(query_param("range", "5d"))
+        .respond_with(json("chart_es_1d.json"))
+        .expect(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/ES=F"))
+        .and(query_param("range", "1d"))
+        .respond_with(json("chart_es_1d.json"))
+        .expect(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v8/finance/chart/ES=F"))
+        .respond_with(json("chart_es_1d.json"))
+        .expect(2)
+        .mount(&server)
+        .await;
+    for _ in 0..2 {
+        let bars = yahoo
+            .history(HistoryRequest {
+                ticker: "ES=F".into(),
+                timeframe: Timeframe::Days(1),
+                from: MON_CT,
+                to: MON_CT + 5 * DAY,
+            })
+            .await
+            .unwrap();
+        assert_eq!(bars.len(), 5);
+    }
+    let mut stream = yahoo
+        .subscribe(StreamRequest {
+            tickers: vec!["ES=F".into()],
+            trades: true,
+            quotes: false,
+            bars: None,
+        })
+        .await
+        .unwrap();
+    // The price comes from Yahoo, not from the copy.
+    assert!(matches!(
+        stream.next().await,
+        Some(Ok(StreamEvent::Trade { .. }))
+    ));
+    yahoo.instrument("ES=F").await.unwrap();
 }

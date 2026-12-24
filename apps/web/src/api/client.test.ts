@@ -317,6 +317,7 @@ describe("ApiClient requests", () => {
           headers: { "Retry-After": "42" },
         }),
       )
+      .mockResolvedValueOnce(problem(502, "provider_error", { provider: "YAHOO" }))
       .mockResolvedValueOnce(new Response("<html>Bad gateway</html>", { status: 502 }));
     const auth = authApi(new ApiClient({ fetch: fetchMock, store: memoryStore() }));
 
@@ -333,6 +334,10 @@ describe("ApiClient requests", () => {
       code: "rate_limited",
       retryAfter: 42,
       message: "Slow down",
+    });
+    await expect(auth.forgotPassword("a@b.c")).rejects.toMatchObject({
+      code: "provider_error",
+      provider: "YAHOO",
     });
     await expect(auth.forgotPassword("a@b.c")).rejects.toMatchObject({
       status: 502,

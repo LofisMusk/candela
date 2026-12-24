@@ -1491,11 +1491,36 @@ export interface paths {
      *     Databento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one
      *     per market, merged from those providers), then each provider's own
      *     symbols. Within both groups exact ticker matches come first, then
-     *     providers in this order: Binance, Alpaca, Yahoo, Databento. Providers that
-     *     fail or time out are skipped. With `provider`, only that provider's own
-     *     symbols.
+     *     providers in this order: Binance, Alpaca, Yahoo, Databento. With
+     *     `provider`, only that provider's own symbols.
+     *
+     *     Providers that fail are skipped, and so are slow ones: once there are
+     *     results the others get one more second, without any the search waits up to
+     *     8 s. An answer that came too late is in the next search for the same text.
      */
     get: operations["search_symbols"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/symbols/popular": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Popular symbols, to suggest before a search has answered.
+     * @description A fixed list, best known first; the first dozen mixes futures, stocks,
+     *     coins, currencies and funds. Every symbol is one that the search returns
+     *     and that opens without the user's own keys. Read it once and keep it.
+     */
+    get: operations["list_popular_symbols"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3360,6 +3385,37 @@ export interface components {
           /** @enum {string} */
           type: "any_alert_call";
         };
+    /** @description A symbol to suggest before the search has answered. */
+    PopularSymbol: {
+      /**
+       * @description What people call it when they type it in full, in capitals: `NQ`,
+       *     `NVDA`, `BTC`, `EURUSD`. A query equal to it means this symbol.
+       * @example NQ
+       */
+      code: string;
+      /** @example CME */
+      exchange: string;
+      /**
+       * @description Further words that find it and are not in its name, in capitals.
+       * @example [
+       *       "US100",
+       *       "NAS100"
+       *     ]
+       */
+      keywords: string[];
+      /**
+       * @description As in `Instrument`.
+       * @example futures
+       */
+      kind: string;
+      /** @example E-mini Nasdaq-100 Futures */
+      name: string;
+      /**
+       * @description As the symbol search returns it.
+       * @example CME:NQ1!
+       */
+      symbol: string;
+    };
     /**
      * @description Problem document returned for every non-2xx response.
      * @example {
@@ -3376,6 +3432,11 @@ export interface components {
       detail?: string | null;
       /** @description Field-level details for `validation_failed`. */
       errors?: components["schemas"]["FieldError"][];
+      /**
+       * @description The data provider that failed (`YAHOO`), for the `provider_…` codes
+       *     when the server knows which one it was.
+       */
+      provider?: string | null;
       /** Format: int32 */
       status: number;
       title: string;
@@ -9867,8 +9928,37 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `provider_error`: every provider failed */
+      /** @description `provider_error`: nothing found and every provider failed */
       502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_popular_symbols: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Popular symbols, best known first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PopularSymbol"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
         headers: {
           [name: string]: unknown;
         };

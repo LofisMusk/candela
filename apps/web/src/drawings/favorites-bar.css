@@ -1,0 +1,126 @@
+/* The favorite drawing tools over the chart area (FavoritesBar.tsx). Above the charts and
+   the frame of the active one, below the style bar and every menu and dialog. */
+.fb {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: flex-start;
+  /* The width comes from the content, wherever the bar is. */
+  width: max-content;
+  padding: 3px;
+  background: var(--c-bg-panel);
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-popover);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.fb.vertical {
+  flex-direction: column;
+}
+
+.fb button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--fb-button);
+  height: var(--fb-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--c-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.fb .fb-handle {
+  width: var(--fb-handle);
+  color: var(--c-text-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.fb.vertical .fb-handle {
+  width: var(--fb-button);
+  height: var(--fb-handle);
+}
+
+.fb.dragging .fb-handle {
+  cursor: grabbing;
+}
+
+.fb-btn:hover:not(:disabled) {
+  background: var(--c-bg-hover);
+}
+
+/* Dim the icon, not the tooltip. */
+.fb-btn:disabled {
+  cursor: default;
+}
+
+.fb-btn:disabled .icon {
+  opacity: 0.4;
+}
+
+.fb .fb-btn.active {
+  color: var(--c-accent);
+}
+
+/* 9 px with its margins, part of `CHROME` in FavoritesBar.tsx. */
+.fb-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: calc((var(--fb-button) - 20px) / 2) 4px;
+  background: var(--c-border);
+}
+
+.fb.vertical .fb-sep {
+  width: 20px;
+  height: 1px;
+  margin: 4px calc((var(--fb-button) - 20px) / 2);
+}
+
+.fb-tools {
+  display: grid;
+  grid-template-columns: repeat(var(--fb-line), var(--fb-button));
+}
+
+.fb.vertical .fb-tools {
+  grid-template-columns: none;
+  grid-template-rows: repeat(var(--fb-line), var(--fb-button));
+  grid-auto-columns: var(--fb-button);
+  grid-auto-flow: column;
+}
+
+.fb-tools.scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+/* Tooltips: beside a standing bar, above or below a lying one (`aimTips`). */
+.fb.dragging .tip::after {
+  display: none;
+}
+
+.fb[data-tips~="left"] .tip::after {
+  right: calc(100% + 8px);
+  left: auto;
+}
+
+.fb[data-tips~="above"] .tip::after,
+.fb[data-tips~="below"] .tip::after {
+  top: calc(100% + 8px);
+  left: 0;
+  translate: none;
+}
+
+.fb[data-tips~="above"] .tip::after {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.fb[data-tips~="end"] .tip::after {
+  right: 0;
+  left: auto;
+}

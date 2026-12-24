@@ -58,15 +58,34 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 ```
 
 - **Chart area:** one to four charts (layout button). With several, a 1 px accent border marks the active one, and the toolbars, panels and shortcuts work on it. The layout menu lists the splits and, under the heading "Sync", checkboxes for what the charts share: Symbol, Interval, Crosshair, Time. The menu stays open while they are ticked; with one chart they are disabled.
-- **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered.
+- **Left toolbar:** drawing tool groups (cursor, lines, fib/gann, patterns, shapes/text, measure, zoom, magnet, lock, hide, delete). Groups open flyouts with the last-used tool remembered. Every tool in a flyout has a star that adds it to the favorites or takes it off; the flyout stays open.
+- **Favorites bar:** appears over the chart area with the first favorite tool and goes with the last one. One bar for all charts, tools in the order they were added; a click works like in the left toolbar. First a handle (drag it, or focus it and use the arrow keys: 16 px, with Shift 1 px; `Esc` cancels a drag), then collapse (to the handle and a star that opens it again), turn (horizontal or vertical), then the tools. 30 px buttons with 18 px icons, 44 px under a finger.
+  - It never leaves the chart area. Near the right or the bottom edge it keeps its distance to that edge, so it unfolds and turns to the inside; when the area shrinks it moves in, and goes back when there is room again. Tools that do not fit wrap, then scroll. Where fewer than three tools fit below each other it stays horizontal.
+  - It lies above the charts and below the style bar, menus and dialogs.
+  - Favorites, position, collapsed and direction are remembered on this device per user, not synced. The phone layout has no bar and no stars: it would cover the chart, and the tools are in the bottom sheet.
 - **Right icon rail:** a button opens its panel in the right panel, the button of the open panel closes it. Then only the rail stays and the chart takes the space. A "×" inside a panel closes it too; it does not go back to the panel before. Whatever needs a panel (an alert toast, the buy and sell keys, "Objects on the chart") opens it. The panel's left edge resizes it (320–600 px, less in small windows). Panel, state and width are remembered per device.
 - **Watchlist:** rows are dragged to another place, a section header with all its rows. An accent line shows where they go, the dragged rows are dimmed, the list scrolls near its edges and `Esc` cancels. A section fits only between sections. "Move up/down" in the row's menu does the same without dragging.
 - **Style bar:** floats over the chart while a drawing is selected. It starts with the templates of the drawing's kind (Save as…, Reset to default, the saved ones with apply, overwrite, rename, delete), then the settings of the kind, lock and delete. A new drawing starts with the style last used for its kind. On phones the bar sits at the bottom of the chart and the templates open as a sheet.
 - **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
 - **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.
-- **Dialogs:** symbol search (opens when you start typing on the chart or click its title), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
+- **Dialogs:** symbol search (opens when you start typing on the chart or click its title; see [Symbol search](#symbol-search)), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
 - **Settings and account** are separate windows or pages, never inside the chart view.
 - macOS: real menu bar, native windows/tabs, sidebar material where appropriate. Windows: Mica backdrop on the window and title bar only, Fluent controls. Linux: libadwaita header bar and adaptive layouts.
+
+### Symbol search
+
+- **Empty field:** "Recent", the symbols picked last in the search, newest first (12 at most; "×" or `Delete` removes one, "Clear" all), then "Popular" to fill up to 12 rows; with more than 6 recent symbols "Popular" is left out. Adding a symbol to the watchlist with "+" does not make it recent.
+- **Typing:** matching recent and popular symbols show with the first letter, without waiting for the server: by the start of the ticker or of a word of the name, 6 at most. Order: typed in full, recent, popular by ticker, popular by name. The server's results join below, without the symbols already shown. An error or "Searching…" shows under the rows.
+- **Nothing jumps:** rows on screen keep their place, the dialog keeps its size, and a highlight never moves by itself.
+- **What `Enter` picks:** the highlighted row, never another. A symbol typed in full (`F`, `NQ1!`, `BTC` for Bitcoin) is highlighted at once. For anything else the highlight waits for the server, which may know a ticker spelled exactly like that (`MET` is MetLife, not the start of META): that row gets it, or else the first one. After 1.5 s without an answer the first suggestion gets it. `Enter` before that is remembered until the answer; arrows and clicks always work at once.
+- On phones the same as a full screen, without scrolling to the highlight.
+
+### Chart loading
+
+- A 2 px bar at the top edge while a request is on its way. After 3 s without bars one line says who the chart waits for: "Waiting for Yahoo…".
+- After a failure: one sentence that names the source that did not answer ("Yahoo did not answer.", or the Candela server when that was it), below it "Trying again in 8 s" and the button "Try again". The chart retries by itself after 2 s, doubling to 60 s, never sooner than the server asks, and stops when the symbol or timeframe changes. What cannot get better (an unknown symbol, a used-up budget) has no countdown; a button only where the user can fix it (a rejected key).
+- Plain text in the middle of an empty chart, no card and no icon. A chart that shows bars of its symbol and timeframe keeps them, with the same words as a small note at the bottom left. Bars of another symbol or timeframe go once the chart says that it waits.
+- Every chart of a layout has its own state. Under a finger the button is 44 px high.
 
 ## Mobile layout (iOS / Android)
 
