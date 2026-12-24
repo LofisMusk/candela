@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import SwiftUI
@@ -26,8 +27,11 @@ enum LogoState {
     case missing
 }
 
-/// Logos of the symbols on screen (`GET /logos`), in memory only. Elbstream's
-/// pictures are loaded from them directly and never written anywhere
+/// Logos of the symbols on screen (`GET /logos`). The server's pictures are kept
+/// on disk for their max age (`LogoDiskCache`), so they show at once on the next
+/// start, the way the browser's cache does it for the web app; an old one is
+/// shown while it is asked for again. Elbstream's pictures are loaded from them
+/// directly and left to the HTTP cache, never written anywhere else
 /// (docs/api-market.md#logos-at-elbstream).
 @MainActor
 @Observable
@@ -35,23 +39,34 @@ public final class LogoStore {
     private(set) var logos: [String: LogoState] = [:]
 
     @ObservationIgnored private var core: CandelaCore?
+    @ObservationIgnored private var disk: LogoDiskCache?
     @ObservationIgnored private var asked: [String: Date] = [:]
+    /// Answers "still looking" in a row, per symbol (for the retry delays).
+    @ObservationIgnored private var pending: [String: Int] = [:]
     @ObservationIgnored private let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.httpAdditionalHeaders = ["Accept": "image/*"]
+        config.urlCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 32 << 20)
+        config.requestCachePolicy = .useProtocolCachePolicy
         return URLSession(configuration: config)
     }()
 
-    func attach(_ core: CandelaCore) {
+    /// Seconds before asking again while the server is still looking for a logo.
+    static let retryDelays: [Double] = [3, 10, 30]
+
+    func attach(_ core: CandelaCore, server: String) {
         guard self.core !== core else { return }
         reset()
         self.core = core
+        disk = LogoDiskCache(server: server)
     }
 
     func reset() {
         logos = [:]
         asked = [:]
+        pending = [:]
         core = nil
+        disk = nil
     }
 
     /// Loads the logo of `symbol` unless it is known or was asked for lately.
@@ -62,9 +77,15 @@ public final class LogoStore {
         if case .image = logos[symbol] { return }
         if case .elbstream = logos[symbol] { return }
         asked[symbol] = Date()
+        if logos[symbol] == nil, let saved = disk?.read(symbol) {
+            if let picture = Self.image(saved.data) {
+                logos[symbol] = .image(picture)
+                if saved.fresh { return }
+            }
+        }
         Task { [weak self] in
             guard let answer = try? await core.logo(symbol: symbol, freeOnly: freeOnly, exchange: exchange) else { return }
-            await self?.apply(answer, for: symbol, core: core)
+            await self?.apply(answer, for: symbol, core: core, exchange: exchange, freeOnly: freeOnly)
         }
     }
 
@@ -73,12 +94,16 @@ public final class LogoStore {
         symbols.contains { if case .elbstream = logos[$0] { true } else { false } }
     }
 
-    private func apply(_ answer: SymbolLogo, for symbol: String, core: CandelaCore) async {
+    private func apply(_ answer: SymbolLogo, for symbol: String, core: CandelaCore,
+                       exchange: String?, freeOnly: Bool) async {
         guard self.core === core else { return }
         switch answer {
         case let .image(bytes, maxAgeSecs):
-            if let image = Self.image(Data(bytes)) {
+            pending[symbol] = nil
+            let data = Data(bytes)
+            if let image = Self.image(data) {
                 logos[symbol] = .image(image)
+                if maxAgeSecs > 0 { disk?.write(symbol, data: data, maxAge: TimeInterval(maxAgeSecs)) }
             }
             if maxAgeSecs == 0 { asked[symbol] = nil }
         case let .elbstream(url):
@@ -91,9 +116,25 @@ public final class LogoStore {
             else { return }
             logos[symbol] = .elbstream(image)
         case let .missing(maxAgeSecs):
-            logos[symbol] = .missing
-            // 0: the server is still looking; ask again when it is on screen next.
-            if maxAgeSecs == 0 { asked[symbol] = Date().addingTimeInterval(-50) }
+            if case .image = logos[symbol] {} else { logos[symbol] = .missing }
+            if maxAgeSecs == 0 {
+                // The server is still looking (it waits about 4 s itself): ask again
+                // a few times, later each time, instead of waiting for the row to
+                // come back on screen.
+                let tries = pending[symbol, default: 0]
+                pending[symbol] = tries + 1
+                asked[symbol] = nil
+                guard tries < Self.retryDelays.count else { return }
+                let delay = Self.retryDelays[tries]
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(delay))
+                    guard let self, self.core === core else { return }
+                    self.load(symbol, exchange: exchange, freeOnly: freeOnly)
+                }
+            } else {
+                pending[symbol] = nil
+                disk?.remove(symbol)
+            }
         }
     }
 
@@ -126,6 +167,45 @@ public final class LogoStore {
         let mid = side / 2
         let points = [(mid, 1), (mid, side - 2), (1, mid), (side - 2, mid)]
         return points.allSatisfy { x, y in pixels[(y * side + x) * 4 + 3] > 230 }
+    }
+}
+
+/// The server's logo pictures on disk, in the caches folder (the system may
+/// empty it): one file per server and symbol, the time it expires in front of the
+/// bytes. Never used for Elbstream's pictures.
+struct LogoDiskCache {
+    let folder: URL
+
+    init?(server: String) {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        folder = caches.appending(path: "logos/\(Self.hash(server))", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    /// The bytes and whether they are still within their max age.
+    func read(_ symbol: String) -> (data: Data, fresh: Bool)? {
+        guard let file = try? Data(contentsOf: url(symbol)), file.count > 8 else { return nil }
+        let expires = file.prefix(8).withUnsafeBytes { $0.loadUnaligned(as: Int64.self) }
+        return (file.dropFirst(8), Date().timeIntervalSince1970 < Double(Int64(littleEndian: expires)))
+    }
+
+    func write(_ symbol: String, data: Data, maxAge: TimeInterval) {
+        var expires = Int64(Date().timeIntervalSince1970 + maxAge).littleEndian
+        var file = Data(bytes: &expires, count: 8)
+        file.append(data)
+        try? file.write(to: url(symbol), options: .atomic)
+    }
+
+    func remove(_ symbol: String) {
+        try? FileManager.default.removeItem(at: url(symbol))
+    }
+
+    private func url(_ symbol: String) -> URL {
+        folder.appending(path: Self.hash(symbol))
+    }
+
+    static func hash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 }
 

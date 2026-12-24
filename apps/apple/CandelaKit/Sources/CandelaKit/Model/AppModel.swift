@@ -194,7 +194,7 @@ public final class AppModel {
         phase = .signedIn(user)
         guard let core else { return }
         quotes.attach(core)
-        logos.attach(core)
+        logos.attach(core, server: server ?? "")
         watchlist.attach(core, quotes: quotes)
         trade.attach(core, scope: "\(server ?? "")|\(user.id)")
         alerts.attach(core)

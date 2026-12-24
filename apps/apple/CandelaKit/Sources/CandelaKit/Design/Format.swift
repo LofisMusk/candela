@@ -23,6 +23,15 @@ public enum Format {
         return parts.count > 1 ? grouped + "." + parts[1] : grouped
     }
 
+    /// A drawing level as the chart labels it: up to three decimals, no trailing
+    /// zeros (`0.618`, `1`, `−0.272`).
+    public static func level(_ value: Double) -> String {
+        var text = String(format: "%.3f", abs(value))
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return (value < 0 && text != "0" ? "\u{2212}" : "") + text
+    }
+
     /// A price with a fixed number of decimals (`48 243.01`, `−0.50`).
     public static func price(_ value: Double?, decimals: Int) -> String {
         guard let value, value.isFinite else { return "—" }

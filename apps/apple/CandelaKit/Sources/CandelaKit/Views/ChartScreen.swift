@@ -21,6 +21,7 @@ public struct ChartScreen: View {
     @State private var afterMenu: ChartMenuAction?
     @State private var alertDraft: AlertDraft?
     @State private var ticket: OrderTicketDraft?
+    @State private var drawingSettings = false
 
     public init(chart: ChartModel, onMinimize: (() -> Void)? = nil) {
         self.chart = chart
@@ -46,6 +47,17 @@ public struct ChartScreen: View {
             }
             .overlay(alignment: .bottom) { NoticeStack(notices: app.trade.notices) }
             #if os(iOS)
+            .overlay(alignment: .top) {
+                if let selected = chart.selectedDrawing {
+                    // Under the status lines, so OHLC stays readable while editing.
+                    DrawingStyleBar(chart: chart, drawing: selected) { drawingSettings = true }
+                        .padding(.top, 64)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: chart.selectedDrawing?.id)
+            #endif
+            #if os(iOS)
             if drawing {
                 DrawingBar(chart: chart)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -61,6 +73,10 @@ public struct ChartScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: drawing) { _, on in
             if !on { chart.setDrawingTool(nil) }
+        }
+        .sheet(isPresented: $drawingSettings) {
+            DrawingSettingsSheet(chart: chart)
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $timeframes) {
             TimeframeSheet { timeframes = false }
@@ -415,7 +431,8 @@ struct GlassIconButton: View {
     }
 }
 
-/// The drawing tools in one glass row over the bottom bar, with hide all and delete.
+/// The drawing tools in one glass row over the bottom bar: select and the tools,
+/// then keep drawing and hide all; magnet and 45° snapping stay in reach on the right.
 struct DrawingBar: View {
     let chart: ChartModel
 
@@ -423,31 +440,51 @@ struct DrawingBar: View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
-                    tool(id: nil, title: String(localized: "Cursor"), icon: "hand.point.up.left")
+                    tool(id: nil, title: String(localized: "Select"), icon: "hand.tap")
                     ForEach(drawingTools) { t in
                         tool(id: t.id, title: t.title, icon: t.icon)
                     }
+                    Rectangle().fill(Color.Candela.line).frame(width: 1, height: 34).padding(.horizontal, 4)
+                    ToolButton(title: String(localized: "Keep"), icon: chart.keepDrawing ? "pin.fill" : "pin",
+                               active: chart.keepDrawing) {
+                        chart.setKeepDrawing(!chart.keepDrawing)
+                    }
+                    .accessibilityHint("Keeps the tool after a drawing")
+                    ToolButton(title: chart.drawingsHidden ? String(localized: "Show") : String(localized: "Hide"),
+                               icon: chart.drawingsHidden ? "eye.slash" : "eye",
+                               active: chart.drawingsHidden) {
+                        chart.setDrawingsHidden(!chart.drawingsHidden)
+                    }
                 }
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 4)
             }
             Rectangle().fill(Color.Candela.line).frame(width: 1, height: 34)
             HStack(spacing: 2) {
-                ToolButton(title: chart.drawingsHidden ? String(localized: "Show") : String(localized: "Hide"),
-                           icon: chart.drawingsHidden ? "eye.slash" : "eye",
-                           active: chart.drawingsHidden) {
-                    chart.setDrawingsHidden(!chart.drawingsHidden)
+                ToolButton(title: magnetTitle, icon: chart.magnet == "off" ? "scope" : "dot.scope",
+                           active: chart.magnet != "off") {
+                    chart.cycleMagnet()
                 }
-                ToolButton(title: String(localized: "Delete"), icon: "trash", active: false) {
-                    chart.deleteSelectedDrawing()
+                .accessibilityLabel(chart.magnet == "off" ? "Magnet off" : "Magnet, \(magnetTitle)")
+                ToolButton(title: "45°", icon: "angle", active: chart.angleSnap) {
+                    chart.setAngleSnap(!chart.angleSnap)
                 }
+                .accessibilityLabel("Snap angles to 45 degrees")
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
         }
         .frame(height: 58)
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
         .padding(.horizontal, 12)
         .padding(.top, 6)
+    }
+
+    private var magnetTitle: String {
+        switch chart.magnet {
+        case "weak": String(localized: "Weak")
+        case "strong": String(localized: "Strong")
+        default: String(localized: "Magnet")
+        }
     }
 
     private func tool(id: String?, title: String, icon: String) -> some View {
@@ -472,8 +509,10 @@ struct ToolButton: View {
             }
             .foregroundStyle(active ? Color.Candela.accent : Color.Candela.textPrimary)
             .frame(width: 58, height: 50)
+            // 4 pt inside the bar, so the radius is the bar's (22) minus 4: the
+            // highlight follows the bar's corners instead of poking into them
             .background(active ? Color.Candela.accent.opacity(0.14) : .clear,
-                        in: RoundedRectangle(cornerRadius: candelaRadius))
+                        in: RoundedRectangle(cornerRadius: 18))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

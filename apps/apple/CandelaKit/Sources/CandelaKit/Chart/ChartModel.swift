@@ -14,6 +14,14 @@ public final class ChartModel {
     public private(set) var chartType = "candles"
     /// Every drawing is hidden.
     public private(set) var drawingsHidden = false
+    /// The selected drawing's settings (`nil`: none selected).
+    public private(set) var selectedDrawing: DrawingSettings?
+    /// Snapping to the bars' open, high, low and close: `off`, `weak` or `strong`.
+    public private(set) var magnet = UserDefaults.standard.string(forKey: "chart.magnet") ?? "off"
+    /// Lines snap to 45° steps (horizontal, vertical, diagonal).
+    public private(set) var angleSnap = UserDefaults.standard.bool(forKey: "chart.angleSnap")
+    /// The tool stays after a drawing instead of going back to selecting.
+    public private(set) var keepDrawing = UserDefaults.standard.bool(forKey: "chart.keepDrawing")
     /// The view could not start (no Metal device, …).
     public private(set) var failure: String?
 
@@ -32,6 +40,9 @@ public final class ChartModel {
         failure = nil
         if let shown { try? view.show(core: shown.core, symbol: shown.symbol, timeframe: shown.timeframe) }
         view.setAccountLines(account: account)
+        try? view.setMagnet(mode: magnet)
+        view.setAngleSnap(on: angleSnap)
+        view.setStayInDrawingMode(stay: keepDrawing)
         refresh()
     }
 
@@ -45,6 +56,7 @@ public final class ChartModel {
         shown = (core, symbol, timeframe)
         try? view?.show(core: core, symbol: symbol, timeframe: timeframe)
         view?.setAccountLines(account: account)
+        readSelection()
     }
 
     /// Shows `account`'s position and orders in the chart's symbol (none: hides them).
@@ -71,6 +83,10 @@ public final class ChartModel {
         if s != scale { scale = s }
         let tool = view.drawingTool()
         if tool != drawingTool { drawingTool = tool }
+        let changes = view.takeDrawingChanges()
+        if changes.selection || (changes.drawings && selectedDrawing != nil) {
+            readSelection()
+        }
         let actions = view.takeTradeLineActions()
         if !actions.isEmpty { onTradeLineActions?(actions) }
     }
@@ -140,6 +156,61 @@ public final class ChartModel {
 
     public func deleteSelectedDrawing() {
         _ = view?.deleteSelectedDrawing()
+        readSelection()
+    }
+
+    private func readSelection() {
+        let next = view?.selectedDrawing().flatMap { view?.drawingSettings(id: $0) }
+        if next != selectedDrawing { selectedDrawing = next }
+    }
+
+    /// Changes the selected drawing with a JSON merge patch, e.g.
+    /// `["style": ["extendRight": true]]`; `NSNull()` removes a field.
+    public func updateSelectedDrawing(_ patch: [String: Any]) {
+        guard let id = selectedDrawing?.id,
+              let data = try? JSONSerialization.data(withJSONObject: patch),
+              let json = String(data: data, encoding: .utf8)
+        else { return }
+        _ = try? view?.updateDrawing(id: id, patchJson: json)
+        readSelection()
+    }
+
+    /// Changes the selected drawing's style.
+    public func updateSelectedStyle(_ style: [String: Any]) {
+        updateSelectedDrawing(["style": style])
+    }
+
+    /// A copy of the selected drawing, selected.
+    public func cloneSelectedDrawing() {
+        guard let id = selectedDrawing?.id else { return }
+        _ = view?.cloneDrawing(id: id)
+        readSelection()
+    }
+
+    /// Ends the selection (the style bar goes away).
+    public func deselectDrawing() {
+        view?.selectDrawing(id: nil)
+        readSelection()
+    }
+
+    /// Off → weak → strong → off.
+    public func cycleMagnet() {
+        let next = ["off": "weak", "weak": "strong"][magnet] ?? "off"
+        try? view?.setMagnet(mode: next)
+        magnet = view?.magnet() ?? next
+        UserDefaults.standard.set(magnet, forKey: "chart.magnet")
+    }
+
+    public func setAngleSnap(_ on: Bool) {
+        view?.setAngleSnap(on: on)
+        angleSnap = on
+        UserDefaults.standard.set(on, forKey: "chart.angleSnap")
+    }
+
+    public func setKeepDrawing(_ on: Bool) {
+        view?.setStayInDrawingMode(stay: on)
+        keepDrawing = on
+        UserDefaults.standard.set(on, forKey: "chart.keepDrawing")
     }
 
     public func setChartType(_ kind: String) {
@@ -162,10 +233,12 @@ public final class ChartModel {
 
     public func removeDrawing(_ id: String) {
         _ = view?.removeDrawing(id: id)
+        readSelection()
     }
 
     public func selectDrawing(_ id: String?) {
         view?.selectDrawing(id: id)
+        readSelection()
     }
 
     public func setTradingLines(json: String) {
@@ -210,7 +283,7 @@ public let drawingTools: [DrawingTool] = [
     DrawingTool(id: "trend_line", title: String(localized: "Trend"), icon: "line.diagonal"),
     DrawingTool(id: "horizontal_line", title: String(localized: "Horizontal"), icon: "minus"),
     DrawingTool(id: "ray", title: String(localized: "Ray"), icon: "arrow.up.right"),
-    DrawingTool(id: "vertical_line", title: String(localized: "Vertical"), icon: "line.3.vertical"),
+    DrawingTool(id: "vertical_line", title: String(localized: "Vertical"), icon: "poweron"),
     DrawingTool(id: "rectangle", title: String(localized: "Box"), icon: "rectangle"),
     DrawingTool(id: "fib_retracement", title: String(localized: "Fib"), icon: "line.3.horizontal.decrease"),
     DrawingTool(id: "text", title: String(localized: "Text"), icon: "textformat"),

@@ -44,4 +44,12 @@ import Testing
         #expect(Format.timeframeName("1W") == "1 week")
         #expect(Format.timeframeName("1M") == "1 month")
     }
+
+    @Test func drawingLevels() {
+        #expect(Format.level(0.618) == "0.618")
+        #expect(Format.level(1) == "1")
+        #expect(Format.level(0.5) == "0.5")
+        #expect(Format.level(-0.272) == "\u{2212}0.272")
+        #expect(Format.level(0) == "0")
+    }
 }
