@@ -1,0 +1,13 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="ARM64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/Candela.Desktop/Candela.Desktop.csproj" />
+    <Project Path="src/Candela.Shell.Core/Candela.Shell.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Candela.Shell.Core.Tests/Candela.Shell.Core.Tests.csproj" />
+  </Folder>
+</Solution>

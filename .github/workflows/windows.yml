@@ -1,0 +1,52 @@
+name: Windows app
+
+# Its own workflow because of the path filter. Not a required check: a required one
+# that is filtered out would block the merge.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/windows.yml"
+      - "apps/windows/**"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  core:
+    name: Windows shell core (test, any OS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet test tests/Candela.Shell.Core.Tests -c Release
+
+  windows:
+    name: Windows app (test, build x64 + arm64)
+    # The runner image brings the .NET SDKs and the Windows SDK.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet --info
+      - run: dotnet test tests/Candela.Shell.Core.Tests -c Release
+      - name: Build x64
+        run: dotnet build src/Candela.Desktop -c Release -p:Platform=x64
+      - name: Build arm64
+        run: dotnet build src/Candela.Desktop -c Release -p:Platform=ARM64
