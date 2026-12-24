@@ -1,17 +1,23 @@
-//! The user's watchlist and chart layout, which every device shares (`docs/api-workspace.md`).
+//! The user's watchlist, chart layout (`docs/api-workspace.md`) and drawings
+//! (`docs/api-drawings.md`), which every device shares.
 //!
 //! The app shows one chart: the first one on the screen of the layout. Everything else in the
 //! layout stays as it is, and of this chart only what the user changes is written.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
+use candela_chart::drawings::Drawing;
 use candela_chart::{Appearance, ChartType, PriceScaleMode};
 use candela_client::{
-    Client, DocumentEvent, Error, Layout, Result, SyncStatus, Watchlist, Workspace,
+    Client, DocumentEvent, Drawings, Error, Layout, Result, SymbolDrawings, SyncStatus, Watchlist,
+    Workspace,
 };
 use candela_model::{Symbol, Timeframe};
 use serde_json::{Map, Value, json};
 
+use crate::drawings::Board;
+use crate::task::Task;
 use crate::tools;
 
 /// The chart that every layout has.
@@ -232,12 +238,35 @@ pub struct Documents {
     pub layout: Layout,
     /// The layout as it is shown, with the user's changes.
     shown: RefCell<Value>,
+    drawings: Drawings,
+    /// Those on the chart.
+    on_chart: RefCell<Option<OnChart>>,
+    /// Those of symbols that left the chart before the server had everything. The task tells
+    /// when it does.
+    left: RefCell<Vec<(Rc<SymbolDrawings>, Task)>>,
+}
+
+struct OnChart {
+    document: Rc<SymbolDrawings>,
+    board: Board,
+    /// The user changed something that the server may not have.
+    unsent: Cell<bool>,
+}
+
+impl OnChart {
+    fn is_unsent(&self) -> bool {
+        if self.document.status() == SyncStatus::Saved {
+            self.unsent.set(false);
+        }
+        self.unsent.get()
+    }
 }
 
 impl Documents {
-    /// Returns once both are known; until then nobody can tell them from the defaults.
-    /// `waiting` gets the reason when that takes longer.
+    /// Returns once the watchlist and the layout are known; until then nobody can tell them
+    /// from the defaults. `waiting` gets the reason when that takes longer.
     pub async fn open(client: &Client, waiting: impl Fn(&str)) -> Result<Self> {
+        let drawings = client.drawings().await?;
         let workspace = client.workspace().await?;
         let (watchlist, layout) = (workspace.watchlist(), workspace.layout());
         known(|| watchlist.status(), || watchlist.next(), &waiting).await?;
@@ -247,6 +276,9 @@ impl Documents {
             watchlist,
             layout,
             shown: RefCell::default(),
+            drawings,
+            on_chart: RefCell::default(),
+            left: RefCell::default(),
         })
     }
 
@@ -265,21 +297,87 @@ impl Documents {
         self.layout.edit(shown.clone());
     }
 
-    /// Sends what is unsaved. `false`: something could not be sent and stays on this computer.
-    pub async fn flush(&self) -> bool {
-        self.workspace.flush().await
+    /// Another symbol is on the chart. `follow` watches the drawings of the one before until
+    /// the server has them, if it does not yet.
+    pub fn open_drawings(
+        &self,
+        symbol: Symbol,
+        follow: impl FnOnce(Rc<SymbolDrawings>) -> Task,
+    ) -> Rc<SymbolDrawings> {
+        let document = Rc::new(self.drawings.open(symbol.clone()));
+        // Before the server was asked: a problem is one with changes of an earlier time.
+        let unsent = !matches!(document.status(), SyncStatus::Saved | SyncStatus::Loading);
+        let before = self.on_chart.replace(Some(OnChart {
+            document: document.clone(),
+            board: Board::default(),
+            unsent: Cell::new(unsent),
+        }));
+        let mut left = self.left.borrow_mut();
+        if let Some(before) = before.filter(OnChart::is_unsent) {
+            let task = follow(before.document.clone());
+            left.push((before.document, task));
+        }
+        left.retain(|(d, _)| d.symbol() != symbol && d.status() != SyncStatus::Saved);
+        document
     }
 
-    /// Whether the server may not have everything.
-    pub fn has_unsent(&self) -> bool {
-        let saved = |status| matches!(status, SyncStatus::Saved | SyncStatus::Loading);
-        !(saved(self.layout.status()) && saved(self.watchlist.status()))
+    /// Reads the drawings of the symbol on the chart anew.
+    pub fn read_drawings(&self) -> Vec<Drawing> {
+        let mut on_chart = self.on_chart.borrow_mut();
+        let Some(on_chart) = on_chart.as_mut() else {
+            return Vec::new();
+        };
+        on_chart.board = Board::read(on_chart.document.drawings());
+        on_chart.board.shown()
+    }
+
+    /// The user changed the drawings on the chart: `now` are all it has.
+    pub fn save_drawings(&self, now: &[Drawing]) {
+        if let Some(on_chart) = self.on_chart.borrow_mut().as_mut() {
+            on_chart.unsent.set(true);
+            on_chart.document.edit(on_chart.board.update(now), false);
+        }
+    }
+
+    /// Removes all drawings of the symbol on the chart, also those this version cannot show.
+    pub fn remove_drawings(&self) {
+        if let Some(on_chart) = self.on_chart.borrow_mut().as_mut() {
+            on_chart.board = Board::default();
+            on_chart.unsent.set(true);
+            on_chart.document.edit(Vec::new(), false);
+        }
+    }
+
+    /// How many drawings of the symbol the chart cannot show.
+    pub fn unknown_drawings(&self) -> usize {
+        let on_chart = self.on_chart.borrow();
+        on_chart.as_ref().map_or(0, |o| o.board.unknown())
+    }
+
+    /// Sends what is unsaved. `false`: something could not be sent and stays on this computer.
+    /// After the session has ended this only tells whether there is such a thing.
+    pub async fn flush(&self) -> bool {
+        let (workspace, drawings) =
+            futures_util::future::join(self.workspace.flush(), self.drawings.flush()).await;
+        workspace && drawings
     }
 
     /// Why the documents are not in step with the server.
     pub fn problem(&self) -> Option<Problem> {
-        problem("Layout", self.layout.status())
-            .or_else(|| problem("Watchlist", self.watchlist.status()))
+        problem("Layout", self.layout.status(), true)
+            .or_else(|| problem("Watchlist", self.watchlist.status(), true))
+            .or_else(|| {
+                let on_chart = self.on_chart.borrow();
+                let on_chart = on_chart.as_ref()?;
+                let unsent = on_chart.is_unsent();
+                problem("Drawings", on_chart.document.status(), unsent)
+            })
+            .or_else(|| {
+                self.left.borrow().iter().find_map(|(document, _)| {
+                    let name = format!("Drawings of {}", document.symbol().ticker());
+                    problem(&name, document.status(), true)
+                })
+            })
     }
 }
 
@@ -310,15 +408,24 @@ where
     }
 }
 
-fn problem(name: &str, status: SyncStatus) -> Option<Problem> {
+/// `changes`: the user may have made some that are only here.
+fn problem(name: &str, status: SyncStatus, changes: bool) -> Option<Problem> {
     let (text, reason) = match status {
         SyncStatus::Loading | SyncStatus::Saved | SyncStatus::Unsaved => return None,
         SyncStatus::Retrying { message } | SyncStatus::Refused { message } => {
-            ("changes stay on this computer", message)
+            let text = if changes {
+                ", changes stay on this computer"
+            } else {
+                ""
+            };
+            (text, message)
         }
-        SyncStatus::Newer => ("a newer Candela changed it, update this one", String::new()),
+        SyncStatus::Newer => (
+            ", a newer Candela changed it, update this one",
+            String::new(),
+        ),
     };
-    let text = format!("{name} not synced, {text}");
+    let text = format!("{name} not synced{text}");
     Some(Problem { text, reason })
 }
 
