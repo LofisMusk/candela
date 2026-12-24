@@ -79,6 +79,7 @@ impl EndpointPolicy {
         let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
+            .no_gzip()
             .user_agent(concat!("candela-server/", env!("CARGO_PKG_VERSION")));
         if !self.allow_private {
             builder = builder.dns_resolver(Arc::new(PublicResolver {

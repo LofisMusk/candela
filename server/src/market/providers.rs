@@ -200,6 +200,19 @@ impl Default for LiveProviders {
     }
 }
 
+impl LiveProviders {
+    /// The production adapters, with Binance's symbol lists loading in the
+    /// background so that the first search finds them.
+    pub fn warmed_up() -> Self {
+        let binance = Binance::new();
+        binance.warm_up();
+        Self {
+            binance: Arc::new(binance),
+            ..Self::default()
+        }
+    }
+}
+
 impl ProviderFactory for LiveProviders {
     fn shared(&self, id: &str) -> Option<Arc<dyn Provider>> {
         match id {

@@ -253,6 +253,7 @@ impl Notifier {
             ntfy: push.ntfy.clone(),
             ntfy_client: reqwest::Client::builder()
                 .timeout(NTFY_TIMEOUT)
+                .no_gzip()
                 .user_agent(concat!("candela-server/", env!("CARGO_PKG_VERSION")))
                 .build()?,
             push_client: policy.client()?,
