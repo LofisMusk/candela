@@ -21,14 +21,14 @@ struct TradeView: View {
             }
             if let account = trade.account {
                 SummaryGrid(account: account)
-                    .listRowBackground(Color.Candela.bgPanel)
+                    .listRowBackground(Color.Candela.surface)
                     .listRowSeparator(.hidden)
                 CandelaSegments(items: [
                     (Tab.positions, String(localized: "Positions \(account.positions.count)")),
                     (Tab.orders, String(localized: "Orders \(account.orders.count)")),
                     (Tab.history, String(localized: "History")),
                 ], selection: $tab)
-                .listRowBackground(Color.Candela.bgPanel)
+                .listRowBackground(Color.Candela.surface)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 Group {
@@ -38,8 +38,8 @@ struct TradeView: View {
                     case .history: history()
                     }
                 }
-                .listRowBackground(Color.Candela.bgPanel)
-                .listRowSeparatorTint(Color.Candela.border)
+                .listRowBackground(Color.Candela.surface)
+                .listRowSeparatorTint(Color.Candela.line)
             }
         }
         .listStyle(.plain)
@@ -66,7 +66,6 @@ struct TradeView: View {
                 }
                 .disabled(trade.account == nil)
             }
-            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .primaryAction) {
                 Menu("Account", systemImage: "person.crop.circle") {
                     if trade.accounts.count > 1 {
@@ -82,7 +81,6 @@ struct TradeView: View {
                     }
                 }
             }
-            .sharedBackgroundVisibility(.hidden)
         }
         .safeAreaInset(edge: .bottom) { NoticeStack(notices: trade.notices) }
         .sheet(item: $ticket) { draft in OrderTicketView(draft: draft) }
@@ -276,8 +274,8 @@ struct NoticeStack: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.Candela.bgPanel, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.Candela.border))
+                        .background(Color.Candela.surface, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.Candela.line))
                 }
             }
             .padding(.horizontal)

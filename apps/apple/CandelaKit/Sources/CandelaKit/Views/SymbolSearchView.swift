@@ -44,8 +44,8 @@ public struct SymbolSearchView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .listRowBackground(Color.Candela.bgPanel)
-                .listRowSeparatorTint(Color.Candela.border)
+                .listRowBackground(Color.Candela.surface)
+                .listRowSeparatorTint(Color.Candela.line)
             }
             .listStyle(.plain)
             .candelaList()

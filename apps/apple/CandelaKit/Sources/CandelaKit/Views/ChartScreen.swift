@@ -4,9 +4,9 @@ import CandelaCore
 /// Timeframes offered in the interval menu (Pine notation).
 public let chartTimeframes: [String] = ["1", "5", "15", "30", "60", "240", "1D", "1W", "1M"]
 
-/// The full-bleed chart. On iOS: an arrow on top to minimize it, one bar at the
-/// bottom (symbol, interval, drawing, buy, sell, everything else); on the Mac a
-/// dense toolbar row above it.
+/// The full-bleed chart. On iOS: on top the arrow that minimizes it with the
+/// symbol's logo and name, at the bottom one glass bar (symbol, interval, drawing,
+/// trade, everything else); on the Mac a dense toolbar row above it.
 public struct ChartScreen: View {
     @Environment(AppModel.self) private var app
     @Bindable var chart: ChartModel
@@ -53,7 +53,7 @@ public struct ChartScreen: View {
             ChartBottomBar(chart: chart, drawing: $drawing,
                            search: { searching = true },
                            timeframes: { timeframes = true },
-                           order: order,
+                           trade: { order(.buy) },
                            more: { menu = true })
             #endif
         }
@@ -133,24 +133,34 @@ enum ChartMenuAction {
 }
 
 #if os(iOS)
-/// The arrow that minimizes the chart, and the state of the data on the right.
+/// The arrow that minimizes the chart, then the symbol as on the website's status
+/// line (logo, ticker, interval, exchange); the state of the data on the right.
+/// The chart's own status line under it carries the prices and the indicators.
 struct ChartTopBar: View {
     @Environment(AppModel.self) private var app
     let chart: ChartModel
     let minimize: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button(action: minimize) {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.Candela.textPrimary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel("Minimize chart")
-            Spacer()
+
+            SymbolLogoView(symbol: app.symbol, size: 22)
+            (Text(Format.ticker(app.symbol)).foregroundStyle(Color.Candela.textPrimary).fontWeight(.semibold)
+             + Text(subtitle).foregroundStyle(Color.Candela.textSecondary))
+                .font(.subheadline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
             if let status = chart.status {
                 if let delay = status.delayMinutes, delay > 0 {
                     Text("Delayed \(delay) min")
@@ -163,113 +173,265 @@ struct ChartTopBar: View {
                 }
             }
         }
-        .padding(.horizontal, 4)
-        .padding(.trailing, 8)
-        .frame(height: 44)
+        .padding(.horizontal, 10)
+        .frame(height: 50)
         .background(Color.Candela.bgChart)
+    }
+
+    private var subtitle: String {
+        let venue = app.quotes.exchanges[app.symbol] ?? Format.prefix(app.symbol)
+        let parts = [Format.timeframe(app.timeframe), venue].filter { !$0.isEmpty }
+        return "  " + parts.joined(separator: " · ")
     }
 }
 
-/// The one bar under the chart: symbol and price, interval, drawing, buy, sell, more.
+/// What a long press on the symbol or the interval slides through.
+enum ChartSlide: Equatable {
+    case symbol, timeframe
+}
+
+/// The one bar under the chart, in glass: symbol, interval, drawing, trade, more.
+/// Holding the symbol or the interval turns it into a slider: move left or right
+/// through the watchlist or the intervals, let go to switch.
 struct ChartBottomBar: View {
     @Environment(AppModel.self) private var app
     let chart: ChartModel
     @Binding var drawing: Bool
     let search: () -> Void
     let timeframes: () -> Void
-    let order: (TradeSide) -> Void
+    let trade: () -> Void
     let more: () -> Void
 
+    @State private var slide: ChartSlide?
+    @State private var slideStart = 0
+    @State private var slideIndex = 0
+
+    /// Finger travel that moves the slider by one item.
+    private let step: CGFloat = 28
+
     var body: some View {
-        HStack(spacing: 5) {
-            Button(action: search) {
-                HStack(spacing: 6) {
-                    SymbolLogoView(symbol: app.symbol, size: 26)
-                    Text(Format.ticker(app.symbol))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.Candela.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                symbolButton
+                timeframeButton
+                GlassIconButton(icon: "pencil", active: drawing,
+                                label: drawing ? "Close drawing tools" : "Draw") {
+                    withAnimation(.easeOut(duration: 0.15)) { drawing.toggle() }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Symbol \(Format.ticker(app.symbol)). Change symbol")
-
-            BarButton(action: timeframes) {
-                Text(Format.timeframe(app.timeframe))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-            }
-            .accessibilityLabel("Interval, \(Format.timeframeName(app.timeframe))")
-
-            BarButton(active: drawing, action: {
-                withAnimation(.easeOut(duration: 0.15)) { drawing.toggle() }
-            }) {
-                Image(systemName: "pencil")
-                    .font(.system(size: 18, weight: .medium))
-            }
-            .accessibilityLabel(drawing ? "Close drawing tools" : "Draw")
-
-            Button("Buy") { order(.buy) }
-                .buttonStyle(CandelaButtonStyle(.buy, height: 36, fullWidth: false, padding: 10))
+                Button(action: trade) {
+                    Text("Trade")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .frame(height: 44)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.tint(Color.Candela.accent).interactive(), in: .capsule)
                 .fixedSize()
-            Button("Sell") { order(.sell) }
-                .buttonStyle(CandelaButtonStyle(.sell, height: 36, fullWidth: false, padding: 10))
-                .fixedSize()
-
-            BarButton(action: more) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 18, weight: .semibold))
+                .accessibilityHint("Buy or sell \(Format.ticker(app.symbol))")
+                GlassIconButton(icon: "ellipsis", active: false, label: "More", action: more)
             }
-            .accessibilityLabel("More")
         }
-        .padding(.horizontal, 10)
-        .frame(height: 58)
-        .background(Color.Candela.bgToolbar.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Hairline() }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            if let slide {
+                SlideStrip(kind: slide, items: items(slide), index: slideIndex)
+                    .padding(.horizontal, 12)
+                    .offset(y: -62)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: slideIndex)
+        .sensoryFeedback(.impact(weight: .light), trigger: slide)
+    }
+
+    private var symbolButton: some View {
+        let symbol = slide == .symbol ? items(.symbol)[slideIndex] : app.symbol
+        return HStack(spacing: 7) {
+            SymbolLogoView(symbol: symbol, size: 24)
+            Text(Format.ticker(symbol))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.Candela.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 44)
+        .contentShape(Capsule())
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .onTapGesture(perform: search)
+        .gesture(hold(.symbol))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Symbol \(Format.ticker(app.symbol))")
+        .accessibilityHint("Opens the search. Hold and move left or right to switch between your symbols.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Next symbol") { shift(.symbol, by: 1) }
+        .accessibilityAction(named: "Previous symbol") { shift(.symbol, by: -1) }
+    }
+
+    private var timeframeButton: some View {
+        let timeframe = slide == .timeframe ? items(.timeframe)[slideIndex] : app.timeframe
+        return Text(Format.timeframe(timeframe))
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(Color.Candela.textPrimary)
+            .frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, 2)
+            .contentShape(Capsule())
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .onTapGesture(perform: timeframes)
+            .gesture(hold(.timeframe))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Interval, \(Format.timeframeName(app.timeframe))")
+            .accessibilityHint("Opens the intervals. Hold and move left or right to switch.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "Next interval") { shift(.timeframe, by: 1) }
+            .accessibilityAction(named: "Previous interval") { shift(.timeframe, by: -1) }
+    }
+
+    /// The symbols or intervals a slide goes through; the current one is always there.
+    private func items(_ kind: ChartSlide) -> [String] {
+        switch kind {
+        case .timeframe:
+            chartTimeframes.contains(app.timeframe) ? chartTimeframes : [app.timeframe] + chartTimeframes
+        case .symbol:
+            app.watchlist.symbols.contains(app.symbol) ? app.watchlist.symbols : [app.symbol] + app.watchlist.symbols
+        }
+    }
+
+    private func current(_ kind: ChartSlide) -> String {
+        kind == .symbol ? app.symbol : app.timeframe
+    }
+
+    private func hold(_ kind: ChartSlide) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.3)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .onChanged { value in
+                guard case let .second(true, drag) = value else { return }
+                let list = items(kind)
+                if slide != kind {
+                    slideStart = list.firstIndex(of: current(kind)) ?? 0
+                    slideIndex = slideStart
+                    withAnimation(.easeOut(duration: 0.12)) { slide = kind }
+                }
+                if let drag {
+                    let moved = Int((drag.translation.width / step).rounded())
+                    slideIndex = min(max(slideStart + moved, 0), list.count - 1)
+                }
+            }
+            .onEnded { _ in
+                guard slide == kind else { return }
+                apply(kind, items(kind)[slideIndex])
+                withAnimation(.easeOut(duration: 0.12)) { slide = nil }
+            }
+    }
+
+    private func shift(_ kind: ChartSlide, by delta: Int) {
+        let list = items(kind)
+        guard let at = list.firstIndex(of: current(kind)) else { return }
+        apply(kind, list[min(max(at + delta, 0), list.count - 1)])
+    }
+
+    private func apply(_ kind: ChartSlide, _ value: String) {
+        guard value != current(kind) else { return }
+        switch kind {
+        case .symbol: app.symbol = value
+        case .timeframe: app.timeframe = value
+        }
     }
 }
 
-/// A square button of the chart's bars; `active` fills it in the accent.
-struct BarButton<Label: View>: View {
-    var active = false
+/// The row of symbols or intervals shown while sliding, the picked one centred.
+struct SlideStrip: View {
+    let kind: ChartSlide
+    let items: [String]
+    let index: Int
+
+    private var width: CGFloat { kind == .symbol ? 84 : 56 }
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                    cell(item, picked: i == index)
+                        .frame(width: width)
+                }
+            }
+            .offset(x: geo.size.width / 2 - (CGFloat(index) + 0.5) * width)
+            .animation(.spring(duration: 0.2), value: index)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+        }
+        .frame(height: 52)
+        .clipShape(Capsule())
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func cell(_ item: String, picked: Bool) -> some View {
+        Group {
+            if kind == .symbol {
+                VStack(spacing: 2) {
+                    SymbolLogoView(symbol: item, size: 20)
+                    Text(Format.ticker(item)).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                }
+            } else {
+                Text(Format.timeframe(item)).font(.subheadline.weight(.semibold).monospacedDigit())
+            }
+        }
+        .foregroundStyle(picked ? Color.white : Color.Candela.textPrimary)
+        .padding(.horizontal, 6)
+        .frame(height: 44)
+        .frame(maxWidth: .infinity)
+        .background(picked ? Color.Candela.accent : .clear, in: Capsule())
+        .opacity(picked ? 1 : 0.7)
+    }
+}
+
+/// A round glass button of the chart's bar; `active` tints it in the accent.
+struct GlassIconButton: View {
+    let icon: String
+    let active: Bool
+    let label: LocalizedStringKey
     let action: () -> Void
-    @ViewBuilder var label: () -> Label
 
     var body: some View {
         Button(action: action) {
-            label()
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(active ? Color.white : Color.Candela.textPrimary)
-                .frame(minWidth: 38, minHeight: 36)
-                .padding(.horizontal, 1)
-                .background(active ? Color.Candela.accent : Color.Candela.bgHover,
-                            in: RoundedRectangle(cornerRadius: candelaRadius))
-                .contentShape(Rectangle())
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .glassEffect(active ? .regular.tint(Color.Candela.accent).interactive() : .regular.interactive(), in: .circle)
+        .accessibilityLabel(label)
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
-/// The drawing tools in one row over the bottom bar, with hide all and delete.
+/// The drawing tools in one glass row over the bottom bar, with hide all and delete.
 struct DrawingBar: View {
     let chart: ChartModel
 
     var body: some View {
         HStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     tool(id: nil, title: String(localized: "Cursor"), icon: "hand.point.up.left")
                     ForEach(drawingTools) { t in
                         tool(id: t.id, title: t.title, icon: t.icon)
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 6)
             }
-            Rectangle().fill(Color.Candela.border).frame(width: 1, height: 36)
-            HStack(spacing: 4) {
+            Rectangle().fill(Color.Candela.line).frame(width: 1, height: 34)
+            HStack(spacing: 2) {
                 ToolButton(title: chart.drawingsHidden ? String(localized: "Show") : String(localized: "Hide"),
                            icon: chart.drawingsHidden ? "eye.slash" : "eye",
                            active: chart.drawingsHidden) {
@@ -281,9 +443,11 @@ struct DrawingBar: View {
             }
             .padding(.horizontal, 6)
         }
-        .frame(height: 60)
-        .background(Color.Candela.bgToolbar)
-        .overlay(alignment: .top) { Hairline() }
+        .frame(height: 58)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
     }
 
     private func tool(id: String?, title: String, icon: String) -> some View {
@@ -339,7 +503,7 @@ struct TimeframeSheet: View {
                             .font(.subheadline.weight(app.timeframe == tf ? .semibold : .regular))
                             .foregroundStyle(app.timeframe == tf ? Color.white : Color.Candela.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(app.timeframe == tf ? Color.Candela.accent : Color.Candela.bgHover,
+                            .background(app.timeframe == tf ? Color.Candela.accent : Color.Candela.surfaceRaised,
                                         in: RoundedRectangle(cornerRadius: candelaRadius))
                     }
                     .buttonStyle(.plain)
@@ -349,7 +513,7 @@ struct TimeframeSheet: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.Candela.bgPanel)
+        .background(Color.Candela.surface)
     }
 }
 #endif
@@ -455,7 +619,7 @@ struct ChartToolbarRow: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 38)
-        .background(Color.Candela.bgToolbar)
+        .background(Color.Candela.surface)
     }
 }
 #endif

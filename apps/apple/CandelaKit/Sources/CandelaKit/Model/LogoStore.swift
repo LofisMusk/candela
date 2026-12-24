@@ -9,12 +9,19 @@ import UIKit
 import AppKit
 #endif
 
+/// A decoded logo and whether it brings its own background up to its edges
+/// (then it fills the circle; else it sits on a white plate).
+struct LogoPicture {
+    let image: Image
+    let filled: Bool
+}
+
 /// What is known about a symbol's logo.
 enum LogoState {
     /// From the server; may be kept for its max age.
-    case image(Image)
+    case image(LogoPicture)
     /// Loaded from Elbstream; shown only next to their credit link, kept in memory only.
-    case elbstream(Image)
+    case elbstream(LogoPicture)
     /// None (yet): the letter.
     case missing
 }
@@ -90,14 +97,35 @@ public final class LogoStore {
         }
     }
 
-    private static func image(_ data: Data) -> Image? {
+    private static func image(_ data: Data) -> LogoPicture? {
         #if canImport(UIKit)
-        guard let image = UIImage(data: data) else { return nil }
-        return Image(uiImage: image)
+        guard let image = UIImage(data: data), let cg = image.cgImage else { return nil }
+        return LogoPicture(image: Image(uiImage: image), filled: opaqueEdges(cg))
         #else
-        guard let image = NSImage(data: data) else { return nil }
-        return Image(nsImage: image)
+        guard let image = NSImage(data: data),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return LogoPicture(image: Image(nsImage: image), filled: opaqueEdges(cg))
         #endif
+    }
+
+    /// Whether the picture is opaque just inside the middle of each edge: a round
+    /// or square logo with its own background. Transparent ones get a plate.
+    static func opaqueEdges(_ image: CGImage) -> Bool {
+        let side = 16
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.interpolationQuality = .medium
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return false }
+        let mid = side / 2
+        let points = [(mid, 1), (mid, side - 2), (1, mid), (side - 2, mid)]
+        return points.allSatisfy { x, y in pixels[(y * side + x) * 4 + 3] > 230 }
     }
 }
 
@@ -113,7 +141,9 @@ extension EnvironmentValues {
     }
 }
 
-/// A round logo on a white plate, or the ticker's first letter.
+/// A round logo, or the ticker's first letter. A logo with its own background
+/// fills the circle (cropped a little so its own rim does not show); a
+/// transparent one sits on a white plate.
 struct SymbolLogoView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.elbstreamCredit) private var credit
@@ -140,12 +170,19 @@ struct SymbolLogoView: View {
         }
     }
 
-    private func plate(_ image: Image) -> some View {
-        image.resizable().interpolation(.high).scaledToFit()
-            .padding(size * 0.08)
-            .background(Color.white)
-            .clipShape(Circle())
-            .overlay(Circle().strokeBorder(Color.Candela.border))
+    @ViewBuilder private func plate(_ picture: LogoPicture) -> some View {
+        if picture.filled {
+            picture.image.resizable().interpolation(.high).scaledToFill()
+                .frame(width: size, height: size)
+                .scaleEffect(1.12)
+                .clipShape(Circle())
+        } else {
+            picture.image.resizable().interpolation(.high).scaledToFit()
+                .padding(size * 0.14)
+                .frame(width: size, height: size)
+                .background(Color.white)
+                .clipShape(Circle())
+        }
     }
 
     private var letter: some View {
@@ -153,7 +190,7 @@ struct SymbolLogoView: View {
             .font(.system(size: size * 0.45, weight: .semibold))
             .foregroundStyle(Color.Candela.textPrimary)
             .frame(width: size, height: size)
-            .background(Color.Candela.bgHover, in: Circle())
+            .background(Color.Candela.surfaceRaised, in: Circle())
     }
 }
 
@@ -165,7 +202,7 @@ struct ElbstreamCredit: View {
                 .font(.footnote)
                 .foregroundStyle(Color.Candela.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: 32)
-                .background(Color.Candela.bgPanel)
+                .background(Color.Candela.surface)
         }
     }
 }

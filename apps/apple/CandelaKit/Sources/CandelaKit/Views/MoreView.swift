@@ -42,7 +42,7 @@ struct MoreView: View {
                     .padding(.top, 16)
             }
         }
-        .background(Color.Candela.bgPanel)
+        .background(Color.Candela.surface)
         .navigationTitle("More")
         .candelaScreen()
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {

@@ -46,7 +46,7 @@ struct AuthPage<Content: View>: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.Candela.bgPanel.ignoresSafeArea())
+        .background(Color.Candela.surface.ignoresSafeArea())
         #if os(iOS)
         .toolbarBackground(.hidden, for: .navigationBar)
         #endif

@@ -1,8 +1,20 @@
 import SwiftUI
 
-// Candela's own look on top of SwiftUI: flat surfaces in the design tokens, 6 pt
-// corners, a 1 pt border, no system materials. System controls stay where people
-// expect them to behave the same everywhere (keyboard, menus, sheets).
+// Candela's look on top of SwiftUI: flat graphite surfaces, 6 pt corners, a 1 pt
+// border, and the system's Liquid Glass for the bars (tab bar, navigation bars,
+// the chart's bars). System controls stay where people expect them to behave the
+// same everywhere (keyboard, menus, sheets).
+
+/// The surfaces of the Apple apps: neutral graphite in the dark, not the web's
+/// navy panels (owner, Dec 2026). Lines and text keep the design tokens.
+public extension Color.Candela {
+    /// Screens and lists.
+    static let surface = Color(light: 0xFFFFFF, dark: 0x121212)
+    /// Fields, pressed rows, the letter in place of a logo.
+    static let surfaceRaised = Color(light: 0xF1F1F2, dark: 0x242425)
+    /// Lines between rows and around boxes.
+    static let line = Color(light: 0xE3E3E5, dark: 0x2C2C2E)
+}
 
 /// Corner radius of controls and fields.
 public let candelaRadius: CGFloat = 6
@@ -11,8 +23,7 @@ public let candelaRadius: CGFloat = 6
 public let candelaControlHeight: CGFloat = 44
 
 public extension View {
-    /// A screen in Candela's colours: panel background, a flat bar on top with an
-    /// inline title.
+    /// A screen in Candela's colours under the system's glass bar, with an inline title.
     func candelaScreen() -> some View {
         modifier(CandelaScreen())
     }
@@ -20,18 +31,16 @@ public extension View {
     /// A list or form drawn on the panel colour instead of the system's grey.
     func candelaList() -> some View {
         scrollContentBackground(.hidden)
-            .background(Color.Candela.bgPanel)
+            .background(Color.Candela.surface)
     }
 }
 
 struct CandelaScreen: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(Color.Candela.bgPanel)
+            .background(Color.Candela.surface)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.Candela.bgToolbar, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
             #endif
     }
 }
@@ -74,7 +83,7 @@ public struct CandelaButtonStyle: ButtonStyle {
                 .background(background, in: RoundedRectangle(cornerRadius: candelaRadius))
                 .overlay {
                     if kind == .secondary {
-                        RoundedRectangle(cornerRadius: candelaRadius).strokeBorder(Color.Candela.border)
+                        RoundedRectangle(cornerRadius: candelaRadius).strokeBorder(Color.Candela.line)
                     }
                 }
                 .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
@@ -93,7 +102,7 @@ public struct CandelaButtonStyle: ButtonStyle {
             switch kind {
             case .primary, .buy: Color.Candela.accent
             case .sell: Color.Candela.down
-            case .secondary: configuration.isPressed ? Color.Candela.bgHover : .clear
+            case .secondary: configuration.isPressed ? Color.Candela.surfaceRaised : .clear
             case .plain: .clear
             }
         }
@@ -115,7 +124,7 @@ struct CandelaField<Field: View>: View {
                 .foregroundStyle(Color.Candela.textPrimary)
                 .padding(.horizontal, 12)
                 .frame(minHeight: candelaControlHeight)
-                .background(Color.Candela.bgHover, in: RoundedRectangle(cornerRadius: candelaRadius))
+                .background(Color.Candela.surfaceRaised, in: RoundedRectangle(cornerRadius: candelaRadius))
         }
     }
 }
@@ -137,7 +146,7 @@ struct FormMessage: View {
 /// A 1 pt line in the border colour.
 struct Hairline: View {
     var body: some View {
-        Rectangle().fill(Color.Candela.border).frame(height: 1)
+        Rectangle().fill(Color.Candela.line).frame(height: 1)
     }
 }
 
@@ -145,44 +154,6 @@ struct Hairline: View {
 func changeColor(_ change: Double?) -> Color {
     guard let change, change != 0 else { return Color.Candela.textSecondary }
     return change < 0 ? Color.Candela.down : Color.Candela.up
-}
-
-/// One item of the bottom bar.
-struct BarItem<Value: Hashable>: Identifiable {
-    let value: Value
-    let title: LocalizedStringKey
-    let icon: String
-    var id: Value { value }
-}
-
-/// Candela's flat bottom bar: icons with a short title, the current one in the accent.
-struct CandelaTabBar<Value: Hashable>: View {
-    let items: [BarItem<Value>]
-    @Binding var selection: Value
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Hairline()
-            HStack(spacing: 0) {
-                ForEach(items) { item in
-                    Button { selection = item.value } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: item.icon)
-                                .font(.system(size: 20, weight: .regular))
-                                .frame(height: 24)
-                            Text(item.title).font(.system(size: 11, weight: .medium))
-                        }
-                        .foregroundStyle(selection == item.value ? Color.Candela.accent : Color.Candela.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selection == item.value ? .isSelected : [])
-                }
-            }
-        }
-        .background(Color.Candela.bgToolbar.ignoresSafeArea(edges: .bottom))
-    }
 }
 
 /// Tabs inside a screen: titles in a row, the current one underlined in the accent.

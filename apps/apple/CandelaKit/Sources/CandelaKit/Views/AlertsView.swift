@@ -18,7 +18,7 @@ struct AlertsView: View {
             CandelaSegments(items: [(Tab.alerts, String(localized: "My Alerts")),
                                     (Tab.log, String(localized: "History"))],
                             selection: $tab)
-            .listRowBackground(Color.Candela.bgPanel)
+            .listRowBackground(Color.Candela.surface)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             Group {
@@ -79,8 +79,8 @@ struct AlertsView: View {
                 }
             }
             }
-            .listRowBackground(Color.Candela.bgPanel)
-            .listRowSeparatorTint(Color.Candela.border)
+            .listRowBackground(Color.Candela.surface)
+            .listRowSeparatorTint(Color.Candela.line)
         }
         .listStyle(.plain)
         .candelaList()
@@ -94,7 +94,6 @@ struct AlertsView: View {
                                         price: app.quotes.quotes[app.symbol]?.last)
                 }
             }
-            .sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: $editor) { draft in AlertEditorView(draft: draft) }
     }

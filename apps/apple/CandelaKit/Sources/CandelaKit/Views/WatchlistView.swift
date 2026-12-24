@@ -32,15 +32,15 @@ public struct WatchlistView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color.Candela.textSecondary)
                         .padding(.top, 8)
-                        .listRowBackground(Color.Candela.bgPanel)
+                        .listRowBackground(Color.Candela.surface)
                         .listRowSeparator(.hidden)
                 case let .symbol(symbol):
                     Button { onOpen(symbol) } label: {
                         QuoteRow(symbol: symbol, selected: symbol == app.symbol)
                     }
                     .buttonStyle(.plain)
-                    .listRowBackground(Color.Candela.bgPanel)
-                    .listRowSeparatorTint(Color.Candela.border)
+                    .listRowBackground(Color.Candela.surface)
+                    .listRowSeparatorTint(Color.Candela.line)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     .contextMenu {
                         Button("Open Chart", systemImage: "chart.xyaxis.line") { onOpen(symbol) }
@@ -80,10 +80,8 @@ public struct WatchlistView: View {
                 }
                 .tint(Color.Candela.accent)
             }
-            .sharedBackgroundVisibility(.hidden)
             #if os(iOS)
             ToolbarItem(placement: .topBarLeading) { EditButton().tint(Color.Candela.accent) }
-                .sharedBackgroundVisibility(.hidden)
             #endif
         }
         .sheet(isPresented: $searching) {
@@ -152,7 +150,7 @@ struct ChangeTag: View {
             .foregroundStyle(percent == nil ? Color.Candela.textSecondary : .white)
             .padding(.horizontal, 6)
             .frame(minWidth: 64, minHeight: 22)
-            .background(percent == nil ? Color.Candela.bgHover : changeColor(percent),
+            .background(percent == nil ? Color.Candela.surfaceRaised : changeColor(percent),
                         in: RoundedRectangle(cornerRadius: 4))
     }
 }

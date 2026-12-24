@@ -30,7 +30,7 @@ struct ChartMenuSheet: View {
                     MenuRow(title: "Reset View", icon: "arrow.counterclockwise") { chart.resetView() }
                 }
             }
-            .background(Color.Candela.bgPanel)
+            .background(Color.Candela.surface)
             .navigationTitle("Chart")
             .candelaScreen()
         }
@@ -67,7 +67,7 @@ struct ChartTypeList: View {
                 }
             }
         }
-        .background(Color.Candela.bgPanel)
+        .background(Color.Candela.surface)
         .navigationTitle("Chart Type")
         .candelaScreen()
     }
@@ -122,7 +122,7 @@ struct ObjectTreeView: View {
                 }
             }
         }
-        .background(Color.Candela.bgPanel)
+        .background(Color.Candela.surface)
         .navigationTitle("Objects on Chart")
         .candelaScreen()
         .onAppear { items = chart.drawingList() }
