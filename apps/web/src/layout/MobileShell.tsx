@@ -566,9 +566,11 @@ export default function MobileShell() {
             fullscreen
             onClose={() => setSearch(null)}
             onPick={(sym) => {
-              if (s().add) addToWatchlist(sym);
+              // Read before closing: `s` belongs to the open search.
+              const { add } = s();
               setSearch(null);
-              if (!s().add) openChart(sym);
+              if (add) addToWatchlist(sym);
+              else openChart(sym);
             }}
           />
         )}
