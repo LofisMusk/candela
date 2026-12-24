@@ -352,7 +352,11 @@ impl Chart {
                 (a, text)
             }))
             .collect();
-        let trading_ys: Vec<f64> = self.trading_line_layout().iter().map(|g| g.y).collect();
+        let trading_ys: Vec<f64> = self
+            .trading_axis_labels()
+            .into_iter()
+            .flat_map(|b| b.rows.into_iter().map(|r| r.y))
+            .collect();
         let last_price = self.last_price();
         let half = AXIS_FONT_SIZE / 2.0 + 1.0;
         for (i, (pl, ticks)) in l.panes.iter().zip(&pane_ticks).enumerate() {
@@ -434,18 +438,8 @@ impl Chart {
                     LAST_PRICE_DASH,
                 );
             }
-            self.axis_label(
-                &p,
-                &mut last,
-                &full,
-                0,
-                lp.y,
-                lp.label,
-                color,
-                theme.text_on(color),
-            );
         }
-        // Order and position prices above the last price.
+        // The last price and the order and position prices, joined where they overlap.
         self.draw_trading_axis_labels(&p, &mut last, &full);
 
         // Crosshair: the vertical line spans every pane, the horizontal one only the

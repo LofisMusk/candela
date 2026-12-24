@@ -4,7 +4,7 @@ use super::geom::{LABEL_FONT_SIZE, MARKER_FONT_SIZE, MARKER_LINE_HEIGHT};
 use crate::chart::Chart;
 use crate::layout::Rect;
 use crate::plots::Mesh;
-use crate::scene::{Layer, Painter, TextAlign};
+use crate::scene::{AXIS_LABEL_HEIGHT, Layer, Painter, TextAlign};
 
 /// Dash and gap of pending order lines (logical px).
 const ORDER_DASH: f64 = 4.0;
@@ -56,40 +56,68 @@ impl Chart {
                     );
                 }
             }
-            if let Some(c) = g.cancel {
-                p.rect(layer, &clip, Rect::new(c.x, c.y, 1.0, c.h), g.color);
+            if let Some(c) = g.confirm {
+                // "✓": filled with the line colour, the action that sends the move.
+                p.rect(layer, &clip, c, g.color);
                 let mut mesh = Mesh::new(&mut layer.tris, clip);
                 let (cx, cy) = (c.x + c.w / 2.0, c.y + c.h / 2.0);
                 let s = p.s;
-                let w = p.line_width() * 1.5;
                 let d = CROSS_HALF;
-                for (ax, ay, bx, by) in [(-d, -d, d, d), (-d, d, d, -d)] {
-                    mesh.polyline(
-                        &[
-                            ((cx + ax) * s, (cy + ay) * s),
-                            ((cx + bx) * s, (cy + by) * s),
-                        ],
-                        &[theme.text_primary],
-                        w,
-                    );
-                }
+                mesh.polyline(
+                    &[
+                        ((cx - d * 1.1) * s, cy * s),
+                        ((cx - d * 0.3) * s, (cy + d * 0.8) * s),
+                        ((cx + d * 1.2) * s, (cy - d) * s),
+                    ],
+                    &[theme.label_text],
+                    p.line_width() * 1.5,
+                );
+            }
+            if let Some(c) = g.revert {
+                cross(p, layer, &clip, c, g.color, theme.text_primary);
+            }
+            if let Some(c) = g.cancel {
+                cross(p, layer, &clip, c, g.color, theme.text_primary);
             }
         }
     }
 
-    /// Price labels of the trading lines on the price axis (above the last price label).
+    /// Price labels of the trading lines and the last price on the price axis; labels
+    /// that would overlap share one block, a row in each line's colour, and lines at the
+    /// same price share a row split in their colours.
     pub(crate) fn draw_trading_axis_labels(&self, p: &Painter, layer: &mut Layer, clip: &Rect) {
-        for g in self.trading_line_layout() {
-            self.axis_label(
-                p,
-                layer,
-                clip,
-                0,
-                g.y,
-                g.axis_label,
-                g.color,
-                self.theme.label_text,
-            );
+        let Some(pl) = self.layout.panes.first() else {
+            return;
+        };
+        let (x, w) = (pl.axis.x + 1.0, pl.axis.w - 1.0);
+        for block in self.trading_axis_labels() {
+            for (k, row) in block.rows.iter().enumerate() {
+                let top = row.y - AXIS_LABEL_HEIGHT / 2.0;
+                let n = row.colors.len().max(1) as f64;
+                for (j, &c) in row.colors.iter().enumerate() {
+                    let x0 = (x + w * j as f64 / n).round();
+                    let x1 = (x + w * (j + 1) as f64 / n).round();
+                    p.rect(
+                        layer,
+                        clip,
+                        Rect::new(x0, top, x1 - x0, AXIS_LABEL_HEIGHT),
+                        c,
+                    );
+                }
+                // Two rows of one colour: a hairline keeps the prices apart.
+                if k > 0 && block.rows[k - 1].colors == row.colors {
+                    p.rect(layer, clip, Rect::new(x, top, w, 1.0), self.theme.bg_chart);
+                }
+                p.text(
+                    layer,
+                    row.text.clone(),
+                    pl.axis.x + crate::layout::LABEL_PADDING_X,
+                    row.y,
+                    crate::layout::AXIS_FONT_SIZE,
+                    row.text_color,
+                    TextAlign::Left,
+                );
+            }
         }
     }
 
@@ -161,5 +189,32 @@ impl Chart {
                 }
             }
         }
+    }
+}
+
+/// A "×" button: a separator on its left and the cross in its middle.
+fn cross(
+    p: &Painter,
+    layer: &mut Layer,
+    clip: &Rect,
+    c: Rect,
+    line: crate::theme::Color,
+    color: crate::theme::Color,
+) {
+    p.rect(layer, clip, Rect::new(c.x, c.y, 1.0, c.h), line);
+    let mut mesh = Mesh::new(&mut layer.tris, *clip);
+    let (cx, cy) = (c.x + c.w / 2.0, c.y + c.h / 2.0);
+    let s = p.s;
+    let w = p.line_width() * 1.5;
+    let d = CROSS_HALF;
+    for (ax, ay, bx, by) in [(-d, -d, d, d), (-d, d, d, -d)] {
+        mesh.polyline(
+            &[
+                ((cx + ax) * s, (cy + ay) * s),
+                ((cx + bx) * s, (cy + by) * s),
+            ],
+            &[color],
+            w,
+        );
     }
 }

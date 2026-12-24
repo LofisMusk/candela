@@ -2,7 +2,7 @@
 //! unless a drawing tool is engaged; see the module docs for the routing rules.
 
 use super::geom::TradingHit;
-use super::{BracketKind, Op, TradeSide, TradingLineEvent, TradingLineKind};
+use super::{BracketKind, Op, Pending, TradeSide, TradingLineEvent, TradingLineKind};
 use crate::chart::Chart;
 use crate::input::{Cursor, PointerEvent, PointerKind, TOUCH_SLOP};
 
@@ -20,6 +20,21 @@ fn slop(kind: PointerKind) -> f64 {
 impl Chart {
     /// Starts the interaction for line `i` hit at `part`.
     fn trading_start(&mut self, i: usize, part: TradingHit, ev: &PointerEvent) {
+        // Touching another line puts a move that waits for "✓" back; dragging the waiting
+        // line again changes its new price.
+        let l = &self.trading.lines[i];
+        let again = part != TradingHit::Cancel
+            && l.draggable
+            && l.kind != TradingLineKind::Position
+            && self
+                .trading
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.id == l.id && p.bracket.is_none());
+        if !again {
+            self.trading.pending = None;
+        }
+        let (shown, _) = self.shown_price(l);
         let l = &self.trading.lines[i];
         self.trading.op = match part {
             TradingHit::Cancel => Op::CancelPress {
@@ -35,8 +50,8 @@ impl Chart {
             },
             _ if l.draggable => Op::Drag {
                 id: l.id.clone(),
-                orig: l.price,
-                price: l.price,
+                orig: shown,
+                price: shown,
                 start_y: ev.y,
                 moved: false,
             },
@@ -47,6 +62,9 @@ impl Chart {
 
     /// Primary mouse/pen press on the price pane. Returns `true` if a trading line took it.
     pub(crate) fn trading_pointer_down(&mut self, ev: &PointerEvent) -> bool {
+        if self.pending_press(ev, false) {
+            return true;
+        }
         let Some((i, part)) = self.hit_trading(ev.x, ev.y, false) else {
             return false;
         };
@@ -59,6 +77,9 @@ impl Chart {
     /// ([`Chart::trading_long_press`]), so a swipe across it still pans.
     pub(crate) fn trading_touch_down(&mut self, ev: &PointerEvent) -> bool {
         self.trading.touch_pending = None;
+        if self.pending_press(ev, true) {
+            return true;
+        }
         match self.hit_trading(ev.x, ev.y, true) {
             Some((i, TradingHit::Line)) => {
                 self.trading.touch_pending = Some(self.trading.lines[i].id.clone());
@@ -70,6 +91,16 @@ impl Chart {
             }
             None => false,
         }
+    }
+
+    /// A press on the "✓" or "×" of the move that waits for confirmation.
+    fn pending_press(&mut self, ev: &PointerEvent, touch: bool) -> bool {
+        let Some(confirm) = self.hit_pending(ev.x, ev.y, touch) else {
+            return false;
+        };
+        self.trading.op = Op::PendingPress { confirm, touch };
+        self.dirty = true;
+        true
     }
 
     /// Whether a touch is waiting on a line (a long press drags it).
@@ -177,6 +208,46 @@ impl Chart {
                     self.trading.events.push(TradingLineEvent::Cancel { id });
                 }
             }
+            Op::PendingPress { confirm, touch } => {
+                if self.hit_pending(ev.x, ev.y, touch) == Some(confirm) {
+                    if confirm {
+                        self.confirm_pending_trading_line();
+                    } else {
+                        self.revert_pending_trading_line();
+                    }
+                }
+            }
+            Op::Drag {
+                id,
+                orig,
+                price,
+                moved: true,
+                ..
+            } if price != orig && self.waits_for_confirm(&id) => {
+                // Back at the host's price: nothing waits any more.
+                let home = self
+                    .trading
+                    .index_of(&id)
+                    .map(|i| self.trading.lines[i].price);
+                self.trading.pending = (home.is_some() && home != Some(price)).then_some(Pending {
+                    id,
+                    price,
+                    bracket: None,
+                });
+            }
+            Op::Bracket {
+                id,
+                price,
+                kind: Some(kind),
+                moved: true,
+                ..
+            } if self.trading.index_of(&id).is_some() && self.waits_for_confirm(&id) => {
+                self.trading.pending = Some(Pending {
+                    id,
+                    price,
+                    bracket: Some(kind),
+                });
+            }
             Op::Drag {
                 id,
                 orig,
@@ -208,6 +279,15 @@ impl Chart {
         self.relayout();
     }
 
+    /// Whether a move of line `id` waits for "✓" (preview lines never do).
+    fn waits_for_confirm(&self, id: &str) -> bool {
+        self.trading.confirm
+            && self
+                .trading
+                .index_of(id)
+                .is_some_and(|i| !self.trading.lines[i].preview)
+    }
+
     /// The contact was cancelled by the system: nothing is reported.
     pub(crate) fn trading_pointer_cancel(&mut self) {
         self.trading.op = Op::Idle;
@@ -219,7 +299,7 @@ impl Chart {
     pub(crate) fn trading_op_cursor(&self) -> Option<Cursor> {
         match self.trading.op {
             Op::Drag { .. } | Op::Bracket { .. } => Some(Cursor::NsResize),
-            Op::CancelPress { .. } => Some(Cursor::Pointer),
+            Op::CancelPress { .. } | Op::PendingPress { .. } => Some(Cursor::Pointer),
             Op::Idle | Op::Swallow => None,
         }
     }
@@ -227,6 +307,9 @@ impl Chart {
     /// Cursor over a trading line: `pointer` on a cancel button, `ns-resize` on a
     /// draggable line or its label, `default` on a passive label.
     pub(crate) fn trading_cursor(&self, x: f64, y: f64) -> Option<Cursor> {
+        if self.hit_pending(x, y, false).is_some() {
+            return Some(Cursor::Pointer);
+        }
         let (i, part) = self.hit_trading(x, y, false)?;
         Some(match part {
             TradingHit::Cancel => Cursor::Pointer,

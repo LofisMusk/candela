@@ -863,6 +863,13 @@ impl ChartView {
         lock(&self.state).chart.set_free_touch_scroll(on);
     }
 
+    /// A dragged order, take profit or stop loss (and one dragged out of a position) waits
+    /// at its new price with a "✓" and a "×" instead of being sent at once (phones, where
+    /// a finger slips). The order ticket's draft lines never wait.
+    pub fn set_confirm_line_moves(&self, on: bool) {
+        lock(&self.state).chart.set_confirm_line_moves(on);
+    }
+
     /// Keeps the tool after a drawing instead of going back to selecting.
     pub fn set_stay_in_drawing_mode(&self, stay: bool) {
         lock(&self.state).chart.set_stay_in_drawing_mode(stay);
