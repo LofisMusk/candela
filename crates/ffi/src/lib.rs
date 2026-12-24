@@ -15,17 +15,21 @@
 //! This is the only crate with `#[uniffi::export]` items. Its `unsafe` is
 //! UniFFI's scaffolding and the layer pointer in `chart.rs`.
 
+mod alerts;
 mod chart;
 mod core;
 mod error;
 mod market;
+mod paper;
 mod runtime;
 mod types;
 
+pub use alerts::*;
 pub use chart::*;
 pub use core::*;
 pub use error::*;
 pub use market::*;
+pub use paper::*;
 pub use types::*;
 
 uniffi::setup_scaffolding!();

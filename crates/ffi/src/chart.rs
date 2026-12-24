@@ -616,6 +616,19 @@ impl ChartView {
 
     // ----- trading lines ------------------------------------------------------------
 
+    /// Shows `account`'s position and orders in the chart's symbol as trading
+    /// lines (none: no lines). Call again with every new state.
+    pub fn set_account_lines(&self, account: Option<crate::PaperAccountInfo>) {
+        let mut state = lock(&self.state);
+        let lines = match (&account, &state.symbol) {
+            (Some(account), Some(symbol)) => {
+                crate::paper::account_lines(account, &symbol.to_string())
+            }
+            _ => Vec::new(),
+        };
+        state.chart.set_trading_lines(lines);
+    }
+
     /// Replaces the trading lines (`TradingLineJson[]`, see `crates/AGENTS.md`).
     pub fn set_trading_lines_json(&self, json: String) -> FfiResult<()> {
         let lines: Vec<TradingLine> =
