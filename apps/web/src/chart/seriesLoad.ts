@@ -2,6 +2,7 @@
 // waits, what went wrong, and when to try again. One `SeriesLoad` per chart; it knows
 // nothing about the chart itself (see `ChartView`) and is tested without a DOM.
 import { isApiError } from "../api/errors";
+import { retryDelay } from "../api/retry";
 import { providerName } from "../market/format";
 
 /** Loading this long without an answer is worth a line of text. */
@@ -11,9 +12,6 @@ export const SLOW_MS = 3000;
  * Databento history that is being bought for the first time takes its time.
  */
 const NO_ANSWER_MS = 120_000;
-/** Pause before the first retry; doubles up to `MAX_RETRY_MS`. */
-const FIRST_RETRY_MS = 2000;
-const MAX_RETRY_MS = 60_000;
 
 /** The server did not answer in time. */
 export class NoAnswer extends Error {}
@@ -182,9 +180,7 @@ export class SeriesLoad {
     const run = this.run;
     if (steps.failed(problem) === false || run !== this.run) return;
     if (!problem.temporary) return this.set({ problem });
-    const wanted = isApiError(err) ? (err.retryAfter ?? 0) * 1000 : 0;
-    const pause = Math.min(FIRST_RETRY_MS * 2 ** this.failures++, MAX_RETRY_MS);
-    const delay = Math.max(pause, wanted);
+    const delay = retryDelay(this.failures++, err);
     this.timers.push(setTimeout(() => this.again?.(), delay));
     this.set({ problem, retryAt: Date.now() + delay });
   }
