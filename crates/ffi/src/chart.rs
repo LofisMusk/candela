@@ -11,10 +11,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use candela_chart::theme::Color;
 use candela_chart::{
-    BracketKind, Chart, ChartSurface, ChartType, IndicatorId, Key, Modifiers, PointerButton,
-    PointerEvent, PointerKind, PriceScaleMode, SymInfo, ThemeKind, ToolKind, TradingLine,
-    TradingLineEvent,
+    BracketKind, Chart, ChartSurface, ChartType, Drawing, IndicatorId, Key, MagnetMode, Modifiers,
+    PointerButton, PointerEvent, PointerKind, PriceScaleMode, SymInfo, ThemeKind, ToolKind,
+    TradingLine, TradingLineEvent,
 };
 use candela_client::{BarsRequest, Client, MarketEvent, StreamStatus};
 use candela_model::{Instrument, InstrumentKind, Symbol, Timeframe};
@@ -186,6 +187,148 @@ fn chart_type_name(chart_type: ChartType) -> String {
 }
 
 /// The built-in indicators and example strategies.
+/// What the user changed since the last [`ChartView::take_drawing_changes`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DrawingChangeFlags {
+    /// Drawings were created, moved, edited or deleted: save them.
+    pub drawings: bool,
+    /// Another drawing (or none) is selected: re-read `selected_drawing`.
+    pub selection: bool,
+    /// The chart switched the tool itself (back to the cursor after a drawing).
+    pub tool: bool,
+}
+
+/// One level of a drawing (Fibonacci ratio, pitchfork multiple, …).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DrawingLevelInfo {
+    /// The ratio (`0.618`).
+    pub value: f64,
+    /// Whether it is drawn.
+    pub visible: bool,
+}
+
+/// A drawing's settings as a settings sheet shows them; colours are resolved
+/// against the theme (`"#RRGGBBAA"`), so the sheet can show swatches.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DrawingSettings {
+    /// The drawing's id.
+    pub id: String,
+    /// Its kind's wire name (`trend_line`, …).
+    pub kind: String,
+    /// The settings that do something for this kind (`color`, `line`, `fill`,
+    /// `extend`, `levels`, `labels`, `text`, `closed`, `position`), in bar order.
+    pub options: Vec<String>,
+    /// Line colour in effect.
+    pub color: String,
+    /// Line width in logical px.
+    pub width: f64,
+    /// `solid`, `dashed` or `dotted`.
+    pub line_style: String,
+    /// Extends past the first point (fibs and boxes: to the left edge).
+    pub extend_left: bool,
+    /// Extends past the second point (fibs and boxes: to the right edge).
+    pub extend_right: bool,
+    /// Fill colour in effect (alpha 0 = no fill).
+    pub fill_color: String,
+    /// Text (lines separated by `\n`).
+    pub text: String,
+    /// Font size of the text.
+    pub font_size: f64,
+    /// Levels in effect (the kind's defaults unless the drawing has its own).
+    pub levels: Vec<DrawingLevelInfo>,
+    /// Labels (levels, ratios, statistics) hidden.
+    pub hide_labels: bool,
+    /// A polyline joined to its first point.
+    pub closed: bool,
+    /// Selectable but not movable.
+    pub locked: bool,
+    /// Drawn at all.
+    pub visible: bool,
+}
+
+fn color_hex(c: Color) -> String {
+    let [r, g, b, a] = c.to_rgba8();
+    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+}
+
+fn drawing_settings(chart: &Chart, d: &Drawing) -> DrawingSettings {
+    let color = chart.drawing_color(d);
+    let fill = d
+        .style
+        .fill_color
+        .unwrap_or_else(|| color.with_alpha(d.kind.fill_alpha()));
+    let line_style = serde_json::to_value(d.style.line_style)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "solid".into());
+    DrawingSettings {
+        id: d.id.clone(),
+        kind: d.kind.as_str().to_owned(),
+        options: d
+            .kind
+            .options()
+            .iter()
+            .map(|o| o.as_str().to_owned())
+            .collect(),
+        color: color_hex(color),
+        width: d.style.width,
+        line_style,
+        extend_left: d.style.extend_left,
+        extend_right: d.style.extend_right,
+        fill_color: color_hex(fill),
+        text: d.style.text.clone(),
+        font_size: d.style.font_size,
+        levels: d
+            .style
+            .levels
+            .clone()
+            .unwrap_or_else(|| d.kind.default_levels())
+            .into_iter()
+            .map(|l| DrawingLevelInfo {
+                value: l.value,
+                visible: l.visible,
+            })
+            .collect(),
+        hide_labels: d.style.hide_labels,
+        closed: d.style.closed,
+        locked: d.locked,
+        visible: d.visible,
+    }
+}
+
+/// Applies a JSON merge patch (RFC 7386): objects merge, `null` removes a field,
+/// anything else replaces it. The same rules as `candela-wasm`'s `updateDrawing`.
+fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
+    use serde_json::Value;
+    let Value::Object(patch) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = Value::Object(serde_json::Map::new());
+    }
+    if let Value::Object(t) = target {
+        for (k, v) in patch {
+            if v.is_null() {
+                t.remove(k);
+            } else {
+                merge_patch(t.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+    }
+}
+
+/// `current` with `patch_json` merged in; the id stays.
+fn patched_drawing(current: &Drawing, patch_json: &str) -> FfiResult<Drawing> {
+    let patch: serde_json::Value =
+        serde_json::from_str(patch_json).map_err(|e| FfiError::invalid(e.to_string()))?;
+    let mut v = serde_json::to_value(current).map_err(|e| FfiError::invalid(e.to_string()))?;
+    merge_patch(&mut v, &patch);
+    let mut d: Drawing = serde_json::from_value(v).map_err(|e| FfiError::invalid(e.to_string()))?;
+    d.id = current.id.clone();
+    Ok(d)
+}
+
 #[uniffi::export]
 pub fn builtin_scripts() -> Vec<BuiltinScriptInfo> {
     candela_pine::builtin_scripts()
@@ -624,10 +767,90 @@ impl ChartView {
         Ok(())
     }
 
-    /// Whether the user changed drawings since the last call (take semantics).
-    pub fn take_drawings_changed(&self) -> bool {
+    /// What the user changed since the last call (take semantics).
+    pub fn take_drawing_changes(&self) -> DrawingChangeFlags {
         let c = lock(&self.state).chart.take_drawing_changes();
-        !(c.created.is_empty() && c.updated.is_empty() && c.removed.is_empty())
+        DrawingChangeFlags {
+            drawings: !(c.created.is_empty() && c.updated.is_empty() && c.removed.is_empty()),
+            selection: c.selection,
+            tool: c.tool,
+        }
+    }
+
+    /// The settings of drawing `id`; `None` = no such drawing.
+    pub fn drawing_settings(&self, id: String) -> Option<DrawingSettings> {
+        let state = lock(&self.state);
+        let d = state.chart.drawing(&id)?;
+        Some(drawing_settings(&state.chart, d))
+    }
+
+    /// Merges a JSON merge patch into drawing `id`
+    /// (`{"style":{"color":"#F23645FF","extendRight":true},"locked":true}`; `null`
+    /// removes a field, e.g. `{"style":{"color":null}}` follows the theme again).
+    /// `false` = no such drawing.
+    pub fn update_drawing(&self, id: String, patch_json: String) -> FfiResult<bool> {
+        let mut state = lock(&self.state);
+        let Some(current) = state.chart.drawing(&id) else {
+            return Ok(false);
+        };
+        let d = patched_drawing(current, &patch_json)?;
+        state
+            .chart
+            .update_drawing(&id, d)
+            .map_err(|e| FfiError::invalid(e.to_string()))
+    }
+
+    /// A copy of drawing `id`, a little later in time, selected; its new id.
+    pub fn clone_drawing(&self, id: String) -> Option<String> {
+        let mut state = lock(&self.state);
+        let mut d = state.chart.drawing(&id)?.clone();
+        let shift = state
+            .chart
+            .bars()
+            .windows(2)
+            .last()
+            .map_or(0, |w| (w[1].time - w[0].time) * 5);
+        for p in &mut d.points {
+            p.time += shift;
+        }
+        d.id = String::new();
+        d.locked = false;
+        let new = state.chart.add_drawing(d).ok()?;
+        state.chart.select_drawing(Some(&new));
+        Some(new)
+    }
+
+    /// Snapping to the bars' open, high, low and close: `off`, `weak` or `strong`.
+    pub fn set_magnet(&self, mode: String) -> FfiResult<()> {
+        let m = MagnetMode::parse(&mode)
+            .ok_or_else(|| FfiError::invalid(format!("no magnet mode “{mode}”")))?;
+        lock(&self.state).chart.set_magnet(m);
+        Ok(())
+    }
+
+    /// The magnet mode: `off`, `weak` or `strong`.
+    pub fn magnet(&self) -> String {
+        lock(&self.state).chart.magnet().as_str().to_owned()
+    }
+
+    /// Lines and fibs snap to 45° steps (what `Shift` does with a keyboard).
+    pub fn set_angle_snap(&self, on: bool) {
+        lock(&self.state).chart.set_angle_snap(on);
+    }
+
+    /// Whether angles snap to 45° steps.
+    pub fn angle_snap(&self) -> bool {
+        lock(&self.state).chart.angle_snap()
+    }
+
+    /// Keeps the tool after a drawing instead of going back to selecting.
+    pub fn set_stay_in_drawing_mode(&self, stay: bool) {
+        lock(&self.state).chart.set_stay_in_drawing_mode(stay);
+    }
+
+    /// Whether the tool stays after a drawing.
+    pub fn stay_in_drawing_mode(&self) -> bool {
+        lock(&self.state).chart.stay_in_drawing_mode()
     }
 
     /// Removes one drawing by its id; `false` = no such drawing.
@@ -1064,6 +1287,41 @@ mod tests {
             ChartType::Renko { .. }
         ));
         assert!(chart_type_named("pie").is_err());
+    }
+
+    #[test]
+    fn drawing_patches_merge_and_keep_the_id() {
+        let d: Drawing = serde_json::from_str(
+            r##"{"id":"d1","kind":"rectangle","points":[{"time":0,"price":1},{"time":60000,"price":2}],
+                "style":{"color":"#2962FFFF","width":2}}"##,
+        )
+        .unwrap();
+        let p = patched_drawing(
+            &d,
+            r#"{"id":"x","style":{"extendRight":true,"color":null,"lineStyle":"dashed"},"locked":true}"#,
+        )
+        .unwrap();
+        assert_eq!(p.id, "d1");
+        assert!(p.style.extend_right && !p.style.extend_left);
+        assert_eq!(p.style.color, None);
+        assert_eq!(p.style.width, 2.0);
+        assert!(p.locked);
+        assert!(patched_drawing(&d, "nope").is_err());
+        assert_eq!(color_hex(Color::hex(0x2962FF)), "#2962FFFF");
+    }
+
+    #[test]
+    fn settings_resolve_colours_and_levels() {
+        let chart = Chart::new(800.0, 600.0, 1.0);
+        let d: Drawing = serde_json::from_str(
+            r#"{"id":"f","kind":"fib_retracement","points":[{"time":0,"price":1},{"time":60000,"price":2}],"style":{}}"#,
+        )
+        .unwrap();
+        let s = drawing_settings(&chart, &d);
+        assert_eq!(s.color, color_hex(chart.theme().accent));
+        assert_eq!(s.line_style, "solid");
+        assert!(s.options.contains(&"extend".to_owned()));
+        assert!(s.levels.iter().any(|l| l.value == 0.618 && l.visible));
     }
 
     #[test]
