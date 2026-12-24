@@ -6,7 +6,7 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 
 - Swift 6 (strict concurrency), SwiftUI, Observation (`@Observable`). Minimum: iOS 26 / macOS 26, to use Liquid Glass and current APIs without fallbacks (confirm with the owner if older OS support is wanted).
 - One Xcode project with two app targets (iOS, macOS) and a shared Swift package `CandelaKit` (view models, services, design tokens).
-- Rust core via the UniFFI-generated Swift package built from `crates/ffi` as an XCFramework (`scripts/build-xcframework.sh`, to be created).
+- Rust core via the UniFFI-generated Swift package `CandelaCore`, built from `crates/ffi` as an XCFramework (`crates/ffi/scripts/build-xcframework.sh`).
 - Chart: a `CAMetalLayer`-backed `UIView`/`NSView` wrapped in a representable, driven by `candela-chart`.
 
 ## UI rules
@@ -25,9 +25,31 @@ Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../
 
 ## Build and CI
 
-- `xcodebuild` builds unsigned (`CODE_SIGNING_ALLOWED=NO`) in CI on `macos-latest`; release job produces `.dmg` and an unsigned `.ipa`. Add the job to `release.yml` at the `# >>> apple` marker.
+- `xcodebuild` builds unsigned (`CODE_SIGNING_ALLOWED=NO`) in CI on `macos-26` (the SDKs need Xcode 26); the `apple` job in `release.yml` produces the `.dmg` and an unsigned `.ipa`.
 - Signing/notarization steps must be skipped when the secrets are absent (no Apple Developer account today).
+
+## Build and run
+
+```bash
+crates/ffi/scripts/build-xcframework.sh --debug --sim   # the core (simulator + macOS); no flags for a release with every slice
+cd apps/apple && xcodegen                               # Candela.xcodeproj from project.yml (git-ignored)
+xcodebuild -project Candela.xcodeproj -scheme Candela-iOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath build/dd build
+xcodebuild -project Candela.xcodeproj -scheme Candela-macOS -destination 'platform=macOS' -derivedDataPath build/dd build
+cd CandelaKit && swift test                             # formatting and text helpers
+swift apps/apple/scripts/generate-tokens.swift          # after docs/design-tokens.json changes
+```
+
+Run the core build again after any change in `crates/`. New files in `CandelaKit` need no `xcodegen`; new files in `App/` do. CI: `.github/workflows/apple.yml` (path-filtered, not a required check); releases: the `apple` job in `release.yml` (`.dmg` signed ad hoc, unsigned `.ipa`).
+
+## Layout
+
+- `CandelaKit/Model`: `AppModel` (server, session, symbol and timeframe, owns the others), `QuoteStore` (prices and day change for lists), `WatchlistModel`, `TradeModel` (paper accounts, the selected one live, trading-line requests), `AlertsModel`. All `@MainActor @Observable`; each listens to one stream object of the core in a task and is reset on sign-out.
+- `CandelaKit/Chart`: `ChartModel` (state the toolbar shows, commands) and `ChartHost` (the Metal view: display link, touch / mouse / keys to the core).
+- `CandelaKit/Views`: one file per screen or sheet. `MainView` is the `TabView` on iPhone and a `NavigationSplitView` on iPad and macOS.
+- Numbers are formatted like the chart, not by locale (`Format`): thin-space thousands, `.` decimals, `−` minus, so lists and chart agree. Text fields accept `,` too.
 
 ## Status
 
-Not started (begins in M4).
+Started in M4 (Dec 2026). Tried in the iOS Simulator against a local server: server field, registration, sign-in, session kept in the Keychain; watchlist with sections and live prices; chart (candles, volume, live price, pan, pinch, intervals); paper trading (new account, market order with take profit, positions, orders, cancel, trading lines on the chart: dragging the position created a take profit); a price alert; ntfy settings and a test notification. Built but not tried by hand: password reset and verification emails, symbol search, watchlist editing, indicators and pasted scripts, drawing tools, limit and stop orders, order changes, alert editing, iPad layout. macOS builds and shows the sign-in and server screens; the main window was not tried yet.
+
+Not yet: drawings, scripts and layout synced with the server (drawings are lost when the symbol changes), Pine editor, journal, passkeys, provider keys, local notifications on macOS, Sparkle, multiple windows with their own symbol, an app icon.

@@ -80,7 +80,19 @@ UniFFI bindings over `client`, `chart`, `pine` (compile/check for the editor) an
 - Swift package → consumed by `apps/apple`
 - Kotlin → consumed by `apps/android` (built with `cargo-ndk`)
 - C# (via `uniffi-bindgen-cs`) → consumed by `apps/windows`
-Build scripts live in `crates/ffi/scripts/` (to be created). Only this crate defines `#[uniffi::export]` items; other crates stay FFI-agnostic.
+Only this crate defines `#[uniffi::export]` items; other crates stay FFI-agnostic.
+
+**Swift (done).** `crates/ffi/scripts/build-xcframework.sh` builds the static library for iOS, the iOS Simulator and macOS and writes the Swift package `apps/apple/CandelaCore` (`CandelaFFI.xcframework` and `candela_ffi.swift`, both generated and git-ignored); `--debug` and `--sim` (simulator and macOS, arm64 only) for development. Kotlin and C# are not set up yet.
+
+| Module | What Swift gets |
+|---|---|
+| `core.rs` | `checkServer`; `CandelaCore(server, dataDir, secrets)` with the session (`resume`, `signIn`, `signOut`, `register`, `forgotPassword`, `resendVerification`, `nextSessionChange`, `nextLinkState`, `wake`, `shutDown`) and the watchlist (`watchlist`, `setWatchlist`, `watchlistState`, `nextWatchlistChange`). The app implements the foreign trait `SecretStore` (Keychain). |
+| `market.rs` | `searchSymbols`, `resolveSymbol`, `bars`, `watchQuote` → `QuoteStream` |
+| `chart.rs` | `ChartView.newMetal(layer, …)` draws into a `CAMetalLayer`: `frame`, `resize`, pointer, wheel, pinch and key input, `show(core, symbol, timeframe)` (loads bars and follows the live stream itself), scales, indicators (`addBuiltin`, `addScript`), drawing tools, `drawingsJson`/`setDrawingsJson`, trading lines (`setAccountLines`, `takeTradeLineActions`) |
+| `paper.rs` | accounts, orders, fills, `watchAccount` → `AccountStream`; `lineRequest(account, action)` turns what the user did to a trading line into a request, `applyLineRequest` carries it out (the same rules as `apps/web/src/paper/lines.ts`) |
+| `alerts.rs` | alerts (price conditions; script alerts are listed but made on the web), the log, `watchAlerts` → `AlertStream`, notification settings (ntfy), `testNotification` |
+
+Rules: money crosses as decimal strings (parsed with `,` or `.`), prices as `f64`, times as UTC ms. Every stream object is `next() async -> T?` (`nil` = over) and stops when dropped. Errors are `FfiError` (`NotSignedIn`, `Offline`, `Failed { code, message, fields }`) with a message for people. Not yet: drawings, scripts, layout and journal sync, passkeys, provider keys, the Pine editor's compile/check.
 
 ## candela-wasm
 `wasm-bindgen` bindings for the web app: chart renderer (WebGPU/WebGL2 canvas), Pine, TA, paper preview. The web app does networking in TypeScript (the browser's fetch/WebSocket), not through `client`.

@@ -93,7 +93,11 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
   - [x] Drawings and scripts with offline copies, templates, paper trading, journal, alerts, notifications, calendar, imports
   - [x] Watchlist and chart layout synced like drawings
 - [ ] `ffi` crate: `client` and the other crates exposed to Swift/Kotlin/C#
+  - [x] Swift: session, market, watchlist, Metal chart, paper trading, alerts ([crates/AGENTS.md](../crates/AGENTS.md#candela-ffi))
+  - [ ] Drawings, scripts and layout sync, journal, passkeys, provider keys; Kotlin and C#
 - [ ] `apps/apple` (iOS + macOS)
+  - [x] Sign-in, watchlist, chart, paper trading, alerts, ntfy ([apps/apple/AGENTS.md](../apps/apple/AGENTS.md#status))
+  - [ ] Drawings and scripts synced, Pine editor, journal, passkeys, macOS notifications, Sparkle
 - [ ] `apps/android` (+ UnifiedPush, self-update)
 - [ ] `apps/windows` (+ self-update)
 - [ ] `apps/linux` (+ Flatpak/AppImage)
