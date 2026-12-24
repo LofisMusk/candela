@@ -4,6 +4,7 @@ import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { isApple } from "../shortcuts/keymap";
 import Icon, { type IconName } from "../ui/Icon";
 import { Confirm } from "../ui/Modal";
+import { favoritesFixed, isFavorite, toggleFavorite } from "./favoritesStore";
 import {
   activeTool,
   askRemoveAll,
@@ -20,7 +21,14 @@ import {
   toggleStay,
   zoomBack,
 } from "./store";
-import { TOOL_GROUPS, shortcutLabel, toolsOf, type ToolGroup } from "./tools";
+import {
+  TOOL_GROUPS,
+  shortcutLabel,
+  toolsOf,
+  withShortcut,
+  type ToolGroup,
+  type ToolInfo,
+} from "./tools";
 import type { MagnetMode } from "./types";
 import "../ui/tooltip.css";
 import "./drawings.css";
@@ -45,6 +53,32 @@ function Btn(props: {
       onClick={() => props.onClick?.()}
     >
       <Icon name={props.icon} size={24} />
+    </button>
+  );
+}
+
+/** Adds a tool of a flyout to the favorites bar or takes it off; the flyout stays open. */
+function Star(props: { tool: ToolInfo }) {
+  const on = () => isFavorite(props.tool.tool);
+  return (
+    <button
+      type="button"
+      class="dt-star"
+      classList={{ on: on() }}
+      role="menuitemcheckbox"
+      aria-checked={on()}
+      aria-label={`${props.tool.label}: favorite`}
+      title={
+        favoritesFixed()
+          ? "Saved by a newer version of Candela"
+          : on()
+            ? "Remove from favorites"
+            : "Add to favorites"
+      }
+      disabled={favoritesFixed()}
+      onClick={() => toggleFavorite(props.tool.tool)}
+    >
+      <Icon name="star" size={16} />
     </button>
   );
 }
@@ -89,9 +123,6 @@ export default function DrawingToolbar() {
     return tools.find((x) => x.tool === last) ?? tools[0]!;
   };
 
-  const tip = (label: string, shortcut?: string) =>
-    shortcut ? `${label} (${shortcutLabel(shortcut, isApple)})` : label;
-
   return (
     <nav class="ds-left" aria-label="Drawing tools" ref={nav}>
       <Btn
@@ -114,7 +145,7 @@ export default function DrawingToolbar() {
                 classList={{ active: on() }}
                 aria-pressed={on()}
                 aria-label={info().label}
-                data-tip={tip(info().label, info().shortcut)}
+                data-tip={withShortcut(info().label, info().shortcut, isApple)}
                 onClick={() => {
                   setFlyout(undefined);
                   pickTool(on() ? null : info().tool);
@@ -148,22 +179,25 @@ export default function DrawingToolbar() {
                         </div>
                         <For each={sec.tools}>
                           {(t) => (
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={activeTool() === t.tool}
-                              classList={{ active: activeTool() === t.tool }}
-                              onClick={() => {
-                                setFlyout(undefined);
-                                pickTool(t.tool);
-                              }}
-                            >
-                              <Icon name={t.icon} />
-                              <span>{t.label}</span>
-                              <span class="dt-key">
-                                {t.shortcut ? shortcutLabel(t.shortcut, isApple) : ""}
-                              </span>
-                            </button>
+                            <div class="dt-row" role="none">
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                aria-checked={activeTool() === t.tool}
+                                classList={{ active: activeTool() === t.tool }}
+                                onClick={() => {
+                                  setFlyout(undefined);
+                                  pickTool(t.tool);
+                                }}
+                              >
+                                <Icon name={t.icon} />
+                                <span>{t.label}</span>
+                                <span class="dt-key">
+                                  {t.shortcut ? shortcutLabel(t.shortcut, isApple) : ""}
+                                </span>
+                              </button>
+                              <Star tool={t} />
+                            </div>
                           )}
                         </For>
                       </div>
