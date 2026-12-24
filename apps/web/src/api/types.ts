@@ -81,6 +81,7 @@ export type ErrorCode =
 export type Bar = Schemas["Bar"];
 export type BarsResponse = Schemas["BarsResponse"];
 export type Instrument = Schemas["Instrument"];
+export type PopularSymbol = Schemas["PopularSymbol"];
 export type SymbolInfo = Schemas["SymbolInfo"];
 export type Realtime = Schemas["Realtime"];
 

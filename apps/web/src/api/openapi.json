@@ -5999,6 +5999,36 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/symbols/popular": {
+      "get": {
+        "tags": ["market"],
+        "summary": "Popular symbols, to suggest before a search has answered.",
+        "description": "A fixed list, best known first; the first dozen mixes futures, stocks,\ncoins, currencies and funds. Every symbol is one that the search returns\nand that opens without the user's own keys. Read it once and keep it.",
+        "operationId": "list_popular_symbols",
+        "responses": {
+          "200": {
+            "description": "Popular symbols, best known first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/PopularSymbol" }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/symbols/resolve": {
       "get": {
         "tags": ["market"],
@@ -8921,6 +8951,36 @@
           }
         ],
         "description": "What a Pine alert listens to."
+      },
+      "PopularSymbol": {
+        "type": "object",
+        "description": "A symbol to suggest before the search has answered.",
+        "required": ["symbol", "name", "kind", "exchange", "code", "keywords"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "What people call it when they type it in full, in capitals: `NQ`,\n`NVDA`, `BTC`, `EURUSD`. A query equal to it means this symbol.",
+            "example": "NQ"
+          },
+          "exchange": { "type": "string", "example": "CME" },
+          "keywords": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Further words that find it and are not in its name, in capitals.",
+            "example": ["US100", "NAS100"]
+          },
+          "kind": {
+            "type": "string",
+            "description": "As in `Instrument`.",
+            "example": "futures"
+          },
+          "name": { "type": "string", "example": "E-mini Nasdaq-100 Futures" },
+          "symbol": {
+            "type": "string",
+            "description": "As the symbol search returns it.",
+            "example": "CME:NQ1!"
+          }
+        }
       },
       "Problem": {
         "type": "object",

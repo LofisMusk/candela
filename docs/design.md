@@ -68,9 +68,17 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 - **Style bar:** floats over the chart while a drawing is selected. It starts with the templates of the drawing's kind (Save as…, Reset to default, the saved ones with apply, overwrite, rename, delete), then the settings of the kind, lock and delete. A new drawing starts with the style last used for its kind. On phones the bar sits at the bottom of the chart and the templates open as a sheet.
 - **Right icon rail:** switches the right panel. The panel is resizable and can collapse to the rail.
 - **Bottom panel:** tabs with resizable height; Paper Trading shows positions, orders, history and account summary, with an account switcher.
-- **Dialogs:** symbol search (opens when you start typing on the chart or click its title), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
+- **Dialogs:** symbol search (opens when you start typing on the chart or click its title; see [Symbol search](#symbol-search)), indicators (search + categories + "My scripts"), indicator settings (Inputs / Style / Visibility tabs), chart settings (Symbol / Status line / Scales / Appearance / Trading), alerts.
 - **Settings and account** are separate windows or pages, never inside the chart view.
 - macOS: real menu bar, native windows/tabs, sidebar material where appropriate. Windows: Mica backdrop on the window and title bar only, Fluent controls. Linux: libadwaita header bar and adaptive layouts.
+
+### Symbol search
+
+- **Empty field:** "Recent", the symbols picked last in the search, newest first (12 at most; "×" or `Delete` removes one, "Clear" all), then "Popular" to fill up to 12 rows; with more than 6 recent symbols "Popular" is left out. Adding a symbol to the watchlist with "+" does not make it recent.
+- **Typing:** matching recent and popular symbols show with the first letter, without waiting for the server: by the start of the ticker or of a word of the name, 6 at most. Order: typed in full, recent, popular by ticker, popular by name. The server's results join below, without the symbols already shown. An error or "Searching…" shows under the rows.
+- **Nothing jumps:** rows on screen keep their place, the dialog keeps its size, and a highlight never moves by itself.
+- **What `Enter` picks:** the highlighted row, never another. A symbol typed in full (`F`, `NQ1!`, `BTC` for Bitcoin) is highlighted at once. For anything else the highlight waits for the server, which may know a ticker spelled exactly like that (`MET` is MetLife, not the start of META): that row gets it, or else the first one. After 1.5 s without an answer the first suggestion gets it. `Enter` before that is remembered until the answer; arrows and clicks always work at once.
+- On phones the same as a full screen, without scrolling to the highlight.
 
 ## Mobile layout (iOS / Android)
 

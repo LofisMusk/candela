@@ -109,16 +109,6 @@ export function symbolVenue(symbol: string, exchange?: string): string[] {
     : [shown];
 }
 
-/**
- * Index of the first provider symbol in search results that start with
- * exchange symbols (the server lists those first); -1 when the list has no
- * exchange symbols or no provider symbols, so no divider is needed.
- */
-export function providerSectionStart(symbols: readonly string[]): number {
-  const i = symbols.findIndex((s) => symbolSource(s) !== undefined);
-  return i > 0 ? i : -1;
-}
-
 /** Decimals needed to show prices at `tickSize` (0.01 → 2, 0.00001 → 5, 0.25 → 2). */
 export function decimalsForTick(tickSize: number | undefined): number {
   if (!tickSize || !Number.isFinite(tickSize) || tickSize <= 0) return 2;

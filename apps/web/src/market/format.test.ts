@@ -6,7 +6,6 @@ import {
   formatPrice,
   formatVolume,
   parseTimeframe,
-  providerSectionStart,
   splitSymbol,
   symbolExchange,
   symbolSource,
@@ -75,15 +74,6 @@ describe("symbol display", () => {
     expect(symbolVenue("BINANCE:BTCUSDT", "BINANCE")).toEqual(["BINANCE"]);
     expect(symbolVenue("BINANCE:BTCUSDT")).toEqual(["Binance"]);
     expect(symbolVenue("CME:NQ1!", "CME")).toEqual(["CME"]);
-  });
-
-  it("finds where provider symbols start in search results", () => {
-    expect(
-      providerSectionStart(["CME:NQ1!", "NASDAQ:AAPL", "YAHOO:NQ=F", "DATABENTO:NQ.c.0"]),
-    ).toBe(2);
-    expect(providerSectionStart(["YAHOO:NQ=F", "BINANCE:BTC"])).toBe(-1);
-    expect(providerSectionStart(["CME:NQ1!"])).toBe(-1);
-    expect(providerSectionStart([])).toBe(-1);
   });
 });
 

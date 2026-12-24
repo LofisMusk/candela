@@ -1504,6 +1504,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/symbols/popular": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Popular symbols, to suggest before a search has answered.
+     * @description A fixed list, best known first; the first dozen mixes futures, stocks,
+     *     coins, currencies and funds. Every symbol is one that the search returns
+     *     and that opens without the user's own keys. Read it once and keep it.
+     */
+    get: operations["list_popular_symbols"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/symbols/resolve": {
     parameters: {
       query?: never;
@@ -3360,6 +3382,37 @@ export interface components {
           /** @enum {string} */
           type: "any_alert_call";
         };
+    /** @description A symbol to suggest before the search has answered. */
+    PopularSymbol: {
+      /**
+       * @description What people call it when they type it in full, in capitals: `NQ`,
+       *     `NVDA`, `BTC`, `EURUSD`. A query equal to it means this symbol.
+       * @example NQ
+       */
+      code: string;
+      /** @example CME */
+      exchange: string;
+      /**
+       * @description Further words that find it and are not in its name, in capitals.
+       * @example [
+       *       "US100",
+       *       "NAS100"
+       *     ]
+       */
+      keywords: string[];
+      /**
+       * @description As in `Instrument`.
+       * @example futures
+       */
+      kind: string;
+      /** @example E-mini Nasdaq-100 Futures */
+      name: string;
+      /**
+       * @description As the symbol search returns it.
+       * @example CME:NQ1!
+       */
+      symbol: string;
+    };
     /**
      * @description Problem document returned for every non-2xx response.
      * @example {
@@ -9869,6 +9922,35 @@ export interface operations {
       };
       /** @description `provider_error`: every provider failed */
       502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  list_popular_symbols: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Popular symbols, best known first */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PopularSymbol"][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
         headers: {
           [name: string]: unknown;
         };
