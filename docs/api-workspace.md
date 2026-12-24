@@ -117,7 +117,7 @@ An indicator:
 
 The default layout: one chart `default` with `BINANCE:BTCUSDT`, `1D`, volume shown, everything else as in the last column.
 
-**Not in the document, because it is about one device:** which chart is active, zoom, scroll position and auto-scale, the theme, panels and window sizes, drawing tools. Drawings belong to the symbol and have [their own API](api-drawings.md).
+**Not in the document, because it is about one device:** which chart is active, zoom, scroll position and auto-scale, the theme, panels and window sizes, drawing tools and their favorites bar. Drawings belong to the symbol and have [their own API](api-drawings.md).
 
 ### Unknown content
 

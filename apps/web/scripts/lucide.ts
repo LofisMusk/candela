@@ -117,6 +117,11 @@ export const ICONS = {
   magnet: "magnet",
   /** Stay in drawing mode: the tool is pinned. */
   stay: "pin",
+  /** The handle of the favorites bar, lying and standing. */
+  grip: "grip-vertical",
+  "grip-h": "grip-horizontal",
+  /** Turn the favorites bar. */
+  turn: "rotate-cw-square",
   "d-fill": "paint-bucket",
   "d-levels": "sliders-horizontal",
   "d-labels": "tags",

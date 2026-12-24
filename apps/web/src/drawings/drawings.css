@@ -67,6 +67,49 @@
   flex: 1;
 }
 
+/* A tool and its star. The star shows on the row under the pointer or with the focus, on
+   favorites and wherever nothing can hover. */
+.dt-row {
+  display: flex;
+  border-radius: var(--radius-control);
+}
+
+.dt-row:hover {
+  background: var(--c-bg-hover);
+}
+
+.dt-row .dt-star {
+  flex: none;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+  color: var(--c-text-secondary);
+}
+
+.dt-row .dt-star:hover:not(:disabled) {
+  color: var(--c-text-primary);
+}
+
+.dt-star.on .icon {
+  fill: currentColor;
+}
+
+.dt-star:disabled {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .dt-row:not(:hover, :focus-within) .dt-star:not(.on) {
+    opacity: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .dt-row .dt-star {
+    width: 44px;
+  }
+}
+
 .dt-head,
 .dsh-head {
   color: var(--c-text-secondary);
