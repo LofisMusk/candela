@@ -107,8 +107,8 @@ export const OWN = {
   "d-fork-inside": node(4, 20) + path(PRONGS + "M12 12l9-9"),
 
   // ---- Fibonacci and Gann ----
-  /** A price move with its retracement levels. */
-  fib: path("M3 21 10 3h11M7.28 10H21M5.72 14H21M3 21h18"),
+  /** The levels 0, 38.2, 61.8 and 100 % between the two points of the move. */
+  fib: node(5, 20) + node(19, 4) + path("M3 4h14M3 10h18M3 14h18M7 20h14"),
   /** A move, its pullback and the levels beyond. */
   "d-fibext": path("m3 21 5-11 4 6h9M12 9h9M12 3h9"),
   "d-fibch": path("M3 10l7-7M3 15 15 3M5 21 21 5M13 21l8-8"),
@@ -138,10 +138,14 @@ export const OWN = {
   "d-wave3": path("m3 3 6 12 5-7 7 13"),
 
   // ---- positions and ranges ----
-  /** The target above the entry line. */
-  "d-long": FRAME + path("M3 15h18M12 12V6M9.5 8.5 12 6l2.5 2.5"),
-  /** The target below the entry line. */
-  "d-short": FRAME + path("M3 9h18M12 12v6M9.5 15.5 12 18l2.5-2.5"),
+  /** Target, entry and stop, with L or S in the zone of the profit. */
+  "d-long": node(19, 4) + node(5, 15) + path("M3 4h14M7 15h14M3 20h18M10.5 7v4.5H14"),
+  "d-short":
+    node(5, 9) +
+    node(19, 20) +
+    path(
+      "M3 4h18M7 9h14M3 20h14M14 12.7a1.5 1.2 0 0 0-1.5-.7h-1a1.25 1.25 0 0 0 0 2.5h1a1.25 1.25 0 0 1 0 2.5h-1a1.5 1.2 0 0 1-1.5-.7",
+    ),
   "d-daterange": path("M3 3v18M21 3v18M7 12h10M14 9l3 3-3 3"),
   "d-pricerange": path("M3 3h18M3 21h18M12 17V7M9 10l3-3 3 3"),
   "d-dprange": FRAME + path("M16 16H8V8M5.5 10.5 8 8l2.5 2.5M13.5 13.5 16 16l-2.5 2.5"),
