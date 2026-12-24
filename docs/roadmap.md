@@ -121,7 +121,9 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 
 | Topic | Decision |
 |---|---|
-| UI stack | Rust core + native shells (SwiftUI, Compose, WinUI 3, GTK4, TS + WASM) |
+| UI stack | Rust core + native apps on the phones (SwiftUI, Compose) and the web app (TS + WASM). The desktop apps (macOS, Windows, Linux) show the web app in a thin native shell around the system web view: WKWebView, WebView2, WebKitGTK (owner, Dec 2026; [architecture.md](architecture.md#desktop-apps)). Replaces the native desktop screens: the GTK app's own screens are retired, WinUI and the Mac's SwiftUI screens are not built further |
+| Desktop tabs and windows | Tabs are a strip in the web app's desktop layout, one per layout document, the same everywhere; a tab dragged out becomes a new window of the shell (owner, Dec 2026) |
+| Desktop apps: what they load | The server's own web app, not a copy in the package (provisional, confirm with owner) |
 | Native apps: order | Desktop first: Linux, then Windows. The phone apps and macOS are built on the owner's Mac (owner, Dec 2026) |
 | Windows distribution | Installer made with Velopack, updated from GitHub Releases; unsigned for now, so SmartScreen warns (owner, Dec 2026) |
 | Watchlists and layouts | Synced through the server, so every device and native app shows the same ones (owner, Dec 2026). Named documents with client-chosen ids; today everybody has one of each, `default`. Contract: [api-workspace.md](api-workspace.md) |

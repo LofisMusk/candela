@@ -10,7 +10,7 @@ A self-hosted, non-commercial charting and paper-trading platform for a small gr
 - several **paper trading** accounts per user (custom balance, commission, leverage) with a **journal**;
 - **alerts** evaluated server-side and delivered via **ntfy** and **UnifiedPush**;
 - free market data from pluggable providers; **each user brings their own API keys** (Alpaca, Binance, Coinbase, Yahoo as fallback);
-- **native apps** on iOS, macOS, Android, Windows, Linux and the web. No Electron, no Flutter, no "one canvas for everything".
+- **native apps** on iOS and Android, the **web app**, and desktop apps for macOS, Windows and Linux that show the web app in a thin native shell around the system's own web view (WKWebView, WebView2, WebKitGTK). No Electron, no bundled browser engine, no Flutter.
 
 ## Architecture (short)
 
@@ -22,7 +22,7 @@ apps/<platform> (native UI) ─► crates/ffi | crates/wasm ─► Rust core cra
 - **Rust core** (`crates/`) holds everything that is not UI: domain model, Pine interpreter, indicators, paper engine, chart renderer (wgpu) and API client. Platform apps stay thin.
 - **Server** (`server/`, axum + sqlx + PostgreSQL) is the single source of truth: users, auth, watchlists, layouts, drawings, paper accounts, journal and alerts. It is also the **market-data gateway**: it holds users' provider keys (encrypted), caches bars and fans out real-time ticks over WebSocket. Apps never talk to data providers directly.
 - **Pine runs in two places, from the same crate:** on the client for chart rendering and backtests, and on the server for alerts.
-- The chart renderer draws into a native surface on each platform: CAMetalLayer (Apple), SurfaceView (Android), SwapChainPanel (WinUI 3), GTK4 widget (Linux), WebGPU/WebGL2 canvas (web). Everything around the chart (toolbars, dialogs, lists, settings) is **native platform UI**.
+- The chart renderer draws into a native surface on the phones (CAMetalLayer on iOS, SurfaceView on Android) and into a WebGPU/WebGL2 canvas in the web app, which is also what the desktop apps show. On the phones everything around the chart (toolbars, dialogs, lists, settings) is **native platform UI**; the desktop shells add only windows, menus, updates and notifications ([docs/architecture.md](docs/architecture.md#desktop-apps)).
 
 Full details: [docs/architecture.md](docs/architecture.md).
 

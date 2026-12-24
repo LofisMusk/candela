@@ -3,7 +3,7 @@
 ## Goals and constraints
 
 - A handful of users (the owner and friends) on one self-hosted server. Optimise for simplicity and low ops, not for scale.
-- Native UI on six targets without Electron. Logic shared through a Rust core so behaviour is identical everywhere.
+- Native UI on the phones; on the desktops (macOS, Windows, Linux) the web app inside a thin native shell around the system's own web view (owner, Dec 2026; see [Desktop apps](#desktop-apps)). No Electron and no bundled browser engine. Logic shared through a Rust core so behaviour is identical everywhere.
 - Free market data only. Users bring their own provider keys. Delays and gaps in free feeds are acceptable.
 - Everything must run from one `docker compose up`.
 
@@ -53,6 +53,23 @@
 | Auth tokens | Short-lived JWT access token + rotating refresh token (DB-backed) | Works for native apps and the web; refresh tokens can be revoked. |
 | Passkeys | `webauthn-rs` on the server. Native apps run the ceremony in a system web-auth session (ASWebAuthenticationSession, Custom Tabs, WebView2/system browser) on the server's own domain | Self-hosted domains differ per deployment, so we can't rely on app-bundled Associated Domains / Digital Asset Links. |
 | Push | ntfy (all platforms; iOS through the ntfy app), UnifiedPush (Android, no Google) and Web Push to the installed PWA | No FCM in our own code. Native iOS apps cannot get background push without APNs; ntfy's iOS app relays through it, and an iOS home-screen PWA gets Web Push without a developer account. |
+
+## Desktop apps
+
+The owner wants the desktop apps to look and work like the web app, plus chart tabs and more than one window (Dec 2026). Rebuilding the web's desktop layout natively three times would leave them behind the web for good, and Electron is too big, too unstable and a long chain of dependencies. So each desktop app is a **thin native shell around the system's own web view**, showing the web app:
+
+| Platform | Web view | Shell |
+|---|---|---|
+| macOS | WKWebView (WebKit, WebGPU since macOS 26) | Swift / AppKit, `apps/apple` (target `Candela-macOS`) |
+| Windows | WebView2 (Edge's engine, part of Windows 11) | C# / WinUI 3, `apps/windows` |
+| Linux | WebKitGTK 6 (WebGL2 when WebGPU is missing) | Rust / GTK 4, `apps/linux` |
+
+- **What it shows.** The server's own web app (`https://<server>/`, the build the browser gets), not a copy in the package (provisional, confirm with owner): UI, API and server always have the same version, the app is on the API's origin (no CORS, the CSP as it is) and the package holds only the shell. The shell asks for the server once (default `candelatrade.online`) and keeps it. Offline it shows its own short page with "Try again".
+- **What the shell adds.** Windows (⌘N / Ctrl+N, each its own web view sharing one website data store, so one session for all of them, as tabs of a browser do), the menu bar or window menu with the shortcuts of [keybindings.md](keybindings.md), remembered window frames, the app icon, updates (Sparkle on macOS, Velopack on Windows, Flatpak on Linux) and later native notifications.
+- **Tabs** are the web app's (owner, Dec 2026): a strip of tabs in the desktop layout, one tab per layout document (`/api/v1/layouts`, [api-workspace.md](api-workspace.md)), the same in every shell and in browsers. Dragging a tab out of the window asks the shell for a new window with that layout; in a browser it opens a browser window.
+- **Bridge.** The web app finds the shell through `window.candelaShell` (set by a user script of the shell) and talks to it with small typed JSON messages (`{ v: 1, type: "openWindow", layout }`): `window.webkit.messageHandlers.candela` on WebKit, `chrome.webview.postMessage` on WebView2. The shell accepts messages only from the server's origin, and the web app works the same without a shell.
+- **Limits.** Passkeys inside a web view need the domain tied to the app, which self-hosted servers cannot do: sign in with the password, or with a passkey through the system browser (`candela://` callback, as the phones do). Web Push does not reach web views: the shell will show alerts as native notifications through the bridge.
+- The phones (iOS, Android) stay native.
 
 ## Platform surface hosting (chart)
 
