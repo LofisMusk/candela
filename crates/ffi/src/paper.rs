@@ -674,11 +674,24 @@ pub(crate) fn price_string(v: f64) -> String {
     }
 }
 
-/// The chart's lines for `symbol` in `account`: the position and the orders
-/// with a price, as `TradingLine` values.
+/// Whether `account` has a market order in `symbol` that waits for a trade:
+/// its line follows the last price.
+pub(crate) fn has_waiting_market_order(account: &PaperAccountInfo, symbol: &str) -> bool {
+    account
+        .orders
+        .iter()
+        .any(|o| o.symbol == symbol && o.order_type == OrderType::Market)
+}
+
+/// The chart's lines for `symbol` in `account`, as `TradingLine` values: the
+/// position, the orders with a price, a market order that waits for a trade at
+/// `last` (the last price; none without it), and the take profit and stop loss
+/// an entry that has not filled will place (shown, not movable: they are not
+/// orders yet).
 pub(crate) fn account_lines(
     account: &PaperAccountInfo,
     symbol: &str,
+    last: Option<f64>,
 ) -> Vec<candela_chart::TradingLine> {
     use candela_chart::{TradeSide as S, TradingLine, TradingLineKind as K};
     let side = |s: TradeSide| match s {
@@ -709,7 +722,15 @@ pub(crate) fn account_lines(
         if o.symbol != symbol {
             continue;
         }
-        let Some(at) = line_price(o) else { continue };
+        let at = match (line_price(o), o.order_type) {
+            (Some(at), _) => number(at),
+            (None, OrderType::Market) => match last {
+                Some(last) => last,
+                None => continue,
+            },
+            (None, _) => continue,
+        };
+        let qty = number(&o.quantity) - number(&o.filled_quantity);
         let kind = match o.role {
             OrderRole::Entry => K::Order,
             OrderRole::TakeProfit => K::TakeProfit,
@@ -724,7 +745,7 @@ pub(crate) fn account_lines(
                 OrderType::Limit => " LMT",
                 OrderType::Stop => " STP",
                 OrderType::StopLimit => " STP LMT",
-                OrderType::Market => "",
+                OrderType::Market => " MKT",
             };
             format!("{side}{kind}")
         });
@@ -732,15 +753,40 @@ pub(crate) fn account_lines(
             id: format!("{ORD}{}", o.id),
             kind,
             side: side(o.side),
-            price: number(at),
-            qty: number(&o.quantity) - number(&o.filled_quantity),
+            price: at,
+            qty,
             label,
             pnl: None,
-            draggable: true,
+            draggable: o.order_type != OrderType::Market,
             cancellable: true,
             preview: false,
             pnl_from: None,
         });
+        // The exits close the entry, so they trade the other way.
+        let exit_side = match o.side {
+            TradeSide::Buy => S::Sell,
+            TradeSide::Sell => S::Buy,
+        };
+        let exits = [
+            (o.take_profit.as_deref(), K::TakeProfit, "tp"),
+            (o.stop_loss.as_deref(), K::StopLoss, "sl"),
+        ];
+        for (price, kind, tag) in exits {
+            let Some(price) = price else { continue };
+            lines.push(TradingLine {
+                id: format!("{ORD}{}:{tag}", o.id),
+                kind,
+                side: exit_side,
+                price: number(price),
+                qty,
+                label: None,
+                pnl: None,
+                draggable: false,
+                cancellable: false,
+                preview: false,
+                pnl_from: Some(at),
+            });
+        }
     }
     lines
 }
@@ -1004,8 +1050,12 @@ mod tests {
 
     #[test]
     fn lines_show_the_position_and_priced_orders() {
-        let lines = account_lines(&account(), "BINANCE:BTCUSDT");
-        assert_eq!(lines.len(), 3, "the market order has no line");
+        let lines = account_lines(&account(), "BINANCE:BTCUSDT", None);
+        assert_eq!(
+            lines.len(),
+            3,
+            "the market order has no line without a price"
+        );
         assert_eq!(lines[0].id, "pos:BINANCE:BTCUSDT");
         assert_eq!(lines[0].side, candela_chart::TradeSide::Sell);
         assert_eq!(lines[0].qty, 0.5);
@@ -1019,7 +1069,66 @@ mod tests {
             "an untriggered stop-limit sits at its stop"
         );
         assert_eq!(lines[2].label.as_deref(), Some("SELL STP LMT"));
-        assert!(account_lines(&account(), "BINANCE:ETHUSDT").is_empty());
+        assert!(account_lines(&account(), "BINANCE:ETHUSDT", None).is_empty());
+    }
+
+    #[test]
+    fn a_waiting_market_order_sits_at_the_last_price_with_its_exits() {
+        let mut acct = account();
+        let market = acct.orders.last_mut().unwrap();
+        market.take_profit = Some("51000".into());
+        market.stop_loss = Some("49500".into());
+        assert!(has_waiting_market_order(&acct, "BINANCE:BTCUSDT"));
+        assert!(!has_waiting_market_order(&acct, "BINANCE:ETHUSDT"));
+        let lines = account_lines(&acct, "BINANCE:BTCUSDT", Some(50000.0));
+        assert_eq!(lines.len(), 6);
+        let entry = &lines[3];
+        assert_eq!(entry.id, "ord:9");
+        assert_eq!(entry.price, 50000.0);
+        assert_eq!(entry.label.as_deref(), Some("BUY MKT"));
+        assert!(!entry.draggable, "a market order has no price to move");
+        assert!(entry.cancellable);
+        let (tp, sl) = (&lines[4], &lines[5]);
+        assert_eq!(tp.id, "ord:9:tp");
+        assert_eq!(tp.kind, candela_chart::TradingLineKind::TakeProfit);
+        assert_eq!(tp.side, candela_chart::TradeSide::Sell);
+        assert_eq!(tp.price, 51000.0);
+        assert_eq!(tp.qty, 0.4);
+        assert_eq!(
+            tp.pnl_from,
+            Some(50000.0),
+            "the P&L at the exit, from the entry"
+        );
+        assert!(!tp.draggable && !tp.cancellable, "not an order yet");
+        assert_eq!(sl.id, "ord:9:sl");
+        assert_eq!(sl.kind, candela_chart::TradingLineKind::StopLoss);
+        assert_eq!(sl.price, 49500.0);
+        // Nothing on them turns into a request for another order.
+        assert!(matches!(
+            line_request(
+                &acct,
+                TradeLineAction::Cancel {
+                    id: "ord:9:tp".into()
+                }
+            ),
+            LineRequest::None { .. }
+        ));
+    }
+
+    #[test]
+    fn a_limit_entry_shows_the_exits_it_will_place() {
+        let mut acct = account();
+        let entry = acct.orders.iter_mut().find(|o| o.id == 8).unwrap();
+        entry.stop_loss = Some("49800".into());
+        let lines = account_lines(&acct, "BINANCE:BTCUSDT", None);
+        let sl = lines.iter().find(|l| l.id == "ord:8:sl").unwrap();
+        assert_eq!(
+            sl.side,
+            candela_chart::TradeSide::Buy,
+            "exits a short entry"
+        );
+        assert_eq!(sl.pnl_from, Some(49000.0));
+        assert!(lines.iter().all(|l| l.id != "ord:8:tp"));
     }
 
     #[test]

@@ -353,7 +353,8 @@ struct State {
     client: Option<Client>,
     history: Option<JoinHandle<()>>,
     /// The account's lines and the open ticket's (drawn together).
-    account_lines: Vec<TradingLine>,
+    /// The account whose lines are shown (none: no lines).
+    account: Option<crate::PaperAccountInfo>,
     ticket: Option<crate::TicketDraft>,
 }
 
@@ -368,9 +369,17 @@ impl State {
 
     /// Sets the account's lines and the ticket's draft on the chart.
     fn apply_trading_lines(&mut self) {
-        let mut lines = self.account_lines.clone();
-        if let (Some(ticket), Some(symbol)) = (&self.ticket, &self.symbol) {
-            lines.extend(crate::draft::draft_lines(ticket, &symbol.to_string()));
+        let Some(symbol) = self.symbol.as_ref().map(ToString::to_string) else {
+            self.chart.set_trading_lines(Vec::new());
+            return;
+        };
+        let last = self.status.last_price;
+        let mut lines = match &self.account {
+            Some(account) => crate::paper::account_lines(account, &symbol, last),
+            None => Vec::new(),
+        };
+        if let Some(ticket) = &self.ticket {
+            lines.extend(crate::draft::draft_lines(ticket, &symbol));
         }
         self.chart.set_trading_lines(lines);
     }
@@ -382,10 +391,21 @@ impl State {
             [.., prev, last] => Some(last.close - prev.close),
             _ => None,
         };
+        let moved = self.status.last_price != last;
         self.set_status(|s| {
             s.last_price = last;
             s.change = change;
         });
+        // A market order that waits for a trade is drawn at the last price.
+        let waiting = match (&self.account, &self.symbol) {
+            (Some(account), Some(symbol)) => {
+                crate::paper::has_waiting_market_order(account, &symbol.to_string())
+            }
+            _ => false,
+        };
+        if moved && waiting {
+            self.apply_trading_lines();
+        }
     }
 }
 
@@ -494,7 +514,7 @@ impl ChartView {
                 timeframe: None,
                 client: None,
                 history: None,
-                account_lines: Vec::new(),
+                account: None,
                 ticket: None,
             })),
             feed: Mutex::new(None),
@@ -930,12 +950,7 @@ impl ChartView {
     /// lines (none: no lines). Call again with every new state.
     pub fn set_account_lines(&self, account: Option<crate::PaperAccountInfo>) {
         let mut state = lock(&self.state);
-        state.account_lines = match (&account, &state.symbol) {
-            (Some(account), Some(symbol)) => {
-                crate::paper::account_lines(account, &symbol.to_string())
-            }
-            _ => Vec::new(),
-        };
+        state.account = account;
         state.apply_trading_lines();
     }
 
@@ -993,7 +1008,6 @@ impl ChartView {
                 history.abort();
             }
             state.symbol = Some(parsed_symbol.clone());
-            state.apply_trading_lines(); // the ticket's lines follow the symbol
             state.timeframe = Some(parsed_timeframe);
             state.client = Some(client.clone());
             state.set_status(|s| {
@@ -1010,6 +1024,9 @@ impl ChartView {
                     s.change = None;
                 }
             });
+            // The account's and the ticket's lines follow the symbol (after
+            // the last price of the old one is gone).
+            state.apply_trading_lines();
             state.generation
         };
         let feed = crate::runtime::spawn(run_feed(
