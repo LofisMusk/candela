@@ -138,9 +138,14 @@ export const OWN = {
   "d-wave3": path("m3 3 6 12 5-7 7 13"),
 
   // ---- positions and ranges ----
-  /** Which way the price should go, the large zone of the profit and the small one of the loss. */
-  "d-long": box(9, 3, 12, 10) + box(9, 17, 12, 4) + path("M4 21V4M2 6l2-2 2 2"),
-  "d-short": box(9, 11, 12, 10) + box(9, 3, 12, 4) + path("M4 3v17M2 18l2 2 2-2"),
+  /** Target, entry and stop, with L or S in the zone of the profit. */
+  "d-long": node(19, 4) + node(5, 15) + path("M3 4h14M7 15h14M3 20h18M10.5 7v4.5H14"),
+  "d-short":
+    node(5, 9) +
+    node(19, 20) +
+    path(
+      "M3 4h18M7 9h14M3 20h14M14 12.7a1.5 1.2 0 0 0-1.5-.7h-1a1.25 1.25 0 0 0 0 2.5h1a1.25 1.25 0 0 1 0 2.5h-1a1.5 1.2 0 0 1-1.5-.7",
+    ),
   "d-daterange": path("M3 3v18M21 3v18M7 12h10M14 9l3 3-3 3"),
   "d-pricerange": path("M3 3h18M3 21h18M12 17V7M9 10l3-3 3 3"),
   "d-dprange": FRAME + path("M16 16H8V8M5.5 10.5 8 8l2.5 2.5M13.5 13.5 16 16l-2.5 2.5"),
