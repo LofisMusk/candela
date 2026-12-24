@@ -129,7 +129,15 @@ Access tokens expire after 15 minutes. Send `auth` again with the refreshed toke
 | `{"op":"unsubscribe","symbol":"BINANCE:BTCUSDT"}` | Stop everything for the symbol. |
 | `{"op":"ping","id":3}` | Answered with `{"type":"pong","id":3}`. |
 
-At most 100 symbols per connection. The server also sends WebSocket pings every 30 s. The same socket carries paper account updates (`account_subscribe`, `account_unsubscribe`): see [api-paper.md](api-paper.md#real-time-updates-websocket). Drawing change notifications (`drawings_subscribe`, `drawings_unsubscribe`): see [api-drawings.md](api-drawings.md#real-time-websocket). Pine script change notifications (`scripts_subscribe`, `scripts_unsubscribe`): see [api-scripts.md](api-scripts.md#real-time). Watchlist and layout change notifications (`workspace_subscribe`, `workspace_unsubscribe`): see [api-workspace.md](api-workspace.md#real-time). Alert notices (`alerts_subscribe`, `alerts_unsubscribe`): see [api-alerts.md](api-alerts.md#real-time-websocket).
+At most 100 symbols per connection; those still being opened count. The server also sends WebSocket pings every 30 s. The same socket carries paper account updates (`account_subscribe`, `account_unsubscribe`): see [api-paper.md](api-paper.md#real-time-updates-websocket). Drawing change notifications (`drawings_subscribe`, `drawings_unsubscribe`): see [api-drawings.md](api-drawings.md#real-time-websocket). Pine script change notifications (`scripts_subscribe`, `scripts_unsubscribe`): see [api-scripts.md](api-scripts.md#real-time). Watchlist and layout change notifications (`workspace_subscribe`, `workspace_unsubscribe`): see [api-workspace.md](api-workspace.md#real-time). Alert notices (`alerts_subscribe`, `alerts_unsubscribe`): see [api-alerts.md](api-alerts.md#real-time-websocket).
+
+**Order of the replies.** Every request gets exactly one reply. The server asks a data provider before it answers a `subscribe`, and a slow provider holds up only its own symbols:
+
+- Requests about the same symbol are answered in their order. Replies about different symbols may come in another order than the requests, so match them by `id` or `symbol`. Everything else on the socket (prices, `ping`, `auth`, the other subscriptions) goes on meanwhile. Malformed requests are refused at once.
+- No `trade`, `quote`, `bar` or `status` of a symbol comes before its `subscribed`. Bars of a timeframe may start later than the prices: they wait for the history the server builds them from.
+- An `unsubscribe` of the whole symbol does not wait for a `subscribe` that is still pending: it ends it. The requests it overtakes are answered with `unsubscribed` and their own `id`, before the reply to the `unsubscribe` itself. A later `subscribe` starts afresh.
+- When a symbol cannot be opened, every `subscribe` that waited for it gets the error.
+- At most 1000 requests per connection may wait for symbols to open; more are refused with `too_many_subscriptions`.
 
 ### Server → client
 

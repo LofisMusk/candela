@@ -11,6 +11,8 @@
 //!   the socket with code 4401.
 //! - **Subscriptions** are per symbol, each with any number of bar timeframes.
 //!   Trades and quotes of a symbol are sent once regardless of timeframes.
+//!   Nothing that waits for a data provider runs in the connection's loop: see
+//!   [`feeds`].
 //! - **Paper accounts** (`account_subscribe`) push the account's new events
 //!   and state; see `docs/api-paper.md`.
 //! - **Drawings** (`drawings_subscribe`) push `drawings_changed` after every
@@ -22,10 +24,9 @@
 //! - **Alerts** (`alerts_subscribe`) push `alert_triggered`, `alert_state`
 //!   and `alert_deleted`; see `docs/api-alerts.md`.
 
-use std::{
-    collections::{HashMap, HashSet},
-    time::Duration,
-};
+mod feeds;
+
+use std::{collections::HashSet, time::Duration};
 
 use axum::{
     extract::{
@@ -36,12 +37,11 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use candela_market::Realtime;
-use candela_model::{Bar, Instrument, Quote, Symbol, Tick, Timeframe};
+use candela_model::{Bar, Quote, Tick};
 use candela_paper::EventRecord;
 use serde::{Deserialize, Serialize};
 use tokio::{
-    sync::{broadcast, mpsc},
-    task::JoinHandle,
+    sync::broadcast,
     time::{Instant, MissedTickBehavior},
 };
 use uuid::Uuid;
@@ -51,15 +51,12 @@ use crate::{
     alerts::{AlertView, Notice, TriggerView},
     drawings::DrawingsChanged,
     error::ApiError,
-    market::{
-        Resolved,
-        hub::{HubEvent, StreamStatus, Subscription},
-        now_ms,
-    },
+    market::{hub::StreamStatus, now_ms},
     paper::{AccountView, Push},
     scripts::ScriptsChanged,
     workspace::WorkspaceChanged,
 };
+use feeds::Feeds;
 
 /// Time allowed for the first `auth` message.
 pub const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -407,38 +404,14 @@ pub async fn handler(
 
 // ---- Connection ----
 
-/// What a forwarder task hands to the connection.
-enum Forward {
-    Event(HubEvent),
-    Lagged(u64),
-    Closed,
-}
-
-struct ConnSub {
-    /// Distinguishes re-subscriptions of the same symbol.
-    id: u64,
-    resolved: Resolved,
-    instrument: Instrument,
-    sub: Subscription,
-    forwarder: JoinHandle<()>,
-}
-
-impl Drop for ConnSub {
-    fn drop(&mut self) {
-        self.forwarder.abort();
-    }
-}
-
 struct Connection {
     state: AppState,
     socket: WebSocket,
     user: Option<Uuid>,
     /// Token expiry (or the auth deadline before authentication).
     deadline: Instant,
-    subs: HashMap<Symbol, ConnSub>,
-    next_sub: u64,
-    events_tx: mpsc::Sender<(Symbol, u64, Forward)>,
-    events_rx: mpsc::Receiver<(Symbol, u64, Forward)>,
+    /// Market subscriptions.
+    feeds: Feeds,
     /// Paper account updates of this user (after the first `account_subscribe`).
     pushes: Option<broadcast::Receiver<Push>>,
     accounts: HashSet<Uuid>,
@@ -468,17 +441,13 @@ enum Flow {
 
 impl Connection {
     fn new(state: AppState, socket: WebSocket, pre_auth: Option<(Uuid, i64)>) -> Self {
-        let (events_tx, events_rx) = mpsc::channel(256);
         Self {
+            feeds: Feeds::new(state.clone()),
             state,
             socket,
             user: pre_auth.map(|(user, _)| user),
             deadline: pre_auth
                 .map_or_else(|| Instant::now() + AUTH_TIMEOUT, |(_, exp)| instant_at(exp)),
-            subs: HashMap::new(),
-            next_sub: 0,
-            events_tx,
-            events_rx,
             pushes: None,
             accounts: HashSet::new(),
             drawing_changes: None,
@@ -496,6 +465,15 @@ impl Connection {
             Ok(()) => Flow::Continue,
             Err(_) => Flow::Stop,
         }
+    }
+
+    async fn send_all(&mut self, msgs: Vec<ServerMessage>) -> Flow {
+        for msg in &msgs {
+            if let Flow::Stop = self.send(msg).await {
+                return Flow::Stop;
+            }
+        }
+        Flow::Continue
     }
 
     async fn close(&mut self, code: u16, reason: &'static str) {
@@ -535,7 +513,7 @@ impl Connection {
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => Flow::Stop,
                     Some(Ok(_)) => Flow::Continue, // ping/pong are handled by axum
                 },
-                Some((symbol, id, fwd)) = self.events_rx.recv() => self.on_forward(symbol, id, fwd).await,
+                msgs = self.feeds.next() => self.send_all(msgs).await,
                 push = next_push(&mut self.pushes) => self.on_push(push).await,
                 change = next_change(&mut self.drawing_changes) => self.on_drawings(change).await,
                 change = next_change(&mut self.script_changes) => self.on_scripts(change).await,
@@ -560,7 +538,7 @@ impl Connection {
                 break;
             }
         }
-        // Dropping `subs` leaves every hub channel.
+        // Dropping `feeds` ends what is pending and leaves every hub channel.
     }
 
     fn deadline_ms(&self) -> i64 {
@@ -602,23 +580,17 @@ impl Connection {
                 id,
                 symbol,
                 timeframe,
-            } => {
-                let reply = match self
-                    .subscribe(user, id, &symbol, timeframe.as_deref())
-                    .await
-                {
-                    Ok(reply) => reply,
-                    Err(err) => err,
-                };
-                self.send(&reply).await
-            }
+            } => match self.feeds.subscribe(user, id, symbol, timeframe.as_deref()) {
+                Some(reply) => self.send(&reply).await,
+                None => Flow::Continue,
+            },
             ClientMessage::Unsubscribe {
                 id,
                 symbol,
                 timeframe,
             } => {
-                let reply = self.unsubscribe(id, &symbol, timeframe.as_deref());
-                self.send(&reply).await
+                let replies = self.feeds.unsubscribe(id, symbol, timeframe);
+                self.send_all(replies).await
             }
             ClientMessage::AccountSubscribe { id, account } => {
                 self.account_subscribe(user, id, account).await
@@ -884,196 +856,6 @@ impl Connection {
             }
         }
     }
-
-    async fn subscribe(
-        &mut self,
-        user: Uuid,
-        id: Option<u64>,
-        raw_symbol: &str,
-        raw_timeframe: Option<&str>,
-    ) -> Result<ServerMessage, ServerMessage> {
-        let invalid = |field: &str, message: &str| {
-            let mut e =
-                ServerMessage::error(id, "validation_failed", format!("{field}: {message}"));
-            if let ServerMessage::Error { symbol, .. } = &mut e {
-                *symbol = Some(raw_symbol.to_owned());
-            }
-            e
-        };
-        let symbol: Symbol = raw_symbol
-            .parse()
-            .map_err(|_| invalid("symbol", "expected PROVIDER:TICKER"))?;
-        let timeframe = raw_timeframe
-            .map(str::parse::<Timeframe>)
-            .transpose()
-            .map_err(|_| invalid("timeframe", "expected Pine notation, e.g. 1, 60, 1D"))?;
-
-        if !self.subs.contains_key(&symbol) {
-            if self.subs.len() >= MAX_SYMBOLS {
-                return Err(ServerMessage::error(
-                    id,
-                    "too_many_subscriptions",
-                    format!("at most {MAX_SYMBOLS} symbols per connection"),
-                ));
-            }
-            let api = |e: ApiError| ServerMessage::api_error(id, raw_symbol, &e);
-            let resolved = self
-                .state
-                .market
-                .resolve(&self.state.db, user, &symbol)
-                .await
-                .map_err(api)?;
-            let instrument = resolved
-                .provider
-                .instrument(resolved.source.ticker())
-                .await
-                .map_err(|e| api(e.into()))?;
-            let (sub, rx) = self.state.market.hub.subscribe(
-                resolved.owner,
-                resolved.provider.clone(),
-                instrument.clone(),
-            );
-            self.next_sub += 1;
-            let sub_id = self.next_sub;
-            let forwarder =
-                tokio::spawn(forward(symbol.clone(), sub_id, rx, self.events_tx.clone()));
-            self.subs.insert(
-                symbol.clone(),
-                ConnSub {
-                    id: sub_id,
-                    resolved,
-                    instrument,
-                    sub,
-                    forwarder,
-                },
-            );
-        }
-
-        let db = self.state.db.clone();
-        let entry = self
-            .subs
-            .get_mut(&symbol)
-            .ok_or_else(|| ServerMessage::error(id, "internal", "subscription vanished"))?;
-        if let Some(tf) = timeframe
-            && !entry.sub.timeframes().contains(&tf)
-        {
-            if entry.sub.timeframes().len() >= MAX_TIMEFRAMES {
-                return Err(ServerMessage::error(
-                    id,
-                    "too_many_subscriptions",
-                    format!("at most {MAX_TIMEFRAMES} timeframes per symbol"),
-                ));
-            }
-            if entry.sub.add_timeframe(tf) {
-                let seed = self
-                    .state
-                    .market
-                    .seed(&db, &entry.resolved, &entry.instrument, tf)
-                    .await;
-                entry.sub.seed(tf, seed);
-            }
-        }
-        Ok(ServerMessage::Subscribed {
-            id,
-            symbol: symbol.to_string(),
-            source: entry.resolved.source.to_string(),
-            timeframe: timeframe.map(|tf| tf.to_string()),
-            realtime: entry.resolved.provider.capabilities().realtime,
-        })
-    }
-
-    fn unsubscribe(
-        &mut self,
-        id: Option<u64>,
-        raw_symbol: &str,
-        raw_timeframe: Option<&str>,
-    ) -> ServerMessage {
-        let not_subscribed = || ServerMessage::Error {
-            id,
-            code: "not_subscribed",
-            message: "not subscribed".into(),
-            symbol: Some(raw_symbol.to_owned()),
-            account: None,
-        };
-        let Ok(symbol) = raw_symbol.parse::<Symbol>() else {
-            return not_subscribed();
-        };
-        match raw_timeframe {
-            None => {
-                if self.subs.remove(&symbol).is_none() {
-                    return not_subscribed();
-                }
-            }
-            Some(raw) => {
-                let (Ok(tf), Some(entry)) = (raw.parse::<Timeframe>(), self.subs.get_mut(&symbol))
-                else {
-                    return not_subscribed();
-                };
-                if !entry.sub.timeframes().contains(&tf) {
-                    return not_subscribed();
-                }
-                entry.sub.remove_timeframe(tf);
-            }
-        }
-        ServerMessage::Unsubscribed {
-            id,
-            symbol: symbol.to_string(),
-            timeframe: raw_timeframe.map(str::to_owned),
-        }
-    }
-
-    async fn on_forward(&mut self, symbol: Symbol, sub_id: u64, fwd: Forward) -> Flow {
-        let Some(entry) = self.subs.get(&symbol).filter(|e| e.id == sub_id) else {
-            return Flow::Continue; // from an earlier subscription
-        };
-        let name = symbol.to_string();
-        let msg = match fwd {
-            Forward::Event(HubEvent::Trade(tick)) => ServerMessage::Trade { symbol: name, tick },
-            Forward::Event(HubEvent::Quote(quote)) => ServerMessage::Quote {
-                symbol: name,
-                quote,
-            },
-            Forward::Event(HubEvent::Bar {
-                timeframe,
-                bar,
-                closed,
-            }) => {
-                if !entry.sub.timeframes().contains(&timeframe) {
-                    return Flow::Continue;
-                }
-                ServerMessage::Bar {
-                    symbol: name,
-                    timeframe: timeframe.to_string(),
-                    bar,
-                    closed,
-                }
-            }
-            Forward::Event(HubEvent::Status(state)) => {
-                if state == StreamStatus::Closed {
-                    self.subs.remove(&symbol);
-                }
-                ServerMessage::Status {
-                    symbol: name,
-                    state,
-                }
-            }
-            Forward::Lagged(n) => ServerMessage::Error {
-                id: None,
-                code: "lagged",
-                message: format!("{n} updates dropped: the connection is too slow"),
-                symbol: Some(name),
-                account: None,
-            },
-            Forward::Closed => {
-                self.subs.remove(&symbol);
-                ServerMessage::Status {
-                    symbol: name,
-                    state: StreamStatus::Closed,
-                }
-            }
-        };
-        self.send(&msg).await
-    }
 }
 
 /// The next paper push, or never without a receiver.
@@ -1103,28 +885,6 @@ async fn next_notice(
     match rx {
         Some(rx) => rx.recv().await,
         None => std::future::pending().await,
-    }
-}
-
-/// Copies one channel's events into the connection's queue.
-async fn forward(
-    symbol: Symbol,
-    sub_id: u64,
-    mut rx: broadcast::Receiver<HubEvent>,
-    tx: mpsc::Sender<(Symbol, u64, Forward)>,
-) {
-    loop {
-        let (fwd, last) = match rx.recv().await {
-            Ok(event) => {
-                let last = matches!(event, HubEvent::Status(StreamStatus::Closed));
-                (Forward::Event(event), last)
-            }
-            Err(broadcast::error::RecvError::Lagged(n)) => (Forward::Lagged(n), false),
-            Err(broadcast::error::RecvError::Closed) => (Forward::Closed, true),
-        };
-        if tx.send((symbol.clone(), sub_id, fwd)).await.is_err() || last {
-            return;
-        }
     }
 }
 
