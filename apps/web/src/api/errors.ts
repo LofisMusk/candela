@@ -6,10 +6,12 @@ export class ApiError extends Error {
   /** Stable code from the problem document; unknown codes pass through as strings. */
   readonly code: ErrorCode | (string & {});
   readonly fieldErrors: FieldError[];
-  /** Seconds to wait, from `Retry-After` on `429 rate_limited`. */
+  /** Seconds to wait, from `Retry-After` (`rate_limited`, `provider_rate_limited`). */
   readonly retryAfter: number | undefined;
   /** The problem document's `detail` (e.g. why an order was rejected). */
   readonly detail: string | undefined;
+  /** The data provider that failed (`YAHOO`), for the `provider_…` codes if known. */
+  readonly provider: string | undefined;
 
   constructor(
     status: number,
@@ -18,8 +20,10 @@ export class ApiError extends Error {
     fieldErrors: FieldError[] = [],
     retryAfter?: number,
     detail?: string,
+    provider?: string,
   ) {
     super(title);
+    this.provider = provider;
     this.detail = detail;
     this.name = "ApiError";
     this.status = status;
@@ -54,6 +58,7 @@ export class ApiError extends Error {
       Array.isArray(problem.errors) ? problem.errors : [],
       Number.isFinite(retry) && retry > 0 ? retry : undefined,
       typeof problem.detail === "string" && problem.detail ? problem.detail : undefined,
+      typeof problem.provider === "string" ? problem.provider : undefined,
     );
   }
 }

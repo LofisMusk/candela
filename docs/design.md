@@ -80,6 +80,13 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 - **What `Enter` picks:** the highlighted row, never another. A symbol typed in full (`F`, `NQ1!`, `BTC` for Bitcoin) is highlighted at once. For anything else the highlight waits for the server, which may know a ticker spelled exactly like that (`MET` is MetLife, not the start of META): that row gets it, or else the first one. After 1.5 s without an answer the first suggestion gets it. `Enter` before that is remembered until the answer; arrows and clicks always work at once.
 - On phones the same as a full screen, without scrolling to the highlight.
 
+### Chart loading
+
+- A 2 px bar at the top edge while a request is on its way. After 3 s without bars one line says who the chart waits for: "Waiting for Yahoo…".
+- After a failure: one sentence that names the source that did not answer ("Yahoo did not answer.", or the Candela server when that was it), below it "Trying again in 8 s" and the button "Try again". The chart retries by itself after 2 s, doubling to 60 s, never sooner than the server asks, and stops when the symbol or timeframe changes. What cannot get better (an unknown symbol, a used-up budget) has no countdown; a button only where the user can fix it (a rejected key).
+- Plain text in the middle of an empty chart, no card and no icon. A chart that shows bars of its symbol and timeframe keeps them, with the same words as a small note at the bottom left. Bars of another symbol or timeframe go once the chart says that it waits.
+- Every chart of a layout has its own state. Under a finger the button is 44 px high.
+
 ## Mobile layout (iOS / Android)
 
 Native navigation with a bottom tab bar (iOS: Liquid Glass tab bar; Android: Material 3 navigation bar). Phone tabs:

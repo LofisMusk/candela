@@ -1491,9 +1491,12 @@ export interface paths {
      *     Databento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one
      *     per market, merged from those providers), then each provider's own
      *     symbols. Within both groups exact ticker matches come first, then
-     *     providers in this order: Binance, Alpaca, Yahoo, Databento. Providers that
-     *     fail or time out are skipped. With `provider`, only that provider's own
-     *     symbols.
+     *     providers in this order: Binance, Alpaca, Yahoo, Databento. With
+     *     `provider`, only that provider's own symbols.
+     *
+     *     Providers that fail are skipped, and so are slow ones: once there are
+     *     results the others get one more second, without any the search waits up to
+     *     8 s. An answer that came too late is in the next search for the same text.
      */
     get: operations["search_symbols"];
     put?: never;
@@ -3429,6 +3432,11 @@ export interface components {
       detail?: string | null;
       /** @description Field-level details for `validation_failed`. */
       errors?: components["schemas"]["FieldError"][];
+      /**
+       * @description The data provider that failed (`YAHOO`), for the `provider_…` codes
+       *     when the server knows which one it was.
+       */
+      provider?: string | null;
       /** Format: int32 */
       status: number;
       title: string;
@@ -9920,7 +9928,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `provider_error`: every provider failed */
+      /** @description `provider_error`: nothing found and every provider failed */
       502: {
         headers: {
           [name: string]: unknown;

@@ -9,8 +9,14 @@ import {
   untrack,
 } from "solid-js";
 import { isApiError } from "../api";
+import type { BarsResponse } from "../api/types";
 import { flattenBars } from "../market/api";
-import { splitSymbol, timeframeLabel } from "../market/format";
+import {
+  providerName,
+  splitSymbol,
+  symbolSource,
+  timeframeLabel,
+} from "../market/format";
 import { quotes, watchQuote } from "../market/quotes";
 import { marketStream } from "../market/stream";
 import type { IndicatorRef } from "../pine/storage";
@@ -48,6 +54,7 @@ import { IndicatorSync } from "./indicatorSync";
 import { RequestFeed, timeframeMs } from "./requests";
 import { scriptContext } from "./scriptContext";
 import LegendButtons from "./LegendButtons";
+import LoadNote from "./LoadNote";
 import { LiveFeed, type FeedSeries } from "./liveFeed";
 import { chartTypeJson } from "./look";
 import { notice, showNotice } from "./notice";
@@ -55,6 +62,12 @@ import { chartTitle } from "./title";
 import { chartSpan } from "./chartSpan";
 import { replay } from "./replay";
 import { setBarsAt, takeReplayTime } from "./replayBars";
+import {
+  SeriesLoad,
+  describeProblem,
+  type LoadProblem,
+  type LoadStatus,
+} from "./seriesLoad";
 import { SessionUnknown, sessionKnown } from "./sessionKnown";
 import { lineError, useTradingLines } from "../paper/linesSync";
 import { practice } from "../paper/practiceStore";
@@ -149,7 +162,17 @@ export default function ChartView(props: ChartViewProps) {
   const [sync, setSync] = createSignal<IndicatorSync>();
   const [pine, setPine] = createSignal<PineEngine>();
   const [failure, setFailure] = createSignal<string>();
-  const [loading, setLoading] = createSignal(false);
+  const [loadStatus, setLoadStatus] = createSignal<LoadStatus>({});
+  const seriesLoad = new SeriesLoad(setLoadStatus);
+  /** No bars for the chart's symbol and timeframe yet, and it goes on trying. */
+  const loading = createMemo(
+    () => !!loadStatus().busy || loadStatus().retryAt !== undefined,
+  );
+  /** What is on the canvas (if anything) belongs to another symbol or timeframe. */
+  const [bare, setBare] = createSignal(true);
+  /** The provider behind the chart's symbol, for display. */
+  const sourceName = () =>
+    providerName(quotes[symbol()]?.source) ?? symbolSource(symbol());
   const [olderLoading, setOlderLoading] = createSignal(false);
   const [olderError, setOlderError] = createSignal<string>();
   const [dataError, setDataError] = createSignal<string>();
@@ -529,7 +552,8 @@ export default function ChartView(props: ChartViewProps) {
           m.chart.stopReplay();
           m.chart.takeLatestRequest();
           changed();
-          if (windowed || loading() || dataError()) reload?.({ at: "latest" });
+          if (windowed || loading() || loadStatus().problem || dataError())
+            reload?.({ at: "latest" });
         },
         state() {
           const s = m.chart.replay();
@@ -770,7 +794,6 @@ export default function ChartView(props: ChartViewProps) {
   createEffect(
     on([mounted, symbol, timeframe], ([m, sym, tf]) => {
       if (!m) return;
-      let abort = new AbortController();
       // Requested series belong to the chart's series: start over.
       requestFeed.reset(m.chart);
       m.chart.clearRequestData();
@@ -800,17 +823,27 @@ export default function ChartView(props: ChartViewProps) {
         m.invalidate();
       };
 
+      const showsOwn = () => shown?.symbol === sym && shown.timeframe === tf;
+      /** Bars of another symbol or timeframe must not pass for this one's. */
+      const clear = () => {
+        // Already done for an earlier try.
+        if (!shown && chartSeries.symbol === sym && chartSeries.timeframe === tf) return;
+        m.chart.setBars(new Float64Array());
+        shown = undefined;
+        windowed = false;
+        chartSeries.set(sym, tf, new Float64Array());
+        setBare(true);
+        seriesChanged();
+        m.invalidate();
+      };
+
       const load = (wanted?: Goal, why?: LoadReason) => {
         clearTimeout(followTimer);
         settled = false;
-        abort.abort();
-        abort = new AbortController();
-        const { signal } = abort;
         live.loading();
         // Paging belongs to the series that is being replaced.
         pager.dispose();
         newerPager.stop();
-        setLoading(true);
         setDataError(undefined);
         takeReplayTime(m.chart, replay.time());
         const replayed = replay.time();
@@ -820,16 +853,14 @@ export default function ChartView(props: ChartViewProps) {
           shared && !shared.live && !pendingRange()
             ? { at: "end", time: shared.to - 1 }
             : { at: "latest" };
-        const goal: Goal =
-          wanted ?? (sameSymbol && !pendingRange() ? keepView(m) : start);
+        let goal: Goal = wanted ?? (sameSymbol && !pendingRange() ? keepView(m) : start);
         if (sameSymbol && shown?.timeframe !== tf && !pendingRange()) showInterim(goal);
-        const plan = planLoad(
-          goal.at === "latest" ? replayed : goal.time,
-          tf,
-          Date.now(),
-        );
-        /** The past that was asked for is not there; the replay's own time has to be. */
-        const past = plan.window && goal.at !== "latest" ? goal.time : undefined;
+        setBare(!showsOwn());
+        const planFor = (goal: Goal) =>
+          planLoad(goal.at === "latest" ? replayed : goal.time, tf, Date.now());
+        let plan = planFor(goal);
+        /** The time in the past that was asked for: without its bars, show the latest. */
+        const past = () => (plan.window && goal.at !== "latest" ? goal.time : undefined);
         const giveUp = (time: number, message: string, before: boolean) => {
           const key = `${sym} ${tf}`;
           // What was missed on the way back does not replace what was asked for.
@@ -840,89 +871,97 @@ export default function ChartView(props: ChartViewProps) {
           // A chart that only follows stays where it is.
           load(why === "follow" ? keepView(m) : { at: "latest" });
         };
-        Promise.all([
-          loadBars({
-            symbol: sym,
-            timeframe: tf,
-            to: plan.to,
-            limit: HISTORY_BARS,
-            signal,
-          }),
-          // Which bars had closed by the replay time depends on the trading hours.
-          replayed === undefined ? undefined : sessionKnown(sym, signal),
-        ])
-          .then(([res]) => {
-            const flat = flattenBars(res.bars);
-            if (past !== undefined && flat.length === 0)
-              return giveUp(past, `No ${timeframeLabel(tf)} bars that far back.`, true);
-            // The user may have scrolled the preview meanwhile.
-            const moved =
-              !wanted && shown?.symbol === sym && !pendingRange() ? keepView(m) : goal;
-            const view = plan.window && moved.at === "latest" ? goal : moved;
-            const first = shown?.symbol !== sym;
-            series = { symbol: sym, timeframe: tf };
-            windowed = plan.window;
-            const known = setBarsAt(m.chart, flat, replay.time());
-            m.chart.setNewerAvailable(windowed);
-            shown = series;
-            chartSeries.set(sym, tf, known);
-            if (windowed) chartSeries.loadedTo = endOf(flat) ?? plan.to;
-            if (replay.time() !== undefined) {
-              syncPractice();
-              if (!chartSeries.length)
-                setDataError(
-                  `${splitSymbol(sym).ticker} has no ${timeframeLabel(tf)} bars before the replay time.`,
-                );
-            }
-            // Older pages go to the chart and to the series copy (strategy tester).
-            pager.reset({
-              wantsHistoryBefore: () => m.chart.wantsHistoryBefore(),
-              historyRequestFailed: () => m.chart.historyRequestFailed(),
-              prependBars: (older) => {
-                const n = m.chart.prependBars(older);
-                if (replay.time() !== undefined) copyBars();
-                else chartSeries.prepend(older);
-                if (n) seriesChanged();
-                requestFeed.extendHistory();
-                coverCompared();
-                return n;
-              },
-            });
-            const ranged = applyRange(m);
-            if (ranged) carried = undefined;
-            else if (first && view.at === "latest") m.chart.resetView();
-            else applyGoal(m, view);
-            if (windowed) {
-              newerPager.start(m.chart, tf);
-              live.detach();
-            } else live.loaded();
-            settled = true;
-            link?.loaded(ranged || goal.at === "center" || why === "user");
-            coverCompared();
-            seriesChanged();
-            requestFeed.extendHistory();
-            requestFeed.poll();
-            refreshViews();
-            m.invalidate();
-          })
-          .catch((err: unknown) => {
-            if (signal.aborted) return;
-            const message =
-              isApiError(err) || err instanceof SessionUnknown
-                ? err.message
-                : "Could not load bars.";
-            if (past !== undefined) return giveUp(past, message, false);
-            m.chart.setBars(new Float64Array());
-            shown = undefined;
-            windowed = false;
-            chartSeries.set(sym, tf, new Float64Array());
-            seriesChanged();
-            m.invalidate();
-            setDataError(message);
-          })
-          .finally(() => {
-            if (!signal.aborted) setLoading(false);
+        const show = (res: BarsResponse) => {
+          const flat = flattenBars(res.bars);
+          const time = past();
+          if (time !== undefined && flat.length === 0)
+            return giveUp(time, `No ${timeframeLabel(tf)} bars that far back.`, true);
+          // The user may have scrolled the preview meanwhile.
+          const moved =
+            !wanted && shown?.symbol === sym && !pendingRange() ? keepView(m) : goal;
+          const view = plan.window && moved.at === "latest" ? goal : moved;
+          const first = shown?.symbol !== sym;
+          series = { symbol: sym, timeframe: tf };
+          windowed = plan.window;
+          const known = setBarsAt(m.chart, flat, replay.time());
+          m.chart.setNewerAvailable(windowed);
+          shown = series;
+          chartSeries.set(sym, tf, known);
+          if (windowed) chartSeries.loadedTo = endOf(flat) ?? plan.to;
+          if (replay.time() !== undefined) {
+            syncPractice();
+            if (!chartSeries.length)
+              setDataError(
+                `${splitSymbol(sym).ticker} has no ${timeframeLabel(tf)} bars before the replay time.`,
+              );
+          }
+          // Older pages go to the chart and to the series copy (strategy tester).
+          pager.reset({
+            wantsHistoryBefore: () => m.chart.wantsHistoryBefore(),
+            historyRequestFailed: () => m.chart.historyRequestFailed(),
+            prependBars: (older) => {
+              const n = m.chart.prependBars(older);
+              if (replay.time() !== undefined) copyBars();
+              else chartSeries.prepend(older);
+              if (n) seriesChanged();
+              requestFeed.extendHistory();
+              coverCompared();
+              return n;
+            },
           });
+          const ranged = applyRange(m);
+          if (ranged) carried = undefined;
+          else if (first && view.at === "latest") m.chart.resetView();
+          else applyGoal(m, view);
+          if (windowed) {
+            newerPager.start(m.chart, tf);
+            live.detach();
+          } else live.loaded();
+          settled = true;
+          link?.loaded(ranged || goal.at === "center" || why === "user");
+          coverCompared();
+          seriesChanged();
+          requestFeed.extendHistory();
+          requestFeed.poll();
+          refreshViews();
+          m.invalidate();
+        };
+        seriesLoad.start({
+          request: (signal, retry) => {
+            // The user may have scrolled the chart's own bars since the last try.
+            if (retry && !wanted && showsOwn() && !pendingRange()) goal = keepView(m);
+            plan = planFor(goal);
+            return Promise.all([
+              loadBars({
+                symbol: sym,
+                timeframe: tf,
+                to: plan.to,
+                limit: HISTORY_BARS,
+                signal,
+              }),
+              // Which bars had closed by the replay time depends on the trading hours.
+              replayed === undefined ? undefined : sessionKnown(sym, signal),
+            ]).then(([res]) => res);
+          },
+          done: show,
+          slow: () => {
+            if (!showsOwn()) clear();
+          },
+          describe: (err): LoadProblem =>
+            err instanceof SessionUnknown
+              ? { text: err.message, temporary: false, again: true }
+              : describeProblem(err, untrack(sourceName)),
+          failed: (problem) => {
+            const time = past();
+            if (time !== undefined) {
+              giveUp(time, problem.text, false);
+              return false;
+            }
+            // A preview is worth keeping only while the real bars may still come.
+            const loaded = chartSeries.symbol === sym && chartSeries.timeframe === tf;
+            if (!showsOwn() || !(problem.temporary || loaded)) clear();
+          },
+        });
       };
 
       // Ticks, closes and gaps: see liveFeed.ts.
@@ -941,7 +980,7 @@ export default function ChartView(props: ChartViewProps) {
       const unsubscribe = marketStream.subscribe(sym, tf, (e) => live.onEvent(e));
       load();
       onCleanup(() => {
-        abort.abort();
+        seriesLoad.stop();
         pager.cancel();
         newerPager.stop();
         unsubscribe();
@@ -996,7 +1035,15 @@ export default function ChartView(props: ChartViewProps) {
       <Show when={!failure() && dataError()}>
         <div class="chart-overlay">{dataError()}</div>
       </Show>
-      <Show when={!failure() && !dataError() && (loading() || !mounted())}>
+      <Show when={!failure() && !dataError()}>
+        <LoadNote
+          status={loadStatus()}
+          source={sourceName()}
+          corner={!bare()}
+          onRetry={() => seriesLoad.retry()}
+        />
+      </Show>
+      <Show when={!failure() && !dataError() && (loadStatus().busy || !mounted())}>
         <div class="chart-loading" role="progressbar" aria-label="Loading" />
       </Show>
       <Show when={isActive() && lineError()}>

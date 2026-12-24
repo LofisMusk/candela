@@ -57,6 +57,79 @@
   }
 }
 
+/* The bars are late or missing: who we wait for, "Try again". */
+.chart-load {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  color: var(--c-text-secondary);
+  text-align: center;
+  pointer-events: none;
+}
+
+.chart-load p {
+  margin: 0;
+}
+
+.chart-load-text {
+  color: var(--c-text-primary);
+}
+
+.chart-load-next {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-load-retry {
+  margin-top: var(--space-2);
+  pointer-events: auto;
+}
+
+.chart-load-retry[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Over bars that stay: one line where the other notes are. */
+.chart-load.corner {
+  inset: auto auto 30px 8px;
+  z-index: 1;
+  flex-flow: row wrap;
+  justify-content: flex-start;
+  gap: 2px 8px;
+  max-width: calc(100% - 90px);
+  padding: 2px 6px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-control);
+  background: var(--c-bg-panel);
+  font-size: 11px;
+  text-align: left;
+}
+
+.chart-load.corner .chart-load-retry {
+  height: 20px;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+@media (pointer: coarse) {
+  .chart-load .chart-load-retry,
+  .chart-load.corner .chart-load-retry {
+    height: 44px;
+    padding: 0 var(--space-4);
+    font-size: 14px;
+  }
+
+  .chart-load.corner {
+    font-size: 12px;
+  }
+}
+
 /* Small note while an older page of history loads (scrolling back). */
 .chart-older {
   position: absolute;
