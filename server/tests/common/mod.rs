@@ -9,7 +9,10 @@ pub mod authenticator;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -93,10 +96,16 @@ pub struct MockProvider {
     waiting: Mutex<HashMap<Call, usize>>,
     /// Tickers whose metadata the provider refuses (a bad key).
     refused: Mutex<HashSet<String>>,
+    /// How long `search` takes; `None` fails at once.
+    search_takes: Mutex<Option<Duration>>,
+    /// What `search` was asked for.
+    searched: Mutex<Vec<String>>,
+    /// `history` fails instead of answering.
+    history_fails: AtomicBool,
 }
 
 impl MockProvider {
-    fn new(id: &'static str) -> Arc<Self> {
+    pub fn new(id: &'static str) -> Arc<Self> {
         Arc::new(Self {
             id,
             streams: Mutex::default(),
@@ -106,6 +115,9 @@ impl MockProvider {
             held: Mutex::default(),
             waiting: Mutex::default(),
             refused: Mutex::default(),
+            search_takes: Mutex::new(Some(Duration::ZERO)),
+            searched: Mutex::default(),
+            history_fails: AtomicBool::new(false),
         })
     }
 
@@ -177,6 +189,21 @@ impl MockProvider {
         *self.hits.lock().unwrap() = hits;
     }
 
+    /// How long the next searches take; `None`: they fail at once.
+    pub fn set_search_takes(&self, time: Option<Duration>) {
+        *self.search_takes.lock().unwrap() = time;
+    }
+
+    /// The queries `search` was called with.
+    pub fn searched(&self) -> Vec<String> {
+        self.searched.lock().unwrap().clone()
+    }
+
+    /// Whether `history` fails with a transport error.
+    pub fn set_history_fails(&self, fails: bool) {
+        self.history_fails.store(fails, Ordering::SeqCst);
+    }
+
     /// Sends a 1-minute bar (forming until a newer minute arrives) on every
     /// open stream that carries `ticker`.
     pub fn minute(&self, ticker: &str, bar: Bar) {
@@ -235,7 +262,13 @@ impl Provider for MockProvider {
         }
     }
 
-    async fn search(&self, _query: &str) -> candela_market::Result<Vec<Instrument>> {
+    async fn search(&self, query: &str) -> candela_market::Result<Vec<Instrument>> {
+        self.searched.lock().unwrap().push(query.to_owned());
+        let takes = *self.search_takes.lock().unwrap();
+        match takes {
+            Some(time) => tokio::time::sleep(time).await,
+            None => return Err(candela_market::Error::Transport("down".into())),
+        }
         Ok(self.hits.lock().unwrap().clone())
     }
 
@@ -263,6 +296,9 @@ impl Provider for MockProvider {
 
     async fn history(&self, req: HistoryRequest) -> candela_market::Result<Vec<Bar>> {
         self.pass(Call::History, &req.ticker).await;
+        if self.history_fails.load(Ordering::SeqCst) {
+            return Err(candela_market::Error::Transport("timed out".into()));
+        }
         Ok(self
             .history
             .lock()
@@ -291,7 +327,7 @@ pub struct MockFactory {
     pub binance: Arc<MockProvider>,
     pub yahoo: Arc<MockProvider>,
     /// Instances for users with keys, by key id.
-    alpaca: Mutex<HashMap<String, Arc<MockProvider>>>,
+    pub alpaca: Mutex<HashMap<String, Arc<MockProvider>>>,
 }
 
 impl MockFactory {

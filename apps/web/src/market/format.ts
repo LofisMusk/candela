@@ -76,13 +76,18 @@ const PROVIDER_NAMES: Record<string, string> = {
   COINBASE: "Coinbase",
 };
 
+/** A provider's display name: `YAHOO` → `Yahoo`. */
+export function providerName(id: string | undefined): string | undefined {
+  return id === undefined ? undefined : PROVIDER_NAMES[id];
+}
+
 /**
  * The data provider a symbol names, for display: `YAHOO:NQ=F` → `Yahoo`.
  * Undefined for exchange symbols (`CME:NQ1!`, `NASDAQ:AAPL`), which the
  * server merges from several providers (docs/data-providers.md).
  */
 export function symbolSource(symbol: string): string | undefined {
-  return PROVIDER_NAMES[splitSymbol(symbol).provider];
+  return providerName(splitSymbol(symbol).provider);
 }
 
 /**

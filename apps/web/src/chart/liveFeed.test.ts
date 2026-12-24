@@ -89,11 +89,26 @@ describe("LiveFeed", () => {
     const { feed, calls, hooks } = setup();
     feed.loading();
     feed.onEvent(bar(0, 2));
-    feed.onEvent(bar(0, 2, true));
+    feed.onEvent(bar(H, 2, true));
     expect(calls).toEqual([]);
     feed.loaded();
     expect(calls.map((c) => c.closed)).toEqual([false, true]);
     expect(hooks.invalidate).not.toHaveBeenCalled();
+  });
+
+  it("buffers a forming bar once, however long loading takes", () => {
+    const { feed, calls } = setup();
+    feed.loading();
+    feed.onEvent(bar(0, 1));
+    feed.onEvent(bar(0, 2));
+    feed.onEvent(bar(0, 3, true));
+    feed.onEvent(bar(H, 4));
+    feed.onEvent(bar(H, 5));
+    feed.loaded();
+    expect(calls.map((c) => [c.bar[0], c.closed])).toEqual([
+      [0, true],
+      [H, false],
+    ]);
   });
 
   it("reloads after lost updates and drops what was buffered", () => {

@@ -29,6 +29,10 @@ pub struct Problem {
     /// Human-readable explanation specific to this occurrence, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// The data provider that failed (`YAHOO`), for the `provider_…` codes
+    /// when the server knows which one it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<&'static str>,
     /// Field-level details for `validation_failed`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<FieldError>,
@@ -76,6 +80,12 @@ pub enum ApiError {
     ProviderRateLimited,
     #[error("The data provider failed")]
     Provider(String),
+    /// One of the three above, with the id of the provider it came from.
+    #[error("{error}")]
+    ByProvider {
+        provider: &'static str,
+        error: Box<ApiError>,
+    },
     /// Buying this history from Databento would exceed the server's monthly
     /// budget (`CANDELA_DATABENTO_MONTHLY_BUDGET_USD`).
     #[error("Databento budget for this month used up")]
@@ -163,6 +173,7 @@ impl ApiError {
             Self::ProviderUnauthorized => StatusCode::FORBIDDEN,
             Self::ProviderRateLimited => StatusCode::SERVICE_UNAVAILABLE,
             Self::Provider(_) => StatusCode::BAD_GATEWAY,
+            Self::ByProvider { error, .. } => error.status(),
             Self::DatabentoBudgetExceeded(_) => StatusCode::PAYMENT_REQUIRED,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -186,6 +197,7 @@ impl ApiError {
             Self::ProviderUnauthorized => "provider_unauthorized",
             Self::ProviderRateLimited => "provider_rate_limited",
             Self::Provider(_) => "provider_error",
+            Self::ByProvider { error, .. } => error.code(),
             Self::DatabentoBudgetExceeded(_) => "databento_budget_exceeded",
             Self::Forbidden => "forbidden",
             Self::NameTaken => "name_taken",
@@ -223,6 +235,7 @@ impl ApiError {
             | Self::TooLarge(msg)
             | Self::UnsupportedType(msg)
             | Self::QuotaExceeded(msg) => Some(msg.clone()),
+            Self::ByProvider { error, .. } => error.detail(),
             Self::LastCredential => {
                 Some("add another passkey or set a password (reset-password email) first".into())
             }
@@ -233,11 +246,25 @@ impl ApiError {
         }
     }
 
+    /// Names the provider in errors that are its fault; others stay as they are.
+    pub fn from_provider(self, provider: &'static str) -> Self {
+        match self {
+            Self::Provider(_) | Self::ProviderRateLimited | Self::ProviderUnauthorized => {
+                Self::ByProvider {
+                    provider,
+                    error: Box::new(self),
+                }
+            }
+            other => other,
+        }
+    }
+
     /// Seconds a client should wait before retrying, if known.
     pub fn retry_after(&self) -> Option<u64> {
         match self {
             Self::RateLimited { retry_after_secs } => Some(*retry_after_secs),
             Self::ProviderRateLimited => Some(PROVIDER_RETRY_AFTER_SECS),
+            Self::ByProvider { error, .. } => error.retry_after(),
             _ => None,
         }
     }
@@ -254,6 +281,9 @@ impl IntoResponse for ApiError {
         match &self {
             Self::Internal(err) => tracing::error!(error = %format!("{err:#}"), "internal error"),
             Self::Provider(msg) => tracing::warn!(error = %msg, "market data provider failed"),
+            Self::ByProvider { provider, error } => {
+                tracing::warn!(provider, error = ?error, "market data provider failed");
+            }
             _ => {}
         }
         let status = self.status();
@@ -263,6 +293,10 @@ impl IntoResponse for ApiError {
             status: status.as_u16(),
             code: self.code(),
             detail: self.detail(),
+            provider: match &self {
+                Self::ByProvider { provider, .. } => Some(*provider),
+                _ => None,
+            },
             errors: match &self {
                 Self::Validation(errors) => errors.clone(),
                 _ => Vec::new(),

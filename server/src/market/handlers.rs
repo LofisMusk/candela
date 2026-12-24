@@ -1,15 +1,12 @@
 //! History and symbol endpoints: `/api/v1/bars`, `/api/v1/symbols*`.
 
-use std::time::Duration;
-
 use axum::{Json, extract::State};
 use candela_market::{
-    Provider, Realtime,
+    Realtime,
     exchange::ExchangeSymbol,
     popular::{self, PopularSymbol},
 };
 use candela_model::{Bar, Instrument, Symbol, Timeframe, TimestampMs};
-use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -17,6 +14,7 @@ use super::{
     cache::Span,
     providers::{self, PROVIDERS},
     schema::{BarSchema, InstrumentSchema, PopularSymbolSchema, RealtimeSchema},
+    search::{self, Lookup, Source},
 };
 use crate::{
     AppState,
@@ -33,8 +31,6 @@ pub const MAX_LIMIT: usize = 5_000;
 pub const MAX_SPAN_BARS: i64 = 50_000;
 /// Search results returned at most.
 const SEARCH_LIMIT: usize = 50;
-/// Per-provider time budget of a search.
-const SEARCH_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub(crate) fn now_ms() -> TimestampMs {
     std::time::SystemTime::now()
@@ -212,9 +208,12 @@ pub struct SearchQuery {
 /// Databento key. Exchange symbols come first (`CME:NQ1!`, `NASDAQ:AAPL`: one
 /// per market, merged from those providers), then each provider's own
 /// symbols. Within both groups exact ticker matches come first, then
-/// providers in this order: Binance, Alpaca, Yahoo, Databento. Providers that
-/// fail or time out are skipped. With `provider`, only that provider's own
-/// symbols.
+/// providers in this order: Binance, Alpaca, Yahoo, Databento. With
+/// `provider`, only that provider's own symbols.
+///
+/// Providers that fail are skipped, and so are slow ones: once there are
+/// results the others get one more second, without any the search waits up to
+/// 8 s. An answer that came too late is in the next search for the same text.
 #[utoipa::path(get, path = "/api/v1/symbols", tag = "market", operation_id = "search_symbols",
     security(("bearer" = [])),
     params(SearchQuery),
@@ -222,7 +221,7 @@ pub struct SearchQuery {
         (status = 200, description = "Up to 50 instruments", body = [InstrumentSchema]),
         (status = 401, description = "`unauthorized`", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`validation_failed`", body = Problem, content_type = "application/problem+json"),
-        (status = 502, description = "`provider_error`: every provider failed", body = Problem, content_type = "application/problem+json"),
+        (status = 502, description = "`provider_error`: nothing found and every provider failed", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn search(
     State(state): State<AppState>,
@@ -246,7 +245,7 @@ pub async fn search(
         None => None,
     };
 
-    let mut targets: Vec<std::sync::Arc<dyn Provider>> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
     for info in PROVIDERS
         .iter()
         .filter(|p| p.purpose == providers::Purpose::MarketData)
@@ -260,54 +259,65 @@ pub async fn search(
         } else {
             state.market.resolve_shared(info.id)
         };
-        targets.extend(instance);
+        sources.extend(instance.map(|instance| Source {
+            id: info.id,
+            user: info.requires_keys.then_some(user.user_id),
+            instance: Some(instance),
+            keep: info.id == providers::YAHOO,
+        }));
     }
+    let searches = &state.market.searches;
+    let mut lookups: Vec<Lookup> = sources
+        .iter()
+        .filter_map(|source| {
+            let provider = source.instance.clone()?;
+            let q = query.to_owned();
+            Some(searches.lookup(source, query, async move {
+                provider.search(&q).await.map_err(|err| err.to_string())
+            }))
+        })
+        .collect();
+    let mut databento = Vec::new();
+    if let Some(svc) = &state.market.databento
+        && only.is_none_or(|o| o == providers::DATABENTO)
+    {
+        let (futures, check) = databento_search(searches, svc, query);
+        databento = futures;
+        lookups.extend(check);
+    }
+    // Futures are in our own catalogs: they never have to wait for anybody.
+    let exchange_symbols = only.is_none();
+    let known = !databento.is_empty()
+        || (exchange_symbols
+            && !exchange_hits(query, &[], state.market.databento.is_some()).is_empty());
 
-    let results = join_all(targets.iter().map(|p| async move {
-        match tokio::time::timeout(SEARCH_TIMEOUT, p.search(query)).await {
-            Ok(Ok(hits)) => Ok(hits),
-            Ok(Err(err)) => Err(err.to_string()),
-            Err(_) => Err("timed out".to_owned()),
-        }
-    }))
-    .await;
-
-    let databento = match &state.market.databento {
-        Some(svc) if only.is_none_or(|o| o == providers::DATABENTO) => {
-            match tokio::time::timeout(SEARCH_TIMEOUT, databento_search(svc, query)).await {
-                Ok(hits) => hits,
-                Err(_) => {
-                    tracing::warn!("Databento symbol check timed out");
-                    Vec::new()
-                }
-            }
-        }
-        _ => Vec::new(),
-    };
-
+    let mut answers = search::gather(lookups, known).await;
+    // The check of a stock ticker at Databento comes last and is not a
+    // provider of its own.
+    if let Some(Some(Ok(hits))) = answers.drain(sources.len()..).next() {
+        databento.extend(hits.iter().cloned());
+    }
+    let failed = answers.iter().all(|a| !matches!(a, Some(Ok(_)))) && !answers.is_empty();
     let mut hits = Vec::new();
-    let mut failures = 0;
-    for (provider, result) in targets.iter().zip(results) {
-        match result {
-            Ok(list) => hits.extend(list),
-            Err(err) => {
-                failures += 1;
-                tracing::warn!(provider = provider.id(), error = %err, "symbol search failed");
-            }
+    for (source, answer) in sources.iter().zip(answers) {
+        match answer {
+            Some(Ok(list)) => hits.extend(list.iter().cloned()),
+            Some(Err(_)) => {} // logged by the lookup
+            None => tracing::warn!(source = source.id, "too slow for a symbol search"),
         }
-    }
-    if hits.is_empty() && databento.is_empty() && failures > 0 && failures == targets.len() {
-        return Err(ApiError::Provider("every provider failed".into()));
     }
     hits.extend(databento);
     // Stable: keeps each provider's ranking within the two groups.
     hits.sort_by_key(|i| !i.symbol.ticker().eq_ignore_ascii_case(query));
-    let mut out = if only.is_none() {
+    let mut out = if exchange_symbols {
         exchange_hits(query, &hits, state.market.databento.is_some())
     } else {
         Vec::new()
     };
     out.extend(hits);
+    if out.is_empty() && failed {
+        return Err(ApiError::Provider("every provider failed".into()));
+    }
     out.truncate(SEARCH_LIMIT);
     Ok(Json(out))
 }
@@ -363,24 +373,40 @@ fn exchange_hits(query: &str, hits: &[Instrument], databento: bool) -> Vec<Instr
     out
 }
 
-/// Databento catalog hits: futures from the static catalog, a stock ticker
-/// only after Databento's (free) symbology confirmed it.
-async fn databento_search(svc: &super::Databento, query: &str) -> Vec<Instrument> {
-    let mut out = Vec::new();
+/// Databento's hits: futures from the static catalog, or the check of a stock
+/// ticker, which counts only once Databento's (free) symbology confirmed it.
+fn databento_search(
+    searches: &search::Searches,
+    svc: &std::sync::Arc<super::Databento>,
+    query: &str,
+) -> (Vec<Instrument>, Option<Lookup>) {
+    let mut futures = Vec::new();
+    let mut check = None;
     for ticker in candela_market::databento::catalog::search(query) {
-        if let Some(t) = ticker.equity() {
-            match svc.equity_exists(t, now_ms()).await {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(err) => {
-                    tracing::warn!(error = %err, "Databento symbol check failed");
-                    continue;
-                }
-            }
+        if ticker.equity().is_none() {
+            futures.push(ticker.instrument());
+            continue;
         }
-        out.push(ticker.instrument());
+        let source = Source {
+            id: providers::DATABENTO,
+            user: None,
+            instance: None,
+            keep: true,
+        };
+        let svc = svc.clone();
+        // The catalog offers one stock at most: the query itself.
+        check = Some(searches.lookup(&source, query, async move {
+            let Some(name) = ticker.equity() else {
+                return Ok(Vec::new());
+            };
+            match svc.equity_exists(name, now_ms()).await {
+                Ok(true) => Ok(vec![ticker.instrument()]),
+                Ok(false) => Ok(Vec::new()),
+                Err(err) => Err(err.to_string()),
+            }
+        }));
     }
-    out
+    (futures, check)
 }
 
 /// Month-to-date Databento spend (admins only).

@@ -68,7 +68,7 @@ export class LiveFeed {
     if (e.type === "bar" && e.timeframe === this.timeframe) {
       const b = e.bar;
       const bar: LiveBar = [b.time, b.open, b.high, b.low, b.close, b.volume];
-      if (!this.ready) this.pending.push({ bar, closed: e.closed });
+      if (!this.ready) this.buffer(bar, e.closed);
       else {
         this.apply(bar, e.closed);
         this.hooks.invalidate();
@@ -78,6 +78,13 @@ export class LiveFeed {
       this.pending = [];
       this.hooks.reload();
     }
+  }
+
+  /** Loading can take long when the provider is down: one entry per forming bar. */
+  private buffer(bar: LiveBar, closed: boolean): void {
+    const last = this.pending.at(-1);
+    if (last && !last.closed && last.bar[0] === bar[0]) this.pending.pop();
+    this.pending.push({ bar, closed });
   }
 
   private apply(bar: LiveBar, closed: boolean): void {
