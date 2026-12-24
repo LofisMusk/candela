@@ -13,7 +13,11 @@
 //!   [`AUTO_SCALE_RELEASE_TOUCH`] px up or down, so a sideways drag with some wobble keeps
 //!   auto-scale), dragging its price axis or scrolling over it turns that pane's auto-scale
 //!   off. A double click (double tap) on the price axis turns it back on. Two-finger pinches
-//!   move prices only while auto-scale is already off.
+//!   move prices only while auto-scale is already off. With
+//!   [`Chart::set_free_touch_scroll`] (phones) a finger or a pinch turns auto-scale off as
+//!   soon as it moves, keeping the range on screen, and then moves prices with the
+//!   fingers like a map: no held-back vertical movement and no price range changing
+//!   under a sideways drag.
 //!
 //! - **Drawings and trading lines:** on the price pane, a press goes to the drawing tools
 //!   (see [`crate::drawings`]) when a tool is active, a drawing is being created or `Shift`
@@ -181,6 +185,8 @@ pub struct InputState {
     pub(crate) touch_crosshair: bool,
     /// Last press on a price axis: (time, x, y, pane), for double clicks.
     axis_press: Option<(f64, f64, f64, usize)>,
+    /// Fingers move prices freely ([`Chart::set_free_touch_scroll`]).
+    free_touch: bool,
 }
 
 impl InputState {
@@ -362,6 +368,9 @@ impl Chart {
                 let new_mid = ((ca.x + cb.x) / 2.0, (ca.y + cb.y) / 2.0);
                 let before = self.time.clone();
                 self.time.pan(new_mid.0 - old_mid.0);
+                if self.input.free_touch && self.price.auto_scale() {
+                    self.price.set_auto_scale(false);
+                }
                 if !self.price.auto_scale() {
                     self.price.pan(new_mid.1 - old_mid.1);
                 }
@@ -402,7 +411,11 @@ impl Chart {
         let Gesture::Pan { id, pane, held } = self.input.gesture else {
             return;
         };
-        let auto = self.pane_price_scale(pane).is_some_and(|s| s.auto_scale());
+        let mut auto = self.pane_price_scale(pane).is_some_and(|s| s.auto_scale());
+        if auto && kind == PointerKind::Touch && self.input.free_touch {
+            self.set_pane_auto_scale(pane, false);
+            auto = false;
+        }
         let (apply, held) = if !auto {
             (dy, 0.0)
         } else if (held + dy).abs() >= auto_scale_release(kind) {
@@ -580,6 +593,20 @@ impl Chart {
             HitArea::Separator(_) => Cursor::RowResize,
             HitArea::None => Cursor::Default,
         }
+    }
+
+    /// Fingers move the chart freely in time and price (for phones): the first move of a
+    /// one-finger drag or a pinch turns auto-scale off where the range is, instead of
+    /// holding vertical moves back and refitting prices while the chart is dragged
+    /// sideways. Fit, reset, new bars and a double tap on the price axis still turn
+    /// auto-scale on; the next drag releases it again.
+    pub fn set_free_touch_scroll(&mut self, on: bool) {
+        self.input.free_touch = on;
+    }
+
+    /// Whether fingers move prices freely.
+    pub fn free_touch_scroll(&self) -> bool {
+        self.input.free_touch
     }
 
     /// A native pinch gesture (trackpad magnify, platform gesture recognisers): zooms by
@@ -781,6 +808,40 @@ mod tests {
         c.pointer_down(touch(1, 300.0, 300.0, 0.0));
         c.pointer_down(touch(2, 400.0, 300.0, 10.0));
         c.pointer_move(touch(2, 400.0, 360.0, 20.0));
+        assert!(c.price_scale().auto_scale());
+    }
+
+    #[test]
+    fn free_touch_scroll_moves_prices_at_once() {
+        let mut c = chart(500);
+        c.set_free_touch_scroll(true);
+        assert!(c.free_touch_scroll());
+        let (lo, hi) = c.price_scale().price_range();
+        // a sideways drag keeps the range: no refit while bars come and go
+        c.pointer_down(touch(1, 300.0, 300.0, 0.0));
+        c.pointer_move(touch(1, 340.0, 300.0, 16.0));
+        assert!(!c.price_scale().auto_scale());
+        c.pointer_move(touch(1, 600.0, 300.0, 32.0));
+        assert_eq!(c.price_scale().price_range(), (lo, hi));
+        // a small vertical move goes through at once, nothing held back
+        c.pointer_move(touch(1, 600.0, 310.0, 48.0));
+        c.pointer_up(touch(1, 600.0, 310.0, 64.0));
+        let (lo2, hi2) = c.price_scale().price_range();
+        assert!(lo2 > lo && hi2 > hi);
+        // fit turns auto-scale on again; a pinch moves prices with the fingers
+        c.fit();
+        assert!(c.price_scale().auto_scale());
+        let (lo, _) = c.price_scale().price_range();
+        c.pointer_down(touch(3, 300.0, 300.0, 100.0));
+        c.pointer_down(touch(4, 400.0, 300.0, 110.0));
+        c.pointer_move(touch(3, 300.0, 360.0, 120.0));
+        c.pointer_move(touch(4, 400.0, 360.0, 121.0));
+        assert!(!c.price_scale().auto_scale());
+        assert!(c.price_scale().price_range().0 > lo);
+        // a mouse drag still holds vertical moves back
+        c.fit();
+        c.pointer_down(mouse(300.0, 300.0));
+        c.pointer_move(mouse(360.0, 302.0));
         assert!(c.price_scale().auto_scale());
     }
 
