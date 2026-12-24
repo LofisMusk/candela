@@ -26,7 +26,7 @@ server/src/
                    the outside services (source), addresses at Elbstream (elbstream)
   calendar/        event calendar: public calendars (public, parse, releases), yearly
                    lists (data/), earnings with the user's Finnhub key (finnhub)
-  ws.rs            WebSocket multiplexer
+  ws.rs            WebSocket multiplexer; market subscriptions of a connection (ws/feeds)
   web.rs           the web app at / (CANDELA_WEB_DIR): static files, SPA fallback, CSP
 server/migrations/ NNNN_description.sql (forward-only)
 ```
@@ -98,6 +98,10 @@ server/migrations/ NNNN_description.sql (forward-only)
 - `market::Gateway` owns the provider factory, the per-user instance cache (invalidated on key changes) and the `hub`. Keyed instances are cached per user; decrypt failures (changed `CANDELA_SECRET_KEY`) count as "no keys" and are logged.
 - `market::cache` keeps pure range logic (`missing`, `merge`, `cacheable_end`) separate from SQL; writes of one series are serialised with `pg_advisory_xact_lock`.
 - `market::hub`: never `.await` while holding its `std` mutex. Channels have generation ids so a stale `Subscription` drop never decrements a newer channel.
+- **Nothing in the WebSocket loop waits for a provider.** `ws::feeds::Feeds` opens each symbol (resolve, instrument, join the hub) in a task of its own; until it is done, requests about that symbol queue and are answered in order. A result is matched by the feed's id, so one that was unsubscribed meanwhile is dropped, which leaves the channel. Per connection and provider at most `PARALLEL` (8) openings and as many seeds run at once. A new `op` that asks a provider belongs in a task too. Order of replies: [docs/api-market.md](../docs/api-market.md#client--server).
+- `Subscription::add_timeframe` returns a `Seeder` when the bars need a seed. Exactly one exists per timeframe and channel; dropping it starts the bars without history, so nobody waits for ever. `seed_with` loads in a task that belongs to all who want the bars: it goes on when the client that started it leaves, and ends when nobody is left. `subscribed` does not wait for it; the hub sends no bars before the seed.
+- `Gateway::join` subscribes only while the resolved instance is still the user's current one (keys may change while a provider answers); `None` means resolve again.
+- Tests: `tests/ws_subscribe.rs` (races; `MockProvider::hold`/`release`/`waiting` hold a provider up on demand), `ws::feeds::tests` (results that were already there when the symbol was unsubscribed). Tests that use many connections at once need a pool of their own (`launch` in `ws_subscribe.rs` says why), or `sqlx::test` can stall for 30 s.
 
 ## Databento notes
 
