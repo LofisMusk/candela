@@ -14,7 +14,7 @@ Read first: [docs/design.md](../../docs/design.md) (look and layout), [docs/keyb
 
 Expose `ChartSurface::new(raw_window_handle | platform-specific handle, size, scale_factor)`. Each platform owns the native view and calls `resize`, `render` and the input events. Rendering is on demand (when dirty), not a busy loop.
 
-Toolkits that take textures instead of a window handle (GTK) make the texture themselves and call `Renderer::render_chart(view, width, height, chart)`; `apps/linux/src/host/` does.
+Toolkits that take textures instead of a window handle make the texture themselves and call `Renderer::render_chart(view, width, height, chart)` (the GTK app did until it became a web view shell).
 
 ## Rules
 

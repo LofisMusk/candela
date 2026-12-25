@@ -8,15 +8,6 @@ on:
     paths: &paths
       - ".github/workflows/linux.yml"
       - "apps/linux/**"
-      - "crates/**"
-      - "docs/design-tokens.json"
-      # What scripts/generate.mjs reads.
-      - "apps/web/src/ui/lucide.ts"
-      - "apps/web/src/ui/ownIcons.ts"
-      - "apps/web/src/drawings/tools.ts"
-      - "apps/web/src/chart/look.ts"
-      - "apps/web/src/market/format.ts"
-      - "Cargo.toml"
       - "rust-toolchain.toml"
   pull_request:
     paths: *paths
@@ -34,7 +25,7 @@ env:
 jobs:
   linux:
     name: Linux (fmt, clippy, test)
-    # Not "latest": 24.04 has GTK 4.14 and libadwaita 1.5, the oldest we support.
+    # Not "latest": 24.04 has GTK 4.14, libadwaita 1.5 and WebKitGTK 6, the oldest we support.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -42,26 +33,31 @@ jobs:
         working-directory: apps/linux
     steps:
       - uses: actions/checkout@v7
-      - name: GTK, libadwaita and a display without a GPU
+      - name: GTK, libadwaita, WebKitGTK and a display without a GPU
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libadwaita-1-dev xvfb xauth dbus-x11 libegl1 libgl1-mesa-dri mesa-vulkan-drivers
+            libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev \
+            xvfb xauth dbus-x11 libegl1 libgl1-mesa-dri glib-networking
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/linux
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: generated.rs is up to date
-        run: node scripts/generate.mjs && git diff --exit-code src/generated.rs
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
-      - name: Draw the chart in a window
+      - name: The library builds without GTK
+        run: cargo test --locked --no-default-features
+      - name: Load a page with the bridge in a window
+        # The runner does not let WebKit's sandbox (bubblewrap) make its namespaces;
+        # the sandbox is a matter for the packages (Flatpak), not for this check.
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+          GTK_A11Y: none
+          NO_AT_BRIDGE: "1"
+          GSETTINGS_BACKEND: memory
         run: |
           cargo build --locked
-          timeout 120 dbus-run-session -- xvfb-run -a target/debug/candela-linux --bench 3 | tee out.txt
-          grep "main thread per frame" out.txt
+          timeout 120 dbus-run-session -- xvfb-run -a target/debug/candela-linux --smoke | tee out.txt
+          grep "smoke test passed" out.txt
