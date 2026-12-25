@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- CI's smoke run (.github/workflows/windows.yml). The first window asks for three
+     more: through the bridge, with window.open and with Ctrl+N. The flag in
+     localStorage, which all windows share, keeps the later ones from doing it again. -->
+<meta charset="utf-8">
+<title>Smoke one</title>
+<p>Candela smoke run</p>
+<script>
+  addEventListener("load", () => {
+    if (!window.candelaShell || localStorage.getItem("smoke") === "done") return;
+    localStorage.setItem("smoke", "done");
+    window.candelaShell.post({ v: 1, type: "openWindow", path: "/second.html?bridge" });
+    window.open("/second.html?popup", "_blank");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", ctrlKey: true }));
+  });
+</script>

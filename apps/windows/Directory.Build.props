@@ -1,0 +1,12 @@
+<Project>
+  <!-- Shared by every project under apps/windows. -->
+  <PropertyGroup>
+    <!-- The repository's one version (docs/distribution.md); the release job sets it from the tag. -->
+    <Version>0.0.1</Version>
+    <Product>Candela</Product>
+    <Company>Candela</Company>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+</Project>

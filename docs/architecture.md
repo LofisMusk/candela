@@ -45,7 +45,7 @@
 | Decision | Choice | Why |
 |---|---|---|
 | Shared core language | Rust | One implementation of Pine, indicators and rendering for every platform, plus the server. Runs as native code and as WASM. |
-| Native bindings | UniFFI (Swift, Kotlin), uniffi-bindgen-cs (C#), wasm-bindgen (web), direct linking (GTK4 app is Rust) | Mature, generates idiomatic bindings. |
+| Native bindings | UniFFI (Swift, Kotlin), wasm-bindgen (web); the desktop shells need none | Mature, generates idiomatic bindings. |
 | Chart rendering | wgpu in `candela-chart`, embedded in a native view | 10k+ candles and many indicators at 120 Hz; identical look everywhere. Text via `glyphon`/`cosmic-text`. |
 | Server framework | axum + sqlx + PostgreSQL | Async, typed SQL checked at compile time, simple deploys. |
 | Data access | Server is the only component talking to data providers | Keys stay on the server, one cache, alerts can run without clients. |
@@ -77,7 +77,7 @@ The owner wants the desktop apps to look and work like the web app, plus chart t
 |---|---|---|
 | iOS / macOS | `UIViewRepresentable` / `NSViewRepresentable` wrapping a `CAMetalLayer`-backed view | Metal |
 | Android | `AndroidView` with `SurfaceView` (ANativeWindow) | Vulkan, GLES fallback |
-| Windows | `SwapChainPanel` in WinUI 3 | DX12 |
+| Windows | the web app's `<canvas>` in WebView2 ([Desktop apps](#desktop-apps)) | WebGPU, WebGL2 fallback |
 | Linux | the web app's `<canvas>` in WebKitGTK ([Desktop apps](#desktop-apps)) | WebGPU, WebGL2 fallback |
 | Web | `<canvas>` | WebGPU, WebGL2 fallback |
 

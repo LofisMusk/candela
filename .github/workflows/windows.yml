@@ -1,0 +1,88 @@
+name: Windows app
+
+# Its own workflow because of the path filter. Not a required check: a required one
+# that is filtered out would block the merge.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/windows.yml"
+      - "apps/windows/**"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  core:
+    name: Windows shell core (test, any OS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet test tests/Candela.Shell.Core.Tests -c Release
+
+  windows:
+    name: Windows app (test, build x64 + arm64)
+    # The runner image brings the .NET SDKs and the Windows SDK.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet --info
+      - run: dotnet test tests/Candela.Shell.Core.Tests -c Release
+      - name: Build x64
+        run: dotnet build src/Candela.Desktop -c Release -p:Platform=x64
+      - name: Build arm64
+        run: dotnet build src/Candela.Desktop -c Release -p:Platform=ARM64
+      # Starts the x64 app against local pages (apps/windows/smoke) and checks, through
+      # the app's smoke log, that a window loads one, the bridge is there, and its
+      # openWindow, window.open and Ctrl+N each open another window.
+      - name: Smoke run (x64)
+        timeout-minutes: 5
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP "candela-smoke.log"
+          $data = Join-Path $env:LOCALAPPDATA "Candela"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          Set-Content (Join-Path $data "settings.json") '{"server":"http://127.0.0.1:8080/"}'
+          $site = Start-Process python -ArgumentList "-m", "http.server", "8080", "--bind", "127.0.0.1", "--directory", "smoke" -PassThru -NoNewWindow
+          $env:CANDELA_SMOKE_LOG = $log
+          $app = Start-Process "src/Candela.Desktop/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/Candela.exe" -PassThru
+          $expected = @(
+            'shell "windows" title Smoke one',
+            "navigated http://127.0.0.1:8080/second.html?bridge True",
+            "navigated http://127.0.0.1:8080/second.html?popup True",
+            "message Shortcut { Key = NewWindow }"
+          )
+          $missing = $expected
+          $starts = 0
+          $deadline = (Get-Date).AddSeconds(90)
+          while ((Get-Date) -lt $deadline -and -not $app.HasExited) {
+            if (Test-Path $log) {
+              $text = Get-Content $log -Raw
+              $missing = @($expected | Where-Object { -not $text.Contains($_) })
+              $starts = ([regex]::Matches($text, [regex]::Escape("navigated http://127.0.0.1:8080/ True"))).Count
+              if ($missing.Count -eq 0 -and $starts -ge 2) { break }
+            }
+            Start-Sleep -Seconds 1
+          }
+          if (Test-Path $log) { Get-Content $log } else { "no smoke log" }
+          if ($app.HasExited) { "the app exited with $($app.ExitCode)" } else { Stop-Process -Id $app.Id -Force }
+          Stop-Process -Id $site.Id -Force
+          if ($missing.Count -gt 0) { "missing: $($missing -join '; ')"; exit 1 }
+          if ($starts -lt 2) { "Ctrl+N did not open the start page"; exit 1 }
