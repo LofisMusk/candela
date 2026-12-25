@@ -552,6 +552,18 @@ impl ChartSurface {
         let surface = instance
             .create_surface(target)
             .map_err(|e| RenderError::Surface(e.to_string()))?;
+        Self::from_surface(instance, surface, width, height).await
+    }
+
+    /// Like [`ChartSurface::with_instance`], for a surface the host made itself, e.g. from a
+    /// `CAMetalLayer` with `Instance::create_surface_unsafe` (`candela-ffi` does that, so this
+    /// crate stays free of `unsafe`).
+    pub async fn from_surface(
+        instance: &wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::LowPower,
@@ -734,6 +746,8 @@ mod tests {
                 pnl: (kind == L::Position).then_some(-31.5),
                 draggable: true,
                 cancellable: true,
+                preview: false,
+                pnl_from: None,
             };
             c.set_trading_lines(vec![
                 tl("pos", L::Position, S::Buy, 100.0),

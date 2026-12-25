@@ -17,6 +17,11 @@
 //! The host confirms by calling [`Chart::set_trading_lines`] again; whatever it sets wins,
 //! so a move it does not confirm snaps back on the next set.
 //!
+//! With [`Chart::set_confirm_line_moves`] (phones, where a slip of the finger moves a
+//! line) a released move or bracket is not reported at once: the line waits at its new
+//! price with a "✓" and a "×" in its label ([`Chart::pending_trading_line`]). "✓" reports
+//! it, "×" (or `Esc`, or touching another line) puts it back. Preview lines never wait.
+//!
 //! Routing (see `input.rs`): an active drawing tool, a drawing being created or `Shift`
 //! (measure) go to the drawings first; otherwise a trading line or label under the pointer
 //! wins over drawings and panning. On touch, labels and cancel buttons react directly
@@ -39,8 +44,8 @@ use candela_model::TimestampMs;
 use serde::{Deserialize, Serialize};
 
 pub use geom::{
-    CANCEL_HIT_TOUCH, LABEL_HEIGHT, LINE_HIT_MOUSE, LINE_HIT_TOUCH, MARKER_TEXT_MIN_SPACING,
-    MarkerGeom, TradingHit, TradingLineGeom, snap_to_tick,
+    AxisLabelBlock, AxisLabelRow, CANCEL_HIT_TOUCH, LABEL_HEIGHT, LINE_HIT_MOUSE, LINE_HIT_TOUCH,
+    MARKER_TEXT_MIN_SPACING, MarkerGeom, PREVIEW_ALPHA, TradingHit, TradingLineGeom, snap_to_tick,
 };
 
 use crate::chart::Chart;
@@ -114,6 +119,31 @@ pub struct TradingLine {
     /// The label shows a "×" (cancel an order, close a position).
     #[serde(default)]
     pub cancellable: bool,
+    /// A line the host has not placed yet (e.g. the order ticket's draft entry, take
+    /// profit and stop loss): drawn fainter, otherwise it behaves like any other line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preview: bool,
+    /// Reference (entry) price for a P&L computed by the chart from the line's shown
+    /// price, also while it is dragged: `(price - pnl_from) * qty`, negated for a buy
+    /// line (a buy closes a short). Ignored when `pnl` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pnl_from: Option<f64>,
+}
+
+impl TradingLine {
+    /// The P&L shown in the label when the line is drawn at `price`: `pnl` if set, else
+    /// the one computed from `pnl_from`.
+    pub fn pnl_at(&self, price: f64) -> Option<f64> {
+        if let Some(p) = self.pnl {
+            return Some(p);
+        }
+        let from = self.pnl_from?;
+        let dir = match self.side {
+            TradeSide::Sell => 1.0,
+            TradeSide::Buy => -1.0,
+        };
+        Some((price - from) * self.qty * dir)
+    }
 }
 
 /// A user action on a trading line, for the host to carry out.
@@ -173,6 +203,18 @@ pub struct TradeMarker {
     pub qty: f64,
 }
 
+/// A move or bracket the user released but has not confirmed yet
+/// ([`Chart::set_confirm_line_moves`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Pending {
+    /// The moved line, or the position the bracket comes from.
+    pub(crate) id: String,
+    /// The new price.
+    pub(crate) price: f64,
+    /// `Some` for a bracket dragged out of a position.
+    pub(crate) bracket: Option<BracketKind>,
+}
+
 /// The pointer interaction in progress.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) enum Op {
@@ -196,6 +238,8 @@ pub(crate) enum Op {
         kind: Option<BracketKind>,
         moved: bool,
     },
+    /// Pressed the "✓" (`confirm`) or "×" of the pending line; acts if released over it.
+    PendingPress { confirm: bool, touch: bool },
     /// A press on a passive label: nothing happens, but the chart does not pan.
     Swallow,
 }
@@ -217,6 +261,10 @@ pub(crate) struct TradingState {
     /// Entry/exit marker index pairs for the connecting lines.
     pub(crate) pairs: Vec<(usize, usize)>,
     pub(crate) connectors: bool,
+    /// Released moves wait for "✓" ([`Chart::set_confirm_line_moves`]).
+    pub(crate) confirm: bool,
+    /// The move waiting for "✓".
+    pub(crate) pending: Option<Pending>,
 }
 
 impl Default for TradingState {
@@ -231,6 +279,8 @@ impl Default for TradingState {
             markers: Vec::new(),
             pairs: Vec::new(),
             connectors: true,
+            confirm: false,
+            pending: None,
         }
     }
 }
@@ -298,10 +348,16 @@ impl Chart {
         {
             st.touch_pending = None;
         }
+        if let Some(p) = &st.pending
+            && st.index_of(&p.id).is_none()
+        {
+            st.pending = None;
+        }
         let gone = match &st.op {
             Op::CancelPress { id, .. } | Op::Drag { id, .. } | Op::Bracket { id, .. } => {
                 st.index_of(id).is_none()
             }
+            Op::PendingPress { .. } => st.pending.is_none(),
             Op::Idle | Op::Swallow => false,
         };
         if gone {
@@ -343,15 +399,76 @@ impl Chart {
         Some(self.trading.lines[i].id.as_str())
     }
 
-    /// Ends a line drag or bracket preview without reporting it (what `Esc` does). Returns
-    /// whether one was in progress.
+    /// Ends a line drag or bracket preview without reporting it (what `Esc` does), else
+    /// puts a move that waits for "✓" back. Returns whether there was one.
     pub fn cancel_trading_interaction(&mut self) -> bool {
         let active = !matches!(self.trading.op, Op::Idle | Op::Swallow);
         if active {
             self.trading.op = Op::Swallow;
             self.dirty = true;
+            return true;
         }
-        active
+        self.revert_pending_trading_line()
+    }
+
+    /// Released moves and brackets wait in place with a "✓" and a "×" until the user
+    /// confirms them, instead of being reported at once (off by default). Turning it off
+    /// puts a waiting one back.
+    pub fn set_confirm_line_moves(&mut self, on: bool) {
+        self.trading.confirm = on;
+        if !on {
+            self.revert_pending_trading_line();
+        }
+    }
+
+    /// Whether released moves wait for "✓".
+    pub fn confirm_line_moves(&self) -> bool {
+        self.trading.confirm
+    }
+
+    /// The line (or the position of a bracket) whose move waits for "✓", and its new price.
+    pub fn pending_trading_line(&self) -> Option<(&str, f64)> {
+        self.trading
+            .pending
+            .as_ref()
+            .map(|p| (p.id.as_str(), p.price))
+    }
+
+    /// Reports the waiting move, as "✓" does. Returns whether there was one.
+    pub fn confirm_pending_trading_line(&mut self) -> bool {
+        let Some(p) = self.trading.pending.take() else {
+            return false;
+        };
+        let Some(i) = self.trading.index_of(&p.id) else {
+            return false;
+        };
+        let event = match p.bracket {
+            Some(kind) => TradingLineEvent::CreateBracket {
+                id: p.id,
+                kind,
+                price: p.price,
+            },
+            None => {
+                // Shown at the new price until the host sets the lines again.
+                self.trading.lines[i].price = p.price;
+                TradingLineEvent::Move {
+                    id: p.id,
+                    price: p.price,
+                }
+            }
+        };
+        self.trading.events.push(event);
+        self.relayout();
+        true
+    }
+
+    /// Puts the waiting move back, as "×" does. Returns whether there was one.
+    pub fn revert_pending_trading_line(&mut self) -> bool {
+        let had = self.trading.pending.take().is_some();
+        if had {
+            self.relayout();
+        }
+        had
     }
 
     /// Replaces the strategy trade markers (sorted by time; non-finite prices ignored).

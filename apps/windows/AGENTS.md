@@ -1,5 +1,7 @@
 # apps/windows: Windows (WinUI 3)
 
+**Decision (owner, Dec 2026):** the desktop apps show the web app in a thin native shell around the system's web view (WinUI 3 + WebView2); see [docs/architecture.md](../../docs/architecture.md#desktop-apps). The screens described below are not built further; this guide is rewritten when the shell is built.
+
 Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../docs/keybindings.md), [crates/AGENTS.md](../../crates/AGENTS.md) (ffi).
 
 ## Stack

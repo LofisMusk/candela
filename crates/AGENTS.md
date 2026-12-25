@@ -80,7 +80,19 @@ UniFFI bindings over `client`, `chart`, `pine` (compile/check for the editor) an
 - Swift package → consumed by `apps/apple`
 - Kotlin → consumed by `apps/android` (built with `cargo-ndk`)
 - C# (via `uniffi-bindgen-cs`) → consumed by `apps/windows`
-Build scripts live in `crates/ffi/scripts/` (to be created). Only this crate defines `#[uniffi::export]` items; other crates stay FFI-agnostic.
+Only this crate defines `#[uniffi::export]` items; other crates stay FFI-agnostic.
+
+**Swift (done).** `crates/ffi/scripts/build-xcframework.sh` builds the static library for iOS, the iOS Simulator and macOS and writes the Swift package `apps/apple/CandelaCore` (`CandelaFFI.xcframework` and `candela_ffi.swift`, both generated and git-ignored); `--debug` and `--sim` (simulator and macOS, arm64 only) for development. Kotlin and C# are not set up yet.
+
+| Module | What Swift gets |
+|---|---|
+| `core.rs` | `checkServer`; `CandelaCore(server, dataDir, secrets)` with the session (`resume`, `signIn`, `signOut`, `register`, `forgotPassword`, `resendVerification`, `nextSessionChange`, `nextLinkState`, `wake`, `shutDown`) and the watchlist (`watchlist`, `setWatchlist`, `watchlistState`, `nextWatchlistChange`). The app implements the foreign trait `SecretStore` (Keychain). |
+| `market.rs` | `searchSymbols`, `resolveSymbol`, `bars`, `logo` (`SymbolLogo`: the image, an Elbstream address or none), `watchQuote` → `QuoteStream` |
+| `chart.rs` | `ChartView.newMetal(layer, …)` draws into a `CAMetalLayer`: `frame`, `resize`, pointer, wheel, pinch and key input, `show(core, symbol, timeframe)` (loads bars and follows the live stream itself), scales, indicators (`addBuiltin`, `addScript`), drawing tools, `drawingsJson`/`setDrawingsJson`, `removeDrawing`, `selectDrawing`, `setDrawingsHidden`, `takeDrawingChanges` (drawings, selection, tool), `drawingSettings(id)` (the style bar's and settings sheet's values, colours resolved against the theme), `updateDrawing(id, patchJson)` (JSON merge patch, the same rules as the web's `updateDrawing`), `cloneDrawing`, `setMagnet`, `setAngleSnap` (45° steps without `Shift`, for touch), `setStayInDrawingMode`, `setFreeTouchScroll` (a finger moves time and price freely, no auto mode; a pinch only zooms), `setConfirmLineMoves` (a moved order, TP or SL waits with ✓ and × before it is reported), chart type (`setChartType` by its JSON `type`), trading lines (`setAccountLines`: also a waiting market order at the last price, following it, and the TP/SL an unfilled entry will place, as lines that cannot be moved or cancelled; `takeTradeLineActions`), the order ticket's draft lines (`setTicketDraft` with a `TicketDraft`; `isDraftLine(id)` picks their actions out of `takeTradeLineActions`, `draftEdit(action)` turns one into a `DraftEdit` for the ticket's fields; `draft.rs`) |
+| `paper.rs` | accounts, orders, fills, `watchAccount` → `AccountStream`; `lineRequest(account, action)` turns what the user did to a trading line into a request, `applyLineRequest` carries it out (the same rules as `apps/web/src/paper/lines.ts`) |
+| `alerts.rs` | alerts (price conditions; script alerts are listed but made on the web), the log, `watchAlerts` → `AlertStream`, notification settings (ntfy), `testNotification` |
+
+Rules: money crosses as decimal strings (parsed with `,` or `.`), prices as `f64`, times as UTC ms. Every stream object is `next() async -> T?` (`nil` = over) and stops when dropped. Errors are `FfiError` (`NotSignedIn`, `Offline`, `Failed { code, message, fields }`) with a message for people. Not yet: drawings, scripts, layout and journal sync, passkeys, provider keys, the Pine editor's compile/check.
 
 ## candela-wasm
 `wasm-bindgen` bindings for the web app: chart renderer (WebGPU/WebGL2 canvas), Pine, TA, paper preview. The web app does networking in TypeScript (the browser's fetch/WebSocket), not through `client`.
@@ -696,6 +708,9 @@ interface TradingLineJson {
   pnl?: number | null;                // unrealised P&L in the account currency, shown with 2 decimals
   draggable?: boolean;                // default false. Orders/legs: drag moves the line. Positions: drag creates TP/SL
   cancellable?: boolean;              // default false. Shows a "×" (cancel the order / close the position)
+  preview?: boolean;                  // default false. Not placed yet (an order ticket's draft): drawn fainter, same interactions
+  pnlFrom?: number;                   // entry price: the chart shows (price - pnlFrom) * qty (negated for buy lines) as the P&L,
+                                      // following the drag; ignored when pnl is set
 }
 type TradingLineEvent =
   | { type: "move"; id: string; price: number }                 // snapped to the tick size
@@ -734,6 +749,7 @@ Behaviour the host relies on:
 - `cancel` on a position means "close it"; on an order or leg, "cancel it".
 - Routing: an active drawing tool, a drawing being created and `Shift` (measure) take a press first; otherwise a line, label or "×" under the pointer wins over drawings and panning. On touch the "×" and labels react directly (44 px targets); the bare line needs a long press, so swipes across it still pan. `Esc` ends a drag without an event. `cursorAt` returns `"ns-resize"` over draggable lines and labels and while dragging, `"pointer"` over a "×".
 - Markers follow `setDrawingsHidden` (hide all); lines do not (send `[]` to hide them). Lines outside the visible price range are not drawn and do not extend the auto-scale.
+- Price labels on the axis that would overlap (the lines' and the last price) are joined into one block with a row per price in its line's colour; equal prices share a row split in their colours.
 
 ```ts
 chart.setTickSize(Number(instrument.tickSize));

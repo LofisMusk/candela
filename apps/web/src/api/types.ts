@@ -182,3 +182,5 @@ export type DrawingTemplateInput = Schemas["DrawingTemplateInput"];
 // Watchlists and chart layouts (docs/api-workspace.md).
 export type StoredWatchlist = Schemas["Watchlist"];
 export type StoredLayout = Schemas["ChartLayout"];
+/** A watchlist or layout in a list: id, name, version, deleted, updated_at. */
+export type DocumentSummary = Schemas["DocumentSummary"];

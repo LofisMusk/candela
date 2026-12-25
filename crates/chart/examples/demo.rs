@@ -158,6 +158,8 @@ impl Broker {
             pnl: None,
             draggable: true,
             cancellable: true,
+            preview: false,
+            pnl_from: None,
         };
         let mut out = Vec::new();
         if let Some((avg, qty)) = self.position {
