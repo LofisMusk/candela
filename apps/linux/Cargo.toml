@@ -1,6 +1,6 @@
 [package]
 name = "candela-linux"
-description = "Candela for Linux (GTK 4 + libadwaita)."
+description = "Candela for Linux: the server's web app in a GTK 4 + WebKitGTK window."
 version = "0.0.1"
 edition = "2024"
 rust-version = "1.98"
@@ -12,24 +12,28 @@ publish = false
 # Not part of the root workspace, so the core crates build without GTK installed.
 [workspace]
 
+[features]
+# The window. Without it only the library (server address, bridge) builds, which
+# needs no GTK: `cargo test --no-default-features` runs its tests anywhere.
+default = ["gui"]
+gui = ["dep:adw", "dep:gtk", "dep:webkit"]
+
+[lib]
+name = "candela_linux"
+path = "src/lib.rs"
+
+[[bin]]
+name = "candela-linux"
+path = "src/main.rs"
+required-features = ["gui"]
+
 [dependencies]
-candela-chart = { path = "../../crates/chart" }
-candela-client = { path = "../../crates/client" }
-candela-model = { path = "../../crates/model" }
-adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
-gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
-wgpu = "30"
-# The version wgpu-hal 30 uses, for the parts of the dmabuf host that wgpu does not wrap.
-ash = { version = "0.38", default-features = false }
-libc = "0.2"
-anyhow = "1"
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
-# The Secret Service; in a sandbox a file encrypted with the portal's key.
-oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
-pollster = "1.0"
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+url = "2"
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"], optional = true }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"], optional = true }
+# WebKitGTK 2.42 or newer (Ubuntu 24.04 has 2.44 and later through its updates).
+webkit = { package = "webkit6", version = "0.6", features = ["v2_42"], optional = true }
 
 [lints.rust]
 unsafe_code = "deny"
@@ -37,18 +41,8 @@ unsafe_code = "deny"
 [lints.clippy]
 unwrap_used = "warn"
 expect_used = "warn"
-undocumented_unsafe_blocks = "warn"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = true
-
-# The chart and Pine are too slow without optimisation.
-[profile.dev]
-opt-level = 1
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
-opt-level = 2
-debug = false
