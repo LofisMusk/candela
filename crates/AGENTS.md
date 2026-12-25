@@ -81,7 +81,7 @@ UniFFI bindings over `client`, `chart`, `pine` (compile/check for the editor) an
 - Kotlin → consumed by `apps/android` (built with `cargo-ndk`)
 Only this crate defines `#[uniffi::export]` items; other crates stay FFI-agnostic.
 
-**Swift (done).** `crates/ffi/scripts/build-xcframework.sh` builds the static library for iOS, the iOS Simulator and macOS and writes the Swift package `apps/apple/CandelaCore` (`CandelaFFI.xcframework` and `candela_ffi.swift`, both generated and git-ignored); `--debug` and `--sim` (simulator and macOS, arm64 only) for development. Kotlin and C# are not set up yet.
+**Swift (done).** `crates/ffi/scripts/build-xcframework.sh` builds the static library for iOS, the iOS Simulator and macOS and writes the Swift package `apps/apple/CandelaCore` (`CandelaFFI.xcframework` and `candela_ffi.swift`, both generated and git-ignored); `--debug` and `--sim` (simulator and macOS, arm64 only) for development. Kotlin is not set up yet; the desktop apps use no bindings.
 
 | Module | What Swift gets |
 |---|---|
