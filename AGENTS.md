@@ -42,7 +42,7 @@ Full details: [docs/architecture.md](docs/architecture.md).
 | `server/` | `candela-server` | [server/AGENTS.md](server/AGENTS.md) |
 | `apps/apple` | SwiftUI (iOS + macOS) | [apps/apple/AGENTS.md](apps/apple/AGENTS.md) |
 | `apps/android` | Jetpack Compose | [apps/android/AGENTS.md](apps/android/AGENTS.md) |
-| `apps/windows` | WinUI 3 (C#) | [apps/windows/AGENTS.md](apps/windows/AGENTS.md) |
+| `apps/windows` | WinUI 3 + WebView2 (C#) | [apps/windows/AGENTS.md](apps/windows/AGENTS.md) |
 | `apps/linux` | GTK4 + libadwaita (Rust) | [apps/linux/AGENTS.md](apps/linux/AGENTS.md) |
 | `apps/web` | TypeScript + WASM | [apps/web/AGENTS.md](apps/web/AGENTS.md) |
 | `deploy/` | Docker Compose | [docs/self-hosting.md](docs/self-hosting.md) |

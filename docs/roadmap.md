@@ -100,6 +100,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
   - [ ] Drawings and scripts synced, Pine editor, journal, passkeys, macOS notifications, Sparkle
 - [ ] `apps/android` (+ UnifiedPush, self-update)
 - [ ] `apps/windows` (+ self-update)
+  - [x] The web app in a WebView2 shell (built and started in CI; not tried on a Windows desktop yet)
 - [ ] `apps/linux` (+ Flatpak/AppImage)
   - [x] The chart in GTK
 
