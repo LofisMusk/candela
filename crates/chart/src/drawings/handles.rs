@@ -42,6 +42,13 @@ impl Chart {
     ) -> Option<Drawing> {
         let mut d = orig.clone();
         match d.kind {
+            // the middle of a rectangle's side moves one point's time or price
+            K::Rectangle if (4..8).contains(&h) => match h {
+                4 => d.points[0].time = p.time,
+                5 => d.points[1].time = p.time,
+                6 => d.points[0].price = p.price,
+                _ => d.points[1].price = p.price,
+            },
             // corners that take the time of one point and the price of the other
             K::Rectangle | K::Ellipse | K::GannBox => {
                 let (time, price) = *[(0, 0), (1, 1), (0, 1), (1, 0)].get(h)?;

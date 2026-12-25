@@ -51,6 +51,8 @@ fn line(id: &str, kind: TradingLineKind, side: TradeSide, price: f64) -> Trading
         pnl: None,
         draggable: true,
         cancellable: true,
+        preview: false,
+        pnl_from: None,
     }
 }
 
@@ -636,4 +638,386 @@ fn connecting_lines_follow_the_toggle_and_profit() {
     c.set_trade_marker_connectors(true);
     c.set_trade_markers(vec![entry, exit]);
     assert!(!c.marker_connectors()[0].2, "loss");
+}
+
+#[test]
+fn preview_lines_are_fainter_and_pnl_from_follows_the_drag() {
+    let (mut c, price) = with_order();
+    // A draft take profit of a buy entry at `price - 10`: the exit side is sell.
+    let mut tp = line("tp", TradingLineKind::TakeProfit, TradeSide::Sell, price);
+    tp.preview = true;
+    tp.qty = 2.0;
+    tp.pnl_from = Some(price - 10.0);
+    c.set_trading_lines(vec![tp]);
+    let g = geom(&c, "tp");
+    assert_eq!(
+        g.color,
+        c.line_color(TradingLineKind::TakeProfit, TradeSide::Sell)
+            .with_alpha(PREVIEW_ALPHA)
+    );
+    // (price - (price - 10)) * 2 = +20.00, computed by the chart.
+    assert!(texts(&g).contains(&"+20.00"), "{:?}", texts(&g));
+
+    // Dragging it 2.5 up shows the P&L at the dragged price.
+    let up = c.d_y(price + 2.5);
+    drag(&mut c, mouse(400.0, g.y), mouse(400.0, up));
+    let moved = geom(&c, "tp");
+    assert!(texts(&moved).contains(&"+25.00"), "{:?}", texts(&moved));
+    assert_eq!(
+        c.take_trading_line_events(),
+        vec![TradingLineEvent::Move {
+            id: "tp".into(),
+            price: price + 2.5
+        }]
+    );
+}
+
+#[test]
+fn pnl_at_signs_and_precedence() {
+    let mut sl = line("sl", TradingLineKind::StopLoss, TradeSide::Buy, 0.0);
+    sl.qty = 3.0;
+    sl.pnl_from = Some(100.0);
+    // A buy closes a short: a stop above the entry loses.
+    assert_eq!(sl.pnl_at(102.0), Some(-6.0));
+    assert_eq!(sl.pnl_at(99.0), Some(3.0));
+    sl.pnl = Some(1.5);
+    assert_eq!(sl.pnl_at(102.0), Some(1.5), "pnl wins over pnl_from");
+    sl.pnl = None;
+    sl.pnl_from = None;
+    assert_eq!(sl.pnl_at(102.0), None);
+}
+
+#[test]
+fn touch_drag_out_of_a_preview_position_survives_price_ticks() {
+    let mut c = chart(300);
+    c.set_tick_size(Some(0.25));
+    let price = snap_to_tick(c.y_to_price(300.0), 0.25);
+    let mut entry = line(
+        "draft:entry",
+        TradingLineKind::Position,
+        TradeSide::Buy,
+        price,
+    );
+    entry.preview = true;
+    entry.cancellable = false;
+    c.set_trading_lines(vec![entry.clone()]);
+    let label = geom(&c, "draft:entry").label;
+    let (x, y) = (label.x + 10.0, label.y + label.h / 2.0);
+    c.pointer_down(touch(x, y, 0.0));
+    c.pointer_move(touch(x, y - 10.0, 50.0));
+    // a tick moves the entry while the finger is down
+    entry.price = price + 0.25;
+    c.set_trading_lines(vec![entry.clone()]);
+    c.pointer_move(touch(x, y - 60.0, 100.0));
+    c.pointer_up(touch(x, y - 60.0, 150.0));
+    assert!(
+        matches!(
+            c.take_trading_line_events()[..],
+            [TradingLineEvent::CreateBracket {
+                kind: BracketKind::TakeProfit,
+                ..
+            }]
+        ),
+        "up from a long entry is a take profit"
+    );
+}
+
+fn centre(r: crate::layout::Rect) -> (f64, f64) {
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+fn click(c: &mut Chart, (x, y): (f64, f64)) {
+    c.pointer_down(mouse(x, y));
+    c.pointer_up(mouse(x, y));
+}
+
+#[test]
+fn confirmed_moves_wait_for_the_check() {
+    let (mut c, price) = with_order();
+    c.set_confirm_line_moves(true);
+    let y = c.price_to_y(price);
+    drag(&mut c, mouse(400.0, y), mouse(400.0, y - 40.0));
+    let moved = snap_to_tick(c.y_to_price(y - 40.0), 0.25);
+    assert!(c.take_trading_line_events().is_empty(), "nothing sent yet");
+    assert_eq!(c.pending_trading_line(), Some(("o1", moved)));
+    let g = geom(&c, "o1");
+    assert_eq!(g.price, moved, "waits at the new price");
+    assert_eq!(*texts(&g).last().unwrap(), c.format_price(moved));
+    assert!(g.cancel.is_none() && g.confirm.is_some() && g.revert.is_some());
+    assert_eq!(
+        c.trading_lines()[0].price,
+        price,
+        "the host's price is kept"
+    );
+
+    // A P&L tick re-sets the lines: it still waits.
+    c.set_trading_lines(vec![line(
+        "o1",
+        TradingLineKind::Order,
+        TradeSide::Buy,
+        price,
+    )]);
+    let g = geom(&c, "o1");
+    assert_eq!(g.price, moved);
+    assert_eq!(
+        c.cursor_at(centre(g.confirm.unwrap()).0, g.y),
+        Cursor::Pointer
+    );
+
+    click(&mut c, centre(g.confirm.unwrap()));
+    assert_eq!(
+        c.take_trading_line_events(),
+        [TradingLineEvent::Move {
+            id: "o1".into(),
+            price: moved
+        }]
+    );
+    assert_eq!(c.pending_trading_line(), None);
+    let g = geom(&c, "o1");
+    assert_eq!(g.price, moved, "kept until the next set");
+    assert!(g.cancel.is_some() && g.confirm.is_none());
+}
+
+#[test]
+fn the_cross_escape_or_another_line_put_a_move_back() {
+    let (mut c, price) = with_order();
+    c.set_confirm_line_moves(true);
+    let y = c.price_to_y(price);
+    let back = |c: &mut Chart| {
+        assert!(c.take_trading_line_events().is_empty());
+        assert_eq!(c.pending_trading_line(), None);
+        assert_eq!(geom(c, "o1").price, price);
+    };
+
+    drag(&mut c, mouse(400.0, y), mouse(400.0, y - 40.0));
+    let cross = centre(geom(&c, "o1").revert.unwrap());
+    click(&mut c, cross);
+    back(&mut c);
+
+    drag(&mut c, mouse(400.0, y), mouse(400.0, y - 40.0));
+    assert!(c.cancel_trading_interaction(), "Esc");
+    back(&mut c);
+
+    // Dragging the waiting line again moves it on; back home nothing waits.
+    drag(&mut c, mouse(400.0, y), mouse(400.0, y - 40.0));
+    let y2 = geom(&c, "o1").y;
+    drag(&mut c, mouse(400.0, y2), mouse(400.0, y2 - 30.0));
+    let further = snap_to_tick(c.y_to_price(y2 - 30.0), 0.25);
+    assert_eq!(c.pending_trading_line(), Some(("o1", further)));
+    let y3 = geom(&c, "o1").y;
+    drag(&mut c, mouse(400.0, y3), mouse(400.0, y));
+    back(&mut c);
+
+    // Touching another line puts it back.
+    let tp_price = snap_to_tick(c.y_to_price(150.0), 0.25);
+    c.set_trading_lines(vec![
+        line("o1", TradingLineKind::Order, TradeSide::Buy, price),
+        line("tp", TradingLineKind::TakeProfit, TradeSide::Sell, tp_price),
+    ]);
+    drag(&mut c, mouse(400.0, y), mouse(400.0, y + 40.0));
+    assert!(c.pending_trading_line().is_some());
+    let tp_y = c.price_to_y(tp_price);
+    c.pointer_down(mouse(400.0, tp_y));
+    c.pointer_up(mouse(400.0, tp_y));
+    back(&mut c);
+
+    // Turning it off puts it back too.
+    drag(&mut c, mouse(400.0, y), mouse(400.0, y - 40.0));
+    c.set_confirm_line_moves(false);
+    back(&mut c);
+    drag(&mut c, mouse(400.0, y), mouse(400.0, y - 40.0));
+    assert_eq!(c.take_trading_line_events().len(), 1, "sent at once again");
+}
+
+#[test]
+fn brackets_wait_and_preview_lines_never_do() {
+    let mut c = chart(300);
+    c.set_tick_size(Some(0.25));
+    c.set_confirm_line_moves(true);
+    let price = snap_to_tick(c.y_to_price(300.0), 0.25);
+    let mut pos = line("long", TradingLineKind::Position, TradeSide::Buy, price);
+    pos.cancellable = false;
+    c.set_trading_lines(vec![pos.clone()]);
+    drag(&mut c, mouse(400.0, 300.0), mouse(400.0, 240.0));
+    let tp = snap_to_tick(c.y_to_price(240.0), 0.25);
+    assert!(c.take_trading_line_events().is_empty());
+    assert_eq!(c.pending_trading_line(), Some(("long", tp)));
+    let waiting = c
+        .trading_line_layout()
+        .into_iter()
+        .find(|g| g.index.is_none())
+        .expect("the take profit waits on the chart");
+    assert_eq!(waiting.segments[0].text, "TP");
+    assert_eq!(waiting.price, tp);
+    // Its buttons are reachable, though it is not one of the host's lines.
+    click(&mut c, centre(waiting.confirm.unwrap()));
+    assert_eq!(
+        c.take_trading_line_events(),
+        [TradingLineEvent::CreateBracket {
+            id: "long".into(),
+            kind: BracketKind::TakeProfit,
+            price: tp,
+        }]
+    );
+    assert!(c.trading_line_layout().iter().all(|g| g.index.is_some()));
+
+    // The order ticket's draft is not the account: it moves at once.
+    pos.preview = true;
+    c.set_trading_lines(vec![pos]);
+    drag(&mut c, mouse(400.0, 300.0), mouse(400.0, 360.0));
+    assert_eq!(c.pending_trading_line(), None);
+    assert!(matches!(
+        c.take_trading_line_events()[..],
+        [TradingLineEvent::CreateBracket {
+            kind: BracketKind::StopLoss,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn check_and_cross_split_their_touch_targets() {
+    let (mut c, price) = with_order();
+    c.set_confirm_line_moves(true);
+    let y = c.price_to_y(price);
+    let label = geom(&c, "o1").label;
+    // Touch: a label drags at once.
+    c.pointer_down(touch(label.x + 5.0, y, 0.0));
+    c.pointer_move(touch(label.x + 5.0, y - 20.0, 30.0));
+    c.pointer_move(touch(label.x + 5.0, y - 40.0, 60.0));
+    c.pointer_up(touch(label.x + 5.0, y - 40.0, 90.0));
+    let g = geom(&c, "o1");
+    let (ok, no) = (centre(g.confirm.unwrap()), centre(g.revert.unwrap()));
+    assert_eq!(c.hit_pending(ok.0, ok.1 + 20.0, true), Some(true));
+    assert_eq!(c.hit_pending(no.0, no.1 - 20.0, true), Some(false));
+    assert_eq!(c.hit_pending(no.0 + 20.0, no.1, true), Some(false));
+    assert_eq!(
+        c.hit_pending(ok.0, ok.1 + 20.0, false),
+        None,
+        "mouse: the button only"
+    );
+    // A tap 18 px under the check sends it.
+    c.pointer_down(touch(ok.0 + 4.0, ok.1 + 18.0, 200.0));
+    c.pointer_up(touch(ok.0 + 4.0, ok.1 + 18.0, 250.0));
+    assert!(matches!(
+        c.take_trading_line_events()[..],
+        [TradingLineEvent::Move { .. }]
+    ));
+}
+
+#[test]
+fn overlapping_axis_labels_share_one_block() {
+    use crate::scene::AXIS_LABEL_HEIGHT as H;
+    let mut c = chart(300);
+    let lp = c.last_price().unwrap();
+    // Lines well away from the last price label.
+    let base = if lp.y > 250.0 { 100.0 } else { 350.0 };
+    let at = |c: &Chart, y: f64| c.y_to_price(y);
+    let order = line("lmt", TradingLineKind::Order, TradeSide::Buy, at(&c, base));
+    let sl = line(
+        "sl",
+        TradingLineKind::StopLoss,
+        TradeSide::Sell,
+        at(&c, base + 8.0),
+    );
+    let far = if base < 200.0 { 180.0 } else { 450.0 };
+    let tp = line(
+        "tp",
+        TradingLineKind::TakeProfit,
+        TradeSide::Sell,
+        at(&c, far),
+    );
+    c.set_trading_lines(vec![sl.clone(), tp.clone(), order.clone()]);
+    let mine = |c: &Chart| -> Vec<AxisLabelBlock> {
+        let lp = c.last_price().unwrap().label;
+        c.trading_axis_labels()
+            .into_iter()
+            .filter(|b| b.rows.iter().all(|r| r.text != lp))
+            .collect()
+    };
+    let blocks = mine(&c);
+    assert_eq!(blocks.len(), 2, "the take profit stands alone");
+    let (alone, b) = if blocks[0].rows.len() == 1 {
+        (&blocks[0], &blocks[1])
+    } else {
+        (&blocks[1], &blocks[0])
+    };
+    assert_eq!(alone.rows[0].colors, [c.theme().up]);
+    assert_eq!(b.rows.len(), 2);
+    // Higher price on top, each in its line's colour, around the middle of the lines.
+    assert_eq!(b.rows[0].text, c.format_axis_price(order.price));
+    assert_eq!(b.rows[0].colors, [c.theme().accent]);
+    assert_eq!(b.rows[1].colors, [c.theme().down]);
+    assert_eq!(b.rows[1].y - b.rows[0].y, H, "rows touch");
+    assert!((b.top + H - (base + 4.0)).abs() < 1e-9);
+
+    // A third line that reaches the grown block joins it too.
+    let tp2 = line(
+        "tp2",
+        TradingLineKind::TakeProfit,
+        TradeSide::Sell,
+        at(&c, base + 22.0),
+    );
+    c.set_trading_lines(vec![sl, order, tp2, tp]);
+    let blocks = c.trading_axis_labels();
+    assert!(blocks.iter().any(|b| b.rows.len() == 3));
+    for w in blocks.windows(2) {
+        assert!(
+            w[1].top >= w[0].top + w[0].rows.len() as f64 * H - 0.5,
+            "no overlap left"
+        );
+    }
+
+    // At the bottom of the pane the block stays inside it.
+    let pane = c.layout().pane;
+    let a = line(
+        "a",
+        TradingLineKind::Order,
+        TradeSide::Buy,
+        at(&c, pane.bottom() - 1.0),
+    );
+    let b2 = line(
+        "b",
+        TradingLineKind::Order,
+        TradeSide::Buy,
+        at(&c, pane.bottom() - 3.0),
+    );
+    c.set_trading_lines(vec![a, b2]);
+    let b = c.trading_axis_labels().into_iter().last().unwrap();
+    assert!(b.top + b.rows.len() as f64 * H <= pane.bottom() + 1e-9);
+}
+
+#[test]
+fn a_line_at_the_last_price_shares_its_row() {
+    let mut c = chart(300);
+    let lp = c.last_price().unwrap();
+    let mut entry = line(
+        "draft:entry",
+        TradingLineKind::Position,
+        TradeSide::Buy,
+        lp.price,
+    );
+    entry.preview = true;
+    c.set_trading_lines(vec![entry]);
+    let blocks = c.trading_axis_labels();
+    assert_eq!(blocks.len(), 1);
+    let row = &blocks[0].rows[..];
+    assert_eq!(row.len(), 1, "one price, one row");
+    assert_eq!(row[0].text, lp.label);
+    let last = if lp.up {
+        c.theme().series_up
+    } else {
+        c.theme().series_down
+    };
+    assert_eq!(row[0].colors.len(), 2);
+    assert_eq!(
+        row[0].colors[1], last,
+        "split: the line, then the last price"
+    );
+
+    // Without trading lines the last price is a block of one in its own colours.
+    c.set_trading_lines(vec![]);
+    let blocks = c.trading_axis_labels();
+    assert_eq!(blocks[0].rows[0].colors, [last]);
+    assert_eq!(blocks[0].rows[0].text_color, c.theme().text_on(last));
 }

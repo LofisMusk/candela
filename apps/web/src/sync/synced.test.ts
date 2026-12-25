@@ -514,3 +514,35 @@ describe("trouble", () => {
     expect(server.list()).toEqual(["X:A", "X:B"]);
   });
 });
+
+describe("documents other than default (layout tabs)", () => {
+  it("keeps each under its own key, and default under the key it always had", () => {
+    expect(cacheKey("layout", "alice")).toBe("candela.layout.v1.alice");
+    expect(cacheKey("layout", "alice", "default")).toBe("candela.layout.v1.alice");
+    expect(cacheKey("layout", "alice", "tab-1")).toBe("candela.layout.v1.alice.tab-1");
+  });
+
+  it("after leave() sends what was unsaved, and no longer follows the state or the server", async () => {
+    const server = new Server();
+    const t = tab(server, new Browser(), ["X:A"]);
+    await settle();
+    // Changed, then another tab comes to the front before the debounce.
+    t.edit(["X:A", "X:B"]);
+    t.synced.leave();
+    await settle();
+    expect(server.list()).toEqual(["X:A", "X:B"]);
+    // The state now belongs to another document.
+    t.edit(["X:OTHER"]);
+    await settle();
+    expect(server.list()).toEqual(["X:A", "X:B"]);
+    // A change from another device does not reach it either.
+    const phone = tab(server, new Browser());
+    await settle();
+    phone.edit(["X:PHONE"]);
+    await settle();
+    t.synced.changed(server.doc!.version);
+    await settle();
+    expect(t.live()).toEqual(["X:OTHER"]);
+    expect(t.problem()).toBeUndefined();
+  });
+});

@@ -242,6 +242,25 @@ mod tests {
     }
 
     #[test]
+    fn preview_lines_round_trip() {
+        let json = r#"[{"id":"draft:tp","kind":"takeProfit","side":"sell","price":105,
+                        "qty":2,"draggable":true,"preview":true,"pnlFrom":100}]"#;
+        let lines = parse_trading_lines(json).unwrap();
+        assert!(lines[0].preview);
+        assert_eq!(lines[0].pnl_from, Some(100.0));
+        assert_eq!(lines[0].pnl_at(105.0), Some(10.0));
+        let out = trading_lines_json(&lines);
+        assert_eq!(out[0]["preview"], json!(true));
+        assert_eq!(out[0]["pnlFrom"], json!(100.0));
+        let plain =
+            parse_trading_lines(r#"[{"id":"a","kind":"order","side":"buy","price":1,"qty":1}]"#)
+                .unwrap();
+        assert!(!plain[0].preview && plain[0].pnl_from.is_none(), "defaults");
+        let out = trading_lines_json(&plain);
+        assert!(out[0].get("preview").is_none() && out[0].get("pnlFrom").is_none());
+    }
+
+    #[test]
     fn invalid_lines_are_refused() {
         let base = r#"{"id":"a","kind":"order","side":"buy","price":1,"qty":1}"#;
         assert!(parse_trading_lines(&format!("[{base}]")).is_ok());

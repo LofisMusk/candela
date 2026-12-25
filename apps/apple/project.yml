@@ -1,0 +1,85 @@
+# Xcode project for the iOS and macOS apps. Generate Candela.xcodeproj with
+#   cd apps/apple && xcodegen
+# after building the core (crates/ffi/scripts/build-xcframework.sh).
+# For a real iPhone give your team and a suffix that makes the bundle id unique:
+#   CANDELA_TEAM=<team id> CANDELA_BUNDLE_SUFFIX=.<anything> xcodegen
+name: Candela
+options:
+  bundleIdPrefix: app.candela
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    MARKETING_VERSION: "0.0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    DEVELOPMENT_TEAM: ${CANDELA_TEAM}
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+packages:
+  CandelaKit:
+    path: CandelaKit
+targets:
+  Candela-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - App/iOS
+    dependencies:
+      - package: CandelaKit
+    settings:
+      base:
+        PRODUCT_NAME: Candela
+        PRODUCT_BUNDLE_IDENTIFIER: app.candela.Candela${CANDELA_BUNDLE_SUFFIX}
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: App/iOS/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+  Candela-macOS:
+    type: application
+    platform: macOS
+    # A shell around the server's web app in WKWebView (docs/architecture.md,
+    # "Desktop apps"): AppKit and WebKit only, no CandelaKit and no Rust core.
+    sources:
+      - App/macOS
+    settings:
+      base:
+        PRODUCT_NAME: Candela
+        PRODUCT_BUNDLE_IDENTIFIER: app.candela.Candela
+        INFOPLIST_FILE: App/macOS/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: App/macOS/Candela.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_IDENTITY: "-"
+  Candela-macOSTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - App/macOSTests
+      - App/macOS/ServerAddress.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.candela.CandelaShellTests
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  Candela-iOS:
+    build:
+      targets:
+        Candela-iOS: all
+    run:
+      config: Debug
+  Candela-macOS:
+    build:
+      targets:
+        Candela-macOS: all
+    run:
+      config: Debug
+    test:
+      targets:
+        - Candela-macOSTests

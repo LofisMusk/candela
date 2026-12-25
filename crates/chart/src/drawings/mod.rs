@@ -13,7 +13,7 @@
 //!   click; positions too, with a default size. Paths and polylines end with a click on
 //!   their last point ([`Chart::finish_drawing`]); a click on the first one closes a
 //!   polyline. Brushes follow the pointer until it is released, without snapping.
-//!   `Shift` constrains lines and fibs to 45° steps; the magnet
+//!   `Shift` (or [`Chart::set_angle_snap`]) constrains lines and fibs to 45° steps; the magnet
 //!   ([`Chart::set_magnet`]) snaps to the bar's open/high/low/close, and holding `Mod`
 //!   (⌘/Ctrl) toggles it while drawing. The tool returns to the cursor after one drawing
 //!   unless "stay in drawing mode" is on. `Esc` cancels.
@@ -224,6 +224,8 @@ pub(crate) struct DrawingState {
     list: Vec<Drawing>,
     tool: Option<ToolKind>,
     magnet: MagnetMode,
+    /// Constrain angles as if `Shift` were held ([`Chart::set_angle_snap`]).
+    angle_snap: bool,
     stay: bool,
     hidden: bool,
     locked_all: bool,
@@ -250,6 +252,7 @@ impl Default for DrawingState {
             list: Vec::new(),
             tool: None,
             magnet: MagnetMode::Off,
+            angle_snap: false,
             stay: false,
             hidden: false,
             locked_all: false,
@@ -357,6 +360,18 @@ impl Chart {
     /// The magnet mode.
     pub fn magnet(&self) -> MagnetMode {
         self.drawings.magnet
+    }
+
+    /// Constrains new points and dragged handles of lines and fibs to 45° steps as if
+    /// `Shift` were held: for touch screens, which have no `Shift`. Moving a whole
+    /// drawing and panning are not affected.
+    pub fn set_angle_snap(&mut self, on: bool) {
+        self.drawings.angle_snap = on;
+    }
+
+    /// Whether angles snap to 45° steps without `Shift`.
+    pub fn angle_snap(&self) -> bool {
+        self.drawings.angle_snap
     }
 
     /// Keeps the tool after a drawing is finished (instead of returning to the cursor).

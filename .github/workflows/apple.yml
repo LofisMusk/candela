@@ -1,0 +1,69 @@
+name: Apple apps
+
+# Its own workflow because of the path filter. Not a required check: a required one
+# that is filtered out would block the merge.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - ".github/workflows/apple.yml"
+      - "apps/apple/**"
+      - "crates/**"
+      - "docs/design-tokens.json"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  apple:
+    name: Apple (iOS and macOS build, tests)
+    # The apps need the iOS 26 / macOS 26 SDKs (Xcode 26 or later).
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/apple
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Xcode and xcodegen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+      - name: Tokens.swift is up to date
+        run: swift scripts/generate-tokens.swift && git diff --exit-code CandelaKit/Sources/CandelaKit/Design/Tokens.swift
+      # Only arm64 slices (the runners are Apple silicon): ARCHS=arm64 below.
+      - name: Core for the simulator and macOS
+        run: ../../crates/ffi/scripts/build-xcframework.sh --debug --sim
+      - name: CandelaKit tests
+        working-directory: apps/apple/CandelaKit
+        run: swift test
+      - run: xcodegen
+      - name: iOS app (simulator, unsigned)
+        run: >
+          xcodebuild -project Candela.xcodeproj -scheme Candela-iOS
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: macOS app (unsigned)
+        run: >
+          xcodebuild -project Candela.xcodeproj -scheme Candela-macOS
+          -destination 'generic/platform=macOS' -derivedDataPath build/dd
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: macOS shell tests
+        run: >
+          xcodebuild -project Candela.xcodeproj -scheme Candela-macOS
+          -destination 'platform=macOS,arch=arm64' -derivedDataPath build/dd test
