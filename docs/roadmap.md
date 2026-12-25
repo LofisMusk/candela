@@ -93,7 +93,11 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
   - [x] Drawings and scripts with offline copies, templates, paper trading, journal, alerts, notifications, calendar, imports
   - [x] Watchlist and chart layout synced like drawings
 - [ ] `ffi` crate: `client` and the other crates exposed to Swift/Kotlin/C#
+  - [x] Swift: session, market, watchlist, Metal chart, paper trading, alerts ([crates/AGENTS.md](../crates/AGENTS.md#candela-ffi))
+  - [ ] Drawings, scripts and layout sync, journal, passkeys, provider keys; Kotlin and C#
 - [ ] `apps/apple` (iOS + macOS)
+  - [x] Sign-in, watchlist, chart, paper trading, alerts, ntfy ([apps/apple/AGENTS.md](../apps/apple/AGENTS.md#status))
+  - [ ] Drawings and scripts synced, Pine editor, journal, passkeys, macOS notifications, Sparkle
 - [ ] `apps/android` (+ UnifiedPush, self-update)
 - [ ] `apps/windows` (+ self-update)
 - [ ] `apps/linux` (+ Flatpak/AppImage)
@@ -117,7 +121,9 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 
 | Topic | Decision |
 |---|---|
-| UI stack | Rust core + native shells (SwiftUI, Compose, WinUI 3, GTK4, TS + WASM) |
+| UI stack | Rust core + native apps on the phones (SwiftUI, Compose) and the web app (TS + WASM). The desktop apps (macOS, Windows, Linux) show the web app in a thin native shell around the system web view: WKWebView, WebView2, WebKitGTK (owner, Dec 2026; [architecture.md](architecture.md#desktop-apps)). Replaces the native desktop screens: the GTK app's own screens are retired, WinUI and the Mac's SwiftUI screens are not built further |
+| Desktop tabs and windows | Tabs are a strip in the web app's desktop layout, one per layout document, the same everywhere; a tab dragged out becomes a new window of the shell (owner, Dec 2026) |
+| Desktop apps: what they load | The server's own web app, not a copy in the package (provisional, confirm with owner) |
 | Native apps: order | Desktop first: Linux, then Windows. The phone apps and macOS are built on the owner's Mac (owner, Dec 2026) |
 | Windows distribution | Installer made with Velopack, updated from GitHub Releases; unsigned for now, so SmartScreen warns (owner, Dec 2026) |
 | Watchlists and layouts | Synced through the server, so every device and native app shows the same ones (owner, Dec 2026). Named documents with client-chosen ids; today everybody has one of each, `default`. Contract: [api-workspace.md](api-workspace.md) |
@@ -129,6 +135,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Hosting | The owner's server at https://candelatrade.online is the main one, with web app and API on one origin. The GitHub Pages copy of the web app is a fallback that talks to it (owner, Dec 2026). Details: [self-hosting.md](self-hosting.md#web-app-on-github-pages) |
 | Registry | GHCR (`ghcr.io/lofismusk/candela-server`) |
 | Apple signing | None for now (no paid developer account); unsigned builds |
+| Apple apps | iOS 26 / macOS 26 minimum (Liquid Glass without fallbacks); iOS and macOS targets built together from the start on a shared `CandelaKit`; the server is https://candelatrade.online unless the user picks another one at the bottom of the sign-in screen (checked with `/healthz`, kept on the device); on the iPhone Candela's flat graphite screens with the system's Liquid Glass bars, the chart full screen with one glass bar (owner, 24 Dec 2026) |
 | Pine scripts storage | Per user on the server, synced like drawings (versions, `If-Match`, tombstones, client-chosen ids); the web app moves `candela.pine.v1` scripts there on first sign-in ([api-scripts.md](api-scripts.md)) |
 | Pine libraries | Versioned: publishing makes `<user>/<Lib>/<n+1>`, old versions stay importable and never change. The library name is the `library()` title. Importable: own libraries plus libraries another user of the server marked **published** (one flag per library, all versions) |
 | Pine alerts with imports | Library sources are resolved when the alert is saved and stored with it; unpublishing later does not break the alert |

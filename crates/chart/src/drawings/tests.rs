@@ -323,6 +323,68 @@ fn shift_constrains_angle() {
 }
 
 #[test]
+fn rectangle_sides_resize_one_way() {
+    let mut c = chart(300);
+    let (x0, y0) = (bar_x(&c, 200), 200.0);
+    let (x1, y1) = (bar_x(&c, 240), 320.0);
+    c.set_drawing_tool(tool(DrawingKind::Rectangle));
+    click(&mut c, mouse(x0, y0));
+    click(&mut c, mouse(x1, y1));
+    let before = c.drawings().last().unwrap().clone();
+    c.select_drawing(Some(&before.id));
+    let my = (y0 + y1) / 2.0;
+    // the right side: only the second point's time
+    let x260 = bar_x(&c, 260);
+    drag(&mut c, mouse(x1, my), mouse(x260, my + 40.0));
+    let d = c.drawings().last().unwrap().clone();
+    assert_eq!(d.points[1].time, c.bars()[260].time);
+    assert_eq!(d.points[1].price, before.points[1].price);
+    assert_eq!(d.points[0], before.points[0]);
+    // the top: only the first point's price
+    let mx = (x0 + x260) / 2.0;
+    drag(&mut c, mouse(mx, y0), mouse(mx + 30.0, y0 - 50.0));
+    let e = c.drawings().last().unwrap().clone();
+    assert!(e.points[0].price > d.points[0].price);
+    assert_eq!(e.points[0].time, d.points[0].time);
+    assert_eq!(e.points[1], d.points[1]);
+}
+
+#[test]
+fn angle_snap_works_without_shift() {
+    let mut c = chart(300);
+    c.set_angle_snap(true);
+    assert!(c.angle_snap());
+    let (ax, ay) = (bar_x(&c, 250), 300.0);
+    let spacing = c.time_scale().bar_spacing();
+    // a finger: tap, then tap a little off horizontal
+    c.set_drawing_tool(tool(DrawingKind::Ray));
+    click(&mut c, touch(ax, ay, 0.0));
+    click(&mut c, touch(ax + 15.0 * spacing, ay + 5.0, 500.0));
+    let d = c.drawings().last().unwrap().clone();
+    assert_eq!(d.points[1].price, d.points[0].price);
+    // dragging its end handle a little off vertical keeps it vertical
+    c.select_drawing(Some(&d.id));
+    let (x1, y1) = (
+        c.time_to_x(d.points[1].time).unwrap(),
+        c.price_to_y(d.points[1].price),
+    );
+    drag(
+        &mut c,
+        touch(x1, y1, 1000.0),
+        touch(ax + 2.0, ay - 90.0, 1100.0),
+    );
+    let d = c.drawings().last().unwrap().clone();
+    assert_eq!(d.points[1].time, d.points[0].time);
+    // off again: free angles
+    c.set_angle_snap(false);
+    c.set_drawing_tool(tool(DrawingKind::TrendLine));
+    click(&mut c, mouse(ax, ay));
+    click(&mut c, mouse(ax + 15.0 * spacing, ay + 20.0));
+    let d = c.drawings().last().unwrap().clone();
+    assert_ne!(d.points[1].price, d.points[0].price);
+}
+
+#[test]
 fn points_extrapolate_into_the_future() {
     let mut c = chart(300);
     let last = *c.bars().last().unwrap();

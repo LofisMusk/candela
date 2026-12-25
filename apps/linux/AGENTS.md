@@ -1,5 +1,7 @@
 # apps/linux: Linux (GTK 4 + libadwaita, Rust)
 
+**Decision (owner, Dec 2026):** the desktop apps show the web app in a thin native shell around the system's web view (GTK 4 + WebKitGTK 6); see [docs/architecture.md](../../docs/architecture.md#desktop-apps). The screens described below are not built further; this guide is rewritten when the shell is built.
+
 Read first: [docs/design.md](../../docs/design.md), [docs/keybindings.md](../../docs/keybindings.md), [crates/chart/AGENTS.md](../../crates/chart/AGENTS.md).
 
 ## Stack

@@ -10,7 +10,7 @@ A self-hosted, non-commercial charting and paper-trading platform for a small gr
 - several **paper trading** accounts per user (custom balance, commission, leverage) with a **journal**;
 - **alerts** evaluated server-side and delivered via **ntfy** and **UnifiedPush**;
 - free market data from pluggable providers; **each user brings their own API keys** (Alpaca, Binance, Coinbase, Yahoo as fallback);
-- **native apps** on iOS, macOS, Android, Windows, Linux and the web. No Electron, no Flutter, no "one canvas for everything".
+- **native apps** on iOS and Android, the **web app**, and desktop apps for macOS, Windows and Linux that show the web app in a thin native shell around the system's own web view (WKWebView, WebView2, WebKitGTK). No Electron, no bundled browser engine, no Flutter.
 
 ## Architecture (short)
 
@@ -22,7 +22,7 @@ apps/<platform> (native UI) ─► crates/ffi | crates/wasm ─► Rust core cra
 - **Rust core** (`crates/`) holds everything that is not UI: domain model, Pine interpreter, indicators, paper engine, chart renderer (wgpu) and API client. Platform apps stay thin.
 - **Server** (`server/`, axum + sqlx + PostgreSQL) is the single source of truth: users, auth, watchlists, layouts, drawings, paper accounts, journal and alerts. It is also the **market-data gateway**: it holds users' provider keys (encrypted), caches bars and fans out real-time ticks over WebSocket. Apps never talk to data providers directly.
 - **Pine runs in two places, from the same crate:** on the client for chart rendering and backtests, and on the server for alerts.
-- The chart renderer draws into a native surface on each platform: CAMetalLayer (Apple), SurfaceView (Android), SwapChainPanel (WinUI 3), GTK4 widget (Linux), WebGPU/WebGL2 canvas (web). Everything around the chart (toolbars, dialogs, lists, settings) is **native platform UI**.
+- The chart renderer draws into a native surface on the phones (CAMetalLayer on iOS, SurfaceView on Android) and into a WebGPU/WebGL2 canvas in the web app, which is also what the desktop apps show. On the phones everything around the chart (toolbars, dialogs, lists, settings) is **native platform UI**; the desktop shells add only windows, menus, updates and notifications ([docs/architecture.md](docs/architecture.md#desktop-apps)).
 
 Full details: [docs/architecture.md](docs/architecture.md).
 
@@ -55,7 +55,7 @@ Key docs: [architecture](docs/architecture.md) · [roadmap and workstreams](docs
 1. **Ask, don't guess.** If a requirement is ambiguous, or a decision is listed under "Open decisions" in [docs/roadmap.md](docs/roadmap.md), ask the owner before building. A question costs less than a rewrite. When you settle a decision, record it in the relevant doc.
 2. **Stay in your lane.** A session works in one area (see [docs/sessions.md](docs/sessions.md)). If you need a change in another area's **public contract** (crate API, REST/WS API, DB schema, FFI surface), make the smallest change, document it in the area's docs and call it out in the PR or commit. Don't refactor other areas on the side.
 3. **No TradingView assets or code.** Behaviour, layout and shortcuts may match TradingView closely, but never copy their code, icons, images, fonts, logos or the name. Our brand is **Candela**. Don't copy code from GPL/AGPL projects either (license incompatibility).
-4. **No "AI-slop" UI.** No gradients, glows, emoji, oversized rounded cards or marketing hero sections. Follow [docs/design.md](docs/design.md): dense, flat, professional, close to what traders already know. On mobile, use the platform's own components and effects (Liquid Glass on iOS, Material 3 on Android). Split the UI into sensible screens; don't cram chart, settings and account onto one screen.
+4. **No "AI-slop" UI.** No gradients, glows, emoji, oversized rounded cards or marketing hero sections. Follow [docs/design.md](docs/design.md): dense, flat, professional, close to what traders already know. On Android, use the platform's own components (Material 3); the iOS app has Candela's own flat screens with the system's Liquid Glass bars (see design.md, "iPhone app"). Split the UI into sensible screens; don't cram chart, settings and account onto one screen.
 5. **Core logic lives in Rust.** If two platforms would implement the same logic, it belongs in a crate. Platform code handles UI, OS integration and lifecycle only.
 6. **No secrets in the repo.** Use `.env` (git-ignored) and GitHub secrets. Never log API keys or tokens. Users' provider keys are stored encrypted on the server.
 7. **Tests with logic.** Every logic change ships with tests. Pine features need golden tests. The financial math in `paper` and `ta` needs exact-value tests.

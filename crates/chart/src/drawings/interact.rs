@@ -64,7 +64,7 @@ impl Chart {
         if tool.is_free() {
             return self.d_point_free(ev.x, ev.y);
         }
-        let anchor = constrain_anchor(tool, points, ev.mods.shift);
+        let anchor = constrain_anchor(tool, points, ev.mods.shift || self.drawings.angle_snap);
         self.pointer_point(ev.x, ev.y, self.effective_magnet(ev.mods), anchor)
     }
 
@@ -272,9 +272,7 @@ impl Chart {
                 self.move_drawing(&orig, dx, dy)
             }
             Some(h) => {
-                let anchor = ev
-                    .mods
-                    .shift
+                let anchor = (ev.mods.shift || self.drawings.angle_snap)
                     .then(|| Self::handle_anchor(&orig, h))
                     .flatten();
                 let magnet = self.effective_magnet(ev.mods);

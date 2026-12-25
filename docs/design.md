@@ -89,13 +89,21 @@ Tokens live in one place per platform and are generated from `docs/design-tokens
 
 ## Mobile layout (iOS / Android)
 
-Native navigation with a bottom tab bar (iOS: Liquid Glass tab bar; Android: Material 3 navigation bar). Phone tabs:
+Native navigation with a bottom tab bar (Android: Material 3 navigation bar; the iPhone has its own, see below). Phone tabs:
 
 1. **Watchlist**: lists, quotes, sparkline, swipe actions. Tap opens the chart, hold and drag moves a row or a section.
 2. **Chart**: full-bleed chart. A compact top bar (symbol, interval, chart type, indicators). Drawing tools in a bottom sheet or floating toolbar. Landscape gives a full-screen chart.
 3. **Trade**: paper accounts, positions, orders, order ticket (as a sheet).
 4. **Alerts**: list, create/edit (sheet), history.
 5. **More**: journal, Pine scripts library, account, settings, server connection.
+
+**iPhone app (owner, Dec 2026): Candela's screens, Apple's glass bars.** Flat screens on neutral graphite in the dark (`#121212`, not the web's navy panels; white in the light), 6 px corners, 1 px lines, in-screen tabs with an accent underline, no system grouped lists. The bars are the system's Liquid Glass: the tab bar, the navigation bars and the chart's bars. Keyboard, menus, sheets and alerts are the system's. Simple words for people who are new to trading. The theme follows the system.
+
+- Tab bar: Watchlist, Trade, Alerts, More. The chart is no tab: it opens over everything at full screen (from a watchlist row, or the minimized chart in the tab bar's accessory: logo, symbol, interval, price) and hides the tab bar. An arrow in its top left corner minimizes it.
+- Above the chart, as on the website's status line: the arrow, the logo, the symbol, interval and exchange; the chart's own status line under it shows the prices and the indicators.
+- Under the chart, one glass bar: logo and symbol (a tap opens the search), interval (a tap opens a grid of intervals by name: "1 hour", "1 day"), **Draw** (a glass row over the bar: Select, the tools, keep drawing, hide all, and on its right the magnet and 45° snapping, since a phone has no `Shift`; a selected drawing shows a glass bar at the top of the chart with colour, line, extend, settings, lock and delete, and its settings sheet has the rest: background and opacity, extend left and right, text, levels, labels, hide, clone), **Trade** (one button: the order ticket, where Buy or Sell is picked), and "…": indicators, alert, chart type, objects on the chart, price scale. Holding the symbol or the interval turns it into a slider: move left or right through the watchlist or the intervals, let go to switch. Later in "…": compare, replay, chart split, chart settings, Pine editor.
+- Logos: round, before the symbol, the first letter where there is none. A logo with its own background fills the circle (cropped slightly so its rim does not show); a transparent one sits on a white plate. Elbstream's pictures only where their credit link is on screen (watchlist and search show it at the bottom then); on the chart's bars the letter stands in for them.
+- Sign-in: the name with its two-candle mark, the fields, one button; the server is candelatrade.online unless changed in a small line at the bottom.
 
 The **mobile web app (PWA, M1)** uses this same tab structure and screen split, built with our own flat tokens instead of platform materials.
 

@@ -38,6 +38,8 @@ export interface SyncedState<S> {
 export interface SyncedDeps {
   /** Names the user and the server. */
   user: string;
+  /** The document's id when it is not `default`: each one has its own cache entry. */
+  doc?: string;
   storage: Pick<Storage, "getItem" | "setItem"> | undefined;
   http: DocHttp;
   /** Runs one at a time across tabs; free again as soon as the sync is stopped. */
@@ -56,16 +58,25 @@ export interface Synced {
   changed(version: number): void;
   /** Another tab wrote `key` to localStorage. */
   stored(key: string | null): void;
+  /**
+   * Another document is shown from now on: changes of the state no longer reach this one,
+   * and its changes no longer reach the state. What is unsaved is still sent once.
+   */
+  leave(): void;
   stop(): void;
   /** For tests. */
   idle(): Promise<void>;
 }
 
-export const cacheKey = (name: string, user: string) => `candela.${name}.v1.${user}`;
+/** `doc` for documents other than `default`, which keeps the key it always had. */
+export const cacheKey = (name: string, user: string, doc?: string) =>
+  doc && doc !== "default"
+    ? `candela.${name}.v1.${user}.${doc}`
+    : `candela.${name}.v1.${user}`;
 export const ownerKey = (name: string) => `candela.${name}-owner.v1`;
 
 /** `base` is left out when `local` is the same: script sources can be large. */
-const serializeEntry = ({ version, base, local }: DocEntry): string =>
+export const serializeEntry = ({ version, base, local }: DocEntry): string =>
   JSON.stringify(
     version && jsonEqual(base, local) ? { version, local } : { version, base, local },
   );
@@ -83,7 +94,7 @@ export function parseEntry(raw: string | null): DocEntry | undefined {
 
 export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced {
   const { storage, http } = deps;
-  const key = cacheKey(state.name, deps.user);
+  const key = cacheKey(state.name, deps.user, deps.doc);
   let sync: DocSync | undefined;
   let stopped = false;
   let stopEffect = () => {};
@@ -123,7 +134,7 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
     },
   };
   const show = (next: S) => {
-    if (!jsonEqual(untrack(state.live), next)) state.apply(next);
+    if (!stopped && !jsonEqual(untrack(state.live), next)) state.apply(next);
   };
 
   /** From here on the state and its document go together. */
@@ -137,7 +148,9 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
         host: {
           apply: (content) => show(state.read(content)),
           ready: deps.ready,
-          problem: deps.problem,
+          problem: (p) => {
+            if (!stopped) deps.problem(p);
+          },
         },
         ...(state.readable ? { readable: state.readable } : {}),
         ...deps.sync,
@@ -225,6 +238,14 @@ export function startSynced<S>(state: SyncedState<S>, deps: SyncedDeps): Synced 
       sync?.dispose();
       stopEffect();
       deps.problem(undefined);
+    },
+    leave() {
+      stopped = true;
+      halt();
+      stopEffect();
+      deps.problem(undefined);
+      const s = sync;
+      if (s) void s.resync().finally(() => s.dispose());
     },
     async idle() {
       await started;

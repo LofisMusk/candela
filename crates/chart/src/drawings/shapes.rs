@@ -90,7 +90,19 @@ impl Builder<'_> {
         self.seg((x1, y0), (x1, y1));
         self.seg((x1, y1), (x0, y1));
         self.seg((x0, y1), (x0, y0));
-        self.g.handles = vec![self.pts[0], self.pts[1], (xa, yb), (xb, ya)];
+        // corners, then the middle of each side: left/right of the first and second
+        // point (time only), top/bottom (price only)
+        let (mx, my) = ((xa + xb) / 2.0, (ya + yb) / 2.0);
+        self.g.handles = vec![
+            self.pts[0],
+            self.pts[1],
+            (xa, yb),
+            (xb, ya),
+            (xa, my),
+            (xb, my),
+            (mx, ya),
+            (mx, yb),
+        ];
     }
 
     /// A filled outline.

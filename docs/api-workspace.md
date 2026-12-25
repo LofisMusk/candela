@@ -2,7 +2,7 @@
 
 The watchlist and the chart layout follow a user across devices: web tabs, browsers and native apps show the same ones. Both are **named, versioned JSON documents**. REST endpoints are under `/api/v1`, need `Authorization: Bearer <access token>` and are in the OpenAPI document (tag `workspace`). Errors are problem documents as in [api-auth.md](api-auth.md#errors).
 
-A user can have several watchlists and layouts. Clients choose the ids (`^[A-Za-z0-9_-]{1,64}$`). **Today every app shows the ones with the id `default`** and has no way to switch; others can exist already (see [First sync](#first-sync)), so never delete or rename what you do not show.
+A user can have several watchlists and layouts. Clients choose the ids (`^[A-Za-z0-9_-]{1,64}$`). **Every app shows the watchlist with the id `default`**, and so does every layout view except the tabs of the web app's desktop layout (Dec 2026): each tab there is a layout of the account, new ones get the id `tab-<uuid>` and a name such as "Layout 2", and its menu renames or deletes them. Other apps never delete or rename what they do not show. Only the first sync of `default` meets what the browser had; another layout opened in a tab is shown as the account has it.
 
 ## Endpoints
 
@@ -184,6 +184,6 @@ Provisional (web app), confirm with owner. Before this API the web app kept ever
 - A default watchlist nobody changed counts as nothing. So does one chart without indicators, comparisons or changed settings, whatever its symbol and timeframe, when the other side has more than that.
 - **Only the browser has something:** it is uploaded. **Only the account has something:** the browser shows it.
 - **Both have a watchlist: no symbol is dropped.** The account's list stays as it is; symbols only the browser has go to the end of the section with the same title, or of a new section at the end. A symbol the user had removed in one browser therefore comes back if another browser still has it.
-- **Both have a layout and they differ:** the app asks once which one to go on with. Closing the question means the account's. The other one is stored in the account as a second layout (`saved-<uuid>`, named "From another browser, 2026-12-23" or "Before, 2026-12-23"), so it can be opened once apps can switch layouts.
+- **Both have a layout and they differ:** the app asks once which one to go on with. Closing the question means the account's. The other one is stored in the account as a second layout (`saved-<uuid>`, named "From another browser, 2026-12-23" or "Before, 2026-12-23"), so it can be opened later: in the web app, from the list under the tab strip's "Open layout" button.
 
 Native apps have nothing to migrate: they start with the account's documents.

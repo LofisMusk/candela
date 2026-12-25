@@ -6,6 +6,8 @@ use crate::layout::{Rect, text_width};
 use crate::theme::Color;
 use crate::ticks::format_fixed;
 
+/// Opacity of preview lines (the order ticket's draft lines).
+pub const PREVIEW_ALPHA: f32 = 0.6;
 /// Height of a line's label block (logical px).
 pub const LABEL_HEIGHT: f64 = 20.0;
 /// Distance of the label block from the pane's left edge.
@@ -14,6 +16,8 @@ pub const LABEL_INSET: f64 = 8.0;
 pub const SEGMENT_PADDING: f64 = 6.0;
 /// Font size of label blocks.
 pub const LABEL_FONT_SIZE: f64 = 11.0;
+/// Width of the "✓" and "×" of a move that waits for confirmation.
+pub const PENDING_BUTTON_W: f64 = 28.0;
 /// Side of the square a finger can hit a cancel button in (44 CSS px, the platforms'
 /// minimum touch target); labels are as tall on touch.
 pub const CANCEL_HIT_TOUCH: f64 = 44.0;
@@ -75,6 +79,15 @@ pub enum TradingHit {
     Line,
 }
 
+/// What the right end of a label block holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LabelEnd {
+    Nothing,
+    Cancel,
+    /// "✓" and "×" of a move that waits for confirmation.
+    Confirm,
+}
+
 /// One segment of a label block.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LabelSegment {
@@ -109,8 +122,37 @@ pub struct TradingLineGeom {
     pub segments: Vec<LabelSegment>,
     /// The cancel button at the right end of the block.
     pub cancel: Option<Rect>,
+    /// The "✓" of a move that waits for confirmation ([`Chart::set_confirm_line_moves`]).
+    pub confirm: Option<Rect>,
+    /// The "×" next to it, which puts the line back.
+    pub revert: Option<Rect>,
     /// Text of the price label on the axis.
     pub axis_label: String,
+}
+
+/// One price in a block of labels on the price axis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxisLabelRow {
+    /// Centre of the row (logical px).
+    pub y: f64,
+    /// The price.
+    pub text: String,
+    /// The line's colour; lines at the same price share the row, split side by side in
+    /// their colours (left to right: trading lines in order, the last price last).
+    pub colors: Vec<Color>,
+    /// Text colour.
+    pub text_color: Color,
+}
+
+/// Price labels on the axis that would overlap (trading lines and the last price), joined
+/// into one block: a row per price, top to bottom, each in its line's colour, around the
+/// middle of their lines. A label that overlaps nothing is a block of one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxisLabelBlock {
+    /// Top of the block.
+    pub top: f64,
+    /// Its rows, [`AXIS_LABEL_HEIGHT`](crate::scene::AXIS_LABEL_HEIGHT) tall each.
+    pub rows: Vec<AxisLabelRow>,
 }
 
 /// Where a trade marker is drawn.
@@ -150,14 +192,30 @@ impl Chart {
         }
     }
 
-    /// The price a line is drawn at: its own, or the preview of a drag in progress.
-    fn shown_price(&self, l: &TradingLine) -> (f64, bool) {
-        match &self.trading.op {
-            Op::Drag {
-                id, price, moved, ..
-            } if *id == l.id && *moved => (*price, true),
+    /// The price a line is drawn at: its own, the preview of a drag in progress or a move
+    /// that waits for "✓" (`true`: show the price in the label).
+    pub(crate) fn shown_price(&self, l: &TradingLine) -> (f64, bool) {
+        match (&self.trading.op, &self.trading.pending) {
+            (
+                Op::Drag {
+                    id, price, moved, ..
+                },
+                _,
+            ) if *id == l.id && *moved => (*price, true),
+            (_, Some(p)) if p.id == l.id && p.bracket.is_none() => (p.price, true),
             _ => (l.price, false),
         }
+    }
+
+    /// Whether line `id` (or its bracket) waits for "✓" and no drag is changing it.
+    fn waits(&self, id: &str, bracket: bool) -> bool {
+        let dragged = matches!(&self.trading.op, Op::Drag { id: d, moved: true, .. } if d == id);
+        !dragged
+            && self
+                .trading
+                .pending
+                .as_ref()
+                .is_some_and(|p| p.id == id && p.bracket.is_some() == bracket)
     }
 
     /// Lays out one line (or preview) at `price`; `None` when it is outside the pane.
@@ -170,7 +228,7 @@ impl Chart {
         color: Color,
         price: f64,
         texts: [Option<(String, Color, bool)>; 4],
-        cancel: bool,
+        end: LabelEnd,
     ) -> Option<TradingLineGeom> {
         let pane = self.layout.pane;
         let y = self.d_y(price);
@@ -190,11 +248,20 @@ impl Chart {
             });
             x += w;
         }
-        let cancel = cancel.then(|| {
-            let r = Rect::new(x, top, LABEL_HEIGHT, LABEL_HEIGHT);
-            x += LABEL_HEIGHT;
+        let mut button = |w: f64| {
+            let r = Rect::new(x, top, w, LABEL_HEIGHT);
+            x += w;
             r
-        });
+        };
+        let (cancel, confirm, revert) = match end {
+            LabelEnd::Nothing => (None, None, None),
+            LabelEnd::Cancel => (Some(button(LABEL_HEIGHT)), None, None),
+            LabelEnd::Confirm => (
+                None,
+                Some(button(PENDING_BUTTON_W)),
+                Some(button(PENDING_BUTTON_W)),
+            ),
+        };
         let start = pane.x + LABEL_INSET;
         Some(TradingLineGeom {
             index,
@@ -206,6 +273,8 @@ impl Chart {
             label: Rect::new(start, top, x - start, LABEL_HEIGHT),
             segments,
             cancel,
+            confirm,
+            revert,
             axis_label: self.format_axis_price(price),
         })
     }
@@ -217,7 +286,10 @@ impl Chart {
         let mut out = Vec::new();
         for (i, l) in self.trading.lines.iter().enumerate() {
             let (price, dragging) = self.shown_price(l);
-            let color = self.line_color(l.kind, l.side);
+            let mut color = self.line_color(l.kind, l.side);
+            if l.preview {
+                color = color.with_alpha(PREVIEW_ALPHA);
+            }
             let type_text = l.label.clone().unwrap_or_else(|| {
                 match (l.kind, l.side) {
                     (TradingLineKind::Position, TradeSide::Buy) => "LONG",
@@ -229,7 +301,7 @@ impl Chart {
                 }
                 .to_owned()
             });
-            let pnl = l.pnl.filter(|p| p.is_finite()).map(|p| {
+            let pnl = l.pnl_at(price).filter(|p| p.is_finite()).map(|p| {
                 let sign = if p > 0.0 { "+" } else { "" };
                 let c = if p >= 0.0 { theme.up } else { theme.down };
                 (format!("{sign}{}", format_fixed(p, 2)), c, false)
@@ -240,19 +312,40 @@ impl Chart {
                 pnl,
                 dragging.then(|| (self.format_price(price), theme.text_primary, false)),
             ];
-            if let Some(g) =
-                self.line_geom(Some(i), &l.id, l.kind, color, price, texts, l.cancellable)
-            {
+            let end = if self.waits(&l.id, false) {
+                LabelEnd::Confirm
+            } else if l.cancellable {
+                LabelEnd::Cancel
+            } else {
+                LabelEnd::Nothing
+            };
+            if let Some(g) = self.line_geom(Some(i), &l.id, l.kind, color, price, texts, end) {
                 out.push(g);
             }
         }
-        if let Op::Bracket {
-            id,
-            price,
-            kind: Some(kind),
-            moved: true,
-            ..
-        } = &self.trading.op
+        // A bracket being dragged out of a position, or one that waits for "✓".
+        let bracket = match (&self.trading.op, &self.trading.pending) {
+            (
+                Op::Bracket {
+                    id,
+                    price,
+                    kind: Some(kind),
+                    moved: true,
+                    ..
+                },
+                _,
+            ) => Some((id, *price, *kind, false)),
+            (
+                _,
+                Some(super::Pending {
+                    id,
+                    price,
+                    bracket: Some(kind),
+                }),
+            ) => Some((id, *price, *kind, true)),
+            _ => None,
+        };
+        if let Some((id, price, kind, waiting)) = bracket
             && let Some(pos) = self.trading.index_of(id).map(|i| &self.trading.lines[i])
         {
             let (lk, text) = match kind {
@@ -263,14 +356,89 @@ impl Chart {
             let texts = [
                 Some((text.to_owned(), theme.label_text, true)),
                 Some((format_qty(pos.qty), theme.text_primary, false)),
-                Some((self.format_price(*price), theme.text_primary, false)),
+                Some((self.format_price(price), theme.text_primary, false)),
                 None,
             ];
-            if let Some(g) = self.line_geom(None, id, lk, color, *price, texts, false) {
+            let end = if waiting {
+                LabelEnd::Confirm
+            } else {
+                LabelEnd::Nothing
+            };
+            if let Some(g) = self.line_geom(None, id, lk, color, price, texts, end) {
                 out.push(g);
             }
         }
         out
+    }
+
+    /// The price labels of the trading lines and the last price on the axis, overlapping
+    /// ones joined into blocks.
+    pub fn trading_axis_labels(&self) -> Vec<AxisLabelBlock> {
+        let h = crate::scene::AXIS_LABEL_HEIGHT;
+        let pane = self.layout.pane;
+        let theme = &self.theme;
+        let mut items: Vec<(f64, String, Vec<Color>, Color)> = self
+            .trading_line_layout()
+            .into_iter()
+            .map(|g| (g.y, g.axis_label, vec![g.color], theme.label_text))
+            .collect();
+        if let Some(lp) = self.last_price() {
+            let color = if lp.up {
+                theme.series_up
+            } else {
+                theme.series_down
+            };
+            items.push((lp.y, lp.label, vec![color], theme.text_on(color)));
+        }
+        // Stable: at one price, trading lines stay before the last price.
+        items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // One price, one row.
+        items.dedup_by(|b, a| {
+            let same = a.1 == b.1 && (a.0 - b.0).abs() < 1.0;
+            if same {
+                a.2.append(&mut b.2);
+            }
+            same
+        });
+        // Each block: the items it holds and its top, centred on their lines in the pane.
+        let place = |ys: &[f64]| {
+            let n = ys.len() as f64;
+            let mid = ys.iter().sum::<f64>() / n;
+            let lo = pane.y;
+            let hi = (pane.bottom() - n * h).max(lo);
+            (mid - n * h / 2.0).clamp(lo, hi)
+        };
+        let mut blocks: Vec<(Vec<usize>, f64)> = (0..items.len())
+            .map(|i| (vec![i], place(&[items[i].0])))
+            .collect();
+        // Join neighbours that overlap until none do (a joined block is taller and may
+        // reach the next one).
+        while let Some(k) = (1..blocks.len()).find(|&k| {
+            let (prev, top) = &blocks[k - 1];
+            blocks[k].1 < top + prev.len() as f64 * h - 0.5
+        }) {
+            let (rest, _) = blocks.remove(k);
+            let joined = &mut blocks[k - 1].0;
+            joined.extend(rest);
+            let ys: Vec<f64> = joined.iter().map(|&i| items[i].0).collect();
+            blocks[k - 1].1 = place(&ys);
+        }
+        blocks
+            .into_iter()
+            .map(|(members, top)| AxisLabelBlock {
+                top,
+                rows: members
+                    .into_iter()
+                    .enumerate()
+                    .map(|(r, i)| AxisLabelRow {
+                        y: top + (r as f64 + 0.5) * h,
+                        text: items[i].1.clone(),
+                        colors: items[i].2.clone(),
+                        text_color: items[i].3,
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 
     /// The interactive part of a trading line under (x, y): cancel buttons first, then
@@ -318,6 +486,32 @@ impl Chart {
             }
         }
         None
+    }
+
+    /// The "✓" (`true`) or "×" (`false`) of the move that waits for confirmation under
+    /// (x, y). On touch both are 44 px tall and wide; where they overlap, the nearer wins.
+    pub(crate) fn hit_pending(&self, x: f64, y: f64, touch: bool) -> Option<bool> {
+        self.trading.pending.as_ref()?;
+        let g = self
+            .trading_line_layout()
+            .into_iter()
+            .find(|g| g.confirm.is_some())?;
+        let (ok, back) = (g.confirm?, g.revert?);
+        let reach = |r: Rect| {
+            let (w, h) = if touch {
+                (r.w.max(CANCEL_HIT_TOUCH), r.h.max(CANCEL_HIT_TOUCH))
+            } else {
+                (r.w, r.h)
+            };
+            let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            ((x - cx).abs() <= w / 2.0 && (y - cy).abs() <= h / 2.0).then(|| (x - cx).abs())
+        };
+        match (reach(ok), reach(back)) {
+            (Some(a), Some(b)) => Some(a <= b),
+            (Some(_), None) => Some(true),
+            (None, Some(_)) => Some(false),
+            (None, None) => None,
+        }
     }
 
     /// The price under `y`, snapped to the tick size.

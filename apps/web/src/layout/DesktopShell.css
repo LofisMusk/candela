@@ -10,8 +10,9 @@
     52px minmax(0, 1fr)
     min(var(--right-w, 330px), max(330px, 100vw - 691px))
     46px;
-  grid-template-rows: 38px minmax(0, 1fr) var(--bottom-h, 260px);
+  grid-template-rows: 30px 38px minmax(0, 1fr) var(--bottom-h, 260px);
   grid-template-areas:
+    "tabs tabs tabs tabs"
     "top top top top"
     "left center panel rail"
     "bottom bottom panel rail";
@@ -19,13 +20,14 @@
 }
 
 .ds.bottom-closed {
-  grid-template-rows: 38px minmax(0, 1fr) 36px;
+  grid-template-rows: 30px 38px minmax(0, 1fr) 36px;
 }
 
 /* Only the icon rail stays. */
 .ds.right-closed {
   grid-template-columns: 52px minmax(0, 1fr) 46px;
   grid-template-areas:
+    "tabs tabs tabs"
     "top top top"
     "left center rail"
     "bottom bottom rail";
@@ -89,6 +91,7 @@
 @media (max-height: 800px) {
   .ds {
     grid-template-areas:
+      "tabs tabs tabs tabs"
       "top top top top"
       "left center panel rail"
       "left bottom panel rail";
@@ -96,6 +99,7 @@
 
   .ds.right-closed {
     grid-template-areas:
+      "tabs tabs tabs"
       "top top top"
       "left center rail"
       "left bottom rail";

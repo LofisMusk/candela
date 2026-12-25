@@ -38,6 +38,46 @@ jobs:
           path: dist/*
 
   # >>> apple    (macOS .dmg + unsigned .ipa; Sparkle appcast)   — apps/apple/AGENTS.md
+  apple:
+    name: Apple apps (.dmg, unsigned .ipa)
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/apple
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: brew install xcodegen
+      - run: ../../crates/ffi/scripts/build-xcframework.sh
+      - name: Version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i '' "s/MARKETING_VERSION: .*/MARKETING_VERSION: \"${version%%-*}\"/" project.yml
+          xcodegen
+      # No Apple Developer account: the macOS app is signed ad hoc, the iOS app not at
+      # all (sideload). Signing, notarization and the Sparkle appcast come with the secrets.
+      - name: macOS app
+        run: |
+          xcodebuild -project Candela.xcodeproj -scheme Candela-macOS -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build/dd build
+          mkdir -p dist dmg
+          cp -R build/dd/Build/Products/Release/Candela.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Candela -srcfolder dmg -format UDZO "dist/Candela-${GITHUB_REF_NAME}-macos.dmg"
+      - name: iOS app
+        run: |
+          xcodebuild -project Candela.xcodeproj -scheme Candela-iOS -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
+          mkdir -p Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/Candela.app Payload/
+          zip -qry "dist/Candela-${GITHUB_REF_NAME}-ios-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple
+          path: apps/apple/dist/*
+
   # >>> android  (signed APKs)                                    — apps/android/AGENTS.md
   # >>> windows  (MSIX / installer, x64 + arm64)                  — apps/windows/AGENTS.md
   # >>> linux    (AppImage + Flatpak bundle)                      — apps/linux/AGENTS.md
@@ -46,7 +86,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [server-binaries]
+    needs: [server-binaries, apple]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
