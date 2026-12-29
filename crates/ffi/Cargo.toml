@@ -27,7 +27,7 @@ candela-model.workspace = true
 candela-client.workspace = true
 candela-chart.workspace = true
 candela-pine.workspace = true
-uniffi = { version = "0.29", features = ["tokio"] }
+uniffi = { version = "0.33", features = ["tokio"] }
 tokio = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
