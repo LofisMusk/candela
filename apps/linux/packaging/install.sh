@@ -15,3 +15,9 @@ install -Dm644 "$data/$id.metainfo.xml" "$prefix/share/metainfo/$id.metainfo.xml
 (cd "$data/icons" && find hicolor -type f) | while read -r icon; do
   install -Dm644 "$data/icons/$icon" "$prefix/share/icons/$icon"
 done
+# The licence (AGPL-3.0) goes with every copy. The Flatpak builds from apps/linux
+# alone, where the repository's LICENSE is out of reach; its metainfo names it.
+license="$(dirname "$0")/../../../LICENSE"
+if [ -f "$license" ]; then
+  install -Dm644 "$license" "$prefix/share/doc/candela/LICENSE"
+fi

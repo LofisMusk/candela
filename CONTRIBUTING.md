@@ -1,10 +1,10 @@
 # Contributing to Candela
 
-Thanks for your interest! Candela is a small, non-commercial hobby project. Contributions are welcome as long as they follow the rules below.
+Thanks for your interest! Candela is a small hobby project. Contributions are welcome as long as they follow the rules below.
 
 ## Licensing of contributions
 
-- Candela is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). It is **source-available, not OSI open source**: you may use it, fork it and change it, but not for commercial purposes.
+- Candela is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only). You may use, study, change and share it; copies and modified versions, including ones run as a service for others, must stay under the same license and come with their source.
 - Every contribution is covered by the [Contributor License Agreement](CLA.md). You agree to it by signing off your commits:
 
   ```bash
@@ -12,7 +12,7 @@ Thanks for your interest! Candela is a small, non-commercial hobby project. Cont
   ```
 
   This adds `Signed-off-by: Your Name <you@example.com>` to the commit. Pull requests with commits that are not signed off are not merged.
-- **Never** copy code, icons, images, fonts or other assets from TradingView, and never copy them from projects whose license is incompatible (GPL/AGPL, "all rights reserved", etc.). Candela may *behave* like TradingView (layout, keyboard shortcuts, Pine Script semantics), but everything is written from scratch.
+- **Never** copy code, icons, images, fonts or other assets from TradingView, and never copy them from projects under a copyleft license (GPL, AGPL, LGPL) or "all rights reserved". Third-party code must be under a permissive license (MIT, Apache-2.0, BSD, ISC, MPL-2.0, Zlib) and be marked as such: copyleft code would tie the project to its authors' terms (and GPL-2.0-only cannot be combined with the AGPL at all). Candela may *behave* like TradingView (layout, keyboard shortcuts, Pine Script semantics), but everything is written from scratch.
 
 ## Before you start
 

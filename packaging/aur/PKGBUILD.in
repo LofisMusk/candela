@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc="Charting and paper trading on your own server (desktop app for a Candela server)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/LofisMusk/candela"
-license=('PolyForm-Noncommercial-1.0.0')
+license=('AGPL-3.0-only')
 depends=('gtk4' 'libadwaita' 'webkitgtk-6.0' 'glib-networking' 'hicolor-icon-theme')
 provides=('candela')
 conflicts=('candela')
@@ -18,5 +18,5 @@ sha256sums_aarch64=('@SHA256_LINUX_AARCH64_TAR@')
 
 package() {
   cp -a usr "$pkgdir/"
-  install -Dm644 "$pkgdir/usr/share/doc/candela/LICENSE.md" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.md"
+  install -Dm644 "$pkgdir/usr/share/doc/candela/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

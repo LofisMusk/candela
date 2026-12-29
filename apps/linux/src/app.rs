@@ -261,8 +261,7 @@ impl App {
             .copyright("© 2026 LofisMusk")
             .website("https://github.com/LofisMusk/candela")
             .issue_url("https://github.com/LofisMusk/candela/issues")
-            .license_type(gtk::License::Custom)
-            .license("PolyForm Noncommercial License 1.0.0")
+            .license_type(gtk::License::Agpl30Only)
             .build();
         if let Some(server) = self.0.server.borrow().as_ref() {
             about.set_comments(&format!("Connected to {}", server::display(server)));
