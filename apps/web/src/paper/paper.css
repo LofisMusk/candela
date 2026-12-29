@@ -479,6 +479,21 @@
   color: var(--c-up);
 }
 
+.ot-warn {
+  margin: 0;
+  color: var(--c-down);
+}
+
+.ot .ot-journal textarea {
+  min-height: 0;
+  font-family: inherit;
+}
+
+.ot.touch .ot-journal textarea {
+  min-height: 44px;
+  font-size: 16px;
+}
+
 .ot.touch {
   padding: 0;
 }

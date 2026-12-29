@@ -132,3 +132,33 @@ export function fillTitle(f: PaperFill["fill"], ticker: string): string {
   const { opening, long } = fillTrade(f);
   return `${opening ? "Open" : "Close"} ${long ? "long" : "short"} ${ticker}`;
 }
+
+/**
+ * The engine's check when an order is placed (crates/paper `check_margin`), from
+ * what the client knows: an order that opens, grows or flips a position must leave
+ * equity at or above the margin of every position. `needed` and `equity` when it
+ * would not; undefined when it fits, reduces, or the price is not known.
+ */
+export function marginShortfall(
+  account: Pick<PaperAccount, "config" | "summary" | "positions"> | undefined,
+  symbol: string,
+  side: "buy" | "sell",
+  qty: number,
+  price: number | undefined,
+  reduceOnly = false,
+): { needed: number; equity: number } | undefined {
+  if (!account || reduceOnly || !(qty > 0) || price === undefined || !(price > 0))
+    return undefined;
+  const pos = account.positions.find((p) => p.position.symbol === symbol);
+  const before = pos ? Number(pos.position.quantity) : 0;
+  const after = before + (side === "buy" ? qty : -qty);
+  const grows =
+    Math.abs(after) > Math.abs(before) || Math.sign(after) * Math.sign(before) < 0;
+  if (!grows) return undefined;
+  const leverage = Number(account.config.leverage ?? "1") || 1;
+  const others = Number(account.summary.margin_used) - (pos ? Number(pos.margin) : 0);
+  const needed = others + (Math.abs(after) * price) / leverage;
+  const commission = estimateCommission(account.config.commission, qty, price);
+  const equity = Number(account.summary.equity) - commission;
+  return equity < needed ? { needed, equity } : undefined;
+}

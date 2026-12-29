@@ -50,6 +50,12 @@
 //!   increases or flips a position is rejected (the order is cancelled with
 //!   [`CancelReason::InsufficientMargin`]) if, right after it, equity would be
 //!   below the margin used. Pending orders reserve no margin.
+//! * The same check runs when an order is placed, for a fill of all of it at its
+//!   limit or stop price, or at the mark for a market order: an order that could
+//!   not fill now is refused with [`Error::InsufficientMargin`] instead of being
+//!   accepted and cancelled later. Reduce-only orders, and symbols without a mark
+//!   yet, are not checked there; [`Engine::check_margin_on_place`] turns it off
+//!   for backtests that fill at their own prices.
 //! * Maintenance margin = margin used x [`AccountConfig::maintenance_margin`].
 //!   When equity is **at or below** it, the account is liquidated: a
 //!   [`Event::Liquidated`] event, every open order cancelled, every position

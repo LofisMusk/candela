@@ -3182,6 +3182,16 @@ export interface components {
       triggered: boolean;
     };
     /**
+     * @description A journal note for a new order: the server makes a journal entry of it and
+     *     adds the order's fills (and its take profit's and stop loss's) to the entry.
+     */
+    PaperOrderJournal: {
+      /** @description Markdown, up to 50 000 characters. */
+      notes?: string;
+      /** @description 1–200 characters. Default: side, quantity and ticker, e.g. `Buy 0.5 BTCUSDT`. */
+      title?: string | null;
+    };
+    /**
      * @description Order type and prices: `{"type":"market"}`,
      *     `{"type":"limit","limit_price":"100"}`, `{"type":"stop","stop_price":"90"}`
      *     or `{"type":"stop_limit","stop_price":"90","limit_price":"89.5"}`. Prices
@@ -3234,6 +3244,10 @@ export interface components {
       /** @description Free text shown with the order. */
       tag?: string | null;
       time_in_force?: components["schemas"]["PaperTimeInForce"] | null;
+    };
+    /** @description `POST …/orders`: an order, and optionally a journal note for it. */
+    PaperPlaceOrder: components["schemas"]["PaperOrderRequest"] & {
+      journal?: components["schemas"]["PaperOrderJournal"] | null;
     };
     /** @description A position valued at the last price. */
     PaperPosition: {
@@ -8778,7 +8792,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["PaperOrderRequest"];
+        "application/json": components["schemas"]["PaperPlaceOrder"];
       };
     };
     responses: {
@@ -8818,7 +8832,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["Problem"];
         };
       };
-      /** @description `validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`) or `order_rejected` (e.g. reduce-only without a position) */
+      /** @description `validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`, `journal.title`, `journal.notes`) or `order_rejected` (e.g. reduce-only without a position, or not enough margin) */
       422: {
         headers: {
           [name: string]: unknown;

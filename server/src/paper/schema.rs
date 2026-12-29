@@ -164,6 +164,18 @@ pub struct OrderRequestSchema {
     pub tag: Option<String>,
 }
 
+/// `POST …/orders`: an order, and optionally a journal note for it.
+#[derive(Serialize, Deserialize, ToSchema)]
+#[schema(as = PaperPlaceOrder)]
+pub struct PlaceOrderSchema {
+    #[serde(flatten)]
+    pub order: OrderRequestSchema,
+    /// Makes a journal entry of the trade: its fills, and those of the take
+    /// profit and stop loss it places, are added to the entry as they happen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journal: Option<crate::journal::orders::OrderNote>,
+}
+
 /// Change of an open order; omitted fields stay. Quantity is the new total
 /// (must exceed the filled quantity).
 #[derive(Serialize, Deserialize, ToSchema)]

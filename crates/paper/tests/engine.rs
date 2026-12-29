@@ -331,6 +331,43 @@ fn shorting_disabled() {
     assert_eq!(cancels(&e), vec![(id, CancelReason::ShortingDisabled)]);
 }
 
+#[test]
+fn an_order_that_cannot_fill_is_refused_when_placed() {
+    let mut cfg = usd(dec!(1000));
+    cfg.leverage = dec!(2);
+    let mut e = engine(cfg);
+    // Without a price the check waits for the fill (the test above).
+    e.on_price(&sym(), 1, dec!(100), None).unwrap();
+    // 25 @ 100 needs 1250 of margin at 2x; the account has 1000.
+    let err = e
+        .place_order(OrderRequest::market(sym(), Side::Buy, dec!(25)), 2)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        Error::InsufficientMargin {
+            needed: dec!(1250),
+            equity: dec!(1000)
+        }
+    );
+    // A limit is checked at its own price: 25 @ 80 needs 1000.
+    e.place_order(OrderRequest::limit(sym(), Side::Buy, dec!(25), dec!(80)), 2)
+        .unwrap();
+    e.place_order(OrderRequest::limit(sym(), Side::Buy, dec!(25), dec!(81)), 2)
+        .unwrap_err();
+    // What fits is accepted, and reducing or reduce-only orders always pass.
+    e.place_order(OrderRequest::market(sym(), Side::Buy, dec!(20)), 2)
+        .unwrap();
+    e.on_price(&sym(), 3, dec!(100), None).unwrap();
+    e.place_order(OrderRequest::market(sym(), Side::Sell, dec!(20)), 4)
+        .unwrap();
+    let mut exit = OrderRequest::market(sym(), Side::Sell, dec!(5));
+    exit.reduce_only = true;
+    e.place_order(exit, 4).unwrap();
+    // Flipping to a short of 30 needs 1500.
+    e.place_order(OrderRequest::market(sym(), Side::Sell, dec!(50)), 4)
+        .unwrap_err();
+}
+
 fn leveraged_long() -> Engine {
     // 1000 USD, 10x, maintenance 50 % of used margin. Buy 100 @ 100.
     let mut cfg = usd(dec!(1000));
@@ -346,8 +383,12 @@ fn leveraged_long() -> Engine {
 #[test]
 fn liquidation_at_the_exact_price_inside_a_bar() {
     let mut e = leveraged_long();
+    // A resting exit above the price (a buy below would not pass the margin check).
     let resting = e
-        .place_order(OrderRequest::limit(sym(), Side::Buy, dec!(1), dec!(80)), 3)
+        .place_order(
+            OrderRequest::limit(sym(), Side::Sell, dec!(1), dec!(120)),
+            3,
+        )
         .unwrap();
     // equity(p) = 1000 + 100 (p - 100); maint(p) = 0.5 * 100 p / 10 = 5 p
     // => p* = 9000 / 95 = 94.7368..., rounded down to 94.73.
@@ -1187,4 +1228,31 @@ fn event_wire_format() {
             }
         })
     );
+}
+
+#[test]
+fn the_margin_refusal_reads_in_cents() {
+    let e = Error::InsufficientMargin {
+        needed: dec!(51968.8108),
+        equity: dec!(9998.934800000000000),
+    };
+    assert_eq!(
+        e.to_string(),
+        "not enough margin: the order needs 51968.81 of margin, the account would have 9998.93 of equity"
+    );
+}
+
+#[test]
+fn a_backtest_can_leave_the_check_to_the_fill() {
+    let mut cfg = usd(dec!(1000));
+    cfg.leverage = dec!(2);
+    let mut e = engine(cfg);
+    e.on_price(&sym(), 1, dec!(100), None).unwrap();
+    e.check_margin_on_place(false);
+    let id = e
+        .place_order(OrderRequest::market(sym(), Side::Buy, dec!(25)), 2)
+        .unwrap();
+    e.on_price(&sym(), 3, dec!(100), None).unwrap();
+    assert!(e.account().order(id).is_none());
+    assert!(e.positions().is_empty());
 }

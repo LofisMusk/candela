@@ -885,3 +885,86 @@ async fn openapi_documents_paper_and_journal(pool: PgPool) {
         assert!(schemas.contains_key(s), "schema {s} missing");
     }
 }
+
+#[sqlx::test]
+async fn a_journal_note_follows_the_trade(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, token) = app.user("alice").await;
+    let id = account(&app, &token, "Main").await;
+    let path = format!("/api/v1/paper/accounts/{id}");
+
+    // A bad note places nothing.
+    let mut bad = market("buy", "1");
+    bad["journal"] = json!({ "title": " " });
+    let (status, body) = app.post(&format!("{path}/orders"), &token, bad).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["errors"][0]["field"], "journal.title");
+    let (_, list) = app.get(&format!("{path}/orders"), &token).await;
+    assert_eq!(list, json!([]));
+
+    // Entry with a bracket and a note: the entry fills, then its take profit.
+    let mut entry = market("buy", "2");
+    entry["bracket"] = json!({ "take_profit": "120", "stop_loss": "80" });
+    entry["journal"] = json!({ "notes": "Breakout retest" });
+    let (status, order) = app.post(&format!("{path}/orders"), &token, entry).await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    let (_, page) = app.get("/api/v1/journal/entries", &token).await;
+    let e = &page["entries"][0];
+    assert_eq!(e["title"], "Buy 2 BTCUSDT");
+    assert_eq!(e["notes"], "Breakout retest");
+    assert_eq!(e["side"], "long");
+    assert_eq!(e["symbol"], BTC);
+    assert_eq!(e["account_id"], id.as_str());
+    assert_eq!(e["fill_ids"], json!([]));
+
+    wait_for_feed(&app).await;
+    app.mocks.binance.trade("BTCUSDT", 100.0);
+    wait_for(&app, &token, "/api/v1/journal/entries", |p| {
+        p["entries"][0]["fill_ids"] == json!([1])
+    })
+    .await;
+    app.mocks.binance.trade("BTCUSDT", 121.0);
+    wait_for(&app, &token, "/api/v1/journal/entries", |p| {
+        p["entries"][0]["fill_ids"] == json!([1, 2])
+    })
+    .await;
+
+    // An order without a note writes nothing.
+    let (status, _) = app
+        .post(&format!("{path}/orders"), &token, market("buy", "1"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, page) = app.get("/api/v1/journal/entries", &token).await;
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["entries"][0]["fill_ids"], json!([1, 2]));
+}
+
+#[sqlx::test]
+async fn an_order_beyond_the_margin_is_refused(pool: PgPool) {
+    let app = TestApp::new(pool);
+    let (_, token) = app.user("alice").await;
+    let id = account(&app, &token, "Main").await;
+    let orders = format!("/api/v1/paper/accounts/{id}/orders");
+    // Without a price the order is accepted, and the fill decides.
+    let (status, _) = app.post(&orders, &token, market("buy", "1")).await;
+    assert_eq!(status, StatusCode::CREATED);
+    wait_for_feed(&app).await;
+    app.mocks.binance.trade("BTCUSDT", 100.0);
+    wait_for(&app, &token, &format!("/api/v1/paper/accounts/{id}"), |a| {
+        a["positions"].as_array().unwrap().len() == 1
+    })
+    .await;
+
+    // 101 more at 100 would need 10 200 of margin with 10 000 of equity.
+    let (status, body) = app.post(&orders, &token, market("buy", "101")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["code"], "order_rejected");
+    assert!(
+        body["detail"].as_str().unwrap().contains("margin"),
+        "{body}"
+    );
+    let (status, body) = app.post(&orders, &token, limit("buy", "200", "60")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, _) = app.post(&orders, &token, limit("buy", "90", "100")).await;
+    assert_eq!(status, StatusCode::CREATED);
+}

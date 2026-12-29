@@ -95,6 +95,7 @@ export type PaperCommission = Schemas["PaperCommission"];
 export type PaperOrder = Schemas["PaperOrder"];
 export type PaperOrderKind = Schemas["PaperOrderKind"];
 export type PaperOrderRequest = Schemas["PaperOrderRequest"];
+export type PaperPlaceOrder = Schemas["PaperPlaceOrder"];
 export type PaperOrderModify = Schemas["PaperOrderModify"];
 export type PaperPosition = Schemas["PaperPosition"];
 export type PaperFill = Schemas["PaperFill"];

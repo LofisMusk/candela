@@ -9,6 +9,7 @@
 //! volume ([`storage`]).
 
 pub mod attachments;
+pub mod orders;
 pub mod storage;
 
 use std::{cmp::Ordering, collections::HashSet};

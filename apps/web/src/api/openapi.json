@@ -4788,7 +4788,7 @@
         "requestBody": {
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/PaperOrderRequest" }
+              "schema": { "$ref": "#/components/schemas/PaperPlaceOrder" }
             }
           },
           "required": true
@@ -4827,7 +4827,7 @@
             }
           },
           "422": {
-            "description": "`validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`) or `order_rejected` (e.g. reduce-only without a position)",
+            "description": "`validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`, `journal.title`, `journal.notes`) or `order_rejected` (e.g. reduce-only without a position, or not enough margin)",
             "content": {
               "application/problem+json": {
                 "schema": { "$ref": "#/components/schemas/Problem" }
@@ -8683,6 +8683,20 @@
           }
         }
       },
+      "PaperOrderJournal": {
+        "type": "object",
+        "description": "A journal note for a new order: the server makes a journal entry of it and\nadds the order's fills (and its take profit's and stop loss's) to the entry.",
+        "properties": {
+          "notes": {
+            "type": "string",
+            "description": "Markdown, up to 50 000 characters."
+          },
+          "title": {
+            "type": ["string", "null"],
+            "description": "1–200 characters. Default: side, quantity and ticker, e.g. `Buy 0.5 BTCUSDT`."
+          }
+        }
+      },
       "PaperOrderKind": {
         "oneOf": [
           {
@@ -8761,6 +8775,26 @@
             ]
           }
         }
+      },
+      "PaperPlaceOrder": {
+        "allOf": [
+          { "$ref": "#/components/schemas/PaperOrderRequest" },
+          {
+            "type": "object",
+            "properties": {
+              "journal": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PaperOrderJournal",
+                    "description": "Makes a journal entry of the trade: its fills, and those of the take\nprofit and stop loss it places, are added to the entry as they happen."
+                  },
+                  { "type": "null" }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "`POST …/orders`: an order, and optionally a journal note for it."
       },
       "PaperPosition": {
         "type": "object",

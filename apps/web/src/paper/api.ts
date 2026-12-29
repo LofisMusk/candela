@@ -8,7 +8,7 @@ import type {
   PaperFillsPage,
   PaperOrder,
   PaperOrderModify,
-  PaperOrderRequest,
+  PaperPlaceOrder,
 } from "../api/types";
 
 const base = "/api/v1/paper/accounts";
@@ -31,7 +31,7 @@ export const deposit = (id: string, amount: string, note?: string) =>
 export const withdraw = (id: string, amount: string, note?: string) =>
   api.request<PaperAccount>("post", `${acc(id)}/withdraw`, { amount, note });
 
-export const placeOrder = (id: string, order: PaperOrderRequest) =>
+export const placeOrder = (id: string, order: PaperPlaceOrder) =>
   api.request<PaperOrder>("post", `${acc(id)}/orders`, order);
 export const modifyOrder = (id: string, orderId: number, body: PaperOrderModify) =>
   api.request<PaperOrder>("patch", `${acc(id)}/orders/${orderId}`, body);
