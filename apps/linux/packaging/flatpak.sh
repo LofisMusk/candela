@@ -16,8 +16,18 @@ packaging/set-version.sh "$version"
 cargo vendor --locked --versioned-dirs vendor >/dev/null
 
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
-  --state-dir "$work/state" --repo "$work/repo" "$work/build" "flatpak/$id.yml"
+if ! flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
+  --state-dir "$work/state" --repo "$work/repo" "$work/build" "flatpak/$id.yml"; then
+  # flatpak-builder names a failed AppStream compose but not why: ask it again.
+  if [ -d "$work/build/files/share" ]; then
+    echo "flatpak: the build failed; AppStream report of its files:" >&2
+    appstreamcli compose --verbose --print-report=full --prefix=/ \
+      --components="$id,$id.desktop" --result-root="$work/compose" \
+      --origin="$id" "$work/build/files" >&2 || true
+    ls -lR "$work/build/files/share/metainfo" "$work/build/files/share/applications" >&2 || true
+  fi
+  exit 1
+fi
 flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
   "$work/repo" "$out/Candela-$version-$arch.flatpak" "$id"
 echo "flatpak: wrote $out/Candela-$version-$arch.flatpak"
