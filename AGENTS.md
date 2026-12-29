@@ -46,6 +46,7 @@ Full details: [docs/architecture.md](docs/architecture.md).
 | `apps/linux` | GTK 4 + WebKitGTK 6 (Rust) | [apps/linux/AGENTS.md](apps/linux/AGENTS.md) |
 | `apps/web` | TypeScript + WASM | [apps/web/AGENTS.md](apps/web/AGENTS.md) |
 | `deploy/` | Docker Compose | [docs/self-hosting.md](docs/self-hosting.md) |
+| `packaging/` | Homebrew cask, Scoop manifest, AUR PKGBUILD templates | [docs/distribution.md](docs/distribution.md#package-repositories) |
 | `docs/` | Design, roadmap, guides | — |
 
 Key docs: [architecture](docs/architecture.md) · [roadmap and workstreams](docs/roadmap.md) · [how to split work into sessions](docs/sessions.md) · [UI design spec](docs/design.md) · [keybindings](docs/keybindings.md) · [Pine support scope](docs/pine.md) · [data providers](docs/data-providers.md) · [distribution and updates](docs/distribution.md) · [self-hosting](docs/self-hosting.md).

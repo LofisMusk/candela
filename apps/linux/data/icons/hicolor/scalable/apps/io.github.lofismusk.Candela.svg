@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><clipPath id="candela-icon-shape"><rect x="32" y="32" width="448" height="448" rx="56.32"/></clipPath></defs>
+  <g clip-path="url(#candela-icon-shape)"><g transform="translate(32 32) scale(0.875)">
+  <!-- The Candela logo: a candle that is also a candlestick, its body cut by the
+       bottom edge. Ink, bone and amber only. Edit this file and run `pnpm icons`
+       to regenerate every platform's icons. -->
+  <rect width="512" height="512" fill="#0E1116"/>
+  <path d="M256 236C196 196 196 118 304 26C318 106 324 182 256 236Z" fill="#F2A33A"/>
+  <rect x="245" y="228" width="22" height="50" fill="#ECE7DC"/>
+  <rect x="166" y="272" width="180" height="260" rx="10" fill="#ECE7DC"/>
+  </g></g>
+</svg>

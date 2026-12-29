@@ -48,6 +48,7 @@ public sealed class BrowserWindow : Window
         lastUrl = load;
         Title = "Candela";
         SystemBackdrop = new MicaBackdrop();
+        AppWindow.SetIcon(App.IconPath);
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;

@@ -27,6 +27,7 @@ public sealed class ConnectWindow : Window
     public ConnectWindow(Uri? current, bool canCancel, Action<Uri?> done)
     {
         this.done = done;
+        AppWindow.SetIcon(App.IconPath);
         Title = "Candela Server";
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {

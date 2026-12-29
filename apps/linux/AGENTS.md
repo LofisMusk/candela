@@ -20,7 +20,13 @@ Read first: [docs/architecture.md](../../docs/architecture.md#desktop-apps) and 
 | `src/web.rs` | What all windows share: one persistent `NetworkSession` (`~/.local/share/candela/web`, cache in `~/.cache/candela/web`, cookies in SQLite there), one `Settings`, one `UserContentManager` with the bridge. |
 | `src/window.rs` | One window: a web view, a small header bar with the primary menu, the "Can't reach" page, keys, navigation policy. |
 | `src/connect.rs` | The server dialog: first start and "Change Server…", checks `GET /healthz` → `{"status":"ok"}` (8 s) before it accepts. |
-| `data/io.github.lofismusk.Candela.desktop` | Desktop entry (`candela-linux %u`, `candela://` scheme). |
+| `data/io.github.lofismusk.Candela.desktop` | Desktop entry (`candela-linux %u`, `Categories=Office;Finance;`, `StartupWMClass` = the app id, `candela://` scheme). |
+| `data/io.github.lofismusk.Candela.metainfo.xml` | AppStream data for software centers; the release job adds the release of the tag. |
+| `data/icons/hicolor/` | App icon, scalable SVG and PNGs 16–512 px. Generated with every other icon by `pnpm icons` in `apps/web` from `apps/web/brand/icon.svg`; never edit by hand. |
+| `packaging/install.sh` | Installs binary, desktop entry, metainfo and icons into a prefix; every package uses it. |
+| `packaging/set-version.sh` | Puts the release version into `Cargo.toml`, `Cargo.lock` and the metainfo (CI only). |
+| `packaging/appimage.sh`, `deb.sh`, `flatpak.sh` | Build the AppImage, the `.deb` and the Flatpak bundle (CI: `release.yml`). |
+| `flatpak/io.github.lofismusk.Candela.yml` | Flatpak manifest (GNOME runtime). |
 
 ## How it behaves
 
@@ -49,6 +55,17 @@ On a machine without GTK (macOS), `cargo check` still works with stand-in `.pc` 
 
 CI: `.github/workflows/linux.yml` on Ubuntu 24.04: fmt, clippy, tests (with and without `gui`), and `--smoke` in Xvfb with WebKit's sandbox off (the runner does not allow its namespaces). Not a required check.
 
+## Packages
+
+Built by the `linux` and `flatpak` jobs of `release.yml` on tags and on pull requests that change packaging, for x86_64 and aarch64 (the `ubuntu-24.04-arm` runner). Owner (Dec 2026): Flatpak, AppImage and "other easy package repositories"; nothing is signed.
+
+- **The app id is everywhere:** `io.github.lofismusk.Candela` is the GTK application id, the program name (`glib::set_prgname`, so the X11 window class matches `StartupWMClass`), the icon name (the windows' default icon and About) and the file names of desktop entry, metainfo and icons.
+- **Flatpak** (`Candela-<version>-<arch>.flatpak`): GNOME 50 runtime (GTK, libadwaita and WebKitGTK 6 come with it) and the Rust SDK extension of its freedesktop base (25.08). The sandbox has no network, so `flatpak.sh` vendors the crates first and cargo builds offline. Inside a Flatpak, WebKit puts its web processes in their own sandbox through the Flatpak portal; the manifest does not turn it off. Permissions: network, IPC, Wayland with X11 fallback, GPU. Install: `flatpak install --user Candela-….flatpak` (it pulls the runtime from Flathub). Updates come with Flathub later; a bundle is updated by installing the next one. When raising the runtime, raise the extension's branch to the runtime's base.
+- **AppImage** (`Candela-<version>-<arch>.AppImage` + `.zsync`): GTK, libadwaita, WebKitGTK and glib-networking (TLS) inside, made with linuxdeploy and its GTK plugin on Ubuntu 24.04, so it needs a system at least as new (glibc 2.39). WebKitGTK starts its helper processes from a path fixed at build time; `appimage.sh` patches that string in the bundled library to a same-length relative path, and the AppRun hook starts in `$APPDIR/usr` and puts `$APPDIR/usr` into `LD_LIBRARY_PATH`, whose folders WebKit's bubblewrap sandbox binds, so the sandbox stays on. Update information `gh-releases-zsync|LofisMusk|candela|latest|Candela-*-<arch>.AppImage.zsync`: AppImageUpdate and AppImageLauncher find new releases (not pre-releases).
+- **.deb** (`candela_<version>_<arch>.deb`, `-` becomes `~`): the binary and its files; GTK, libadwaita and WebKitGTK from the system (Ubuntu 24.04, Debian 13 or newer).
+- **Tarball** (`candela-<version>-linux-<arch>.tar.gz`): the `usr/` tree with the licence; the AUR package `candela-bin` is built from it (`packaging/aur/PKGBUILD.in` at the repository root).
+- CI checks: `desktop-file-validate`, `appstreamcli validate`, the `.deb`'s file list, and `--smoke` started from the AppImage and from the installed Flatpak under Xvfb, both with WebKit's sandbox on (the runner's AppArmor limit on user namespaces is lifted for these steps, as desktop systems allow bubblewrap).
+
 ## Status
 
 Built: everything above. The smoke test in CI shows the window, the bridge script, the frozen `candelaShell` and a message coming back through the token check.
@@ -56,6 +73,8 @@ Built: everything above. The smoke test in CI shows the window, the bridge scrip
 Not verified (no Linux desktop at hand when it was written): a real session against a server (sign-in, chart, WebGL2/WebGPU drawing, downloads, file inputs, links to the browser, the keys reaching the window after the page, zoom, full screen, the error page), Wayland vs X11, HiDPI.
 
 Not yet:
-- Packaging, the app icon (set `application_icon` in the About dialog once it is installed), Flatpak (which also brings WebKit's sandbox), updates.
+- Flathub: the manifest builds from crates vendored by `flatpak.sh`; Flathub wants them as generated sources (`flatpak-cargo-generator`), plus screenshots in the metainfo and a submission PR to flathub/flathub.
 - `candela://` links reach the app (`HANDLES_OPEN`) but only bring a window up; passkey sign-in through the browser needs the web app's side first.
 - Remembered window sizes, native notifications through the bridge.
+
+Packages never tried on a real machine: installing and starting the Flatpak, AppImage, `.deb` or AUR package on a desktop (GNOME, KDE), the icon in the dock and the window list (`StartupWMClass`), `candela://` links from a browser, the AppImage on another distribution (Fedora, Arch), HTTPS from inside the AppImage (the smoke test loads a local page), AppImageUpdate, aarch64 on hardware.

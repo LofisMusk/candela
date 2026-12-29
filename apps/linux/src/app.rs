@@ -59,6 +59,9 @@ pub fn run(args: &[String], smoke: bool) -> glib::ExitCode {
         // bring a window up.
         gio::ApplicationFlags::HANDLES_OPEN
     };
+    // The X11 window class and the icon name follow the app id, so the desktop
+    // entry (`StartupWMClass`, `Icon`) matches the windows.
+    glib::set_prgname(Some(APP_ID));
     let application = adw::Application::builder()
         .application_id(APP_ID)
         .flags(flags)
@@ -113,6 +116,8 @@ impl App {
     }
 
     fn startup(&self) {
+        // Installed by every package to share/icons/hicolor (data/icons).
+        gtk::Window::set_default_icon_name(APP_ID);
         let web = self.web();
         let weak = self.downgrade();
         web.content
@@ -250,6 +255,7 @@ impl App {
     fn about(&self) {
         let about = adw::AboutDialog::builder()
             .application_name("Candela")
+            .application_icon(APP_ID)
             .version(web::VERSION)
             .developer_name("LofisMusk")
             .copyright("© 2026 LofisMusk")

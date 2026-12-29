@@ -1,18 +1,60 @@
 name: Release
 
+# A tag vX.Y.Z builds every package and publishes the GitHub Release. Pull requests
+# that change packaging build the packages too (as artifacts, nothing is published),
+# so a broken package shows before the tag.
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "packaging/**"
+      - "apps/linux/packaging/**"
+      - "apps/linux/flatpak/**"
+      - "apps/linux/data/**"
+      - "apps/windows/src/Candela.Desktop/Candela.Desktop.csproj"
+      - "apps/windows/src/Candela.Desktop/Program.cs"
+      - "apps/windows/src/Candela.Desktop/Updates.cs"
+      - "apps/apple/project.yml"
+      - "apps/web/brand/**"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+      # The tag's version; on a pull request the repository's version plus a CI suffix.
+      - id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            base=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+            version="${base}-ci.${GITHUB_RUN_NUMBER}"
+          fi
+          case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Version $version (prerelease: $prerelease)"
+
   server-binaries:
     name: Server binary (${{ matrix.target }})
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -40,8 +82,11 @@ jobs:
   # >>> apple    (macOS .dmg + unsigned .ipa; Sparkle appcast)   — apps/apple/AGENTS.md
   apple:
     name: Apple apps (.dmg, unsigned .ipa)
+    needs: version
     runs-on: macos-26
     timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     defaults:
       run:
         working-directory: apps/apple
@@ -53,8 +98,7 @@ jobs:
       - run: ../../crates/ffi/scripts/build-xcframework.sh
       - name: Version from the tag
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          sed -i '' "s/MARKETING_VERSION: .*/MARKETING_VERSION: \"${version%%-*}\"/" project.yml
+          sed -i '' "s/MARKETING_VERSION: .*/MARKETING_VERSION: \"${VERSION%%-*}\"/" project.yml
           xcodegen
       # No Apple Developer account: the macOS app is signed ad hoc, the iOS app not at
       # all (sideload). Signing, notarization and the Sparkle appcast come with the secrets.
@@ -65,36 +109,260 @@ jobs:
           mkdir -p dist dmg
           cp -R build/dd/Build/Products/Release/Candela.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname Candela -srcfolder dmg -format UDZO "dist/Candela-${GITHUB_REF_NAME}-macos.dmg"
+          hdiutil create -volname Candela -srcfolder dmg -format UDZO "dist/Candela-${VERSION}-macos.dmg"
       - name: iOS app
         run: |
           xcodebuild -project Candela.xcodeproj -scheme Candela-iOS -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
           mkdir -p Payload
           cp -R build/dd/Build/Products/Release-iphoneos/Candela.app Payload/
-          zip -qry "dist/Candela-${GITHUB_REF_NAME}-ios-unsigned.ipa" Payload
+          zip -qry "dist/Candela-${VERSION}-ios-unsigned.ipa" Payload
       - uses: actions/upload-artifact@v4
         with:
           name: apple
           path: apps/apple/dist/*
 
   # >>> android  (signed APKs)                                    — apps/android/AGENTS.md
-  # >>> windows  (MSIX / installer, x64 + arm64)                  — apps/windows/AGENTS.md
-  # >>> linux    (AppImage + Flatpak bundle)                      — apps/linux/AGENTS.md
-  # Each job uploads its files with actions/upload-artifact and must be added
-  # to `needs` of the publish job below.
+
+  # >>> windows  (Velopack installer + portable zip, x64 + arm64) — apps/windows/AGENTS.md
+  windows:
+    name: Windows app (${{ matrix.arch }}, Velopack)
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, platform: x64 }
+          - { arch: arm64, platform: ARM64 }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+    defaults:
+      run:
+        working-directory: apps/windows
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publish (self-contained)
+        run: >
+          dotnet publish src/Candela.Desktop -c Release -p:Platform=${{ matrix.platform }}
+          -r win-${{ matrix.arch }} --self-contained true -p:Version=$env:VERSION -o publish
+      # The same version as the Velopack package reference in Candela.Desktop.csproj.
+      - run: dotnet tool install --global vpk --version 1.2.161
+      # Unsigned for now (owner, Dec 2026): SmartScreen warns on the first start.
+      # One channel per architecture, so both live side by side in one GitHub Release;
+      # the app updates from the channel it was packed with.
+      - name: Installer and portable zip
+        run: >
+          vpk pack --packId Candela.Desktop --packVersion $env:VERSION --packDir publish
+          --mainExe Candela.exe --packTitle Candela --packAuthors LofisMusk
+          --icon src/Candela.Desktop/Assets/Candela.ico --channel win-${{ matrix.arch }}
+          --runtime win-${{ matrix.arch }} --framework webview2 --outputDir dist
+      - run: Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: apps/windows/dist/*
+
+  # >>> linux    (AppImage, .deb, tarball; Flatpak bundle below)  — apps/linux/AGENTS.md
+  linux:
+    name: Linux app (${{ matrix.arch }}, AppImage, .deb, tarball)
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64 }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        working-directory: apps/linux
+    steps:
+      - uses: actions/checkout@v7
+      - name: GTK, libadwaita, WebKitGTK, a display without a GPU, AppStream tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev glib-networking \
+            xvfb xauth dbus-x11 libegl1 libgl1-mesa-dri file desktop-file-utils appstream
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/linux
+      - name: Desktop entry and AppStream data are valid
+        run: |
+          desktop-file-validate data/io.github.lofismusk.Candela.desktop
+          appstreamcli validate --no-net --explain data/io.github.lofismusk.Candela.metainfo.xml
+      - run: packaging/set-version.sh "$VERSION"
+      - run: cargo build --release --locked
+      - name: AppImage
+        run: packaging/appimage.sh "$VERSION" dist
+      - name: .deb
+        run: packaging/deb.sh "$VERSION" dist
+      - name: Tarball (for the AUR package and other systems)
+        run: |
+          root="$RUNNER_TEMP/candela-tar"
+          packaging/install.sh target/release/candela-linux "$root/usr"
+          install -Dm644 ../../LICENSE.md "$root/usr/share/doc/candela/LICENSE.md"
+          tar -C "$root" -czf "dist/candela-$VERSION-linux-${{ matrix.arch }}.tar.gz" usr
+      - name: The .deb installs the files where they belong
+        run: dpkg-deb -c dist/*.deb | grep -E 'usr/(bin/candela-linux|share/applications/|share/metainfo/|share/icons/hicolor/scalable)'
+      # With WebKit's sandbox on: the runner's AppArmor policy refuses the user
+      # namespaces bubblewrap needs, so allow them here as a desktop system does.
+      - name: Start the AppImage (smoke test, sandbox on)
+        env:
+          GTK_A11Y: none
+          NO_AT_BRIDGE: "1"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout 120 dbus-run-session -- xvfb-run -a dist/Candela-*.AppImage --smoke | tee out.txt
+          grep "smoke test passed" out.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            apps/linux/dist/*.AppImage
+            apps/linux/dist/*.AppImage.zsync
+            apps/linux/dist/*.deb
+            apps/linux/dist/*.tar.gz
+
+  flatpak:
+    name: Linux app (${{ matrix.arch }}, Flatpak bundle)
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64 }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        working-directory: apps/linux
+    steps:
+      - uses: actions/checkout@v7
+      # librsvg2-common: flatpak-builder's AppStream compose runs on the host and reads
+      # the scalable icon through gdk-pixbuf, which needs its SVG loader (the x86_64
+      # image does not have it).
+      - name: Flatpak tools and a display without a GPU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            flatpak flatpak-builder librsvg2-common xvfb xauth dbus-x11
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Only for `cargo vendor` before the offline build in the sandbox.
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Build the bundle
+        run: packaging/flatpak.sh "$VERSION" dist
+      - name: Start it (smoke test, WebKit sandboxed through the Flatpak portal)
+        env:
+          GTK_A11Y: none
+          NO_AT_BRIDGE: "1"
+        run: |
+          flatpak install --user --noninteractive -y dist/Candela-*.flatpak
+          timeout 180 dbus-run-session -- xvfb-run -a flatpak run io.github.lofismusk.Candela --smoke | tee out.txt
+          grep "smoke test passed" out.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: apps/linux/dist/*.flatpak
+
+  # Homebrew cask, Scoop manifest and AUR PKGBUILD with this release's checksums.
+  manifests:
+    name: Package repository files
+    needs: [version, apple, windows, linux]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: packaging/render.sh "$VERSION" dist manifests
+      - name: The PKGBUILD reads (makepkg --printsrcinfo)
+        run: |
+          docker run --rm -v "$PWD/manifests/aur:/pkg" archlinux:latest sh -c \
+            'useradd -m build && chown -R build /pkg && su build -c "cd /pkg && makepkg --printsrcinfo > .SRCINFO" && chmod -R a+rwX /pkg'
+          cat manifests/aur/.SRCINFO
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-repositories
+          include-hidden-files: true
+          path: manifests
 
   publish:
     name: Publish GitHub Release
-    needs: [server-binaries, apple]
+    if: github.ref_type == 'tag'
+    needs: [server-binaries, apple, windows, linux, flatpak, manifests]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: "{server-*,apple,windows-*,linux-*,flatpak-*}"
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  # Pushes the files of `manifests` to the package repositories, for releases only
+  # (not pre-releases), and only where the owner has added the secret:
+  #   PACKAGES_REPO_TOKEN  fine-grained token, contents read/write on LofisMusk/homebrew-candela
+  #                        (the Homebrew tap, also the Scoop bucket)
+  #   AUR_SSH_PRIVATE_KEY  SSH key of the AUR account that owns candela-bin
+  package-repositories:
+    name: Update package repositories
+    if: github.ref_type == 'tag' && needs.version.outputs.prerelease == 'false'
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PACKAGES_REPO_TOKEN: ${{ secrets.PACKAGES_REPO_TOKEN }}
+      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package-repositories
+          path: manifests
+      - name: Homebrew tap and Scoop bucket
+        if: env.PACKAGES_REPO_TOKEN != ''
+        run: |
+          git clone "https://x-access-token:${PACKAGES_REPO_TOKEN}@github.com/LofisMusk/homebrew-candela.git" tap
+          mkdir -p tap/Casks tap/bucket
+          cp manifests/homebrew/Casks/candela.rb tap/Casks/
+          cp manifests/scoop/bucket/candela.json tap/bucket/
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks bucket
+          git diff --cached --quiet || { git commit -m "candela $VERSION" && git push; }
+      - name: AUR (candela-bin)
+        if: env.AUR_SSH_PRIVATE_KEY != ''
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+          git clone ssh://aur@aur.archlinux.org/candela-bin.git aur
+          cp manifests/aur/PKGBUILD manifests/aur/.SRCINFO aur/
+          cd aur
+          git config user.name "LofisMusk"
+          git config user.email "LofisMusk@users.noreply.github.com"
+          git add PKGBUILD .SRCINFO
+          git diff --cached --quiet || { git commit -m "candela-bin $VERSION" && git push; }

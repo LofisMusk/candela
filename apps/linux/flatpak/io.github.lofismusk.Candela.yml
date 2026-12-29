@@ -1,0 +1,41 @@
+# Flatpak of the Linux app. The GNOME runtime brings GTK 4, libadwaita and
+# WebKitGTK 6; inside a Flatpak WebKit runs its web processes in their own
+# sandbox through the Flatpak portal (flatpak-spawn --sandbox), so nothing here
+# turns its sandbox off.
+#
+# Builds offline from vendored crates: run packaging/flatpak.sh, which vendors
+# them into apps/linux/vendor first (Flathub will want generated cargo sources
+# instead; see AGENTS.md).
+id: io.github.lofismusk.Candela
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: candela-linux
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/candela/cargo-home
+    CARGO_NET_OFFLINE: "true"
+modules:
+  - name: candela
+    buildsystem: simple
+    build-commands:
+      - >-
+        cargo build --release --locked --offline
+        --config 'source.crates-io.replace-with="vendored-sources"'
+        --config 'source.vendored-sources.directory="vendor"'
+      - packaging/install.sh target/release/candela-linux /app
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - .flatpak-builder

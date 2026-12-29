@@ -17,11 +17,22 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- Program.cs is the entry point: Velopack's hooks run before the XAML app starts. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Generated with every other icon from apps/web/brand/icon.svg (`pnpm icons`). -->
+    <ApplicationIcon>Assets\Candela.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Only the WinUI part of the Windows App SDK; it brings WebView2. -->
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
+    <!-- Installer and updates from GitHub Releases (docs/distribution.md). -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The window icon, read from beside Candela.exe. -->
+    <Content Include="Assets\Candela.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

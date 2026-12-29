@@ -1,10 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Candela
-GenericName=Charting and paper trading
+GenericName=Charting and Paper Trading
+Comment=Charts, Pine scripts, paper trading and alerts from your Candela server
 Exec=candela-linux %u
 Icon=io.github.lofismusk.Candela
 Terminal=false
 Categories=Office;Finance;
+Keywords=chart;trading;stocks;crypto;pine;candlestick;
 StartupNotify=true
+StartupWMClass=io.github.lofismusk.Candela
 MimeType=x-scheme-handler/candela;

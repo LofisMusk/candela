@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream data for software centers (GNOME Software, KDE Discover, Flathub).
+     The release job adds the release of the tag to <releases>. -->
+<component type="desktop-application">
+  <id>io.github.lofismusk.Candela</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>PolyForm-Noncommercial-1.0.0</project_license>
+  <name>Candela</name>
+  <summary>Charting and paper trading on your own server</summary>
+  <developer id="io.github.lofismusk">
+    <name>LofisMusk</name>
+  </developer>
+  <description>
+    <p>
+      Candela is a self-hosted charting and paper-trading platform. This app shows the
+      web app of a Candela server in its own windows.
+    </p>
+    <ul>
+      <li>Charts with drawings and indicators, and Pine Script v6 indicators and strategies</li>
+      <li>Several paper trading accounts with a journal</li>
+      <li>Alerts evaluated by the server</li>
+      <li>Market data from the providers you bring your own keys for</li>
+    </ul>
+    <p>It needs a Candela server; the default is candelatrade.online.</p>
+  </description>
+  <launchable type="desktop-id">io.github.lofismusk.Candela.desktop</launchable>
+  <icon type="stock">io.github.lofismusk.Candela</icon>
+  <url type="homepage">https://github.com/LofisMusk/candela</url>
+  <url type="bugtracker">https://github.com/LofisMusk/candela/issues</url>
+  <url type="vcs-browser">https://github.com/LofisMusk/candela</url>
+  <categories>
+    <category>Office</category>
+    <category>Finance</category>
+  </categories>
+  <keywords>
+    <keyword>chart</keyword>
+    <keyword>trading</keyword>
+    <keyword>stocks</keyword>
+    <keyword>crypto</keyword>
+  </keywords>
+  <provides>
+    <binary>candela-linux</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">800</display_length>
+    <internet>always</internet>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+  </releases>
+</component>

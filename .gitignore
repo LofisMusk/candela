@@ -43,3 +43,9 @@ apps/web/pkg/
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Desktop packages (built in CI: release.yml)
+/apps/linux/vendor/
+/apps/linux/dist/
+/apps/windows/publish/
+/apps/windows/dist/

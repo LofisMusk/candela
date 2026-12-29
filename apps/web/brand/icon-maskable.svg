@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- brand/icon.svg for maskable icons: the flame scaled into the 80 % safe
+       circle, the body still running off the bottom edge. -->
+  <rect width="512" height="512" fill="#0E1116"/>
+  <g transform="translate(256 256) scale(0.8) translate(-256 -256)">
+    <path d="M256 236C196 196 196 118 304 26C318 106 324 182 256 236Z" fill="#F2A33A"/>
+    <rect x="245" y="228" width="22" height="50" fill="#ECE7DC"/>
+  </g>
+  <rect x="179.2" y="268.8" width="144" height="260" rx="8" fill="#ECE7DC"/>
+</svg>

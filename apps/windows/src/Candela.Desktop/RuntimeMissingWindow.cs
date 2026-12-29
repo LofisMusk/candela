@@ -16,6 +16,7 @@ public sealed class RuntimeMissingWindow : Window
 
     public RuntimeMissingWindow()
     {
+        AppWindow.SetIcon(App.IconPath);
         Title = "Candela";
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {

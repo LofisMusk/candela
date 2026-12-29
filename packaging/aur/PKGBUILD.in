@@ -1,0 +1,22 @@
+# AUR package of the Linux app, from the release tarball. Rendered by
+# packaging/render.sh for each release and pushed to the AUR by release.yml.
+# Maintainer: LofisMusk <https://github.com/LofisMusk>
+pkgname=candela-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc="Charting and paper trading on your own server (desktop app for a Candela server)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/LofisMusk/candela"
+license=('PolyForm-Noncommercial-1.0.0')
+depends=('gtk4' 'libadwaita' 'webkitgtk-6.0' 'glib-networking' 'hicolor-icon-theme')
+provides=('candela')
+conflicts=('candela')
+source_x86_64=("candela-@VERSION@-linux-x86_64.tar.gz::https://github.com/LofisMusk/candela/releases/download/v@VERSION@/candela-@VERSION@-linux-x86_64.tar.gz")
+source_aarch64=("candela-@VERSION@-linux-aarch64.tar.gz::https://github.com/LofisMusk/candela/releases/download/v@VERSION@/candela-@VERSION@-linux-aarch64.tar.gz")
+sha256sums_x86_64=('@SHA256_LINUX_X86_64_TAR@')
+sha256sums_aarch64=('@SHA256_LINUX_AARCH64_TAR@')
+
+package() {
+  cp -a usr "$pkgdir/"
+  install -Dm644 "$pkgdir/usr/share/doc/candela/LICENSE.md" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.md"
+}
