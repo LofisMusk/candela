@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Temporary Candela icon (placeholder until the owner's logo is ready).
-       Replace this file and run `pnpm icons` to regenerate every size. -->
-  <rect width="512" height="512" fill="#131722"/>
-  <path d="M190 130v260" stroke="#787B86" stroke-width="20"/>
-  <rect x="150" y="190" width="80" height="150" rx="4" fill="#787B86"/>
-  <path d="M322 80v360" stroke="#2962FF" stroke-width="20"/>
-  <rect x="282" y="130" width="80" height="240" rx="4" fill="#2962FF"/>
+  <!-- The Candela logo: a candle that is also a candlestick, its body cut by the
+       bottom edge. Ink, bone and amber only. Edit this file and run `pnpm icons`
+       to regenerate every platform's icons. -->
+  <rect width="512" height="512" fill="#0E1116"/>
+  <path d="M256 236C196 196 196 118 304 26C318 106 324 182 256 236Z" fill="#F2A33A"/>
+  <rect x="245" y="228" width="22" height="50" fill="#ECE7DC"/>
+  <rect x="166" y="272" width="180" height="260" rx="10" fill="#ECE7DC"/>
 </svg>

@@ -24,7 +24,7 @@
 
 ## Icons
 
-One source: `apps/web/brand/icon.svg` (512×512 viewBox, full-bleed background). `pnpm icons` in `apps/web` writes every platform's icons from it: the web app's (`apps/web/public`), Linux hicolor SVG and PNGs (`apps/linux/data/icons`), the Windows `.ico` (`apps/windows/src/Candela.Desktop/Assets/Candela.ico`, 16–256 px) and the Apple asset catalogs (`apps/apple/App/{macOS,iOS}/Assets.xcassets`). Desktop icons are the artwork cut into a rounded square with a margin (macOS on Apple's 824/1024 grid). A new logo: replace the SVG, run `pnpm icons`, commit what it lists. The current icon is a placeholder; the owner is choosing a new logo (Dec 2026).
+One source: `apps/web/brand/icon.svg` (512×512 viewBox, full-bleed background). `pnpm icons` in `apps/web` writes every platform's icons from it: the web app's (`apps/web/public`), Linux hicolor SVG and PNGs (`apps/linux/data/icons`), the Windows `.ico` (`apps/windows/src/Candela.Desktop/Assets/Candela.ico`, 16–256 px) and the Apple asset catalogs (`apps/apple/App/{macOS,iOS}/Assets.xcassets`). Desktop icons are the artwork cut into a rounded square with a margin (macOS on Apple's 824/1024 grid). A new logo: replace the SVG, run `pnpm icons`, commit what it lists. The logo (owner's choice, Dec 2026) is a candle that is also a candlestick: an amber flame (`#F2A33A`) over a bone-white body (`#ECE7DC`) on ink (`#0E1116`), the body cut by the bottom edge. It has its own colours, not the UI's accent. `brand/icon-maskable.svg` scales the flame into the safe zone and keeps the body on the edge.
 
 ## Package repositories
 
