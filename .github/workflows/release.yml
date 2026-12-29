@@ -251,11 +251,14 @@ jobs:
         working-directory: apps/linux
     steps:
       - uses: actions/checkout@v7
+      # librsvg2-common: flatpak-builder's AppStream compose runs on the host and reads
+      # the scalable icon through gdk-pixbuf, which needs its SVG loader (the x86_64
+      # image does not have it).
       - name: Flatpak tools and a display without a GPU
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            flatpak flatpak-builder xvfb xauth dbus-x11
+            flatpak flatpak-builder librsvg2-common xvfb xauth dbus-x11
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # Only for `cargo vendor` before the offline build in the sandbox.
       - run: rustup show active-toolchain || rustup toolchain install
