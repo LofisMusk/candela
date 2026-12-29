@@ -4,6 +4,8 @@ Candela runs as one server binary plus PostgreSQL. The server also serves the we
 
 > The server is in early development. This guide describes the target setup; options marked *(planned)* aren't implemented yet.
 
+> **License.** Candela is under the [GNU AGPL-3.0](../LICENSE). Running the official image or an unchanged build needs nothing from you. If you run a **modified** version for other people, section 13 of the license asks you to offer them its source: publish your fork (for example on GitHub) and link it where your users see it, such as your sign-in page or announcement.
+
 ## Requirements
 
 - A Linux host (x86_64 or arm64) with 1 GB RAM or more.

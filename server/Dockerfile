@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=candela-cargo-wasm,sharing=locked,target=/usr/local/ca
 # What `pnpm wasm` does (apps/web/scripts/build-wasm.ts), without needing Node here.
 # The workspace needs every member's manifest; the server's sources are not
 # compiled here, so stand-ins keep server changes from rebuilding the engine.
-COPY Cargo.toml Cargo.lock LICENSE.md ./
+COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY server/Cargo.toml server/Cargo.toml
 RUN mkdir -p server/src && touch server/src/lib.rs server/src/main.rs
@@ -105,7 +105,7 @@ WORKDIR /src
 # In a layer of its own: only downloaded again when the pinned version changes.
 COPY rust-toolchain.toml ./
 RUN rustup show active-toolchain || rustup toolchain install
-COPY Cargo.toml Cargo.lock LICENSE.md ./
+COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 COPY server server
 ARG TARGETARCH
@@ -122,6 +122,7 @@ RUN apt-get update \
  && useradd --system --uid 10001 --home /var/lib/candela --create-home candela
 COPY --from=build /candela-server /usr/local/bin/candela-server
 COPY --from=web /src/apps/web/dist /usr/share/candela/web
+COPY LICENSE /usr/share/doc/candela/LICENSE
 USER candela
 WORKDIR /var/lib/candela
 # CANDELA_WEB_DIR: unset it (e.g. `CANDELA_WEB_DIR=` in .env) to serve the API only.
@@ -133,6 +134,6 @@ EXPOSE 8080
 ARG CANDELA_COMMIT=
 ENV CANDELA_COMMIT=$CANDELA_COMMIT
 LABEL org.opencontainers.image.source="https://github.com/LofisMusk/candela" \
-      org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.description="Candela server and web app"
 ENTRYPOINT ["/usr/local/bin/candela-server"]

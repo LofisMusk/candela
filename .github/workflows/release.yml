@@ -108,6 +108,7 @@ jobs:
             -destination 'generic/platform=macOS' -derivedDataPath build/dd build
           mkdir -p dist dmg
           cp -R build/dd/Build/Products/Release/Candela.app dmg/
+          cp ../../LICENSE dmg/LICENSE
           ln -s /Applications dmg/Applications
           hdiutil create -volname Candela -srcfolder dmg -format UDZO "dist/Candela-${VERSION}-macos.dmg"
       - name: iOS app
@@ -149,6 +150,7 @@ jobs:
         run: >
           dotnet publish src/Candela.Desktop -c Release -p:Platform=${{ matrix.platform }}
           -r win-${{ matrix.arch }} --self-contained true -p:Version=$env:VERSION -o publish
+      - run: Copy-Item ../../LICENSE publish/LICENSE
       # The same version as the Velopack package reference in Candela.Desktop.csproj.
       - run: dotnet tool install --global vpk --version 1.2.161
       # Unsigned for now (owner, Dec 2026): SmartScreen warns on the first start.
@@ -209,7 +211,7 @@ jobs:
         run: |
           root="$RUNNER_TEMP/candela-tar"
           packaging/install.sh target/release/candela-linux "$root/usr"
-          install -Dm644 ../../LICENSE.md "$root/usr/share/doc/candela/LICENSE.md"
+          test -f "$root/usr/share/doc/candela/LICENSE"
           tar -C "$root" -czf "dist/candela-$VERSION-linux-${{ matrix.arch }}.tar.gz" usr
       - name: The .deb installs the files where they belong
         run: dpkg-deb -c dist/*.deb | grep -E 'usr/(bin/candela-linux|share/applications/|share/metainfo/|share/icons/hicolor/scalable)'

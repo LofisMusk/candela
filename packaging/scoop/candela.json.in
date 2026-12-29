@@ -3,8 +3,8 @@
     "description": "Charting and paper trading on your own server",
     "homepage": "https://github.com/LofisMusk/candela",
     "license": {
-        "identifier": "PolyForm-Noncommercial-1.0.0",
-        "url": "https://github.com/LofisMusk/candela/blob/main/LICENSE.md"
+        "identifier": "AGPL-3.0-only",
+        "url": "https://github.com/LofisMusk/candela/blob/main/LICENSE"
     },
     "notes": "Candela is not signed yet; Windows may warn the first time it starts.",
     "architecture": {

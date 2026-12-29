@@ -61,7 +61,11 @@ AI coding agents: start with [AGENTS.md](AGENTS.md).
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md): free to use, study, modify and fork for **non-commercial** purposes. Commercial use is not permitted. Copyright © 2026 LofisMusk.
+Copyright © 2026 LofisMusk.
+
+Candela is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only), as published by the Free Software Foundation. It comes without any warranty; see the license for details.
+
+The AGPL also covers running Candela as a service: if you run a modified version on a server, its users must be able to get the source of exactly that version.
 
 ## Disclaimer
 

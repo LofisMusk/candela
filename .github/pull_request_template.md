@@ -13,4 +13,4 @@
 - [ ] Tests added or updated
 - [ ] Docs / AGENTS.md updated if behaviour, config or API changed
 - [ ] UI changes: screenshots (light + dark) attached, follows docs/design.md
-- [ ] No TradingView code or assets, no incompatible-license code
+- [ ] No TradingView code or assets, no copyleft or AGPL-incompatible third-party code

@@ -132,7 +132,7 @@ Checked in Chromium against a mock server, not on physical phones, in Safari or 
 | Watchlists and layouts: open pages | They follow changes made elsewhere, a chart only while nobody is using it (3 s without input, no dialog, drawing or replay). Two windows of one account therefore always show the same symbols; active chart, zoom, theme and panels stay per device. Provisional, confirm with owner |
 | Market data | Pluggable providers, users' own keys, server-side gateway |
 | Pine import | Paste / `.pine` file / GitHub or Gist URL + built-in library. No scraping of tradingview.com |
-| License | PolyForm Noncommercial 1.0.0 + CLA via sign-off |
+| License | GNU AGPL-3.0-only + CLA via sign-off (owner, Dec 2026; was PolyForm Noncommercial 1.0.0) |
 | Hosting | The owner's server at https://candelatrade.online is the main one, with web app and API on one origin. The GitHub Pages copy of the web app is a fallback that talks to it (owner, Dec 2026). Details: [self-hosting.md](self-hosting.md#web-app-on-github-pages) |
 | Registry | GHCR (`ghcr.io/lofismusk/candela-server`) |
 | Apple signing | None for now (no paid developer account); unsigned builds |
