@@ -317,7 +317,7 @@ jobs:
           path: dist
           pattern: "{server-*,apple,windows-*,linux-*,flatpak-*}"
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           generate_release_notes: true
