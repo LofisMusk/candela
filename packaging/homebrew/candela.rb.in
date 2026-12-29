@@ -1,0 +1,30 @@
+# Homebrew cask for the Mac app. Rendered by packaging/render.sh for each release
+# and pushed to the tap (LofisMusk/homebrew-candela) by release.yml.
+cask "candela" do
+  version "@VERSION@"
+  sha256 "@SHA256_MACOS_DMG@"
+
+  url "https://github.com/LofisMusk/candela/releases/download/v#{version}/Candela-#{version}-macos.dmg"
+  name "Candela"
+  desc "Charting and paper trading on your own server"
+  homepage "https://github.com/LofisMusk/candela"
+
+  depends_on macos: ">= :tahoe"
+
+  app "Candela.app"
+
+  zap trash: [
+    "~/Library/Caches/app.candela.Candela",
+    "~/Library/HTTPStorages/app.candela.Candela",
+    "~/Library/Preferences/app.candela.Candela.plist",
+    "~/Library/Saved Application State/app.candela.Candela.savedState",
+    "~/Library/WebKit/app.candela.Candela",
+  ]
+
+  caveats <<~EOS
+    Candela is signed ad hoc and not notarized (no Apple Developer account), so
+    macOS blocks the first start. Allow it in System Settings → Privacy & Security
+    → "Open Anyway", or run:
+      xattr -dr com.apple.quarantine #{appdir}/Candela.app
+  EOS
+end
