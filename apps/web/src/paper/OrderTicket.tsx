@@ -1,6 +1,6 @@
 // The order ticket: side, type, quantity, prices, TP/SL bracket, time in force,
-// reduce-only and an estimate of notional, margin and commission. Desktop shows
-// it in the right panel; phones in a bottom sheet.
+// reduce-only, a journal note and an estimate of notional, margin and commission.
+// Desktop shows it in the right panel; phones in a bottom sheet.
 import {
   For,
   Show,
@@ -13,7 +13,7 @@ import {
 import { errorText } from "../api";
 import type {
   PaperOrderKind,
-  PaperOrderRequest,
+  PaperPlaceOrder,
   PaperSide,
   PaperTimeInForce,
 } from "../api/types";
@@ -25,7 +25,9 @@ import { formatDecimal, formatMoney, fromNumber, parsePositive } from "./decimal
 import DeskView from "./DeskView";
 import PracticeControls from "./PracticeControls";
 import type { TradingDesk } from "./desk";
-import { estimateOrder } from "./reducer";
+import { estimateOrder, marginShortfall } from "./reducer";
+import { journalChanged } from "../journal/actions";
+import { publishTicketDraft, type DraftEdit } from "./draft";
 import "./paper.css";
 
 type Kind = PaperOrderKind["type"];
@@ -71,10 +73,15 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
   const [qty, setQty] = createSignal("1");
   const [limit, setLimit] = createSignal("");
   const [stop, setStop] = createSignal("");
-  const [tpOn, setTpOn] = createSignal(false);
-  const [slOn, setSlOn] = createSignal(false);
+  // TP and SL are on from the start, so their lines show on the chart at once. Until
+  // the user sets one (typing or dragging its line) it follows the entry price.
+  const [tpOn, setTpOn] = createSignal(true);
+  const [slOn, setSlOn] = createSignal(true);
   const [tp, setTp] = createSignal("");
   const [sl, setSl] = createSignal("");
+  const [tpAuto, setTpAuto] = createSignal(true);
+  const [slAuto, setSlAuto] = createSignal(true);
+  const [note, setNote] = createSignal("");
   const [tif, setTif] = createSignal<PaperTimeInForce>("gtc");
   const [reduceOnly, setReduceOnly] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
@@ -104,7 +111,7 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
     if (!get() && l !== undefined) set(fmt(l * (1 + offset)));
   };
   createEffect(
-    on([kind, () => props.symbol], () => {
+    on([kind, () => props.symbol, () => last() !== undefined], () => {
       if (kind() === "limit" || kind() === "stop_limit") prefill(limit, setLimit);
       if (kind() === "stop" || kind() === "stop_limit") prefill(stop, setStop);
     }),
@@ -117,22 +124,17 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
         setStop("");
         setTp("");
         setSl("");
+        setTpAuto(true);
+        setSlAuto(true);
         setError(undefined);
       },
       { defer: true },
     ),
   );
-  createEffect(
-    on(tpOn, (on) => on && prefill(tp, setTp, side() === "buy" ? 0.02 : -0.02)),
-  );
-  createEffect(
-    on(slOn, (on) => on && prefill(sl, setSl, side() === "buy" ? -0.01 : 0.01)),
-  );
-
   const needsLimit = () => kind() === "limit" || kind() === "stop_limit";
   const needsStop = () => kind() === "stop" || kind() === "stop_limit";
 
-  /** The price the estimate uses: limit, stop or the last trade. */
+  /** Where the order enters, for the estimate and TP/SL: limit, stop or the last trade. */
   const refPrice = () => {
     const p = needsLimit()
       ? parsePositive(limit())
@@ -141,12 +143,77 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
         : undefined;
     return p !== undefined ? Number(p) : last();
   };
+  // TP 2 % and SL 1 % from the entry, on the side's profit and loss sides.
+  createEffect(() => {
+    const entry = refPrice();
+    if (entry === undefined) return;
+    const buy = side() === "buy";
+    if (tpOn() && tpAuto()) setTp(fmt(entry * (buy ? 1.02 : 0.98)));
+    if (slOn() && slAuto()) setSl(fmt(entry * (buy ? 0.99 : 1.01)));
+  });
+
+  // The draft on the chart (draft.ts): faint entry, TP and SL lines; dragging them
+  // sets the fields here.
+  const num = (s: string) => {
+    const v = parsePositive(s);
+    return v === undefined ? undefined : Number(v);
+  };
+  const applyDraft = (e: DraftEdit) => {
+    const v = e.price === undefined ? undefined : fmt(e.price);
+    switch (e.field) {
+      case "limit":
+        if (v) setLimit(v);
+        break;
+      case "stop":
+        if (v) setStop(v);
+        break;
+      case "tp":
+        if (v) setTp(v);
+        setTpAuto(v === undefined);
+        setTpOn(v !== undefined);
+        break;
+      case "sl":
+        if (v) setSl(v);
+        setSlAuto(v === undefined);
+        setSlOn(v !== undefined);
+        break;
+    }
+  };
+  createEffect(() => {
+    const withdraw = publishTicketDraft(
+      {
+        symbol: props.symbol,
+        side: side(),
+        kind: kind(),
+        qty: num(qty()) ?? 0,
+        limit: needsLimit() ? num(limit()) : undefined,
+        stop: needsStop() ? num(stop()) : undefined,
+        tp: tpOn() ? num(tp()) : undefined,
+        sl: slOn() ? num(sl()) : undefined,
+        last: last(),
+      },
+      applyDraft,
+    );
+    onCleanup(withdraw);
+  });
+
   const estimate = createMemo(() =>
     estimateOrder(selectedAccount(), Number(parsePositive(qty()) ?? 0), refPrice()),
   );
   const currency = () => selectedAccount()?.config.currency ?? "";
+  // What the server would refuse for lack of margin (the engine's own check).
+  const shortfall = createMemo(() =>
+    marginShortfall(
+      selectedAccount(),
+      props.symbol,
+      side(),
+      Number(parsePositive(qty()) ?? 0),
+      refPrice(),
+      reduceOnly(),
+    ),
+  );
 
-  const request = (): PaperOrderRequest | string => {
+  const request = (): PaperPlaceOrder | string => {
     const q = parsePositive(qty());
     if (!q) return "Enter a quantity above 0.";
     const lp = parsePositive(limit());
@@ -181,6 +248,7 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
       time_in_force: tif(),
       reduce_only: reduceOnly(),
       bracket: tpv || slv ? { take_profit: tpv ?? null, stop_loss: slv ?? null } : null,
+      journal: !desk.replay && note().trim() ? { notes: note().trim() } : undefined,
     };
   };
 
@@ -206,7 +274,12 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
       const o = await desk.placeOrder(acc.id, r);
       const next = desk.replay ? "bar" : "trade";
       const fills = o.kind.type === "market" ? `, fills at the next ${next}` : "";
-      setDone(`Order #${o.id} accepted${fills}.`);
+      const journal = r.journal ? " Added to the journal." : "";
+      setDone(`Order #${o.id} accepted${fills}.${journal}`);
+      if (r.journal) {
+        setNote("");
+        journalChanged();
+      }
       clearTimeout(doneTimer);
       doneTimer = setTimeout(() => setDone(undefined), 4000);
       props.onPlaced?.();
@@ -308,7 +381,10 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
           <input
             type="checkbox"
             checked={tpOn()}
-            onChange={(e) => setTpOn(e.currentTarget.checked)}
+            onChange={(e) => {
+              setTpAuto(true);
+              setTpOn(e.currentTarget.checked);
+            }}
           />
           Take profit
         </label>
@@ -318,13 +394,19 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
           aria-label="Take-profit price"
           disabled={!tpOn()}
           value={tp()}
-          onInput={(e) => setTp(e.currentTarget.value)}
+          onInput={(e) => {
+            setTpAuto(false);
+            setTp(e.currentTarget.value);
+          }}
         />
         <label class="fm-check">
           <input
             type="checkbox"
             checked={slOn()}
-            onChange={(e) => setSlOn(e.currentTarget.checked)}
+            onChange={(e) => {
+              setSlAuto(true);
+              setSlOn(e.currentTarget.checked);
+            }}
           />
           Stop loss
         </label>
@@ -334,7 +416,10 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
           aria-label="Stop-loss price"
           disabled={!slOn()}
           value={sl()}
-          onInput={(e) => setSl(e.currentTarget.value)}
+          onInput={(e) => {
+            setSlAuto(false);
+            setSl(e.currentTarget.value);
+          }}
         />
       </div>
       <div class="fm-row">
@@ -356,6 +441,18 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
         />
         Reduce only
       </label>
+      <Show when={!desk.replay}>
+        <div class="fm-row ot-journal">
+          <label for="ot-journal">Journal</label>
+          <textarea
+            id="ot-journal"
+            rows={2}
+            placeholder="Why this trade (optional)"
+            value={note()}
+            onInput={(e) => setNote(e.currentTarget.value)}
+          />
+        </div>
+      </Show>
       <dl class="ot-est" aria-label="Estimate">
         <dt>Notional</dt>
         <dd>
@@ -382,6 +479,15 @@ function OrderForm(props: OrderTicketProps & { desk: TradingDesk }) {
             : "—"}
         </dd>
       </dl>
+      <Show when={shortfall()}>
+        {(s) => (
+          <p class="ot-warn">
+            Not enough margin: this order needs ≈ {formatMoney(fromNumber(s().needed))}{" "}
+            {currency()} of margin, the account has {formatMoney(fromNumber(s().equity))}{" "}
+            {currency()} of equity.
+          </p>
+        )}
+      </Show>
       <Show when={error()}>
         <p class="md-error" role="alert">
           {error()}

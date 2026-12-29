@@ -150,17 +150,16 @@ fn leverage_limits_the_order_and_liquidates() {
     let mut config = usd(dec!(1000));
     config.leverage = dec!(10);
     let mut p = practice(config);
-    // 101 x 100 / 10 = 1010 of margin
-    p.place_order(buy(dec!(101))).unwrap();
+    // 101 x 100 / 10 = 1010 of margin: refused at once, at the last close.
+    assert_eq!(
+        p.place_order(buy(dec!(101))).unwrap_err(),
+        PracticeError::Engine(Error::InsufficientMargin {
+            needed: dec!(1010),
+            equity: dec!(1000)
+        })
+    );
     step(&mut p, flat_bar(1, 100.0));
     assert!(p.fills().is_empty());
-    assert!(p.take_events().iter().any(|e| matches!(
-        e.event,
-        Event::OrderCancelled {
-            reason: CancelReason::InsufficientMargin,
-            ..
-        }
-    )));
 
     p.place_order(buy(dec!(80))).unwrap();
     step(&mut p, flat_bar(2, 100.0));

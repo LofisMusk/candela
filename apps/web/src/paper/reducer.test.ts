@@ -6,6 +6,7 @@ import {
   fillTitle,
   fillTrade,
   fillsFromEvents,
+  marginShortfall,
   mergeFills,
   modifiable,
   orderLabel,
@@ -128,5 +129,43 @@ describe("estimates", () => {
     expect(estimateOrder(a, 2, 50)).toEqual({ notional: 100, margin: 20, commission: 0 });
     expect(estimateOrder(a, 0, 50)).toBeUndefined();
     expect(estimateOrder(a, 1, undefined)).toBeUndefined();
+  });
+});
+
+describe("margin check", () => {
+  const config = { currency: "USD", starting_balance: "1000", leverage: "2" };
+  const flat = {
+    config,
+    summary: { equity: "1000", margin_used: "0" },
+    positions: [],
+  } as unknown as PaperAccount;
+  const long20 = {
+    config,
+    summary: { equity: "1000", margin_used: "1000" },
+    positions: [{ margin: "1000", position: { symbol: "A", quantity: "20" } }],
+  } as unknown as PaperAccount;
+
+  it("refuses what the engine refuses", () => {
+    expect(marginShortfall(flat, "A", "buy", 25, 100)).toEqual({
+      needed: 1250,
+      equity: 1000,
+    });
+    expect(marginShortfall(flat, "A", "buy", 20, 100)).toBeUndefined();
+    expect(marginShortfall(flat, "A", "buy", 25, 80)).toBeUndefined();
+    expect(marginShortfall(flat, "A", "buy", 25, undefined)).toBeUndefined();
+  });
+
+  it("lets reducing orders through and checks flips", () => {
+    expect(marginShortfall(long20, "A", "sell", 20, 100)).toBeUndefined();
+    expect(marginShortfall(long20, "A", "buy", 5, 100, true)).toBeUndefined();
+    expect(marginShortfall(long20, "A", "sell", 50, 100)).toEqual({
+      needed: 1500,
+      equity: 1000,
+    });
+    // Another symbol adds to the margin already used.
+    expect(marginShortfall(long20, "B", "buy", 1, 10)).toEqual({
+      needed: 1005,
+      equity: 1000,
+    });
   });
 });

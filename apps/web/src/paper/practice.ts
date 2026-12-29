@@ -412,19 +412,25 @@ const CANCELLED: Partial<Record<string, string>> = {
   expired: "the trading day ended",
 };
 
-/** One line about what the last bars did to the account: the worst news first. */
-export function eventNotice(events: readonly PaperEventRecord[]): string | undefined {
+/**
+ * One line about what happened to the account (the last bars of a replay, or the
+ * server's events of a paper account), the worst news first. `where` starts it.
+ */
+export function eventNotice(
+  events: readonly PaperEventRecord[],
+  where = "Replay",
+): string | undefined {
   let notice: string | undefined;
   for (const { event: e } of events) {
     if (e.type === "liquidated")
-      return "Replay: the account was liquidated, all positions are closed.";
+      return `${where}: the account was liquidated, all positions are closed.`;
     if (e.type === "order_cancelled") {
       const why = CANCELLED[e.reason];
-      if (why) notice = `Replay: order #${e.order_id} was cancelled, ${why}.`;
+      if (why) notice = `${where}: order #${e.order_id} was cancelled, ${why}.`;
     } else if (e.type === "filled" && !notice?.includes("cancelled")) {
       const { side, quantity, symbol, price } = e.fill;
       const what = `${side === "buy" ? "Bought" : "Sold"} ${formatQty(quantity)}`;
-      notice = `Replay: ${what} ${splitSymbol(symbol).ticker} at ${formatDecimal(price)}.`;
+      notice = `${where}: ${what} ${splitSymbol(symbol).ticker} at ${formatDecimal(price)}.`;
     }
   }
   return notice;

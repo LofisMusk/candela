@@ -123,6 +123,7 @@ describe("accountLines", () => {
         label: undefined,
         draggable: true,
         cancellable: true,
+        pnlFrom: 100.25, // the long position's exits: P&L from its average price
       },
       {
         id: "ord:4",
@@ -133,6 +134,7 @@ describe("accountLines", () => {
         label: undefined,
         draggable: true,
         cancellable: true,
+        pnlFrom: 100.25,
       },
       expect.objectContaining({ id: "ord:5", price: 105, label: "BUY STP LMT" }),
       expect.objectContaining({ id: "ord:6", price: 106 }),
