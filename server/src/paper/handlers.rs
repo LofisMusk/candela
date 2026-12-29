@@ -23,6 +23,7 @@ use crate::{
     auth::AuthUser,
     error::{ApiError, ApiResult, FieldError, Problem},
     extract::{ApiJson, ApiQuery},
+    journal::orders as journal_orders,
     market::now_ms,
 };
 
@@ -298,7 +299,7 @@ pub async fn delete_account(
     let (slot, mut live) = state.paper.lock_account(user.user_id, id).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query!(
-        "UPDATE journal_entries SET fill_ids = '{}' WHERE account_id = $1",
+        "UPDATE journal_entries SET fill_ids = '{}', order_ids = '{}' WHERE account_id = $1",
         id
     )
     .execute(&mut *tx)
@@ -497,22 +498,29 @@ fn check_request(req: &OrderRequest) -> ApiResult<()> {
 #[utoipa::path(post, path = "/api/v1/paper/accounts/{id}/orders", tag = "paper", operation_id = "place_paper_order",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Account id")),
-    request_body = schema::OrderRequestSchema,
+    request_body = schema::PlaceOrderSchema,
     responses(
         (status = 201, description = "The accepted order", body = schema::OrderSchema),
         (status = 400, description = "`bad_request`", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "`unauthorized`", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "`not_found` or `unknown_symbol`", body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "`validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`) or `order_rejected` (e.g. reduce-only without a position)", body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`validation_failed` (fields `quantity`, `price`, `bracket`, `tag`, `symbol`, `journal.title`, `journal.notes`) or `order_rejected` (e.g. reduce-only without a position, or not enough margin)", body = Problem, content_type = "application/problem+json"),
         (status = 502, description = "`provider_error` while looking up the symbol", body = Problem, content_type = "application/problem+json"),
     ))]
 pub async fn place_order(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    ApiJson(req): ApiJson<OrderRequest>,
+    ApiJson(body): ApiJson<PlaceOrder>,
 ) -> ApiResult<(StatusCode, Json<Order>)> {
+    let PlaceOrder {
+        order: req,
+        journal,
+    } = body;
     check_request(&req)?;
+    if let Some(note) = &journal {
+        journal_orders::check(note)?;
+    }
     state.paper.slot(user.user_id, id).await?;
     let spec = spec_for(&state, user.user_id, &req.symbol).await?;
     let (slot, mut live) = state.paper.lock_account(user.user_id, id).await?;
@@ -528,7 +536,20 @@ pub async fn place_order(
         .order(order_id)
         .cloned()
         .ok_or_else(|| ApiError::internal(anyhow::anyhow!("order {order_id} vanished")))?;
+    if let Some(note) = journal {
+        // Before the account is unlocked, so no fill of the order can come first.
+        journal_orders::create(&state.db, user.user_id, id, &order, note).await?;
+    }
     Ok((StatusCode::CREATED, Json(order)))
+}
+
+/// An order, optionally with a journal note.
+#[derive(Debug, Deserialize)]
+pub struct PlaceOrder {
+    #[serde(flatten)]
+    order: OrderRequest,
+    #[serde(default)]
+    journal: Option<journal_orders::OrderNote>,
 }
 
 /// Two orders, one cancels (reduces) the other.

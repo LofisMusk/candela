@@ -6,8 +6,10 @@ import { createStore, reconcile } from "solid-js/store";
 import { api, errorText } from "../api";
 import { serverKey } from "../api/server";
 import type { PaperAccount, PaperFill } from "../api/types";
+import { showNotice } from "../chart/notice";
 import { marketStream } from "../market/stream";
 import * as rest from "./api";
+import { eventNotice } from "./practice";
 import {
   fillsFromEvents,
   mergeFills,
@@ -219,6 +221,8 @@ createRoot(() => {
           putAccount(e.account);
           return;
         case "account_events": {
+          const text = eventNotice(e.events, "Paper");
+          if (text) showNotice(text);
           const fills = fillsFromEvents(e.events);
           if (fills.length && state.fills[e.account])
             setState("fills", e.account, "items", (items) => mergeFills(items, fills));

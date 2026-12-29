@@ -12,7 +12,7 @@ use crate::event::{CancelReason, Event, EventRecord, Fill};
 use crate::order::{
     BracketLeg, Order, OrderId, OrderKind, OrderModify, OrderRequest, Side, SymbolSpec, TimeInForce,
 };
-use crate::position::fill_effect;
+use crate::position::{FillEffect, fill_effect};
 use crate::price::{TickRounding, price_from_f64, round_dp, round_to_tick, volume_from_f64};
 use crate::{MAX_AMOUNT, MAX_PRICE, MAX_QUANTITY};
 
@@ -46,6 +46,8 @@ pub struct Engine {
     account: Account,
     marks: BTreeMap<String, Decimal>,
     log: Vec<EventRecord>,
+    /// Refuse orders that could not fill now (see [`Engine::check_margin_on_place`]).
+    check_on_place: bool,
 }
 
 impl Engine {
@@ -62,6 +64,7 @@ impl Engine {
             account,
             marks: BTreeMap::new(),
             log: vec![record],
+            check_on_place: true,
         })
     }
 
@@ -72,7 +75,17 @@ impl Engine {
             account: Account::from_events(events)?,
             marks: BTreeMap::new(),
             log: Vec::new(),
+            check_on_place: true,
         })
+    }
+
+    /// Whether `place_order` and `place_oco` refuse an order that could not fill
+    /// at the mark for lack of margin ([`Error::InsufficientMargin`]); on by
+    /// default. Off, such an order is accepted and cancelled when it fills, as a
+    /// backtest that fills at its own prices wants (Pine's `strategy.*`). Not in
+    /// the log.
+    pub fn check_margin_on_place(&mut self, on: bool) {
+        self.check_on_place = on;
     }
 
     /// The ledger.
@@ -200,6 +213,7 @@ impl Engine {
     ) -> Result<OrderId, Error> {
         let id = self.account.next_order_id();
         let order = self.build_order(request, id, None, time)?;
+        self.check_margin(&order)?;
         self.emit(time, Event::OrderAccepted { order })?;
         Ok(id)
     }
@@ -216,6 +230,8 @@ impl Engine {
         let b = OrderId(a.0 + 1);
         let first = self.build_order(first, a, Some(a), time)?;
         let second = self.build_order(second, b, Some(a), time)?;
+        self.check_margin(&first)?;
+        self.check_margin(&second)?;
         self.emit(time, Event::OrderAccepted { order: first })?;
         self.emit(time, Event::OrderAccepted { order: second })?;
         Ok((a, b))
@@ -701,6 +717,69 @@ impl Engine {
         Ok(())
     }
 
+    /// The post-fill check: when a fill that grows or flips the position (to
+    /// `effect`, from `pos_qty`, paying `commission`, with `price` as the mark)
+    /// would leave the equity below the initial margin, the margin it needs and
+    /// the equity it would have. `None` when it fits or reduces the position.
+    fn margin_shortfall(
+        &self,
+        symbol: &Symbol,
+        pos_qty: Decimal,
+        effect: &FillEffect,
+        commission: Decimal,
+        price: Decimal,
+    ) -> Option<(Decimal, Decimal)> {
+        let flips = !pos_qty.is_zero()
+            && !effect.quantity.is_zero()
+            && pos_qty.is_sign_positive() != effect.quantity.is_sign_positive();
+        if effect.quantity.abs() <= pos_qty.abs() && !flips {
+            return None;
+        }
+        let m = self.account.spec(symbol).multiplier;
+        let (upnl_others, notional_others) = self.account.exposure(&self.marks, Some(&key(symbol)));
+        let equity = self.account.balance() + effect.realized_pnl - commission
+            + upnl_others
+            + effect.quantity * (price - effect.average_price) * m;
+        let margin =
+            (notional_others + effect.quantity.abs() * price * m) / self.account.config().leverage;
+        (equity < margin).then_some((margin, equity))
+    }
+
+    /// Refuses an order that could not fill now: all of it, at its limit or stop
+    /// price, or at the last trade for a market order, would fail the post-fill
+    /// margin check and be cancelled. Reduce-only orders and symbols without a
+    /// price yet pass; the check at the fill still applies to everything.
+    fn check_margin(&self, order: &Order) -> Result<(), Error> {
+        if !self.check_on_place || order.reduce_only {
+            return Ok(());
+        }
+        let Some(price) = order
+            .kind
+            .limit_price()
+            .or(order.kind.stop_price())
+            .or_else(|| self.mark(&order.symbol))
+        else {
+            return Ok(());
+        };
+        let m = self.account.spec(&order.symbol).multiplier;
+        let (pos_qty, pos_avg) = self
+            .account
+            .position(&order.symbol)
+            .map_or((Decimal::ZERO, Decimal::ZERO), |p| {
+                (p.quantity, p.average_price)
+            });
+        let effect = fill_effect(pos_qty, pos_avg, order.side, order.quantity, price, m);
+        let commission = self
+            .account
+            .config()
+            .commission
+            .order_total(order.quantity, order.quantity * price * m);
+        match self.margin_shortfall(&order.symbol, pos_qty, &effect, commission, price) {
+            Some((needed, equity)) => Err(Error::InsufficientMargin { needed, equity }),
+            None => Ok(()),
+        }
+    }
+
     fn slipped(&self, price: Decimal, side: Side, spec: &SymbolSpec) -> Decimal {
         let out = match self.account.config().slippage {
             Slippage::None => price,
@@ -776,21 +855,11 @@ impl Engine {
             order.filled_notional + qty * fill_price * m,
         ) - order.commission;
 
-        let flips = !pos_qty.is_zero()
-            && !effect.quantity.is_zero()
-            && pos_qty.is_sign_positive() != effect.quantity.is_sign_positive();
-        if effect.quantity.abs() > pos_qty.abs() || flips {
-            // Post-fill check: equity must cover the initial margin.
-            let (upnl_others, notional_others) = self
-                .account
-                .exposure(&self.marks, Some(&key(&order.symbol)));
-            let equity = self.account.balance() + effect.realized_pnl - commission
-                + upnl_others
-                + effect.quantity * (price - effect.average_price) * m;
-            let margin = (notional_others + effect.quantity.abs() * price * m) / cfg.leverage;
-            if equity < margin {
-                return self.cancel(id, CancelReason::InsufficientMargin, time);
-            }
+        if self
+            .margin_shortfall(&order.symbol, pos_qty, &effect, commission, price)
+            .is_some()
+        {
+            return self.cancel(id, CancelReason::InsufficientMargin, time);
         }
 
         let fill = Fill {

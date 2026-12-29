@@ -442,6 +442,10 @@ impl Paper {
             self.sync_feeds(slot, live);
             return Err(err);
         }
+        if let Err(err) = crate::journal::orders::follow(&self.0.db, slot.id, &events).await {
+            // The events are stored; only the journal misses these fills.
+            tracing::warn!(account = %slot.id, error = %err, "cannot add fills to journal entries");
+        }
         let open: HashSet<OrderId> = live.engine.account().orders().map(|o| o.id).collect();
         live.expiries.retain(|id, _| open.contains(id));
         self.sync_feeds(slot, live);
@@ -791,7 +795,7 @@ pub(crate) fn engine_error(err: candela_paper::Error) -> ApiError {
         E::InvalidBracket(msg) => field("bracket", msg),
         E::UnknownOrder(_) => ApiError::NotFound,
         E::InsufficientFunds => ApiError::InsufficientFunds,
-        e @ (E::ReduceOnlyWithoutPosition | E::SymbolInUse(_)) => {
+        e @ (E::ReduceOnlyWithoutPosition | E::SymbolInUse(_) | E::InsufficientMargin { .. }) => {
             ApiError::OrderRejected(e.to_string())
         }
         e @ (E::InvalidBar(_) | E::Replay(_)) => ApiError::internal(e),

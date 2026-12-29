@@ -347,5 +347,8 @@ describe("eventNotice", () => {
       "Replay: order #7 was cancelled, not enough free margin.",
     );
     expect(eventNotice([event({ type: "liquidated" }), filled])).toContain("liquidated");
+    expect(eventNotice([cancelled("expired")], "Paper")).toBe(
+      "Paper: order #7 was cancelled, the trading day ended.",
+    );
   });
 });

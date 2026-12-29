@@ -7,7 +7,7 @@ import type {
   PaperFill,
   PaperOrder,
   PaperOrderModify,
-  PaperOrderRequest,
+  PaperPlaceOrder,
 } from "../api/types";
 import { screenshotTime } from "../chart/screenshot";
 import { replay } from "../chart/replay";
@@ -22,7 +22,8 @@ export interface TradingDesk {
   account(): PaperAccount | undefined;
   /** The last price of `symbol` that this desk may know. */
   last(symbol: string): number | undefined;
-  placeOrder(accountId: string, order: PaperOrderRequest): Promise<PaperOrder>;
+  /** `journal` is for the server only: a replay keeps no journal. */
+  placeOrder(accountId: string, order: PaperPlaceOrder): Promise<PaperOrder>;
   modifyOrder(
     accountId: string,
     orderId: number,
@@ -55,7 +56,7 @@ const practiceDesk: TradingDesk = {
     return last?.symbol === symbol ? Number(last.price) : undefined;
   },
   // async: what the engine refuses becomes a rejection, as from the server.
-  placeOrder: async (id, order) => practice.placeOrder(id, order),
+  placeOrder: async (id, { journal: _, ...order }) => practice.placeOrder(id, order),
   modifyOrder: async (id, orderId, change) => practice.modifyOrder(id, orderId, change),
   cancelOrder: async (id, orderId) => practice.cancelOrder(id, orderId),
   closePosition: async (id, symbol) => practice.closePosition(id, symbol),

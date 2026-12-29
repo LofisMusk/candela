@@ -12,7 +12,7 @@ The engine behind it is `crates/paper`; its fill, margin and liquidation rules a
 - Order and fill ids are small integers, **per account**, and never reused (not even after a reset). A journal entry references a fill as `(account_id, fill id)`.
 - Every symbol is assumed to be quoted in the account currency (no FX conversion yet). Contract multipliers are 1 for now (the gateway has no multiplier data).
 
-Error codes added for these endpoints: `name_taken` (409), `limit_reached` (422, 20 accounts per user; see `detail`), `insufficient_funds` (422, withdrawal above the balance or the free margin), `order_rejected` (422, see `detail`, e.g. a reduce-only order without a position). Engine validation errors are `validation_failed` with these `field`s: `config`, `config.currency`, `quantity`, `price`, `amount`, `bracket`, `order` (the change does not apply to this order type), `symbol`, `tag`, `note`, `orders`, `name`. Unknown or foreign accounts and orders are `not_found`; unknown symbols `unknown_symbol` (404).
+Error codes added for these endpoints: `name_taken` (409), `limit_reached` (422, 20 accounts per user; see `detail`), `insufficient_funds` (422, withdrawal above the balance or the free margin), `order_rejected` (422, see `detail`, e.g. a reduce-only order without a position, or not enough margin for the order: checked at its limit or stop price, or at the last trade for a market order). Engine validation errors are `validation_failed` with these `field`s: `config`, `config.currency`, `quantity`, `price`, `amount`, `bracket`, `order` (the change does not apply to this order type), `symbol`, `tag`, `note`, `orders`, `name`. Unknown or foreign accounts and orders are `not_found`; unknown symbols `unknown_symbol` (404).
 
 ## Accounts
 
@@ -59,7 +59,7 @@ Error codes added for these endpoints: `name_taken` (409), `limit_reached` (422,
 | Request | Success |
 |---|---|
 | `GET /paper/accounts/{id}/orders` | `200 [PaperOrder]`: open orders. Filled and cancelled ones are in the event log |
-| `POST /paper/accounts/{id}/orders` `PaperOrderRequest` | `201 PaperOrder` |
+| `POST /paper/accounts/{id}/orders` `PaperPlaceOrder` (a `PaperOrderRequest`, optionally with `journal`) | `201 PaperOrder` |
 | `POST /paper/accounts/{id}/oco` `{ orders: [PaperOrderRequest, PaperOrderRequest] }` | `201 [PaperOrder, PaperOrder]` |
 | `PATCH /paper/accounts/{id}/orders/{order_id}` `{ quantity?, limit_price?, stop_price? }` | `200 PaperOrder` |
 | `DELETE /paper/accounts/{id}/orders/{order_id}` | `204` |
@@ -79,6 +79,8 @@ Error codes added for these endpoints: `name_taken` (409), `limit_reached` (422,
 - `bracket`: take-profit (limit) and stop-loss (stop) legs, reduce-only and OCO-linked, created when the entry fills (orders with `parent` and `leg`). Cancelling a partly filled entry keeps its legs.
 - OCO: a fill of one order reduces the other by the same quantity (`oco_group` = id of the first). Orders that are `reduce_only` are cancelled (`position_closed`) once the position is flat.
 - `time_in_force: "day"` orders expire at the end of the instrument's regular session (an order placed while the market is closed is valid for the next session); 24×7 instruments use midnight in the instrument's timezone. The server checks every 15 s; the expiry event carries the session-end time.
+- **Margin is checked when the order is placed**, with the rule that applies at the fill (see `crates/paper` "Margin and liquidation"): an order that opens, grows or flips a position is refused with `422 order_rejected` (`detail`: "not enough margin: the order needs … of margin, the account would have … of equity") when a fill of all of it would leave equity below the margin of every position. It is valued at its limit or stop price, a market order at the last trade the server saw. Reduce-only orders, and symbols the account has no price for yet (the first order after a restart), are not checked then; the fill still is, and such an order is cancelled with `insufficient_margin`. OCO pairs check both orders.
+- `journal: { title?, notes }` makes a journal entry of the trade when the order is accepted: `account_id`, `symbol`, `side` (`buy` → `long`, `sell` → `short`; the other way round for reduce-only orders), `title` (default `Buy 0.5 BTCUSDT`) and `notes` (Markdown). The server then adds every fill of the order, and of the take profit and stop loss it places, to the entry's `fill_ids` as they happen (at most 100), whether or not an app is open. Invalid notes are `validation_failed` (`journal.title`, `journal.notes`) and nothing is placed. Not on `oco`.
 - `PATCH` quantity is the new total and must exceed what has filled; `limit_price` only for limit/stop-limit, `stop_price` only for stop/stop-limit (not after a stop-limit triggered): otherwise `validation_failed` (`field: "order"`).
 
 ## History
@@ -175,6 +177,7 @@ Errors carry the account: `{ "type": "error", "id": 1, "code": "not_found", "mes
 - `fill_ids` need an `account_id` of yours and must exist in it (`validation_failed` lists the unknown ones). Without `symbol`/`side`, they default to the first referenced fill's symbol and to the direction of the position that fill trades, not the fill's own buy/sell: a fill that leaves a position takes that position's side (open, add, reduce, or the new side after a flip), and a fill that closes the position completely takes the side it closed. So a sell that closes a long is `long`, a buy that covers a short is `short`.
 - `tags`: up to 20, 1–40 characters, stored lower-case, duplicates dropped. `mistakes`: up to 20 labels, kept as typed. `setup`: up to 100 characters. `rating`: 1–5.
 - Filters: `account_id`, `symbol`, `tag` (case-insensitive), `from`/`to` on `created_at` (`[from, to)`). `limit` default 50, max 200; `offset` max 100 000; `total` counts all matches.
+- An entry written with an order (`journal` of `POST …/orders`) also holds the ids of that order and its bracket legs (not in the API); their fills join `fill_ids` by themselves. Fills of other orders, such as closing the position by hand, do not; add them with `PUT`.
 - Deleting a paper account keeps its entries but clears `account_id` and `fill_ids`.
 - Every `JournalEntry` has `attachments: [JournalAttachment]` (oldest first; `[]` for a new entry). `PUT` does not touch them. Deleting an entry deletes its attachments.
 

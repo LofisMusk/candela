@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE journal_entries SET order_ids = array_append(order_ids, $3)\n                     WHERE account_id = $1 AND $2 = ANY(order_ids) AND NOT $3 = ANY(order_ids)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a91662709ee98a6f8b93521de23deca75970da56eb4da9964626f63ec52c8b45"
+}

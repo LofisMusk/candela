@@ -20,6 +20,10 @@ export interface TradingLineJson {
   pnl?: number | null;
   draggable?: boolean;
   cancellable?: boolean;
+  /** Not placed yet (the order ticket's draft): drawn fainter. */
+  preview?: boolean;
+  /** Entry price the chart computes the P&L from (also while dragging). */
+  pnlFrom?: number;
 }
 
 export type TradingLineEvent =
@@ -113,6 +117,12 @@ export function accountLines(
       cancellable: true,
     });
   }
+  // Exits of the open position show their P&L from its average price.
+  const pos = account.positions.find(
+    (p) => p.position.symbol === symbol && Number(p.position.quantity),
+  );
+  const posQty = Number(pos?.position.quantity ?? 0);
+  const exitSide = posQty > 0 ? "sell" : "buy";
   for (const o of account.orders) {
     if (o.symbol !== symbol) continue;
     const at = orderLinePrice(o);
@@ -131,6 +141,9 @@ export function accountLines(
           : undefined,
       draggable: true,
       cancellable: true,
+      ...(pos && kind !== "order" && o.side === exitSide
+        ? { pnlFrom: Number(pos.position.average_price) }
+        : {}),
     });
   }
   return lines;

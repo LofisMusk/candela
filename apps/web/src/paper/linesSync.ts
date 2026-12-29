@@ -21,6 +21,7 @@ import {
 import { loadAccounts, paper, putAccount, selectedAccount } from "./store";
 import { chartAlertLines, handleAlertLineEvent } from "../alerts/lines";
 import { isAlertLine } from "../alerts/model";
+import { applyDraftEvent, draftLines, isDraftLine, ticketDraft } from "./draft";
 
 const PREFS_KEY = "candela.chart-trading.v1";
 
@@ -102,6 +103,8 @@ export function useTradingLines({ mounted, symbol }: ChartState): () => void {
         ? accountLines(currentDesk()?.account(), symbol(), pending())
         : []),
       ...(replay.active() ? [] : chartAlertLines(symbol())),
+      // The open order ticket's draft, also when "Show on chart" hides the rest.
+      ...draftLines(ticketDraft(), symbol()),
     ];
     const json = JSON.stringify(lines);
     if (json === last) return;
@@ -175,7 +178,12 @@ export function useTradingLines({ mounted, symbol }: ChartState): () => void {
       return;
     }
     for (const e of events) {
-      if (isAlertLine(e.id)) void handleAlertLineEvent(e, showError).finally(resync);
+      if (isDraftLine(e.id)) {
+        // The ticket takes the price; re-set so a refused edit snaps back.
+        applyDraftEvent(e);
+        resync();
+      } else if (isAlertLine(e.id))
+        void handleAlertLineEvent(e, showError).finally(resync);
       else void handle(e);
     }
   };

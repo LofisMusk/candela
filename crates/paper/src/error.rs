@@ -37,6 +37,19 @@ pub enum Error {
     /// A withdrawal exceeds the free margin.
     #[error("insufficient funds")]
     InsufficientFunds,
+
+    /// The order could not fill now: equity would not cover the initial margin.
+    #[error(
+        "not enough margin: the order needs {:.2} of margin, the account would have {:.2} of equity",
+        needed,
+        equity
+    )]
+    InsufficientMargin {
+        /// Initial margin of the positions after the fill.
+        needed: Decimal,
+        /// Equity after the fill (commission paid).
+        equity: Decimal,
+    },
     /// The symbol spec cannot change while the symbol has a position or open orders.
     #[error("symbol {0} has an open position or open orders")]
     SymbolInUse(String),

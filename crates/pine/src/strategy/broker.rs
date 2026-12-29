@@ -427,6 +427,8 @@ impl Broker {
         let config = self.config(true)?;
         let mut engine =
             Engine::new(config, time).map_err(|e| format!("strategy settings: {e}"))?;
+        // The broker fills at its own price, after placing: the margin is checked then.
+        engine.check_margin_on_place(false);
         engine
             .register_symbol(
                 self.symbol.clone(),
